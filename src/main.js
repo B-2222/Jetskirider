@@ -20,7 +20,7 @@ import { SURF } from './surf.js';
 import { MAPS, mapById, applyMap } from './maps.js';
 import { Career, START_SKI, CASH_PER_POINT, RACE_PAY, SPRAY_PAY, money } from './career.js';
 import { Accounts, authError } from './accounts.js';
-import { SHOP, itemOf, skiLook, applyFinish, riderLook, RARITY } from './cosmetics.js';
+import { SHOP, WRAPS, itemOf, skiLook, applyFinish, riderLook, RARITY } from './cosmetics.js';
 import { addFlair } from './flair.js';
 import { applyPaint, PAINT_T } from './paint.js';
 import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_PRICE, CRATE_EVERY, MASTERY_MAX, bookHits, pageDone, masteryWrapOf } from './progress.js';
@@ -403,7 +403,8 @@ class Game {
     // your style: a wrap over the colourway, an outfit, a jet colour
     const eq = this.career.data.eq;
     // (a mastery wrap can be previewed from the garage before it is yours)
-    const wrapId = this.previewWrap || (eq.wrap && this.career.hasCos('wrap', eq.wrap) ? eq.wrap : null);
+    // (the admin can try any wrap without owning it: testWrap)
+    const wrapId = this.previewWrap || (this.career.isAdmin && this.testWrap) || (eq.wrap && this.career.hasCos('wrap', eq.wrap) ? eq.wrap : null);
     const wrapIt = wrapId && itemOf('wrap', wrapId);
     const look = skiLook(spec, cwI, wrapIt && wrapIt.admin && !this.career.isAdmin ? null : wrapId);
     const cw = look.cw;
@@ -1371,6 +1372,28 @@ class Game {
         $('admStatus').textContent = sk.name + ' in the garage. Hit RIDE.';
       });
       $('admSkis').appendChild(b);
+    }
+    // try any wrap (shop, mastery, crate, admin) without it going in your save
+    {
+      const sel = $('admWrapTest');
+      const groups = [
+        ['Shop', (w) => !w.admin && !w.mastery && !w.crate],
+        ['Mastery (animated)', (w) => w.mastery],
+        ['Crate', (w) => w.crate],
+        ['Admin', (w) => w.admin && !w.mastery],
+      ];
+      for (const [label, test] of groups) {
+        const og = document.createElement('optgroup');
+        og.label = label;
+        for (const w of WRAPS.filter(test)) og.append(new Option(w.name + (w.paint ? ' ✦' : '') + (w.crate ? ' · ' + w.crate : ''), w.id));
+        sel.append(og);
+      }
+      sel.addEventListener('keydown', (e) => e.stopPropagation());
+      sel.addEventListener('change', () => {
+        this.testWrap = sel.value || null;
+        this.buildSki();
+        $('admStatus').textContent = this.testWrap ? 'Testing ' + itemOf('wrap', this.testWrap).name + ' (not saved, only you see it).' : 'Back to your own wrap.';
+      });
     }
     $('admWrap').addEventListener('click', () => {
       const on = this.career.data.eq.wrap === 'barsa';
