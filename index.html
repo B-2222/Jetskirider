@@ -122,6 +122,7 @@
         <button role="tab" data-tab="style">STYLE</button>
         <button role="tab" data-tab="map">MAP</button>
         <button role="tab" data-tab="progress">PROGRESS</button>
+        <button role="tab" data-tab="book">BOOK</button>
         <button role="tab" data-tab="online">ONLINE</button>
       </nav>
 
@@ -133,6 +134,10 @@
             <div class="ski-title"><h2 id="mName">SPARK TRIXX</h2><span id="mTag">Rotax 900 ACE · 90 hp</span></div>
             <p id="mBlurb"></p>
             <div class="stats" id="mStats"></div>
+            <div class="mastery" id="mastery">
+              <div class="mastery-top"><b id="mstLv">MASTERY M0</b><span class="xpbar"><i id="mstFill"></i></span><small id="mstNext"></small></div>
+              <div class="mastery-reward"><span id="mstReward"></span><button id="mstPreview">PREVIEW</button></div>
+            </div>
             <div class="row"><span class="lbl">COLOUR</span><div class="swatches" id="mColors"></div><span class="cw-name" id="mColorName"></span></div>
             <div class="row trimx" id="trimxRow"><span class="lbl">TRIM-X</span><span class="world-val" id="trimxVal">Stock trim</span><button id="btnTrimx">STAGE 1</button></div>
             <div class="buy-row" id="buyRow" hidden><button class="buy" id="btnBuy">BUY</button><span id="buyNote"></span></div>
@@ -141,7 +146,12 @@
         </div>
         <div class="tab" data-tab="style" role="tabpanel" hidden>
         <section class="style" aria-label="Style shop">
-          <div class="row"><span class="lbl">STYLE</span><span class="world-val dim">Everyone online sees your style</span></div>
+          <div class="crate-panel" id="cratePanel">
+            <div class="crate-icon" aria-hidden="true"><i></i></div>
+            <div class="crate-info"><b>MYSTERY CRATES <span id="crateCount">0</span></b><small id="crateNote">A free one every 15 minutes of riding</small></div>
+            <div class="crate-actions"><button class="go small" id="btnOpenCrate">OPEN</button><button id="btnBuyCrate">BUY</button></div>
+          </div>
+          <div class="row"><span class="lbl">STYLE</span><span class="world-val dim" id="styleNote">Everyone online sees your style</span></div>
           <div class="style-shop" id="styleShop"></div>
         </section>
         </div>
@@ -164,6 +174,16 @@
         <section class="missions" aria-label="Missions">
           <div class="row"><span class="lbl">MISSIONS</span><span class="world-val" id="missionCount">0 / 0 done</span></div>
           <ol class="mission-list" id="missionList"></ol>
+        </section>
+        </div>
+        <div class="tab" data-tab="book" role="tabpanel" hidden>
+        <section class="book" aria-label="Trick book">
+          <div class="row"><span class="lbl">TRICK BOOK</span><span class="world-val" id="bookCount"></span></div>
+          <div class="book-pages" id="bookPages"></div>
+        </section>
+        <section class="chals" aria-label="Challenges">
+          <div class="row"><span class="lbl">CHALLENGES</span><span class="world-val" id="chalCount"></span></div>
+          <ol class="chal-list" id="chalList"></ol>
         </section>
         </div>
         <div class="tab" data-tab="online" role="tabpanel" hidden>
@@ -223,6 +243,19 @@
         <div class="pick-list" id="pickList"></div>
         <p class="mp-status" id="pickNote"></p>
         <button class="link" id="pickClose">Back</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- opening a mystery crate -->
+  <div id="crateOpen" hidden>
+    <div class="crate-stage">
+      <div class="crate-big" id="crateBox" aria-hidden="true"><i></i><em></em></div>
+      <div class="crate-result" id="crateResult" hidden>
+        <small id="crateRarity">RARE</small>
+        <b id="crateName">Item</b>
+        <span id="crateKind"></span>
+        <div class="crate-btns"><button class="go small" id="crateWear">WEAR IT</button><button id="crateNext">OPEN ANOTHER</button><button id="crateDone">DONE</button></div>
       </div>
     </div>
   </div>

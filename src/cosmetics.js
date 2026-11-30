@@ -13,6 +13,55 @@ export const WRAPS = [
   { id: 'barsa', name: 'Barsa Edition', price: 0, admin: true, cw: { hull: 0x0c0d0f, deck: 0x14161a, accent: 0xffc531, seat: 0x0c0d0f, trim: 0xffc531, art: 'barsa' }, finish: 'owner', flair: 'barsa' },
 ];
 
+// MASTERY WRAPS: one per ski, earned by mastering that ski (mastery 10).
+// Animated paint (see paint.js): fx, and colours a (base), b (second), c (glow).
+// Wear one on any ski once you have it.
+const MW = (ski, name, fx, a, b, c, cw) => ({ id: 'm-' + ski, name, mastery: ski, price: 0, cw, paint: { fx, a, b, c } });
+export const MASTERY_WRAPS = [
+  MW('trixx', 'Toxic Flow', 1, 0x07140c, 0x1f3d18, 0x9dff3a, { hull: 0x0b120d, deck: 0x14211a, accent: 0x9dff3a, seat: 0x0c0f0d, trim: 0x9dff3a }),
+  MW('spark', 'Pearl Shift', 0, 0xf2f5f7, 0x2f7dff, 0x7ff0ff, { hull: 0xe9eef2, deck: 0xdfe7ec, accent: 0x5fc8ff, seat: 0x1a1d21, trim: 0x5fc8ff }),
+  MW('explorer', 'Copper Dusk', 0, 0x10202e, 0xc0643a, 0xffb27a, { hull: 0x10202e, deck: 0x173045, accent: 0xc0643a, seat: 0x14110f, trim: 0xe08a58 }),
+  MW('gti', 'Glacier', 5, 0xbfd8e6, 0xf4fbff, 0xcff4ff, { hull: 0xd6e6ef, deck: 0xbfd8e6, accent: 0x6fc6ff, seat: 0x1b1e22, trim: 0x8fdcff }),
+  MW('sfree', 'Live Wire', 4, 0x07090c, 0x1d2a33, 0x39e6ff, { hull: 0x07090c, deck: 0x0d1217, accent: 0x39e6ff, seat: 0x101316, trim: 0x39e6ff }),
+  MW('gtr', 'Ember', 3, 0x0a0908, 0x2a120a, 0xff6a13, { hull: 0x0a0908, deck: 0x141110, accent: 0xff6a13, seat: 0x0c0b0a, trim: 0xff6a13 }),
+  MW('wake', 'Hazard Grid', 4, 0x0c0c0a, 0x2a2a12, 0xffd21f, { hull: 0x0c0c0a, deck: 0x15150f, accent: 0xffd21f, seat: 0x0f0f0c, trim: 0xffd21f }),
+  MW('srace', 'Deep Caustic', 7, 0x02202f, 0x063f55, 0x7ff0ff, { hull: 0x031a26, deck: 0x05293a, accent: 0x5fe1ff, seat: 0x0d1418, trim: 0x5fe1ff }),
+  MW('rxt', 'Storm Cell', 6, 0x0e1117, 0x56606e, 0x9fd4ff, { hull: 0x14171d, deck: 0x262b33, accent: 0x8fc8ff, seat: 0x101216, trim: 0x8fc8ff }),
+  MW('gtx', 'Champagne Shift', 0, 0x2a2018, 0xd9b56a, 0xfff0c8, { hull: 0x2a2018, deck: 0x3a2d20, accent: 0xd9b56a, seat: 0x1a140f, trim: 0xd9b56a }),
+  MW('rxp', 'Manta Scan', 2, 0x16191c, 0x2dff8f, 0x2dff8f, { hull: 0x101216, deck: 0x1b1e22, accent: 0x2dff8f, seat: 0x101114, trim: 0x2dff8f }),
+  MW('sfreepro', 'Inferno', 3, 0x0b0606, 0x3a0b08, 0xff2a10, { hull: 0x0b0606, deck: 0x160b0a, accent: 0xff2a10, seat: 0x0d0909, trim: 0xff3b1f }),
+  MW('rxp450', 'Cobalt Scan', 2, 0x111522, 0x5f8dff, 0x4f7bff, { hull: 0x0c0f18, deck: 0x151a28, accent: 0x5f8dff, seat: 0x0f1116, trim: 0x5f8dff }),
+  MW('rxp600', 'Liquid Gold', 1, 0x0b0905, 0x6b4f12, 0xffc531, { hull: 0x0b0905, deck: 0x17130a, accent: 0xffc531, seat: 0x0d0b07, trim: 0xffc531 }),
+  MW('hyper2000', 'Event Horizon', 1, 0x030306, 0x1a1030, 0xb48cff, { hull: 0x030306, deck: 0x0b0912, accent: 0xb48cff, seat: 0x08070c, trim: 0xb48cff }),
+  MW('hyper1000', 'Gold Storm', 6, 0x15120a, 0x4a3d16, 0xffd36b, { hull: 0x15120a, deck: 0x221c0f, accent: 0xffd36b, seat: 0x0f0d08, trim: 0xffd36b }),
+];
+MASTERY_WRAPS.forEach((w) => {
+  if (w.mastery.startsWith('hyper')) w.admin = true;
+});
+
+// CRATE ITEMS: only from mystery crates (crate: rarity). Legendary wraps are
+// animated like the mastery ones.
+export const RARITY = {
+  common: { name: 'COMMON', color: '#9fb6c2' },
+  rare: { name: 'RARE', color: '#3fa9ff' },
+  epic: { name: 'EPIC', color: '#b06bff' },
+  legendary: { name: 'LEGENDARY', color: '#ffb020' },
+};
+const CW = (hull, deck, accent, trim) => ({ hull, deck, accent, seat: 0x111214, trim });
+export const CRATE_WRAPS = [
+  { id: 'c-pearl', name: 'White Pearl', crate: 'epic', price: 0, cw: CW(0xeef0ee, 0xe3e6e4, 0xb9c2c8, 0x9fd8ff), finish: 'chrome' },
+  { id: 'c-titanium', name: 'Brushed Titanium', crate: 'epic', price: 0, cw: CW(0x8d949a, 0x7b8288, 0x1b1d20, 0xff6a13), finish: 'chrome' },
+  { id: 'c-military', name: 'Matte Olive', crate: 'epic', price: 0, cw: CW(0x3c4430, 0x4a5339, 0x15160f, 0xffa630), finish: 'satin' },
+  { id: 'c-copper', name: 'Burnt Copper', crate: 'epic', price: 0, cw: CW(0x7a3d22, 0x93502e, 0x140c08, 0xffb27a), finish: 'gold' },
+  { id: 'c-quicksilver', name: 'Quicksilver', crate: 'legendary', price: 0, cw: CW(0xc9d0d6, 0xb3bcc4, 0x20242a, 0xffffff), paint: { fx: 1, a: 0x6e7881, b: 0xdfe6ec, c: 0xffffff } },
+  { id: 'c-thunder', name: 'Thunderhead', crate: 'legendary', price: 0, cw: CW(0x120f1c, 0x241d36, 0xc18cff, 0xc18cff), paint: { fx: 6, a: 0x110e1a, b: 0x3b2f55, c: 0xc89bff } },
+  { id: 'c-magma', name: 'Magma Core', crate: 'legendary', price: 0, cw: CW(0x0a0605, 0x1a0c08, 0xff4a1f, 0xff6a13), paint: { fx: 3, a: 0x0d0706, b: 0x4a1207, c: 0xff5a14 } },
+  { id: 'c-lagoon', name: 'Lagoon Light', crate: 'legendary', price: 0, cw: CW(0x04303a, 0x075063, 0x9ff8ff, 0x9ff8ff), paint: { fx: 7, a: 0x03323e, b: 0x0a6e83, c: 0xb8fbff } },
+  { id: 'c-neural', name: 'Neural', crate: 'legendary', price: 0, cw: CW(0x060a0c, 0x0e1519, 0x5dffc4, 0x5dffc4), paint: { fx: 4, a: 0x05090b, b: 0x14262a, c: 0x5dffc4 } },
+];
+
+WRAPS.push(...MASTERY_WRAPS, ...CRATE_WRAPS);
+
 // Jet stream colours (a tint over the white water).
 export const JETS = [
   { id: 'ice', name: 'Ice Blue', price: 6000, lv: 10, color: 0x7fd8ff },
@@ -21,6 +70,10 @@ export const JETS = [
   { id: 'purple', name: 'Purple Haze', price: 8000, color: 0xa66bff },
   { id: 'gold', name: 'Gold', price: 12000, color: 0xffc531 },
   { id: 'inferno', name: 'Inferno', price: 40000, lv: 50, color: 0xff5a1f },
+  { id: 'c-seaglass', name: 'Sea Glass', crate: 'common', price: 0, color: 0x8fe8d0 },
+  { id: 'c-smoke', name: 'Smoke', crate: 'common', price: 0, color: 0x9aa3ad },
+  { id: 'c-plasma', name: 'Plasma', crate: 'rare', price: 0, color: 0x7b6bff },
+  { id: 'c-blood', name: 'Blood Orange', crate: 'rare', price: 0, color: 0xff6a3d },
 ];
 
 // Rider outfits: a whole kit. The life vest (its colour, panels and print),
@@ -34,6 +87,8 @@ export const OUTFITS = [
   { id: 'stealth', name: 'Stealth', price: 7000, color: 0x2a2d33, kit: { pattern: 'reflect', vest: '#0c0d0f', panel: '#9aa3ad', text: '#9aa3ad', tee: 0x0c0d0f, shorts: '#0c0d0f', shortsPanel: '#2a2d33', stripe: '#9aa3ad', cap: 0x0c0d0f, accent: 0x9aa3ad, gloves: 0x0c0d0f, shoe: 0x0c0d0f } },
   { id: 'camo', name: 'Reef Camo', price: 9000, lv: 15, color: 0x2f8f8a, kit: { pattern: 'camo', vest: '#1d5c63', panel: '#0e2a30', camo: ['#2f8f8a', '#0e2a30', '#7fc9b8'], text: '#e9f5f2', tee: 0x0e2a30, shorts: '#0e2a30', shortsPanel: '#2f8f8a', stripe: '#7fc9b8', cap: 0x1d5c63, accent: 0xff8a3d, gloves: 0x0e2a30, shoe: 0x0e2a30 } },
   { id: 'gold', name: 'Gold', price: 10000, color: 0xffc531, kit: { pattern: 'race', vest: '#101114', panel: '#ffc531', text: '#ffc531', tee: 0x101114, shorts: '#101114', shortsPanel: '#ffc531', stripe: '#ffc531', cap: 0xffc531, accent: 0xffc531, gloves: 0xffc531, shoe: 0x101114 } },
+  { id: 'c-glacier', name: 'Glacier Kit', crate: 'rare', price: 0, color: 0xcfeeff, kit: { pattern: 'chevron', vest: '#e9f6ff', panel: '#5fb8e6', text: '#1b3a4b', tee: 0x1b3a4b, shorts: '#1b3a4b', shortsPanel: '#cfeeff', stripe: '#5fb8e6', cap: 0xe9f6ff, accent: 0x5fb8e6, gloves: 0x1b3a4b, shoe: 0x1b3a4b } },
+  { id: 'c-midnight', name: 'Midnight Kit', crate: 'epic', price: 0, color: 0x1b2440, kit: { pattern: 'reflect', vest: '#0d1222', panel: '#c9a24a', text: '#c9a24a', tee: 0x0d1222, shorts: '#0d1222', shortsPanel: '#1b2440', stripe: '#c9a24a', cap: 0x0d1222, accent: 0xc9a24a, gloves: 0xc9a24a, shoe: 0x0d1222 } },
 ];
 
 // Name tags: the colour of your name over your ski for everyone else.
@@ -42,6 +97,10 @@ export const TAGS = [
   { id: 'pink', name: 'Pink', price: 5000, color: '#ff5fb0' },
   { id: 'gold', name: 'Gold', price: 12000, color: '#ffc531' },
   { id: 'ice', name: 'Ice', price: 25000, color: '#7fd8ff' },
+  { id: 'c-mint', name: 'Mint', crate: 'common', price: 0, color: '#7dffcf' },
+  { id: 'c-coral', name: 'Coral', crate: 'common', price: 0, color: '#ff8a70' },
+  { id: 'c-steel', name: 'Steel', crate: 'common', price: 0, color: '#b8c4cc' },
+  { id: 'c-violet', name: 'Violet', crate: 'rare', price: 0, color: '#b48cff' },
 ];
 
 // Animated decals: light that lives on the hull sides and moves with the
@@ -54,6 +113,10 @@ export const DECALS = [
   { id: 'tide', name: 'Tide Line', price: 18000, lv: 20, fx: 3, color: 0x2de2c8, c2: 0xd9fff8 },
   { id: 'heat', name: 'Afterburn', price: 25000, fx: 4, color: 0xffb020, c2: 0xff2a10 },
   { id: 'shift', name: 'Shift Lights', price: 35000, lv: 35, fx: 1, color: 0x39ff6a, c2: 0x5fb4ff },
+  { id: 'c-redscan', name: 'Red Scanner', crate: 'rare', price: 0, fx: 0, color: 0xff3b3b, c2: 0xffd0d0 },
+  { id: 'c-goldchrome', name: 'Gold Pinstripe', crate: 'rare', price: 0, fx: 2, color: 0xffc531, c2: 0xfff4c8 },
+  { id: 'c-violettide', name: 'Violet Tide', crate: 'epic', price: 0, fx: 3, color: 0x9b6bff, c2: 0xe6d8ff },
+  { id: 'c-blueburn', name: 'Blue Afterburn', crate: 'epic', price: 0, fx: 4, color: 0x7fd8ff, c2: 0x2a5cff },
 ];
 
 // Underglow: neon under the hull that lights the water round the ski.
@@ -65,6 +128,9 @@ export const GLOWS = [
   { id: 'uv', name: 'Ultraviolet', price: 12000, color: 0x7a45ff, mode: 'breathe' },
   { id: 'red', name: 'Red Line', price: 16000, lv: 25, color: 0xff2a2a, mode: 'throttle' },
   { id: 'chase', name: 'Chase', price: 25000, color: 0xbff4ff, mode: 'chase' },
+  { id: 'c-amber', name: 'Amber', crate: 'common', price: 0, color: 0xffa630, mode: 'steady' },
+  { id: 'c-mint', name: 'Mint Breathe', crate: 'rare', price: 0, color: 0x5dffc4, mode: 'breathe' },
+  { id: 'c-ruby', name: 'Ruby Chase', crate: 'epic', price: 0, color: 0xff3355, mode: 'chase' },
 ];
 
 export const SHOP = [
@@ -84,7 +150,7 @@ export const itemOf = (kind, id) => {
 // The look for a ski: its own colourway, or a wrap over it.
 export function skiLook(spec, cwI, wrapId) {
   const w = wrapId && itemOf('wrap', wrapId);
-  return w ? { cw: w.cw, finish: w.finish || null, flair: w.flair || null } : { cw: spec.colorways[cwI] || spec.colorways[0], finish: null, flair: null };
+  return w ? { cw: w.cw, finish: w.finish || null, flair: w.flair || null, paint: w.paint || null } : { cw: spec.colorways[cwI] || spec.colorways[0], finish: null, flair: null, paint: null };
 }
 
 // Paint finish on a built ski: chrome and gold go metallic, neon glows.

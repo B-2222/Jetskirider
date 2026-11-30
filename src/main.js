@@ -20,8 +20,10 @@ import { SURF } from './surf.js';
 import { MAPS, mapById, applyMap } from './maps.js';
 import { Career, START_SKI, CASH_PER_POINT, RACE_PAY, SPRAY_PAY, money } from './career.js';
 import { Accounts, authError } from './accounts.js';
-import { SHOP, itemOf, skiLook, applyFinish, riderLook } from './cosmetics.js';
+import { SHOP, itemOf, skiLook, applyFinish, riderLook, RARITY } from './cosmetics.js';
 import { addFlair } from './flair.js';
+import { applyPaint, PAINT_T } from './paint.js';
+import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_PRICE, CRATE_EVERY, MASTERY_MAX, bookHits, pageDone, masteryWrapOf } from './progress.js';
 import { GorgeScene } from './gorgescene.js';
 import { BeachScene } from './beachscene.js';
 import { firebase } from './fbapp.js';
@@ -262,6 +264,7 @@ class Game {
     this.buildSki();
     this.tricks = new Tricks((label, pts, kind, combo, info) => {
       this.popTrick(label, pts, kind, this.earnTrick(pts, kind, info));
+      if (kind !== 'note') this.progressTrick(label, pts, combo, info || {});
       if (kind !== 'note' && this.mp) this.mp.noteTrick(label, pts);
       this.missionEvent('trick', label);
       if (kind !== 'note') {
@@ -399,8 +402,10 @@ class Game {
     this.cwIndex[spec.id] = cwI;
     // your style: a wrap over the colourway, an outfit, a jet colour
     const eq = this.career.data.eq;
-    const wrapIt = eq.wrap && itemOf('wrap', eq.wrap);
-    const look = skiLook(spec, cwI, wrapIt && wrapIt.admin && !this.career.isAdmin ? null : eq.wrap);
+    // (a mastery wrap can be previewed from the garage before it is yours)
+    const wrapId = this.previewWrap || (eq.wrap && this.career.hasCos('wrap', eq.wrap) ? eq.wrap : null);
+    const wrapIt = wrapId && itemOf('wrap', wrapId);
+    const look = skiLook(spec, cwI, wrapIt && wrapIt.admin && !this.career.isAdmin ? null : wrapId);
     const cw = look.cw;
     if (this.model) {
       this.skiGroup.remove(this.model.group);
@@ -412,6 +417,7 @@ class Game {
     }
     this.model = new JetskiModel(spec, cw);
     applyFinish(this.model.group, look.finish, cw);
+    applyPaint(this.model.group, look.paint, THREE);
     if (this.flair) this.flair.dispose();
     const has = (k) => (eq[k] && this.career.hasCos(k, eq[k]) ? eq[k] : null);
     this.flair = addFlair(this.model, look, spec, this.scene, { dec: has('dec'), glow: has('glow') });
@@ -527,10 +533,94 @@ class Game {
     const C = this.career;
     for (const u of C.addXp(n)) {
       const unlocked = SHOP.flatMap((s) => s.items.filter((i) => i.lv === u.lv && C.data.pr === 0).map((i) => i.name + ' ' + s.title.toLowerCase()));
-      this.toast('LEVEL ' + u.lv, (u.title ? 'New title: ' + u.title : 'Level up!') + (unlocked.length ? ' · Unlocked: ' + unlocked.join(', ') : ''), u.pay);
+      const crate = u.lv % 5 === 0;
+      if (crate) C.addCrates(1);
+      this.toast('LEVEL ' + u.lv, (u.title ? 'New title: ' + u.title : 'Level up!') + (unlocked.length ? ' · Unlocked: ' + unlocked.join(', ') : '') + (crate ? ' · +1 mystery crate' : ''), u.pay);
       if (u.lv >= MAX_LEVEL) this.toast('LEVEL ' + MAX_LEVEL, 'You can PRESTIGE in the garage: a star and +10% cash for good', 0);
     }
     this.refreshLevelUi();
+  }
+
+  // ------------------------------------------------------------- mastery,
+  // the trick book, challenges and crates
+  masteryXp(n) {
+    const spec = SKIS[this.skiIndex];
+    if (!this.career.owns(spec.id)) return;
+    for (const u of this.career.addMastery(spec.id, n)) {
+      if (u.lv >= MASTERY_MAX) {
+        const w = masteryWrapOf(spec.id);
+        this.toast(spec.name + ' MASTERED', (w ? w.name + ' (animated wrap) unlocked · ' : '') + '+1 mystery crate', u.pay);
+        this.audio.cash?.();
+        if (this.career.mastered() >= 3) this.challenge('master3');
+      } else this.toast('MASTERY ' + u.lv + ' · ' + spec.name, u.crate ? '+1 mystery crate' : 'Keep riding it: M' + MASTERY_MAX + ' unlocks its own wrap', u.pay);
+    }
+    if (this.state === 'menu') this.refreshMasteryUi();
+  }
+
+  // a trick landed: mastery XP, the trick book, challenges
+  progressTrick(label, pts, combo, info) {
+    this.masteryXp(pts / 15);
+    const G = MAP.gorge;
+    let drop = false;
+    if (G && info.air) {
+      const s = G.st(this.phys.px, this.phys.pz, {}).s;
+      drop = G.drops.some((d) => s > d.s - 6 && s < d.s + d.len + 70);
+    }
+    const ctx = { drop, standup: !!this.spec.standup };
+    // the trick book
+    const C = this.career;
+    const hits = bookHits(MAP.id, label, info, ctx, C.data.book);
+    if (hits.length && C.bookTick(hits.map((h) => h.id))) {
+      const page = hits[0].page;
+      C.earn(BOOK_ENTRY_PAY * hits.length);
+      this.toast('TRICK BOOK', hits.map((h) => h.text).join(' · ') + ' (' + page.entries.filter((e) => C.data.book.includes(page.map + ':' + e.id)).length + '/' + page.entries.length + ')', BOOK_ENTRY_PAY * hits.length);
+      if (pageDone(page, C.data.book)) {
+        C.earn(BOOK_PAGE_PAY);
+        C.addCrates(1);
+        this.toast('PAGE COMPLETE · ' + page.title.toUpperCase(), 'Every trick on this map · +1 mystery crate', BOOK_PAGE_PAY);
+      }
+      if (this.state === 'menu') this.refreshBookUi();
+    }
+    // challenges
+    if (info.air >= 5) this.challenge('air5');
+    if (info.barrel >= 5) this.challenge('tube5');
+    if (MAP.id === 'beach' && combo >= 8) this.challenge('beachcombo');
+    if (drop && label.includes('DOUBLE ')) this.challenge('dropdouble');
+  }
+
+  challenge(id) {
+    const c = CHALLENGES.find((x) => x.id === id);
+    if (!c || !this.career.completeChal(id, c.crates)) return;
+    this.career.earn(c.pay);
+    this.gainXp(2500);
+    this.toast('CHALLENGE COMPLETE', c.text + ' · +' + c.crates + ' mystery crate' + (c.crates > 1 ? 's' : ''), c.pay);
+    this.audio.cash?.();
+    if (this.state === 'menu') this.refreshBookUi();
+  }
+
+  // every frame you are riding: mastery, free crates, the clean-riding clock
+  progressTick(dt) {
+    const p = this.phys;
+    const T = p.tele;
+    if (T.speed > 3) {
+      this.mastAcc = (this.mastAcc || 0) + dt;
+      if (this.mastAcc >= 5) {
+        this.masteryXp(Math.floor(this.mastAcc));
+        this.mastAcc -= Math.floor(this.mastAcc);
+      }
+      const got = this.career.ridden(dt, CRATE_EVERY);
+      if (got) this.toast('MYSTERY CRATE', 'For riding ' + CRATE_EVERY / 60 + ' minutes. Open it in the STYLE tab', 0);
+      this.cleanT = (this.cleanT || 0) + dt;
+      if (this.cleanT >= 600) this.challenge('untouchable');
+    }
+    const G = MAP.gorge;
+    if (G) {
+      if (T.speed * 3.6 >= 100) {
+        const s = G.st(p.px, p.pz, {}).s;
+        if (Math.abs(s - G.bridgeS) < 45) this.challenge('slot100');
+      }
+      if (this.race.state === 'run' && T.ground > 0.3) this.raceTouched = true;
+    }
   }
 
   refreshLevelUi() {
@@ -572,7 +662,8 @@ class Game {
     if (r.sweep) {
       this.career.earn(SWEEP_PAY);
       this.gainXp(1500);
-      this.toast('ALL 3 DAILIES DONE', 'Come back tomorrow for new ones', SWEEP_PAY);
+      this.toast('ALL 3 DAILIES DONE', 'Come back tomorrow for new ones · +1 mystery crate', SWEEP_PAY);
+      this.career.addCrates(1);
     }
     if (r.done.length && this.state === 'menu') this.refreshDailyUi();
   }
@@ -742,6 +833,8 @@ class Game {
     this.teleport('race', spot);
     this.race.begin(goAt);
     this.raceRun = { id, g: 0, d: 0, f: 0 };
+    this.raceTouched = false;
+    this.raceWiped = false;
     this.raceField = new Map(); // peer -> { name, rr } of everyone racing with me
     this.countShown = 0;
     this.input.rumble(0.3, 0.5, 120);
@@ -796,6 +889,10 @@ class Game {
       this.banner(field > 1 ? ord(place + 1).toUpperCase() + ' · ' + clock(d.time) : medal + ' · ' + clock(d.time), 2.6);
       this.toast(race.name.toUpperCase(), (field > 1 ? ord(place + 1) + ' of ' + field + ' · ' : '') + medal.charAt(0) + medal.slice(1).toLowerCase() + ' in ' + clock(d.time) + (best ? ' · new best!' : ''), pay);
       this.gainXp(300 + Math.max(0, d.medal) * 150 + beaten * 200);
+      this.masteryXp(300 + Math.max(0, d.medal) * 200);
+      if (MAP.id === 'gorge' && !this.raceTouched) this.challenge('rockfree');
+      if (d.medal === 2 && !this.raceWiped) this.challenge('cleangold');
+      if (Object.values(this.career.data.races).filter((r) => r.medal === 2).length >= 6) this.challenge('allgold');
       this.dailyEvent('race', 1);
       if (d.medal === 2) this.dailyEvent('gold', 1);
       this.weekRace(d.time);
@@ -1130,6 +1227,7 @@ class Game {
       $('adminPanel').hidden = false;
       // the admin's own wrap
       this.career.isAdmin = true;
+      this.buildStyleShop();
       this.refreshAdminWrap();
       // back on the admin ski you rode last time
       if (this.adminSkiWanted >= 0 && this.state === 'menu') this.selectSki(this.adminSkiWanted);
@@ -1459,8 +1557,12 @@ class Game {
 
   // ------------------------------------------------------------- style shop,
   // prestige and the weekly leaderboard (garage)
-  setupEndgameUi() {
+  // the style shop: everything for sale, plus the crate and mastery items
+  // you have collected (rebuilt when your collection changes)
+  buildStyleShop() {
     const shop = $('styleShop');
+    const C = this.career;
+    shop.textContent = '';
     for (const cat of SHOP) {
       const row = document.createElement('div');
       row.className = 'style-row';
@@ -1470,15 +1572,48 @@ class Game {
       const seg = document.createElement('div');
       seg.className = 'seg wrap';
       seg.dataset.kind = cat.kind;
-      for (const it of [{ id: '', name: cat.kind === 'wrap' ? 'Stock paint' : 'Stock' }, ...cat.items.filter((i) => !i.admin)]) {
+      const items = cat.items.filter((i) => (i.crate || i.mastery ? C.hasCos(cat.kind, i.id) : !i.admin));
+      for (const it of [{ id: '', name: cat.kind === 'wrap' ? 'Stock paint' : 'Stock' }, ...items]) {
         const b = document.createElement('button');
         b.dataset.id = it.id;
+        if (it.crate) b.dataset.rarity = it.crate;
+        if (it.mastery || it.paint) b.classList.add('animated');
         b.addEventListener('click', () => this.styleClick(cat.kind, it.id, b));
         seg.appendChild(b);
       }
       row.append(l, seg);
       shop.appendChild(row);
     }
+    // what is left to collect
+    let crateHave = 0, crateAll = 0, mastHave = 0, mastAll = 0;
+    for (const cat of SHOP) for (const it of cat.items) {
+      if (it.crate) {
+        crateAll++;
+        if (C.hasCos(cat.kind, it.id)) crateHave++;
+      } else if (it.mastery && !it.admin) {
+        mastAll++;
+        if (C.hasCos(cat.kind, it.id)) mastHave++;
+      }
+    }
+    $('styleNote').textContent = 'Crate items ' + crateHave + '/' + crateAll + ' · Mastery wraps ' + mastHave + '/' + mastAll + ' · everyone online sees your style';
+    this.refreshStyleUi();
+  }
+
+  setupEndgameUi() {
+    this.buildStyleShop();
+    $('btnOpenCrate').addEventListener('click', () => this.openCrate());
+    $('btnBuyCrate').addEventListener('click', () => this.buyCrate());
+    $('crateNext').addEventListener('click', () => this.openCrate());
+    $('crateDone').addEventListener('click', () => this.closeCrate());
+    $('crateWear').addEventListener('click', () => {
+      const r = this.crateLast;
+      if (r && r.kind) {
+        this.career.wear(r.kind, r.it.id);
+        this.afterStyle(r.kind);
+      }
+      this.closeCrate();
+    });
+    $('mstPreview').addEventListener('click', () => this.previewMastery());
     $('btnPrestige').addEventListener('click', () => {
       const b = $('btnPrestige');
       if (!b.classList.contains('arm')) {
@@ -1532,6 +1667,154 @@ class Game {
     this.refreshMenu();
   }
 
+  // ------------------------------------------------------------- crates
+  refreshCrateUi() {
+    const C = this.career;
+    const n = C.data.crates;
+    $('crateCount').textContent = n;
+    $('btnOpenCrate').disabled = n < 1;
+    $('btnBuyCrate').textContent = 'BUY ' + money(CRATE_PRICE);
+    $('btnBuyCrate').disabled = C.cash < CRATE_PRICE;
+    const left = Math.max(0, Math.ceil((CRATE_EVERY - C.data.play) / 60));
+    $('crateNote').textContent = 'Next free crate in ' + left + ' min of riding · also from mastery, the trick book and challenges';
+    $('cratePanel').classList.toggle('has', n > 0);
+  }
+
+  buyCrate() {
+    if (!this.career.buyCrate()) return this.toast('NOT YET', 'A crate costs ' + money(CRATE_PRICE), 0);
+    this.audio.cash?.();
+    this.refreshCrateUi();
+    this.refreshMenu();
+  }
+
+  openCrate() {
+    const C = this.career;
+    if (C.data.crates < 1) {
+      this.closeCrate();
+      return this.toast('NO CRATES', 'Ride, master skis and finish the trick book to earn more, or buy one', 0);
+    }
+    const r = C.openCrate();
+    this.crateLast = r;
+    const box = $('crateBox');
+    const res = $('crateResult');
+    $('crateOpen').hidden = false;
+    res.hidden = true;
+    box.className = 'crate-big shaking';
+    box.style.setProperty('--rar', RARITY[r.rarity].color);
+    clearTimeout(this.crateT);
+    this.crateT = setTimeout(() => {
+      box.className = 'crate-big burst ' + r.rarity;
+      $('crateRarity').textContent = RARITY[r.rarity].name + (r.dupe ? ' · DUPLICATE' : '');
+      $('crateRarity').style.color = RARITY[r.rarity].color;
+      const kinds = { wrap: r.it && r.it.paint ? 'Animated ski wrap' : 'Ski wrap', jet: 'Jet colour', dec: 'Animated decal', glow: 'Underglow', fit: 'Rider outfit', tag: 'Name tag colour' };
+      $('crateName').textContent = r.it ? r.it.name : money(r.cash);
+      $('crateKind').textContent = r.it ? kinds[r.kind] + (r.dupe ? ' (already yours: ' + money(r.cash) + ' instead)' : '') : 'Cash';
+      $('crateWear').hidden = !r.it || r.dupe;
+      $('crateNext').hidden = C.data.crates < 1;
+      res.hidden = false;
+      res.style.setProperty('--rar', RARITY[r.rarity].color);
+      this.audio.cash?.();
+      this.input.rumble(0.4, r.rarity === 'legendary' ? 1 : 0.5, 220);
+      if (r.it && !r.dupe) this.buildStyleShop();
+      this.refreshCrateUi();
+      this.refreshMenu();
+    }, r.rarity === 'legendary' ? 1900 : 1300);
+  }
+
+  closeCrate() {
+    clearTimeout(this.crateT);
+    $('crateOpen').hidden = true;
+  }
+
+  // ------------------------------------------------------------- mastery (garage)
+  refreshMasteryUi() {
+    const spec = SKIS[this.skiIndex];
+    const C = this.career;
+    const m = C.mastery(spec.id);
+    const w = masteryWrapOf(spec.id);
+    $('mastery').hidden = !C.owns(spec.id) || !w;
+    if (!w) return;
+    $('mstLv').textContent = m.max ? 'MASTERED' : 'MASTERY M' + m.lv;
+    $('mstFill').style.transform = `scaleX(${m.max ? 1 : (m.into / m.need).toFixed(3)})`;
+    $('mstNext').textContent = m.max ? 'M10' : Math.round(m.into).toLocaleString() + ' / ' + m.need.toLocaleString();
+    $('mstReward').textContent = m.max ? w.name + ' is yours: wear it in STYLE' : 'M10 unlocks ' + w.name + ' (animated)';
+    $('mstPreview').textContent = this.previewWrap === w.id ? 'PREVIEWING…' : m.max ? 'WEAR IT' : 'PREVIEW';
+    $('mastery').classList.toggle('done', m.max);
+  }
+
+  previewMastery() {
+    const spec = SKIS[this.skiIndex];
+    const w = masteryWrapOf(spec.id);
+    if (!w) return;
+    if (this.career.mastery(spec.id).max) {
+      this.career.wear('wrap', w.id);
+      this.afterStyle('wrap');
+      return;
+    }
+    this.previewWrap = w.id;
+    this.buildSki();
+    this.refreshMasteryUi();
+    clearTimeout(this.previewT);
+    this.previewT = setTimeout(() => {
+      this.previewWrap = null;
+      this.buildSki();
+      this.refreshMasteryUi();
+    }, 9000);
+  }
+
+  // ------------------------------------------------------------- the book
+  refreshBookUi() {
+    const C = this.career;
+    const done = C.data.book;
+    const wrap = $('bookPages');
+    wrap.textContent = '';
+    let n = 0, all = 0;
+    for (const page of BOOK) {
+      const card = document.createElement('div');
+      card.className = 'book-page';
+      const got = page.entries.filter((e) => done.includes(page.map + ':' + e.id)).length;
+      n += got;
+      all += page.entries.length;
+      if (got === page.entries.length) card.classList.add('done');
+      if (page.map === MAP.id) card.classList.add('here');
+      const h = document.createElement('div');
+      h.className = 'book-head';
+      const t = document.createElement('b');
+      t.textContent = page.title;
+      const c = document.createElement('small');
+      c.textContent = got === page.entries.length ? 'COMPLETE' : got + ' / ' + page.entries.length + ' · ' + money(BOOK_PAGE_PAY) + ' + crate';
+      h.append(t, c);
+      const ul = document.createElement('ul');
+      for (const e of page.entries) {
+        const li = document.createElement('li');
+        li.textContent = e.text;
+        if (done.includes(page.map + ':' + e.id)) li.className = 'got';
+        ul.appendChild(li);
+      }
+      card.append(h, ul);
+      wrap.appendChild(card);
+    }
+    $('bookCount').textContent = n + ' / ' + all + ' tricks';
+    const ol = $('chalList');
+    ol.textContent = '';
+    let cd = 0;
+    for (const ch of CHALLENGES) {
+      const li = document.createElement('li');
+      const ok = C.chalDone(ch.id);
+      if (ok) {
+        li.className = 'done';
+        cd++;
+      }
+      const a = document.createElement('span');
+      a.textContent = ch.text;
+      const b = document.createElement('b');
+      b.textContent = ok ? 'DONE' : money(ch.pay) + ' + ' + ch.crates + (ch.crates > 1 ? ' crates' : ' crate');
+      li.append(a, b);
+      ol.appendChild(li);
+    }
+    $('chalCount').textContent = cd + ' / ' + CHALLENGES.length + ' done';
+  }
+
   refreshStyleUi() {
     const C = this.career;
     for (const seg of $('styleShop').querySelectorAll('.seg')) {
@@ -1542,7 +1825,8 @@ class Game {
         const it = id ? itemOf(kind, id) : null;
         const has = !id || C.hasCos(kind, id);
         const armed = this.styleArmed === kind + ':' + id;
-        const sub = !id ? '' : armed ? 'BUY ' + money(it.price) + '?' : has ? (worn === id ? 'WEARING' : 'OWNED') : it.lv && C.data.pr === 0 ? money(it.price) + ' · free at LV ' + it.lv : money(it.price);
+        const tagOf = it && it.crate ? RARITY[it.crate].name : it && it.mastery ? 'MASTERY' : '';
+        const sub = !id ? '' : armed ? 'BUY ' + money(it.price) + '?' : has ? (worn === id ? 'WEARING' : tagOf || 'OWNED') : it.lv && C.data.pr === 0 ? money(it.price) + ' · free at LV ' + it.lv : money(it.price);
         const chip = it && (it.color !== undefined || it.cw) ? (typeof it.color === 'string' ? it.color : '#' + new THREE.Color(it.cw ? it.cw.deck : it.color).getHexString()) : '';
         const key = sub + '|' + (worn === id) + '|' + armed;
         if (b._key === key) continue;
@@ -1718,6 +2002,7 @@ class Game {
 
   onAccount() {
     const A = this.accounts;
+    if (this.ui) this.buildStyleShop();
     const el = $('account');
     el.hidden = A.state === 'off';
     el.classList.toggle('guest', A.state === 'guest');
@@ -1877,7 +2162,8 @@ class Game {
       b.setAttribute('aria-selected', i === this.skiIndex ? 'true' : 'false');
       b.classList.toggle('locked', !own);
       const pr = b.querySelector('.price');
-      const t = sk.admin ? 'ADMIN' : own ? 'OWNED' : money(sk.price);
+      const mst = own ? C.mastery(sk.id) : null;
+      const t = sk.admin ? 'ADMIN' : own ? (mst.max ? '★ MASTERED' : mst.lv ? 'M' + mst.lv : 'OWNED') : money(sk.price);
       if (pr.textContent !== t) pr.textContent = t;
       pr.classList.toggle('owned', own);
     }
@@ -1936,6 +2222,9 @@ class Game {
     this.refreshLevelUi();
     this.refreshDailyUi();
     this.refreshStyleUi();
+    this.refreshCrateUi();
+    this.refreshMasteryUi();
+    this.refreshBookUi();
     $('boardTabs').children[1].textContent = 'Race lap · ' + MAP.name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ');
     if (!this.boardAt || performance.now() - this.boardAt > 20000) {
       this.boardAt = performance.now();
@@ -2330,6 +2619,8 @@ class Game {
   // ------------------------------------------------------------- wipeout
   startWipeout(reason) {
     if (this.wipe.on) return;
+    this.cleanT = 0;
+    if (this.race.state === 'run') this.raceWiped = true;
     const w = this.wipe;
     const p = this.phys;
     w.on = true;
@@ -2924,6 +3215,7 @@ class Game {
     }
     this.input.endFrame();
 
+    PAINT_T.value = now / 1000;
     // --- simulate ----------------------------------------------------------
     // wave-riding help in the wave zone
     p.assist = MAP.noZone || params.get('assist') === '0' ? 0 : smoothstep(0.02, 0.3, this.waves.zoneMask(p.px, p.pz));
@@ -3007,6 +3299,7 @@ class Game {
       if (this.wipe.on) this.updateWipeout(dt);
       else {
         this.tricks.update(dt, p);
+        this.progressTick(dt);
         this.checkWipeout(dt);
         // top 3 this week? (a crown over your name online)
         this.crownT = (this.crownT ?? 5) - dt;

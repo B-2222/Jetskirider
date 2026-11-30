@@ -1,0 +1,180 @@
+// Animated paint: the mastery wraps and the rarest crate wraps. A layer of
+// shader work on the ski's painted panels, worked out in the ski's own space
+// so the pattern sits on the hull and moves with it:
+//
+//   0 shift    colour-shift pearl: the colour changes with the angle you see it at
+//   1 flow     liquid marble that slowly flows down the hull, with glowing seams
+//   2 scan     carbon weave with a bright line sweeping nose to tail
+//   3 ember    dark paint cracked with glowing seams that breathe
+//   4 circuit  fine traces with pulses of light running along them
+//   5 frost    ice crystals that glint as the light moves
+//   6 storm    dark cloud drifting over the panels, lit by lightning
+//   7 caustic  light dancing over deep water, like the bottom of a pool
+//
+// Every animated ski (yours and other riders') shares one clock.
+
+export const PAINT_T = { value: 0 };
+
+const GLSL = /* glsl */ `
+uniform float uPaintT;
+uniform float uPaintFx;
+uniform vec3 uPaintA, uPaintB, uPaintC;
+varying vec3 vPaintPos;
+
+float ph(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float pn(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(ph(i), ph(i + vec2(1.0, 0.0)), u.x), mix(ph(i + vec2(0.0, 1.0)), ph(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float pfbm(vec2 p) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) { s += a * pn(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
+  return s;
+}
+// distance to the nearest cell edge (for cracks), and the cell's id
+vec2 pcell(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  float d1 = 9.0, d2 = 9.0, id = 0.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 g = vec2(float(x), float(y));
+    vec2 o = vec2(ph(i + g), ph(i + g + 17.3));
+    float d = length(g + o - f);
+    if (d < d1) { d2 = d1; d1 = d; id = ph(i + g + 3.1); } else if (d < d2) d2 = d;
+  }
+  return vec2(d2 - d1, id);
+}
+`;
+
+// the colour and glow of the paint at this point
+const APPLY = /* glsl */ `
+{
+  vec3 P = vPaintPos;
+  float t = uPaintT;
+  vec3 V = normalize(vViewPosition);
+  vec3 col = diffuseColor.rgb;
+  vec3 glow = vec3(0.0);
+  float cover = 0.82;
+  if (uPaintFx < 0.5) {
+    // colour shift: face-on one colour, grazing the other, with a slow sheen
+    float f = 1.0 - abs(dot(normal, V));
+    float k = smoothstep(-0.05, 0.7, f + 0.28 * sin(P.x * 2.2 + t * 0.5) + 0.18 * sin(P.y * 6.0 - t * 0.7));
+    col = mix(uPaintA, uPaintB, k);
+    // an iridescent edge where the panel turns away from you
+    col = mix(col, uPaintC, smoothstep(0.7, 1.0, f) * 0.55);
+    float band = exp(-pow((P.x - (fract(t * 0.12) * 6.0 - 3.0)) * 1.4, 2.0));
+    glow = uPaintC * band * 0.35 + uPaintB * k * 0.06;
+    metalnessFactor = max(metalnessFactor, 0.75);
+    roughnessFactor = min(roughnessFactor, 0.22);
+  } else if (uPaintFx < 1.5) {
+    // liquid flow
+    vec2 q = vec2(P.x * 1.4 - t * 0.12, P.z * 1.8 + P.y * 1.2);
+    float w = pfbm(q + vec2(pfbm(q + t * 0.05), pfbm(q * 1.3 - t * 0.04)) * 1.6);
+    col = mix(uPaintA, uPaintB, smoothstep(0.38, 0.62, w));
+    float seam = 1.0 - smoothstep(0.0, 0.025, abs(w - 0.5));
+    glow = uPaintC * seam * (0.9 + 0.4 * sin(t * 1.3 + P.x));
+    metalnessFactor = max(metalnessFactor, 0.6);
+    roughnessFactor = min(roughnessFactor, 0.28);
+  } else if (uPaintFx < 2.5) {
+    // carbon weave and a sweeping light
+    vec2 g = vec2(P.x * 18.0, (P.z + P.y) * 18.0);
+    float weave = mod(floor(g.x) + floor(g.y), 2.0);
+    float ridge = 1.0 - abs(fract(weave > 0.5 ? g.x : g.y) - 0.5) * 2.0;
+    col = vec3(0.025, 0.027, 0.03) + vec3(0.09, 0.095, 0.1) * (0.4 + 0.6 * weave) * ridge;
+    col = mix(col, uPaintA, 0.35);
+    // a bright band sweeping nose to tail, leaving a fading trail
+    float sx = 2.2 - fract(t * 0.3) * 5.2;
+    float d = P.x - sx;
+    float line = exp(-pow(d * 5.0, 2.0)) + (d > 0.0 ? exp(-d * 2.2) * 0.35 : 0.0);
+    // and a thin accent line along the hull that the band lights up
+    float pin = 1.0 - smoothstep(0.006, 0.014, abs(P.y - 0.02 - 0.05 * sin(P.x * 0.8)));
+    glow = uPaintC * (line * 1.8 + pin * (0.35 + 1.5 * line));
+    col = mix(col, uPaintB, line * 0.5);
+    roughnessFactor = min(roughnessFactor, 0.3);
+  } else if (uPaintFx < 3.5) {
+    // embers in the cracks
+    vec2 c = pcell(vec2(P.x * 3.2, (P.z + P.y * 0.8) * 3.2));
+    float crack = 1.0 - smoothstep(0.0, 0.08, c.x);
+    float beat = 0.55 + 0.45 * sin(t * 1.8 + c.y * 6.2832);
+    col = mix(uPaintA, uPaintB, crack * 0.8);
+    glow = uPaintC * crack * beat * 1.6 + uPaintC * (1.0 - smoothstep(0.0, 0.25, c.x)) * beat * 0.12;
+    roughnessFactor = max(roughnessFactor, 0.45);
+  } else if (uPaintFx < 4.5) {
+    // circuit traces with light running along them
+    vec2 g = vec2(P.x, P.z + P.y) * 9.0;
+    vec2 cid = floor(g);
+    vec2 f = fract(g);
+    float h = ph(cid);
+    float along = h > 0.5 ? f.x : f.y;
+    float across = h > 0.5 ? f.y : f.x;
+    float trace = (1.0 - smoothstep(0.03, 0.07, abs(across - 0.5))) * step(0.3, ph(cid + 7.0));
+    float node = 1.0 - smoothstep(0.08, 0.13, length(f - 0.5));
+    float pulse = pow(fract(along - t * (0.6 + h) + h * 9.0), 10.0);
+    col = mix(uPaintA, uPaintB, (trace + node) * 0.5);
+    glow = uPaintC * (trace * (0.15 + 2.4 * pulse) + node * 0.4);
+    metalnessFactor = max(metalnessFactor, 0.5);
+  } else if (uPaintFx < 5.5) {
+    // frost
+    vec2 q = vec2(P.x, P.z + P.y) * 5.0;
+    float n = pfbm(q);
+    float ridge = 1.0 - abs(pfbm(q * 1.9 + 4.0) * 2.0 - 1.0);
+    col = mix(uPaintA, uPaintB, smoothstep(0.55, 0.95, ridge) * 0.8 + n * 0.2);
+    vec2 sp = floor(vec2(P.x, P.z + P.y) * 40.0);
+    float glint = step(0.985, ph(sp)) * pow(0.5 + 0.5 * sin(t * 3.0 + ph(sp + 3.0) * 40.0), 8.0);
+    glow = uPaintC * (glint * 2.5 + smoothstep(0.75, 1.0, ridge) * 0.12);
+    roughnessFactor = min(roughnessFactor, 0.2);
+  } else if (uPaintFx < 6.5) {
+    // storm cell
+    vec2 q = vec2(P.x * 2.2 - t * 0.3, (P.z + P.y) * 2.6);
+    float cl = pfbm(q * 1.4 + pfbm(q * 0.6 + t * 0.05) * 1.4);
+    col = mix(uPaintA, uPaintB * 1.4, smoothstep(0.38, 0.66, cl));
+    float tick = floor(t * 2.2);
+    float strike = step(0.55, ph(vec2(tick, 3.0))) * exp(-fract(t * 2.2) * 7.0);
+    float flick = 0.6 + 0.4 * step(0.5, ph(vec2(floor(t * 18.0), 1.0)));
+    float where = smoothstep(0.5, 0.78, cl) * (0.4 + 0.6 * sin(P.x * 3.0 + ph(vec2(tick, 5.0)) * 12.0));
+    // forked bolts along the cloud edges, and a glow inside the clouds
+    float bolt = (1.0 - smoothstep(0.0, 0.018, abs(cl - 0.56))) * strike * flick * 4.0;
+    glow = uPaintC * (strike * flick * where * 1.6 + bolt + smoothstep(0.55, 0.8, cl) * (0.14 + 0.06 * sin(t * 0.9 + P.x)));
+  } else {
+    // caustics: light through moving water
+    vec2 q = vec2(P.x, P.z + P.y) * 3.4;
+    float c = 0.0;
+    for (int i = 0; i < 3; i++) {
+      float fi = float(i);
+      vec2 o = vec2(sin(t * 0.4 + fi * 2.1), cos(t * 0.33 + fi * 1.3)) * 1.7;
+      c += abs(sin(q.x * (1.0 + fi * 0.37) + o.x + sin(q.y * 1.3 + t * 0.5 + fi)) + sin(q.y * (1.1 + fi * 0.29) + o.y));
+    }
+    float lines = pow(max(0.0, 1.0 - c / 3.0), 4.0);
+    col = mix(uPaintA, uPaintB, 0.35 + 0.3 * sin(q.x * 0.3 + t * 0.2));
+    col += uPaintB * lines * 0.8;
+    glow = uPaintC * lines * 3.2;
+  }
+  diffuseColor.rgb = mix(diffuseColor.rgb, col, cover);
+  totalEmissiveRadiance += glow;
+}
+`;
+
+// Put an animated paint on a built ski (its painted body panels).
+// paint: { fx, a, b, c } (colours as numbers)
+export function applyPaint(group, paint, THREE) {
+  if (!paint) return;
+  const uA = new THREE.Color(paint.a), uB = new THREE.Color(paint.b), uC = new THREE.Color(paint.c);
+  const done = new Set();
+  group.traverse((o) => {
+    const m = o.material;
+    if (!m || !m.isMeshPhysicalMaterial || done.has(m)) return;
+    if (!(m.clearcoat > 0.4)) return; // only the painted panels
+    done.add(m);
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uPaintT = PAINT_T;
+      sh.uniforms.uPaintFx = { value: paint.fx };
+      sh.uniforms.uPaintA = { value: uA };
+      sh.uniforms.uPaintB = { value: uB };
+      sh.uniforms.uPaintC = { value: uC };
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPaintPos;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaintPos = position;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GLSL).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + APPLY);
+    };
+    m.customProgramCacheKey = () => 'paint' + paint.fx;
+    m.needsUpdate = true;
+  });
+}

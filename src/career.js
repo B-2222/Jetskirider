@@ -8,6 +8,7 @@ import { SKIS, TRIMX, trimxBase } from './specs.js';
 import { MAX_LEVEL, MAX_PRESTIGE, xpFor, levelPay, newTitleAt } from './levels.js';
 import { dailyFor, dailyStep, SWEEP_PAY, streakPay } from './daily.js';
 import { itemOf } from './cosmetics.js';
+import { masteryOf, masteryPay, masteryCrate, MASTERY_XP, MASTERY_MAX, rollCrate, DUPE_PAY, CRATE_PRICE } from './progress.js';
 
 const KEY = 'jetski-rider-career';
 export const START_SKI = 'trixx';
@@ -71,6 +72,11 @@ export class Career {
       cos: [], // style items bought, as 'kind:id'
       eq: {}, // style items worn: { wrap, jet, dec, glow, fit, tag }
       wk: { w: 0, tricks: 0, race: {} }, // this week's bests (leaderboards)
+      mast: {}, // mastery XP per ski
+      book: [], // trick book entries ticked, as 'map:entry'
+      chal: [], // challenges done
+      crates: 0, // mystery crates waiting to be opened
+      play: 0, // seconds ridden toward the next free crate
     };
     if (!d || typeof d !== 'object') return fresh;
     // keep only what we understand
@@ -106,6 +112,11 @@ export class Career {
       out.cos = [...new Set(d.cos.filter((k) => typeof k === 'string' && itemOf(...k.split(':'))))];
     }
     if (d.eq && typeof d.eq === 'object') for (const k of ['wrap', 'jet', 'dec', 'glow', 'fit', 'tag']) if (typeof d.eq[k] === 'string' && itemOf(k, d.eq[k])) out.eq[k] = d.eq[k];
+    if (d.mast && typeof d.mast === 'object') for (const [k, v] of Object.entries(d.mast)) if (SKIS.some((sk) => sk.id === k) && Number.isFinite(v)) out.mast[k] = Math.max(0, Math.min(MASTERY_XP[MASTERY_MAX] + 1e6, Math.floor(v)));
+    if (Array.isArray(d.book)) out.book = [...new Set(d.book.filter((k) => typeof k === 'string' && k.length < 40))];
+    if (Array.isArray(d.chal)) out.chal = [...new Set(d.chal.filter((k) => typeof k === 'string' && k.length < 24))];
+    out.crates = int(d.crates, 0, 999, 0);
+    out.play = Number.isFinite(d.play) ? Math.max(0, Math.min(1e5, d.play)) : 0;
     if (d.wk && typeof d.wk === 'object') {
       out.wk.w = int(d.wk.w, 0, 1e6, 0);
       out.wk.tricks = Number.isFinite(d.wk.tricks) ? d.wk.tricks : 0;
@@ -309,13 +320,15 @@ export class Career {
     const it = itemOf(kind, id);
     if (!it) return false;
     if (it.admin) return !!this.isAdmin; // the admin's own, with the code only
+    if (it.mastery) return this.mastery(it.mastery).max; // master the ski to wear it
+    if (it.crate) return this.data.cos.includes(kind + ':' + id); // only from crates
     if (it.lv && (this.data.pr > 0 || this.data.lv >= it.lv)) return true;
     return this.data.cos.includes(kind + ':' + id);
   }
 
   buyCos(kind, id) {
     const it = itemOf(kind, id);
-    if (!it || it.admin || this.hasCos(kind, id)) return 'owned';
+    if (!it || it.admin || it.mastery || it.crate || this.hasCos(kind, id)) return 'owned';
     if (!this.spend(it.price)) return 'poor';
     this.data.cos.push(kind + ':' + id);
     this.data.eq[kind] = id;
@@ -328,6 +341,105 @@ export class Career {
     if (id) this.data.eq[kind] = id;
     else delete this.data.eq[kind];
     this.save();
+  }
+
+  // ------------------------------------------------------------ mastery
+  mastery(skiId) {
+    return masteryOf(this.data.mast[skiId] || 0);
+  }
+
+  // XP on this ski: returns the mastery levels it reached [{ lv, pay, crate }]
+  addMastery(skiId, n) {
+    if (!(n > 0)) return [];
+    const before = this.mastery(skiId).lv;
+    this.data.mast[skiId] = (this.data.mast[skiId] || 0) + n;
+    const after = this.mastery(skiId).lv;
+    const ups = [];
+    for (let lv = before + 1; lv <= after; lv++) {
+      const pay = masteryPay(lv);
+      this.data.cash += pay;
+      this.data.earned += pay;
+      const crate = masteryCrate(lv);
+      if (crate) this.data.crates++;
+      ups.push({ lv, pay, crate });
+    }
+    // (saved now and then by the game, not on every second of riding)
+    if (ups.length) this.save();
+    return ups;
+  }
+
+  mastered() {
+    return Object.keys(this.data.mast).filter((k) => this.mastery(k).max).length;
+  }
+
+  // ------------------------------------------------------------ trick book, challenges
+  bookTick(ids) {
+    let n = 0;
+    for (const id of ids) if (!this.data.book.includes(id)) {
+      this.data.book.push(id);
+      n++;
+    }
+    if (n) this.save();
+    return n;
+  }
+
+  chalDone(id) {
+    return this.data.chal.includes(id);
+  }
+
+  completeChal(id, crates = 0) {
+    if (this.chalDone(id)) return false;
+    this.data.chal.push(id);
+    this.data.crates += crates;
+    this.save();
+    return true;
+  }
+
+  // ------------------------------------------------------------ crates
+  addCrates(n) {
+    this.data.crates = Math.min(999, this.data.crates + n);
+    this.save();
+  }
+
+  buyCrate() {
+    if (!this.spend(CRATE_PRICE)) return false;
+    this.data.crates++;
+    this.save();
+    return true;
+  }
+
+  // open one: what came out ({ rarity, kind, it, dupe, cash })
+  openCrate(rnd) {
+    if (this.data.crates < 1) return null;
+    this.data.crates--;
+    const r = rollCrate(rnd);
+    if (r.cash) {
+      this.data.cash += r.cash;
+      this.data.earned += r.cash;
+    } else {
+      const key = r.kind + ':' + r.it.id;
+      if (this.data.cos.includes(key)) {
+        r.dupe = true;
+        r.cash = DUPE_PAY[r.rarity];
+        this.data.cash += r.cash;
+        this.data.earned += r.cash;
+      } else this.data.cos.push(key);
+    }
+    this.save();
+    return r;
+  }
+
+  // riding time toward the next free crate: returns crates earned
+  ridden(dt, every) {
+    this.data.play += dt;
+    let n = 0;
+    while (this.data.play >= every) {
+      this.data.play -= every;
+      this.data.crates++;
+      n++;
+    }
+    if (n) this.save();
+    return n;
   }
 
   // ------------------------------------------------------------ weekly bests

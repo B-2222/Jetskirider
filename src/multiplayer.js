@@ -20,6 +20,7 @@ import { firebase } from './fbapp.js';
 import { JetStream } from './jetstream.js';
 import { itemOf, skiLook, applyFinish, riderLook } from './cosmetics.js';
 import { addFlair } from './flair.js';
+import { applyPaint } from './paint.js';
 import { DEFAULT_WORLD, cleanWorld, sign, verify } from './world.js';
 import { cleanWords } from './filter.js';
 import { SEA_STATES } from './waves.js';
@@ -102,6 +103,7 @@ class Remote {
     const look = skiLook(spec, cwI, wrap);
     this.model = new JetskiModel(spec, look.cw);
     applyFinish(this.model.group, look.finish, look.cw);
+    applyPaint(this.model.group, look.paint, THREE);
     if (this.flair) this.flair.dispose();
     this.flair = addFlair(this.model, look, spec, this.mp.game.scene, { dec, glow });
     this.rider = new Rider(riderLook(look.cw, fit));

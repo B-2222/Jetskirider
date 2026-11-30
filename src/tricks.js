@@ -167,7 +167,7 @@ export class Tricks {
       br.grace -= dt;
       if (br.grace <= 0) {
         br.on = false;
-        if (br.time > 0.5) this.award(br.time > 2.2 ? 'DEEP BARREL' : 'BARREL', br.pts + (br.time > 2.2 ? 800 : 200), 'trick', { wave: true });
+        if (br.time > 0.5) this.award(br.time > 2.2 ? 'DEEP BARREL' : 'BARREL', br.pts + (br.time > 2.2 ? 800 : 200), 'trick', { wave: true, barrel: br.time });
       }
     }
 
