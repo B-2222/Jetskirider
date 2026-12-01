@@ -451,6 +451,11 @@ SKIS.push(
     jet: 62,
     grip: 41,
     gMax: 1.9,
+    // race setup (see physics.js): ride plate and a braced rider settle the
+    // hull at speed, and the trim goes bow-down for every launch
+    rideStab: 1.8,
+    rideDamp: 4,
+    autoTrim: true,
     idleRpm: 1950,
     maxRpm: 9200,
     stats: { speed: 1.0, accel: 1.0, grip: 1.0, tricks: 0.32 },
@@ -502,6 +507,10 @@ SKIS.push(
     grip: 43,
     gMax: 1.95,
     sternBias: 1.2,
+    // race setup: settles at 200 km/h instead of porpoising, no kiting off the line
+    rideStab: 2.5,
+    rideDamp: 7,
+    autoTrim: true,
     idleRpm: 2000,
     maxRpm: 9400,
     stats: { speed: 1.0, accel: 1.0, grip: 1.0, tricks: 0.3 },
@@ -536,6 +545,9 @@ SKIS.push(
     grip: 44,
     gMax: 2.0,
     sternBias: 1.25,
+    rideStab: 2.8,
+    rideDamp: 8,
+    autoTrim: true,
     idleRpm: 2000,
     maxRpm: 9500,
     stats: { speed: 1.0, accel: 1.0, grip: 1.0, tricks: 0.3 },

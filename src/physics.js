@@ -114,6 +114,8 @@ export class SkiPhysics {
     this.lcArmed = false; // launch control: on the line, revs held
     this.lcLaunch = 0; // seconds of managed launch left
     this.lcTrimSave = 0;
+    this.atLaunch = 0; // race builds: automatic launch trim left
+    this.atTrimSave = 0;
     this.leanIn = 0;
     this.powLag = 0;
     this.fhx = 1;
@@ -268,12 +270,29 @@ export class SkiPhysics {
     }
     // stand-ups have no reverse: the lever only cuts the throttle
     const brake = this.lcArmed || sp.standup ? 0 : c.brake;
+    // Race builds: the ECU sets the trim bow-down for every full-throttle
+    // launch until the hull is on the plane, so it does not kite off the
+    // water (launch control does the same, with the revs held as well).
+    if (sp.autoTrim) {
+      if (!this.lcArmed && this.lcLaunch <= 0 && !(this.atLaunch > 0) && spdNow < 3 && c.throttle > 0.5 && brake <= 0.05) {
+        this.atLaunch = 3;
+        this.atTrimSave = this.trim;
+      } else if (this.atLaunch > 0) {
+        const was = this.atLaunch;
+        this.atLaunch -= dt;
+        if (spdNow > sp.top * 0.45) this.atLaunch = Math.min(this.atLaunch, 0.9); // planing: hand the trim back
+        if (c.throttle < 0.3 || this.lcArmed || brake > 0.05) this.atLaunch = 0;
+        if (this.atLaunch <= 0 && was > 0) this.trim = this.atTrimSave;
+      }
+    }
 
     // --- actuators ----------------------------------------------------------
     this.steerAngle = damp(this.steerAngle, c.steer * sp.steerMax, 0.045, dt);
     this.trim = sp.standup ? 0 : clamp(this.trim + c.trimCmd * dt * 1.6, -1, 1); // stand-ups have no trim
     if (this.lcArmed || this.lcLaunch > 1.4) this.trim = damp(this.trim, -1, 0.12, dt);
     else if (this.lcLaunch > 0) this.trim = damp(this.trim, this.lcTrimSave, 0.35, dt);
+    else if (this.atLaunch > 0.9) this.trim = damp(this.trim, -1, 0.12, dt);
+    else if (this.atLaunch > 0) this.trim = damp(this.trim, this.atTrimSave, 0.22, dt);
     const trimAngle = this.trim > 0 ? this.trim * sp.trimUp : this.trim * sp.trimDown;
     const delta = this.steerAngle;
 
@@ -620,13 +639,23 @@ export class SkiPhysics {
     {
       // a stand-up rider is right over the bars and keeps the nose down sooner
       const p0 = sp.standup ? 0.16 : 0.35;
-      if (c.lean >= 0 && (!air || (sp.standup && T.airTime < 0.25)) && pitchNow > p0) tp -= Math.min(this.Iz * (24 * (pitchNow - p0) + 5 * Math.max(wPitch, 0)), sp.leanTorque * 2.2);
+      if (c.lean >= 0 && (!air || (sp.standup && T.airTime < 0.25)) && pitchNow > p0) tp -= Math.min(this.Iz * (24 * (pitchNow - p0) + 5 * Math.max(wPitch, 0)), sp.leanTorque * 2.2 * (sp.rideStab || 1));
     }
     // At real speed the rider is braced and working the ski flat: without it
     // a 150 km/h hull would kite or stuff its nose on the first bit of chop.
     const stab = c.lean === 0 && !air ? smoothstep(17, 32, Math.abs(ucm)) * upright : 0;
     if (stab > 0) {
-      tp += clamp(this.Iz * (20 * (0.05 - pitchNow) - 7 * wPitch), -sp.leanTorque * 3, sp.leanTorque * 3) * stab;
+      const sK = sp.rideStab || 1; // race builds: a braced rider on a stiffer hull
+      tp += clamp(this.Iz * (20 * (0.05 - pitchNow) - 7 * wPitch), -sp.leanTorque * 3 * sK, sp.leanTorque * 3 * sK) * stab;
+    }
+    // Race builds (a long ride plate, sponsons, the rider soaking up the chop
+    // with their legs): at very high speed the hull settles instead of
+    // porpoising and rocking. Only on the water: in the air it is all yours.
+    if (sp.rideDamp && !air) {
+      const k = sp.rideDamp * smoothstep(18, 36, Math.abs(ucm)) * Math.min(1, wet * 2) * upright;
+      tp -= this.Iz * k * wPitch;
+      const tr = -this.Ix * k * 0.6 * wRoll;
+      Tx += fx * tr; Ty += fy * tr; Tz += fz * tr;
     }
     // --- stand-up: sink the nose, then pop out of the water --------------------
     // Freestyle riders bury the bow at low speed (weight forward, no steering),
