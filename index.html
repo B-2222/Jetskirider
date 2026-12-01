@@ -23,6 +23,11 @@
       <div class="chip-col">
         <div class="chip" id="skiChip"><span class="chip-brand">SEA-DOO</span><span id="skiName">SPARK TRIXX</span><span class="chip-tag" id="alsTag" hidden>ALS</span></div>
         <div class="fps" id="fps" title="Frames per second (I to hide)"><b id="fpsVal">--</b> FPS <span id="fpsMs"></span></div>
+        <div class="hud-prog">
+          <div class="mst-chip" id="mstChip" title="Ski mastery: ride this ski to level it up"><b id="mstChipLv">M0</b><span class="mst-pips" id="mstChipPips"></span><small id="mstChipNext"></small></div>
+          <div class="crate-chip" id="crateChip" title="Mystery crates: open them in the garage" hidden><span class="crate-icon"><i></i></span><b id="crateChipN">0</b></div>
+          <div class="trial-chip" id="trialChip" hidden><small>TRIAL</small><b id="trialName"></b><span id="trialTime">2:00</span></div>
+        </div>
       </div>
       <div class="score">
         <div class="score-row"><span class="lbl">SCORE</span><span class="val" id="score">0</span></div>
@@ -135,8 +140,10 @@
             <p id="mBlurb"></p>
             <div class="stats" id="mStats"></div>
             <div class="mastery" id="mastery">
-              <div class="mastery-top"><b id="mstLv">MASTERY M0</b><span class="xpbar"><i id="mstFill"></i></span><small id="mstNext"></small></div>
-              <div class="mastery-reward"><span id="mstReward"></span><button id="mstPreview">PREVIEW</button></div>
+              <div class="mastery-top"><b id="mstLv">SKI MASTERY · M0</b><small id="mstNext"></small></div>
+              <div class="mst-pips big" id="mstPips"></div>
+              <div class="mastery-reward"><span class="mst-swatch" id="mstSwatch"></span><span id="mstReward"></span><button id="mstPreview">PREVIEW</button></div>
+              <p class="mastery-how">Ride this ski to level it: time on the water, tricks and races. Every level pays, every second level gives a mystery crate.</p>
             </div>
             <div class="row"><span class="lbl">COLOUR</span><div class="swatches" id="mColors"></div><span class="cw-name" id="mColorName"></span></div>
             <div class="row trimx" id="trimxRow"><span class="lbl">TRIM-X</span><span class="world-val" id="trimxVal">Stock trim</span><button id="btnTrimx">STAGE 1</button></div>
@@ -150,6 +157,11 @@
             <div class="crate-icon" aria-hidden="true"><i></i></div>
             <div class="crate-info"><b>MYSTERY CRATES <span id="crateCount">0</span></b><small id="crateNote">A free one every 15 minutes of riding</small></div>
             <div class="crate-actions"><button class="go small" id="btnOpenCrate">OPEN</button><button id="btnBuyCrate">BUY</button></div>
+          </div>
+          <div class="crate-panel elite" id="elitePanel">
+            <div class="crate-icon elite" aria-hidden="true"><i></i></div>
+            <div class="crate-info"><b>ELITE CRATES <span id="eliteCount">0</span></b><small id="eliteNote">No commons, far better odds, and the only real shot at MYTHIC wraps</small></div>
+            <div class="crate-actions"><button class="go small" id="btnOpenElite">OPEN</button><button id="btnBuyElite">BUY</button></div>
           </div>
           <div class="row"><span class="lbl">STYLE</span><span class="world-val dim" id="styleNote">Everyone online sees your style</span></div>
           <div class="style-shop" id="styleShop"></div>
@@ -191,6 +203,11 @@
           <div class="row"><span class="lbl">ONLINE</span><div class="seg" id="mpLobbies"><button id="mpL1" disabled>Lobby 1</button><button id="mpL2" disabled>Lobby 2</button></div></div>
           <p class="mp-status" id="mpStatus">Connecting…</p>
           <p class="mp-status mp-stats" id="mpStats"></p>
+          <div class="idea-box">
+            <label class="lbl" for="ideaText">IDEAS</label>
+            <p class="dim-note">What should be added to the game next? Barsa reads every one.</p>
+            <div class="idea-row"><textarea id="ideaText" maxlength="200" rows="2" placeholder="A new map, a trick, a ski, a mode…"></textarea><button id="btnIdea">SEND</button></div>
+          </div>
           <div class="row report"><span class="lbl">REPORT</span><select id="repWho" aria-label="Who"><option value="">Nobody online</option></select><select id="repWhy" aria-label="Why"><option value="chat">Rude chat</option><option value="name">Bad name</option><option value="cheat">Cheating</option><option value="other">Something else</option></select><button id="btnReport">SEND</button></div>
         </section>
         <section class="admin" aria-label="Admin">
@@ -200,11 +217,15 @@
             <div class="row"><span class="lbl">RIDERS</span><span class="world-val" id="admRiders">Counting…</span></div>
           <div class="row"><span class="lbl">SKIS</span><div class="seg wrap" id="admSkis"></div><span class="world-val dim">Your own: only the admin can ride them</span></div>
           <div class="row"><span class="lbl">WRAP</span><div class="seg"><button id="admWrap">BARSA EDITION: OFF</button></div><span class="world-val dim">Your own wrap: only the admin can wear it</span></div>
+          <div class="row gift"><span class="lbl">TRY</span><select id="admTrialWrap" aria-label="Wrap to give for 2 minutes"><option value="">Pick a wrap</option></select><button id="admTrial">GIVE 2 MIN</button><span class="world-val dim">To the rider picked in RIDER above</span></div>
           <div class="row gift"><span class="lbl">TEST</span><select id="admWrapTest" aria-label="Try any wrap"><option value="">Test any wrap: off</option></select><span class="world-val dim">Try any wrap on your ski. Not saved, not owned, only you see it</span></div>
             <div class="row gift"><span class="lbl">GIFT</span><select id="admGiftTo"><option value="">Nobody online</option></select><input id="admGiftAmt" type="number" min="-1000000" max="1000000" step="100" value="1000" aria-label="Amount (minus takes cash away)" title="Minus takes cash away"><button id="admGift">GIVE</button></div>
+            <div class="row gift"><span class="lbl">XP</span><input id="admXpAmt" type="number" min="100" max="1000000" step="100" value="5000" aria-label="XP to give"><button id="admXp">GIVE XP</button><span class="world-val dim">To the rider picked in GIFT</span></div>
             <div class="row"><span class="lbl">BANNER</span><input id="admBannerText" maxlength="140" autocomplete="off" spellcheck="true" placeholder="A message across everyone's screen"><button id="admBanner">SEND</button></div>
             <div class="row gift"><span class="lbl">RIDER</span><select id="admModTo"><option value="">Nobody online</option></select><button id="admKick" title="Out of the lobbies for 10 minutes">KICK</button><button id="admMute" title="Nobody sees their chat for 10 minutes">MUTE</button><button id="admUnmute">UNMUTE</button></div>
+            <div class="row gift"><span class="lbl">RENAME</span><input id="admRename" maxlength="16" autocomplete="off" spellcheck="false" placeholder="New name"><button id="admRenameGo">RENAME</button><span class="world-val dim">The rider picked in RIDER, locked for an hour</span></div>
             <div class="row gift"><span class="lbl">WATCH</span><select id="admSpecTo"><option value="">Nobody in your lobby</option></select><button id="admSpec">SPECTATE</button></div>
+            <div class="row adm-rep"><span class="lbl">IDEAS</span><ol class="adm-reports" id="admIdeas"><li class="empty">No ideas yet</li></ol></div>
             <div class="row adm-rep"><span class="lbl">REPORTS</span><ol class="adm-reports" id="admReports"><li class="empty">No reports right now</li></ol></div>
             <div class="row"><span class="lbl">TIME</span><input type="range" id="admTime" min="0" max="24" step="0.25"><span class="world-val" id="admTimeLbl">12:00</span></div>
             <div class="row"><span class="lbl">CLOCK</span><div class="seg" id="admClock"><button data-s="auto">Normal day</button><button data-s="0">Freeze</button><button data-s="1">Run</button><button data-s="12">Fast</button></div></div>
@@ -222,6 +243,10 @@
     <div class="menu-side" id="menuSide">
       <!-- pinned above RIDE: your name tag as others see it, and this week's board -->
       <aside class="pin-card" aria-label="Your tag and the weekly leaderboard">
+        <div class="pin-prog">
+          <button class="pin-crates" id="pinCrates"><span class="crate-icon"><i></i></span><span class="pc-txt"><b>MYSTERY CRATES</b><small id="pinCrateNote">Ride 15 min for a free one</small></span><em id="pinCrateN">0</em><span class="pc-open" id="pinCrateOpen">OPEN</span></button>
+          <button class="pin-mastery" id="pinMastery"><span class="pm-top"><b id="pinMstLv">MASTERY M0</b><small id="pinMstSki"></small></span><span class="mst-pips" id="pinMstPips"></span><small class="pm-reward" id="pinMstReward"></small></button>
+        </div>
         <div class="pin-tag">
           <label class="lbl" for="mpName">NAME TAG</label>
           <div class="tag-edit"><span class="tag-lv" id="tagLv">LV 1</span><input id="mpName" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Your name"><svg class="tag-crown" id="tagCrown" viewBox="0 0 24 18" aria-hidden="true" hidden><path d="M2 16 L4 5 L9 10 L12 2 L15 10 L20 5 L22 16 Z" stroke="#04121a" stroke-width="1.2"/></svg></div>
@@ -246,6 +271,12 @@
         <button class="link" id="pickClose">Back</button>
       </div>
     </div>
+  </div>
+
+  <!-- a new wrap, shown off on your ski -->
+  <div id="showcase" hidden>
+    <div class="sc-top"><small id="scKicker">NEW WRAP UNLOCKED</small><b id="scName">Wrap</b><span id="scSub"></span></div>
+    <div class="sc-bottom"><button class="go small" id="scWear">WEAR IT</button><button id="scNext" hidden>OPEN ANOTHER</button><button id="scLater">LATER</button></div>
   </div>
 
   <!-- opening a mystery crate -->

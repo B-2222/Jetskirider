@@ -23,7 +23,7 @@ import { Accounts, authError } from './accounts.js';
 import { SHOP, WRAPS, itemOf, skiLook, applyFinish, riderLook, RARITY } from './cosmetics.js';
 import { addFlair } from './flair.js';
 import { applyPaint, PAINT_T } from './paint.js';
-import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_PRICE, CRATE_EVERY, MASTERY_MAX, bookHits, pageDone, masteryWrapOf } from './progress.js';
+import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY, MASTERY_MAX, bookHits, pageDone, masteryWrapOf } from './progress.js';
 import { GorgeScene } from './gorgescene.js';
 import { BeachScene } from './beachscene.js';
 import { firebase } from './fbapp.js';
@@ -253,7 +253,7 @@ class Game {
     this.effects = new SkiEffects(this.spray, this.foam, this.world);
     // the jet as a real stream of water, and the wash it throws up when the
     // pump is under the surface
-    this.effects.jet = new JetStream(this.spray.uniforms);
+    this.effects.jet = new JetStream(this.spray.uniforms, { thick: 1.8 });
     this.effects.wash = new JetStream(this.spray.uniforms, { wide: 1.7, sheath: 1.45 });
     this.scene.add(this.effects.jet.mesh, this.effects.wash.mesh);
     if (coarse) this.effects.density = 0.6;
@@ -317,6 +317,28 @@ class Game {
     this.applySea(true);
     this.applyTime(true);
     this.mp.onWorld = (w) => this.applyWorld(w);
+    this.mp.onTrial = (id) => this.startTrial(id);
+    this.mp.onXpGift = (a) => {
+      this.toast('XP FROM THE ADMIN', '+' + a.toLocaleString() + ' XP', 0);
+      this.gainXp(a);
+    };
+    this.mp.onRenamed = (n) => {
+      $('mpName').value = n;
+      this.accounts.setNick(n);
+      this.toast('THE ADMIN CHANGED YOUR NAME', 'You are now ' + n + ' (for at least an hour)', 0);
+      this.refreshMp();
+    };
+    this.mp.onIdeaOut = async (r) => {
+      try {
+        const F = await firebase();
+        if (!F) return;
+        const d = new Date();
+        const day = 'd' + d.getUTCFullYear() + String(d.getUTCMonth() + 1).padStart(2, '0') + String(d.getUTCDate()).padStart(2, '0');
+        await F.fb.set(F.fb.ref(F.db, 'ideas/' + day + '/' + r.i), { by: String(r.by || 'Rider').slice(0, 16), m: r.m.slice(0, 200), t: F.fb.serverTimestamp() });
+      } catch (e) {
+        console.warn('jetski: idea not stored', e);
+      }
+    };
     this.mp.onKick = () => {
       this.toast('REMOVED BY THE ADMIN', 'You are out of the lobbies for 10 minutes. You can still ride solo.', 0);
       this.refreshMp();
@@ -404,7 +426,7 @@ class Game {
     const eq = this.career.data.eq;
     // (a mastery wrap can be previewed from the garage before it is yours)
     // (the admin can try any wrap without owning it: testWrap)
-    const wrapId = this.previewWrap || (this.career.isAdmin && this.testWrap) || (eq.wrap && this.career.hasCos('wrap', eq.wrap) ? eq.wrap : null);
+    const wrapId = this.previewWrap || (this.trial && this.trial.id) || (this.career.isAdmin && this.testWrap) || (eq.wrap && this.career.hasCos('wrap', eq.wrap) ? eq.wrap : null);
     const wrapIt = wrapId && itemOf('wrap', wrapId);
     const look = skiLook(spec, cwI, wrapIt && wrapIt.admin && !this.career.isAdmin ? null : wrapId);
     const cw = look.cw;
@@ -547,15 +569,24 @@ class Game {
   masteryXp(n) {
     const spec = SKIS[this.skiIndex];
     if (!this.career.owns(spec.id)) return;
-    for (const u of this.career.addMastery(spec.id, n)) {
+    const ups = this.career.addMastery(spec.id, n);
+    for (const u of ups) {
       if (u.lv >= MASTERY_MAX) {
         const w = masteryWrapOf(spec.id);
         this.toast(spec.name + ' MASTERED', (w ? w.name + ' (animated wrap) unlocked · ' : '') + '+1 mystery crate', u.pay);
         this.audio.cash?.();
         if (this.career.mastered() >= 3) this.challenge('master3');
-      } else this.toast('MASTERY ' + u.lv + ' · ' + spec.name, u.crate ? '+1 mystery crate' : 'Keep riding it: M' + MASTERY_MAX + ' unlocks its own wrap', u.pay);
+        if (w) setTimeout(() => this.showcase(w.id, { kicker: spec.name + ' MASTERED', sub: 'Its own animated wrap is yours', owned: true }), 1200);
+      } else {
+        this.toast('MASTERY ' + u.lv + ' · ' + spec.name, u.crate ? '+1 mystery crate' : 'Keep riding it: M' + MASTERY_MAX + ' unlocks its own wrap', u.pay);
+        if (this.ui && this.state === 'ride') this.banner('MASTERY ' + u.lv, 1.8);
+      }
     }
-    if (this.state === 'menu') this.refreshMasteryUi();
+    if (this.ui) this.refreshHudProg(ups.length || n >= 40 ? 'mastery' : null);
+    if (this.state === 'menu') {
+      this.refreshMasteryUi();
+      this.refreshPlaySide();
+    }
   }
 
   // a trick landed: mastery XP, the trick book, challenges
@@ -610,7 +641,10 @@ class Game {
         this.mastAcc -= Math.floor(this.mastAcc);
       }
       const got = this.career.ridden(dt, CRATE_EVERY);
-      if (got) this.toast('MYSTERY CRATE', 'For riding ' + CRATE_EVERY / 60 + ' minutes. Open it in the STYLE tab', 0);
+      if (got) {
+        this.toast('MYSTERY CRATE', 'For riding ' + CRATE_EVERY / 60 + ' minutes. Open it next to RIDE in the garage', 0);
+        this.refreshHudProg('crate');
+      }
       this.cleanT = (this.cleanT || 0) + dt;
       if (this.cleanT >= 600) this.challenge('untouchable');
     }
@@ -1373,7 +1407,47 @@ class Game {
       });
       $('admSkis').appendChild(b);
     }
+    // give a rider XP (the one picked in GIFT)
+    $('admXpAmt').addEventListener('keydown', (e) => e.stopPropagation());
+    $('admXp').addEventListener('click', async () => {
+      const sel = $('admGiftTo');
+      const amt = Math.max(0, Math.min(1000000, parseInt($('admXpAmt').value, 10) || 0));
+      if (!sel.value) return say('pick someone in GIFT first.');
+      if (!amt) return say('type how much XP.');
+      const ok = await mp.sendCmd(sel.value, 'xp', { a: amt });
+      $('admStatus').textContent = ok ? 'Gave ' + amt.toLocaleString() + ' XP to ' + sel.options[sel.selectedIndex].textContent + '.' : 'Not online, so nothing sent.';
+    });
+    // rename a rider (the one picked in RIDER)
+    $('admRename').addEventListener('keydown', (e) => e.stopPropagation());
+    $('admRenameGo').addEventListener('click', async () => {
+      const r = modPick();
+      const n = $('admRename').value.trim().slice(0, 16);
+      if (!r) return say('pick a rider first.');
+      if (!n) return say('type their new name.');
+      const ok = await mp.sendCmd(r.peer, 'rename', { n });
+      $('admStatus').textContent = ok ? 'Renamed ' + r.name + ' to ' + n + ' (locked for an hour).' : 'Not online, so nothing sent.';
+      $('admRename').value = '';
+    });
+    // give a rider any wrap to try for 2 minutes (the one picked in RIDER)
+    $('admTrial').addEventListener('click', async () => {
+      const r = modPick();
+      const w = $('admTrialWrap').value;
+      if (!r) return say('pick a rider first.');
+      if (!w) return say('pick a wrap.');
+      const ok = await mp.sendCmd(r.peer, 'trial', { w });
+      $('admStatus').textContent = ok ? r.name + ' is trying ' + itemOf('wrap', w).name + ' for 2 minutes.' : 'Not online, so nothing sent.';
+    });
     // try any wrap (shop, mastery, crate, admin) without it going in your save
+    for (const selId of ['admTrialWrap']) {
+      const sel = $(selId);
+      for (const [label, test] of [['Shop', (w) => !w.admin && !w.mastery && !w.crate], ['Mastery (animated)', (w) => w.mastery && !w.admin], ['Crate', (w) => w.crate]]) {
+        const og = document.createElement('optgroup');
+        og.label = label;
+        for (const w of WRAPS.filter(test)) og.append(new Option(w.name + (w.paint ? ' ✦' : '') + (w.crate ? ' · ' + w.crate : ''), w.id));
+        sel.append(og);
+      }
+      sel.addEventListener('keydown', (e) => e.stopPropagation());
+    }
     {
       const sel = $('admWrapTest');
       const groups = [
@@ -1550,7 +1624,21 @@ class Game {
     $('btnRear').addEventListener('click', () => this.toggleLookBack());
     $('btnAls').addEventListener('click', () => this.toggleAls());
     LOBBIES.forEach((l, i) => $('mpL' + (i + 1)).addEventListener('click', () => this.toggleLobby(l.id)));
+    $('ideaText').addEventListener('keydown', (e) => e.stopPropagation());
+    $('btnIdea').addEventListener('click', () => {
+      const r = this.mp.idea($('ideaText').value);
+      if (r === 'short') return this.showHint('Write a bit more first.', 2);
+      if (r === 'slow') return this.showHint('One idea every 2 minutes, thanks.', 2);
+      if (r === 'offline') return this.showHint('Ideas send when you are online.', 2);
+      $('ideaText').value = '';
+      this.showHint('Thanks! Barsa will see your idea.', 2.5);
+    });
     $('mpName').addEventListener('change', (e) => {
+      const lock = this.mp.nameLockedFor();
+      if (lock > 0) {
+        e.target.value = this.mp.nick;
+        return this.showHint('The admin set your name. You can change it again in ' + Math.ceil(lock / 60000) + ' min.', 3);
+      }
       this.mp.setNick(e.target.value);
       this.accounts.setNick(this.mp.nick);
     });
@@ -1626,7 +1714,7 @@ class Game {
     this.buildStyleShop();
     $('btnOpenCrate').addEventListener('click', () => this.openCrate());
     $('btnBuyCrate').addEventListener('click', () => this.buyCrate());
-    $('crateNext').addEventListener('click', () => this.openCrate());
+    $('crateNext').addEventListener('click', () => this.openCrate(this.crateType));
     $('crateDone').addEventListener('click', () => this.closeCrate());
     $('crateWear').addEventListener('click', () => {
       const r = this.crateLast;
@@ -1637,6 +1725,26 @@ class Game {
       this.closeCrate();
     });
     $('mstPreview').addEventListener('click', () => this.previewMastery());
+    $('scWear').addEventListener('click', () => this.closeShowcase(true));
+    $('scLater').addEventListener('click', () => this.closeShowcase(false));
+    $('scNext').addEventListener('click', () => {
+      this.closeShowcase(false);
+      this.openCrate(this.crateType);
+    });
+    $('btnOpenElite').addEventListener('click', () => this.openCrate('elite'));
+    $('btnBuyElite').addEventListener('click', () => this.buyCrate('elite'));
+    $('pinCrates').addEventListener('click', () => {
+      if (this.career.data.elite > 0) this.openCrate('elite');
+      else if (this.career.data.crates > 0) this.openCrate();
+      else {
+        this.showTab('style');
+        this.showHint('Ride for 15 minutes for a free crate, earn them from mastery, the trick book and challenges, or buy one here.', 4);
+      }
+    });
+    $('pinMastery').addEventListener('click', () => {
+      this.showTab('garage');
+      this.previewMastery();
+    });
     $('btnPrestige').addEventListener('click', () => {
       const b = $('btnPrestige');
       if (!b.classList.contains('arm')) {
@@ -1701,39 +1809,49 @@ class Game {
     const left = Math.max(0, Math.ceil((CRATE_EVERY - C.data.play) / 60));
     $('crateNote').textContent = 'Next free crate in ' + left + ' min of riding · also from mastery, the trick book and challenges';
     $('cratePanel').classList.toggle('has', n > 0);
+    const e = C.data.elite;
+    $('eliteCount').textContent = e;
+    $('btnOpenElite').disabled = e < 1;
+    $('btnBuyElite').textContent = 'BUY ' + money(ELITE_PRICE);
+    $('btnBuyElite').disabled = C.cash < ELITE_PRICE;
+    $('eliteNote').textContent = 'No commons, far better odds, the only real shot at MYTHIC wraps · free when you master a ski, and every ' + ELITE_EVERY + 'th free crate';
+    $('elitePanel').classList.toggle('has', e > 0);
   }
 
-  buyCrate() {
-    if (!this.career.buyCrate()) return this.toast('NOT YET', 'A crate costs ' + money(CRATE_PRICE), 0);
+  buyCrate(type = 'normal') {
+    if (!this.career.buyCrate(type)) return this.toast('NOT YET', (type === 'elite' ? 'An Elite crate costs ' + money(ELITE_PRICE) : 'A crate costs ' + money(CRATE_PRICE)), 0);
     this.audio.cash?.();
     this.refreshCrateUi();
     this.refreshMenu();
   }
 
-  openCrate() {
+  openCrate(type = 'normal') {
     const C = this.career;
-    if (C.data.crates < 1) {
+    const key = type === 'elite' ? 'elite' : 'crates';
+    if (C.data[key] < 1) {
       this.closeCrate();
-      return this.toast('NO CRATES', 'Ride, master skis and finish the trick book to earn more, or buy one', 0);
+      return this.toast('NO ' + (type === 'elite' ? 'ELITE ' : '') + 'CRATES', 'Ride, master skis and finish the trick book to earn more, or buy one', 0);
     }
-    const r = C.openCrate();
+    const r = C.openCrate(undefined, type);
     this.crateLast = r;
+    this.crateType = type;
     const box = $('crateBox');
     const res = $('crateResult');
     $('crateOpen').hidden = false;
+    $('crateOpen').classList.toggle('elite', type === 'elite');
     res.hidden = true;
-    box.className = 'crate-big shaking';
+    box.className = 'crate-big shaking' + (type === 'elite' ? ' elite' : '');
     box.style.setProperty('--rar', RARITY[r.rarity].color);
     clearTimeout(this.crateT);
     this.crateT = setTimeout(() => {
-      box.className = 'crate-big burst ' + r.rarity;
+      box.className = 'crate-big burst ' + r.rarity + (type === 'elite' ? ' elite' : '');
       $('crateRarity').textContent = RARITY[r.rarity].name + (r.dupe ? ' · DUPLICATE' : '');
       $('crateRarity').style.color = RARITY[r.rarity].color;
       const kinds = { wrap: r.it && r.it.paint ? 'Animated ski wrap' : 'Ski wrap', jet: 'Jet colour', dec: 'Animated decal', glow: 'Underglow', fit: 'Rider outfit', tag: 'Name tag colour' };
       $('crateName').textContent = r.it ? r.it.name : money(r.cash);
       $('crateKind').textContent = r.it ? kinds[r.kind] + (r.dupe ? ' (already yours: ' + money(r.cash) + ' instead)' : '') : 'Cash';
       $('crateWear').hidden = !r.it || r.dupe;
-      $('crateNext').hidden = C.data.crates < 1;
+      $('crateNext').hidden = C.data[key] < 1;
       res.hidden = false;
       res.style.setProperty('--rar', RARITY[r.rarity].color);
       this.audio.cash?.();
@@ -1741,11 +1859,17 @@ class Game {
       if (r.it && !r.dupe) this.buildStyleShop();
       this.refreshCrateUi();
       this.refreshMenu();
-    }, r.rarity === 'legendary' ? 1900 : 1300);
+      // a new wrap: show it off on your ski
+      if (r.kind === 'wrap' && !r.dupe) {
+        clearTimeout(this.crateT2);
+        this.crateT2 = setTimeout(() => this.showcase(r.it.id, { kicker: RARITY[r.rarity].name + ' WRAP', sub: (r.it.paint ? 'Animated wrap' : 'Ski wrap') + ' · from ' + (type === 'elite' ? 'an Elite crate' : 'a mystery crate'), rarity: r.rarity, owned: true, next: true }), r.rarity === 'mythic' ? 2200 : 1500);
+      }
+    }, r.rarity === 'mythic' ? 2600 : r.rarity === 'legendary' ? 1900 : 1300);
   }
 
   closeCrate() {
     clearTimeout(this.crateT);
+    clearTimeout(this.crateT2);
     $('crateOpen').hidden = true;
   }
 
@@ -1757,12 +1881,178 @@ class Game {
     const w = masteryWrapOf(spec.id);
     $('mastery').hidden = !C.owns(spec.id) || !w;
     if (!w) return;
-    $('mstLv').textContent = m.max ? 'MASTERED' : 'MASTERY M' + m.lv;
-    $('mstFill').style.transform = `scaleX(${m.max ? 1 : (m.into / m.need).toFixed(3)})`;
-    $('mstNext').textContent = m.max ? 'M10' : Math.round(m.into).toLocaleString() + ' / ' + m.need.toLocaleString();
-    $('mstReward').textContent = m.max ? w.name + ' is yours: wear it in STYLE' : 'M10 unlocks ' + w.name + ' (animated)';
+    $('mstLv').textContent = m.max ? 'SKI MASTERY · MASTERED' : 'SKI MASTERY · M' + m.lv + ' of ' + MASTERY_MAX;
+    this.renderPips($('mstPips'), m);
+    $('mstNext').textContent = m.max ? '' : Math.round(m.into).toLocaleString() + ' / ' + m.need.toLocaleString() + ' to M' + (m.lv + 1);
+    $('mstSwatch').style.setProperty('--sw', '#' + new THREE.Color(w.paint.c).getHexString());
+    $('mstReward').textContent = m.max ? w.name + ' is yours: wear it in STYLE' : 'M10 reward: ' + w.name + ' · animated wrap';
     $('mstPreview').textContent = this.previewWrap === w.id ? 'PREVIEWING…' : m.max ? 'WEAR IT' : 'PREVIEW';
     $('mastery').classList.toggle('done', m.max);
+  }
+
+  // ten pips: full for each level, the next one filling up
+  renderPips(el, m) {
+    if (el.children.length !== MASTERY_MAX) {
+      el.textContent = '';
+      for (let i = 0; i < MASTERY_MAX; i++) el.appendChild(document.createElement('i'));
+    }
+    const frac = m.max ? 0 : m.into / m.need;
+    [...el.children].forEach((p, i) => {
+      p.className = i < m.lv ? 'on' : i === m.lv ? 'part' : '';
+      p.style.setProperty('--p', i === m.lv ? frac.toFixed(3) : '0');
+    });
+  }
+
+  // next to RIDE: your crates and this ski's mastery, always in view
+  refreshPlaySide() {
+    const C = this.career;
+    const n = C.data.crates;
+    const e = C.data.elite;
+    $('pinCrateN').textContent = n + e;
+    $('pinCrates').classList.toggle('has', n + e > 0);
+    $('pinCrates').classList.toggle('elite', e > 0);
+    $('pinCrateOpen').textContent = n + e > 0 ? 'OPEN' : 'GET';
+    const left = Math.max(0, Math.ceil((CRATE_EVERY - C.data.play) / 60));
+    $('pinCrateNote').textContent = e > 0 ? e + ' ELITE' + (n ? ' + ' + n + ' mystery' : '') + ' to open!' : n > 0 ? n + (n === 1 ? ' crate' : ' crates') + ' to open!' : 'Free one in ' + left + ' min of riding';
+    const spec = SKIS[this.skiIndex];
+    const w = masteryWrapOf(spec.id);
+    const show = !!w && C.owns(spec.id);
+    $('pinMastery').hidden = !show;
+    if (show) {
+      const m = C.mastery(spec.id);
+      $('pinMstLv').textContent = m.max ? '★ MASTERED' : 'MASTERY M' + m.lv;
+      $('pinMstSki').textContent = spec.name;
+      this.renderPips($('pinMstPips'), m);
+      $('pinMstReward').textContent = m.max ? w.name + ' unlocked' : 'M10: ' + w.name + ' (animated wrap)';
+      $('pinMastery').style.setProperty('--sw', '#' + new THREE.Color(w.paint.c).getHexString());
+    }
+  }
+
+  // on the water: the mastery chip and the crate chip
+  refreshHudProg(bump) {
+    const C = this.career;
+    const spec = SKIS[this.skiIndex];
+    const w = masteryWrapOf(spec.id);
+    const chip = $('mstChip');
+    chip.hidden = !w || !C.owns(spec.id);
+    if (!chip.hidden) {
+      const m = C.mastery(spec.id);
+      $('mstChipLv').textContent = m.max ? '★' : 'M' + m.lv;
+      this.renderPips($('mstChipPips'), m);
+      $('mstChipNext').textContent = m.max ? w.name : 'M10: ' + w.name;
+      chip.style.setProperty('--sw', '#' + new THREE.Color(w.paint.c).getHexString());
+      if (bump === 'mastery') {
+        chip.classList.remove('bump');
+        void chip.offsetWidth;
+        chip.classList.add('bump');
+      }
+    }
+    const cc = $('crateChip');
+    const n = C.data.crates + C.data.elite;
+    cc.classList.toggle('elite', C.data.elite > 0);
+    cc.hidden = n < 1;
+    $('crateChipN').textContent = n;
+    if (bump === 'crate') {
+      cc.classList.remove('bump');
+      void cc.offsetWidth;
+      cc.classList.add('bump');
+    }
+  }
+
+  // ------------------------------------------------------------- showcase
+  // A new wrap, shown off on your ski with the camera circling it.
+  // o: { kicker, sub, rarity, trial, owned, next }
+  showcase(id, o = {}) {
+    const w = itemOf('wrap', id);
+    if (!w) return;
+    this.closeCrate();
+    this.showcaseOn = { id, t: 0 };
+    this.previewWrap = id;
+    this.buildSki();
+    $('scKicker').textContent = o.kicker || 'NEW WRAP UNLOCKED';
+    $('scName').textContent = w.name;
+    const col = o.rarity ? RARITY[o.rarity].color : '#ffc531';
+    $('showcase').style.setProperty('--rar', col);
+    $('scSub').textContent = o.sub || (w.paint ? 'Animated wrap' : 'Ski wrap');
+    $('scWear').hidden = !o.owned;
+    $('scNext').hidden = !o.next || this.career.data[this.crateType === 'elite' ? 'elite' : 'crates'] < 1;
+    $('scLater').textContent = o.owned ? 'LATER' : 'OK';
+    $('showcase').hidden = false;
+    document.body.classList.add('showcasing');
+    this.cam.scOrbit = this.cam.orbit;
+  }
+
+  closeShowcase(wear) {
+    if (!this.showcaseOn) return;
+    const id = this.showcaseOn.id;
+    this.showcaseOn = null;
+    this.previewWrap = null;
+    $('showcase').hidden = true;
+    document.body.classList.remove('showcasing');
+    if (wear && this.career.hasCos('wrap', id)) {
+      this.career.wear('wrap', id);
+      this.afterStyle('wrap');
+    } else this.buildSki();
+    if (this.state === 'ride') this.snapCamera();
+  }
+
+  // the camera circling close round the ski during a showcase
+  showcaseCamera(dt) {
+    const p = this.phys;
+    const c = this.cam;
+    c.scOrbit = (c.scOrbit || 0) + dt * 0.45;
+    const r = 4.4;
+    const cam = this.camera;
+    cam.position.set(p.px + Math.cos(c.scOrbit) * r, p.py + 1.25, p.pz + Math.sin(c.scOrbit) * r);
+    const wh = this.world.waterHeight(cam.position.x, cam.position.z, p.time);
+    if (cam.position.y < wh + 0.5) cam.position.y = wh + 0.5;
+    cam.up.set(0, 1, 0);
+    cam.lookAt(p.px, p.py + 0.45, p.pz);
+    if (Math.abs(cam.fov - 46) > 0.01) {
+      cam.fov = 46;
+      cam.updateProjectionMatrix();
+    }
+  }
+
+  // ------------------------------------------------------------- trials
+  // The admin can give a rider any wrap to try for two minutes.
+  startTrial(id) {
+    const w = itemOf('wrap', id);
+    if (!w) return;
+    this.trial = { id, until: performance.now() + 120000 };
+    this.buildSki();
+    this.showcase(id, { kicker: 'THE ADMIN GAVE YOU A WRAP', sub: 'Yours to try for 2 minutes · everyone online sees it', rarity: w.crate || null });
+  }
+
+  tickTrial() {
+    const t = this.trial;
+    const chip = $('trialChip');
+    if (!t) {
+      if (!chip.hidden) chip.hidden = true;
+      return;
+    }
+    const left = Math.max(0, t.until - performance.now());
+    if (left <= 0) {
+      const w = itemOf('wrap', t.id);
+      this.trial = null;
+      this.buildSki();
+      chip.hidden = true;
+      const how = w.mastery ? 'Master the ' + SKIS.find((k) => k.id === w.mastery).name + ' to unlock it' : w.crate ? 'Find it in mystery crates' : w.price ? 'Buy it in STYLE' : '';
+      this.toast('TRIAL OVER', w.name + (how ? ' · ' + how : ''), 0);
+      return;
+    }
+    chip.hidden = false;
+    const w = itemOf('wrap', t.id);
+    if ($('trialName').textContent !== w.name) $('trialName').textContent = w.name;
+    const sec = Math.ceil(left / 1000);
+    const txt = Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+    if ($('trialTime').textContent !== txt) $('trialTime').textContent = txt;
+  }
+
+  // what you look like to everyone else (a trial wrap counts)
+  lookEq() {
+    const eq = this.career.data.eq;
+    return this.trial ? { ...eq, wrap: this.trial.id } : eq;
   }
 
   previewMastery() {
@@ -1992,6 +2282,29 @@ class Game {
         if (!here.length) ss.append(new Option('Nobody in your lobby', ''));
         for (const [k, r] of here) ss.append(new Option(r.name, k));
         if (here.some(([k]) => k === keep)) ss.value = keep;
+      }
+      // ideas from riders (live while they are online)
+      const ideas = mp.ideas();
+      const ikey = ideas.map((r) => r.t).join('|');
+      const il = $('admIdeas');
+      if (il._key !== ikey) {
+        il._key = ikey;
+        il.textContent = '';
+        if (!ideas.length) {
+          const li = document.createElement('li');
+          li.className = 'empty';
+          li.textContent = 'No ideas yet';
+          il.append(li);
+        }
+        for (const r of ideas) {
+          const li = document.createElement('li');
+          const a = document.createElement('span');
+          a.textContent = r.m;
+          const b = document.createElement('small');
+          b.textContent = r.by + ' · ' + Math.max(1, Math.round((Date.now() - r.t) / 60000)) + ' min ago';
+          li.append(a, b);
+          il.append(li);
+        }
       }
       // reports from riders (live while they are online)
       const reps = mp.reports();
@@ -2248,6 +2561,7 @@ class Game {
     this.refreshCrateUi();
     this.refreshMasteryUi();
     this.refreshBookUi();
+    this.refreshPlaySide();
     $('boardTabs').children[1].textContent = 'Race lap · ' + MAP.name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ');
     if (!this.boardAt || performance.now() - this.boardAt > 20000) {
       this.boardAt = performance.now();
@@ -2330,6 +2644,11 @@ class Game {
     this.input.enabled = true;
     this.canvas.focus?.();
     this.syncSkiHud();
+    this.refreshHudProg();
+    if (!store.get('mst-hint', '') && masteryWrapOf(SKIS[this.skiIndex].id) && this.career.owns(SKIS[this.skiIndex].id)) {
+      store.set('mst-hint', '1');
+      setTimeout(() => this.showHint('<b>SKI MASTERY</b>: every ski levels up as you ride it (top left). Reach M10 and it unlocks its own animated wrap.', 7), 9500);
+    }
     if (!this.shownHint) {
       this.shownHint = true;
       this.showHint(this.ctlHint(), 9);
@@ -2767,6 +3086,7 @@ class Game {
     const target = this._v.set(p.px, p.py, p.pz);
     if (this.wipe.on) target.lerp(this.rider.group.position, 0.5);
 
+    if (this.showcaseOn) return this.showcaseCamera(dt);
     if (this.watching && this.state === 'ride' && this.spectateCamera(dt)) return;
     if (this.state === 'menu') {
       c.orbit += dt * 0.22;
@@ -2979,7 +3299,8 @@ class Game {
   // ----------------------------------------------------------------- loop
   handleKeys() {
     const inp = this.input;
-    if ((inp.was('Escape') || inp.was('KeyP')) && this.watching) this.stopSpectate();
+    if ((inp.was('Escape') || inp.was('KeyP')) && this.showcaseOn) this.closeShowcase(false);
+    else if ((inp.was('Escape') || inp.was('KeyP')) && this.watching) this.stopSpectate();
     else if (inp.was('Escape') || inp.was('KeyP')) {
       if (!$('authBox').hidden) $('authBox').hidden = true;
       else if (!$('help').hidden) $('help').hidden = true;
@@ -3218,7 +3539,7 @@ class Game {
     const T = p.tele;
 
     this.handleKeys();
-    const riding = this.state === 'ride' && !this.wipe.on && $('help').hidden && !this.watching;
+    const riding = this.state === 'ride' && !this.wipe.on && $('help').hidden && !this.watching && !this.showcaseOn;
     const ctl = this.input.update(dt, T.speed / this.spec.top);
     if (riding) {
       const held = this.race.state === 'grid'; // on the start line until GO
@@ -3239,6 +3560,7 @@ class Game {
     this.input.endFrame();
 
     PAINT_T.value = now / 1000;
+    if (this.ui) this.tickTrial();
     // --- simulate ----------------------------------------------------------
     // wave-riding help in the wave zone
     p.assist = MAP.noZone || params.get('assist') === '0' ? 0 : smoothstep(0.02, 0.3, this.waves.zoneMask(p.px, p.pz));

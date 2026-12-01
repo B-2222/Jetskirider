@@ -125,11 +125,17 @@ export const CHALLENGES = [
 
 // ------------------------------------------------------------------ crates
 export const CRATE_PRICE = 12000;
+export const ELITE_PRICE = 60000;
 export const CRATE_EVERY = 15 * 60; // seconds of riding per free crate
-export const RARITY_ORDER = ['common', 'rare', 'epic', 'legendary'];
-const ODDS = { common: 0.58, rare: 0.28, epic: 0.11, legendary: 0.03 };
+export const ELITE_EVERY = 8; // every 8th free crate is an Elite one (2 hours of riding)
+export const RARITY_ORDER = ['common', 'rare', 'epic', 'legendary', 'mythic'];
+// the Mystery crate, and the Elite crate (no commons, far rarer things)
+export const CRATE_ODDS = {
+  normal: { common: 0.58, rare: 0.28, epic: 0.11, legendary: 0.028, mythic: 0.002 },
+  elite: { common: 0, rare: 0.4, epic: 0.35, legendary: 0.2, mythic: 0.05 },
+};
 // a duplicate turns into cash
-export const DUPE_PAY = { common: 1500, rare: 4000, epic: 10000, legendary: 30000 };
+export const DUPE_PAY = { common: 1500, rare: 4000, epic: 10000, legendary: 30000, mythic: 120000 };
 
 export const crateItems = () => {
   const out = [];
@@ -138,15 +144,16 @@ export const crateItems = () => {
 };
 
 // open one: { rarity, kind, it } or { rarity: 'common', cash }
-export function rollCrate(rnd = Math.random) {
+export function rollCrate(rnd = Math.random, type = 'normal') {
+  const odds = CRATE_ODDS[type] || CRATE_ODDS.normal;
   let r = rnd();
-  let rarity = 'common';
+  let rarity = type === 'elite' ? 'rare' : 'common';
   for (const k of RARITY_ORDER) {
-    if (r < ODDS[k]) {
+    if (r < odds[k]) {
       rarity = k;
       break;
     }
-    r -= ODDS[k];
+    r -= odds[k];
   }
   if (rarity === 'common' && rnd() < 0.35) return { rarity, cash: 2500 + Math.round(rnd() * 15) * 100 };
   const pool = crateItems().filter((x) => x.it.crate === rarity);

@@ -8,7 +8,7 @@ import { SKIS, TRIMX, trimxBase } from './specs.js';
 import { MAX_LEVEL, MAX_PRESTIGE, xpFor, levelPay, newTitleAt } from './levels.js';
 import { dailyFor, dailyStep, SWEEP_PAY, streakPay } from './daily.js';
 import { itemOf } from './cosmetics.js';
-import { masteryOf, masteryPay, masteryCrate, MASTERY_XP, MASTERY_MAX, rollCrate, DUPE_PAY, CRATE_PRICE } from './progress.js';
+import { masteryOf, masteryPay, masteryCrate, MASTERY_XP, MASTERY_MAX, rollCrate, DUPE_PAY, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY } from './progress.js';
 
 const KEY = 'jetski-rider-career';
 export const START_SKI = 'trixx';
@@ -76,6 +76,8 @@ export class Career {
       book: [], // trick book entries ticked, as 'map:entry'
       chal: [], // challenges done
       crates: 0, // mystery crates waiting to be opened
+      elite: 0, // Elite crates waiting to be opened
+      freeN: 0, // free crates earned by riding (every ELITE_EVERY-th is Elite)
       play: 0, // seconds ridden toward the next free crate
     };
     if (!d || typeof d !== 'object') return fresh;
@@ -116,6 +118,8 @@ export class Career {
     if (Array.isArray(d.book)) out.book = [...new Set(d.book.filter((k) => typeof k === 'string' && k.length < 40))];
     if (Array.isArray(d.chal)) out.chal = [...new Set(d.chal.filter((k) => typeof k === 'string' && k.length < 24))];
     out.crates = int(d.crates, 0, 999, 0);
+    out.elite = int(d.elite, 0, 999, 0);
+    out.freeN = int(d.freeN, 0, 1e6, 0);
     out.play = Number.isFinite(d.play) ? Math.max(0, Math.min(1e5, d.play)) : 0;
     if (d.wk && typeof d.wk === 'object') {
       out.wk.w = int(d.wk.w, 0, 1e6, 0);
@@ -361,6 +365,7 @@ export class Career {
       this.data.earned += pay;
       const crate = masteryCrate(lv);
       if (crate) this.data.crates++;
+      if (lv >= MASTERY_MAX) this.data.elite++; // mastering a ski also gives an Elite crate
       ups.push({ lv, pay, crate });
     }
     // (saved now and then by the game, not on every second of riding)
@@ -396,23 +401,26 @@ export class Career {
   }
 
   // ------------------------------------------------------------ crates
-  addCrates(n) {
-    this.data.crates = Math.min(999, this.data.crates + n);
+  addCrates(n, type = 'normal') {
+    const k = type === 'elite' ? 'elite' : 'crates';
+    this.data[k] = Math.min(999, this.data[k] + n);
     this.save();
   }
 
-  buyCrate() {
-    if (!this.spend(CRATE_PRICE)) return false;
-    this.data.crates++;
+  buyCrate(type = 'normal') {
+    if (!this.spend(type === 'elite' ? ELITE_PRICE : CRATE_PRICE)) return false;
+    this.data[type === 'elite' ? 'elite' : 'crates']++;
     this.save();
     return true;
   }
 
-  // open one: what came out ({ rarity, kind, it, dupe, cash })
-  openCrate(rnd) {
-    if (this.data.crates < 1) return null;
-    this.data.crates--;
-    const r = rollCrate(rnd);
+  // open one: what came out ({ rarity, kind, it, dupe, cash, type })
+  openCrate(rnd, type = 'normal') {
+    const k = type === 'elite' ? 'elite' : 'crates';
+    if (this.data[k] < 1) return null;
+    this.data[k]--;
+    const r = rollCrate(rnd, type);
+    r.type = type;
     if (r.cash) {
       this.data.cash += r.cash;
       this.data.earned += r.cash;
@@ -435,7 +443,9 @@ export class Career {
     let n = 0;
     while (this.data.play >= every) {
       this.data.play -= every;
-      this.data.crates++;
+      this.data.freeN++;
+      if (this.data.freeN % ELITE_EVERY === 0) this.data.elite++;
+      else this.data.crates++;
       n++;
     }
     if (n) this.save();

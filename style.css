@@ -559,3 +559,108 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .chal-list li.done { opacity: 0.65; }
 .chal-list li.done b { color: var(--accent); }
 .book .row > .lbl, .chals .row > .lbl { width: auto; }
+
+/* ---------- mastery pips ---------- */
+.mst-pips { display: inline-grid; grid-template-columns: repeat(10, 1fr); gap: 3px; width: 100%; }
+.mst-pips i { display: block; height: 6px; border-radius: 2px; background: rgba(241, 247, 249, 0.16); position: relative; overflow: hidden; }
+.mst-pips i.on { background: linear-gradient(90deg, #ffb020, #ffd36b); box-shadow: 0 0 6px rgba(255, 197, 49, 0.55); }
+.mst-pips i.part::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, #ff8a3d, #ffc531); transform-origin: left; transform: scaleX(var(--p, 0)); }
+.mst-pips.big { gap: 5px; }
+.mst-pips.big i { height: 10px; border-radius: 3px; }
+.mastery { --sw: #ffc531; }
+.mastery-top { grid-template-columns: 1fr auto; }
+.mst-swatch { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--sw, #ffc531); box-shadow: 0 0 10px var(--sw, #ffc531); }
+.mastery-reward { justify-content: flex-start; }
+.mastery-reward button { margin-left: auto; }
+.mastery-how { margin: 0; font-size: 11.5px; color: var(--mist); line-height: 1.35; }
+
+/* ---------- on the water: mastery, crates, trial ---------- */
+.hud-prog { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 2px; }
+.mst-chip { --sw: #ffc531; display: grid; grid-template-columns: auto 92px; grid-template-rows: auto auto; column-gap: 8px; row-gap: 3px; align-items: center; padding: 5px 9px 5px 7px; background: rgba(5, 20, 29, 0.62); border: 1px solid rgba(255, 197, 49, 0.55); border-radius: 6px; box-shadow: 0 0 14px rgba(255, 197, 49, 0.12); }
+.mst-chip b { grid-row: 1 / 3; font-family: var(--display); font-style: italic; font-weight: 900; font-size: 24px; line-height: 1; color: #ffc531; text-shadow: 0 0 10px rgba(255, 197, 49, 0.5); }
+.mst-chip small { font-size: 10px; font-weight: 700; letter-spacing: 0.04em; color: var(--sw); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 92px; }
+.mst-chip.bump { animation: chip-bump 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes chip-bump { 30% { transform: scale(1.12); box-shadow: 0 0 26px rgba(255, 197, 49, 0.6); } }
+.crate-chip { display: flex; align-items: center; gap: 7px; padding: 4px 10px 4px 6px; background: rgba(5, 20, 29, 0.62); border: 1px solid rgba(255, 176, 32, 0.6); border-radius: 6px; }
+.crate-chip .crate-icon { width: 24px; height: 22px; }
+.crate-chip .crate-icon::after { font-size: 12px; inset: 6px 0 0; }
+.crate-chip .crate-icon::before { height: 7px; }
+.crate-chip .crate-icon i { inset: 4px 0 0; border-width: 1.5px; }
+.crate-chip b { font-family: var(--display); font-weight: 900; font-size: 20px; color: #ffb020; }
+.crate-chip.elite { border-color: #ff3b3b; }
+.crate-chip.elite b { color: #ff5a5a; }
+.crate-chip.bump { animation: chip-bump 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) 2; }
+.trial-chip { display: flex; align-items: baseline; gap: 7px; padding: 5px 10px; background: rgba(5, 20, 29, 0.7); border: 1px solid #b06bff; border-radius: 6px; }
+.trial-chip small { font-family: var(--display); font-weight: 900; letter-spacing: 0.14em; font-size: 11px; color: #b06bff; }
+.trial-chip b { font-family: var(--display); font-weight: 800; font-size: 15px; }
+.trial-chip span { font-family: var(--display); font-weight: 800; font-size: 15px; color: #b06bff; font-variant-numeric: tabular-nums; }
+
+/* ---------- next to RIDE: crates and mastery ---------- */
+.pin-prog { display: grid; gap: 7px; }
+.pin-crates { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 9px; text-align: left; padding: 7px 9px; background: rgba(5, 20, 29, 0.6); border: 1px solid rgba(255, 176, 32, 0.35); border-radius: 6px; color: var(--foam); }
+.pin-crates .crate-icon { width: 30px; height: 27px; }
+.pin-crates .crate-icon::after { font-size: 14px; inset: 7px 0 0; }
+.pin-crates .crate-icon::before { height: 8px; }
+.pc-txt { display: grid; min-width: 0; }
+.pc-txt b { font-family: var(--display); font-weight: 900; letter-spacing: 0.08em; font-size: 14px; }
+.pc-txt small { font-size: 11px; color: var(--mist); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pin-crates em { font-style: normal; font-family: var(--display); font-weight: 900; font-size: 22px; color: #ffb020; min-width: 18px; text-align: center; }
+.pc-open { font-family: var(--display); font-weight: 900; font-style: italic; letter-spacing: 0.06em; font-size: 14px; color: var(--mist); border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px 3px; }
+.pin-crates.has { border-color: #ffb020; background: linear-gradient(100deg, rgba(255, 176, 32, 0.2), rgba(5, 20, 29, 0.6) 70%); box-shadow: 0 0 18px rgba(255, 176, 32, 0.25); animation: pin-glow 2s ease-in-out infinite; }
+.pin-crates.has .crate-icon { animation: crate-bob 1.4s ease-in-out infinite; }
+.pin-crates.has .pc-open { background: #ffb020; border-color: #ffb020; color: #14100a; }
+.pin-crates.has .pc-txt small { color: #ffd36b; }
+.pin-crates.elite { border-color: #ff3b3b; background: linear-gradient(100deg, rgba(255, 59, 59, 0.22), rgba(5, 20, 29, 0.6) 70%); box-shadow: 0 0 20px rgba(255, 59, 59, 0.3); }
+.pin-crates.elite em { color: #ff5a5a; }
+.pin-crates.elite .pc-open { background: #ff3b3b; border-color: #ff3b3b; color: #fff; }
+@keyframes pin-glow { 50% { box-shadow: 0 0 28px rgba(255, 176, 32, 0.45); } }
+.pin-mastery { --sw: #ffc531; display: grid; gap: 4px; text-align: left; padding: 7px 9px 8px; background: rgba(5, 20, 29, 0.6); border: 1px solid rgba(255, 197, 49, 0.4); border-left: 3px solid #ffc531; border-radius: 6px; color: var(--foam); }
+.pm-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.pm-top b { font-family: var(--display); font-weight: 900; font-style: italic; letter-spacing: 0.06em; font-size: 15px; color: #ffc531; }
+.pm-top small { font-size: 10.5px; color: var(--mist); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pm-reward { font-size: 11px; color: var(--sw); font-weight: 600; }
+.pin-mastery:hover, .pin-crates:hover { filter: brightness(1.12); }
+
+/* ---------- a new wrap on show ---------- */
+#showcase { --rar: #ffc531; position: absolute; inset: 0; z-index: 44; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
+#showcase > div { pointer-events: auto; }
+.sc-top { display: grid; justify-items: center; gap: 4px; padding: max(26px, env(safe-area-inset-top, 0px)) 16px 60px; background: linear-gradient(180deg, rgba(2, 8, 12, 0.85), rgba(2, 8, 12, 0)); text-align: center; animation: rise-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.sc-top small { font-family: var(--display); font-weight: 900; letter-spacing: 0.26em; font-size: 15px; color: var(--rar); }
+.sc-top b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: clamp(40px, 8vw, 72px); line-height: 0.95; color: #fff; text-shadow: 0 0 34px var(--rar); }
+.sc-top span { color: var(--foam); font-size: 15px; opacity: 0.9; }
+.sc-bottom { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; padding: 60px 16px max(26px, env(safe-area-inset-bottom, 0px)); background: linear-gradient(0deg, rgba(2, 8, 12, 0.85), rgba(2, 8, 12, 0)); }
+.sc-bottom button:not(.go) { background: rgba(5, 20, 29, 0.8); border: 1px solid var(--line); border-radius: 4px; padding: 10px 16px 8px; font-family: var(--display); font-weight: 800; letter-spacing: 0.08em; }
+
+/* ---------- Elite crates and MYTHIC ---------- */
+.crate-panel.elite { background: linear-gradient(100deg, rgba(255, 59, 59, 0.14), rgba(5, 20, 29, 0.6) 55%); border-color: rgba(255, 59, 59, 0.5); }
+.crate-panel.elite .crate-info b span { color: #ff5a5a; }
+.crate-panel.elite .go.small { background: #ff3b3b; color: #fff; }
+.crate-icon.elite i, .crate-big.elite i { background: linear-gradient(180deg, #1a0c0e, #08090b); border-color: #ff3b3b; box-shadow: inset 0 0 0 3px rgba(255, 59, 59, 0.2); }
+.crate-icon.elite::before, .crate-big.elite::before { background: linear-gradient(90deg, #ff3b3b, #ffb020); }
+.crate-icon.elite::after, .crate-big.elite::after { color: #ff5a5a; }
+.crate-panel.elite.has .crate-icon { animation: crate-bob 1.4s ease-in-out infinite; }
+#crateOpen.elite { background: radial-gradient(circle at 50% 45%, rgba(48, 10, 14, 0.92), rgba(4, 2, 3, 0.97)); }
+.crate-big.mythic.burst em { animation-duration: 2.4s; }
+.style-row .seg button[data-rarity="mythic"] { border-color: #ff3b3b; background: linear-gradient(120deg, rgba(255, 59, 59, 0.18), var(--panel) 60%); box-shadow: 0 0 12px rgba(255, 59, 59, 0.25); }
+.style-row .seg button[data-rarity="mythic"] small { color: #ff5a5a; }
+
+/* ---------- ideas box ---------- */
+.idea-box { display: grid; gap: 5px; padding: 9px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.dim-note { margin: 0; font-size: 12px; color: var(--mist); }
+.idea-row { display: flex; gap: 8px; align-items: stretch; }
+.idea-row textarea { flex: 1; min-width: 0; resize: vertical; background: rgba(5, 20, 29, 0.6); border: 1px solid var(--line); border-radius: 4px; color: var(--foam); font: inherit; font-size: 13px; padding: 6px 8px; }
+.idea-row button { flex: none; background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 4px; padding: 0 14px; font-family: var(--display); font-weight: 900; letter-spacing: 0.06em; }
+
+@media (max-width: 720px), (max-height: 520px) {
+  .pin-prog { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .pin-crates { grid-template-columns: auto 1fr auto; padding: 5px 7px; gap: 6px; }
+  .pin-crates .pc-open { display: none; }
+  .pin-mastery { padding: 5px 7px 6px; }
+  .pm-reward { display: none; }
+  .mst-chip { grid-template-columns: auto 70px; }
+  .mst-chip small { display: none; }
+}
+@media (max-height: 520px) and (min-width: 640px) {
+  .pin-prog { grid-column: auto; grid-template-columns: 1fr; }
+}
+.showcasing #menu .menu-panel, .showcasing #menu .menu-side, .showcasing #hud { opacity: 0; pointer-events: none; transition: opacity 0.3s; }

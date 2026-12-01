@@ -31,6 +31,7 @@ export const MASTERY_WRAPS = [
   MW('rxp', 'Manta Scan', 2, 0x16191c, 0x2dff8f, 0x2dff8f, { hull: 0x101216, deck: 0x1b1e22, accent: 0x2dff8f, seat: 0x101114, trim: 0x2dff8f }),
   MW('sfreepro', 'Inferno', 3, 0x0b0606, 0x3a0b08, 0xff2a10, { hull: 0x0b0606, deck: 0x160b0a, accent: 0xff2a10, seat: 0x0d0909, trim: 0xff3b1f }),
   MW('rxp450', 'Cobalt Scan', 2, 0x111522, 0x5f8dff, 0x4f7bff, { hull: 0x0c0f18, deck: 0x151a28, accent: 0x5f8dff, seat: 0x0f1116, trim: 0x5f8dff }),
+  MW('rxp800', 'Redline Scan', 2, 0x140707, 0xff2a2a, 0xff2a2a, { hull: 0x0b0c0e, deck: 0x15171a, accent: 0xff2a2a, seat: 0x101114, trim: 0xff2a2a }),
   MW('rxp600', 'Liquid Gold', 1, 0x0b0905, 0x6b4f12, 0xffc531, { hull: 0x0b0905, deck: 0x17130a, accent: 0xffc531, seat: 0x0d0b07, trim: 0xffc531 }),
   MW('hyper2000', 'Event Horizon', 1, 0x030306, 0x1a1030, 0xb48cff, { hull: 0x030306, deck: 0x0b0912, accent: 0xb48cff, seat: 0x08070c, trim: 0xb48cff }),
   MW('hyper1000', 'Gold Storm', 6, 0x15120a, 0x4a3d16, 0xffd36b, { hull: 0x15120a, deck: 0x221c0f, accent: 0xffd36b, seat: 0x0f0d08, trim: 0xffd36b }),
@@ -46,6 +47,7 @@ export const RARITY = {
   rare: { name: 'RARE', color: '#3fa9ff' },
   epic: { name: 'EPIC', color: '#b06bff' },
   legendary: { name: 'LEGENDARY', color: '#ffb020' },
+  mythic: { name: 'MYTHIC', color: '#ff3b3b' },
 };
 const CW = (hull, deck, accent, trim) => ({ hull, deck, accent, seat: 0x111214, trim });
 export const CRATE_WRAPS = [
@@ -58,6 +60,11 @@ export const CRATE_WRAPS = [
   { id: 'c-magma', name: 'Magma Core', crate: 'legendary', price: 0, cw: CW(0x0a0605, 0x1a0c08, 0xff4a1f, 0xff6a13), paint: { fx: 3, a: 0x0d0706, b: 0x4a1207, c: 0xff5a14 } },
   { id: 'c-lagoon', name: 'Lagoon Light', crate: 'legendary', price: 0, cw: CW(0x04303a, 0x075063, 0x9ff8ff, 0x9ff8ff), paint: { fx: 7, a: 0x03323e, b: 0x0a6e83, c: 0xb8fbff } },
   { id: 'c-neural', name: 'Neural', crate: 'legendary', price: 0, cw: CW(0x060a0c, 0x0e1519, 0x5dffc4, 0x5dffc4), paint: { fx: 4, a: 0x05090b, b: 0x14262a, c: 0x5dffc4 } },
+  // MYTHIC: the rarest and best. Mostly from Elite crates.
+  { id: 'x-nebula', name: 'Nebula', crate: 'mythic', price: 0, cw: CW(0x05040c, 0x0d0a1c, 0xbff4ff, 0xbff4ff), paint: { fx: 8, a: 0x04030a, b: 0x3a1a6a, c: 0xbff4ff } },
+  { id: 'x-reactor', name: 'Reactor Core', crate: 'mythic', price: 0, cw: CW(0x040807, 0x0a1512, 0x5dffd0, 0x5dffd0), paint: { fx: 9, a: 0x030706, b: 0x0b4a42, c: 0x6dffd8 } },
+  { id: 'x-solar', name: 'Solar Flare', crate: 'mythic', price: 0, cw: CW(0x120700, 0x1e0d03, 0xffc531, 0xffc531), paint: { fx: 9, a: 0x0f0500, b: 0x8a2e05, c: 0xffd36b } },
+  { id: 'x-phantom', name: 'Phantom', crate: 'mythic', price: 0, cw: CW(0x0a0b0d, 0x121418, 0x9fe8ff, 0x9fe8ff), paint: { fx: 10, a: 0x07080a, b: 0x1a222b, c: 0x9fe8ff } },
 ];
 
 WRAPS.push(...MASTERY_WRAPS, ...CRATE_WRAPS);

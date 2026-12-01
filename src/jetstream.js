@@ -132,6 +132,7 @@ export class JetStream {
   constructor(uniforms, opts = {}) {
     this.wide = opts.wide || 1; // how fast it spreads (the pump wash is wider)
     this.sheath = opts.sheath || 1.8; // how much wider the outer spray is than the core
+    this.thick = opts.thick || 1; // how fat the water column is out of the nozzle
     // slowly wandering variation along the stream (per-parcel randomness
     // would make the edges zigzag into spikes)
     this.vary = 0.5;
@@ -234,8 +235,8 @@ export class JetStream {
       this.life[i] = 2.6 + vr * 0.6;
       this.dens[i] = am;
       // a fat column of water out of the nozzle that billows as it goes
-      this.w0[i] = 0.7 + 0.18 * this.wide;
-      this.grow[i] = (5.2 + 2.0 * vr) * spread * this.wide;
+      this.w0[i] = (0.7 + 0.18 * this.wide) * this.thick;
+      this.grow[i] = (5.2 + 2.0 * vr) * spread * this.wide * (1 + (this.thick - 1) * 0.5);
       // a jet holds together, then breaks into drops that air slows hard
       this.drag[i] = 0.28 + 0.2 * (1 - vr);
       this.born[i] = this.clock - lag;

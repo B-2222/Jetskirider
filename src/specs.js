@@ -436,6 +436,31 @@ SKIS.push(
   })
 );
 
+// The top of the shop: a full race build, faster and grippier than the 600.
+SKIS.push(
+  from('rxp600', {
+    id: 'rxp800',
+    price: 250000,
+    name: 'RXP-X 800 R',
+    tagline: 'Twin-turbo race build · 800 hp',
+    blurb: 'The fastest ski you can buy. A twin-turbo race build on a stiffened hull: 172 km/h, 0 to 100 in under two seconds with launch control, and more grip in the turns than the 600.',
+    launchRpm: 0.68,
+    mass: 465,
+    thrust: 9450, // 7800 x (800 / 600)^(2/3)
+    top: 48.2, // ~173 km/h
+    jet: 62,
+    grip: 41,
+    gMax: 1.9,
+    idleRpm: 1950,
+    maxRpm: 9200,
+    stats: { speed: 1.0, accel: 1.0, grip: 1.0, tricks: 0.32 },
+    colorways: [
+      { name: 'Redline / Carbon', hull: 0x0b0c0e, deck: 0x15171a, accent: 0xff2a2a, seat: 0x101114, trim: 0xff2a2a },
+      { name: 'Arctic White / Cyan', hull: 0xeef2f5, deck: 0x1b1e22, accent: 0x2ad8ff, seat: 0x101114, trim: 0x2ad8ff },
+    ],
+  })
+);
+
 // The admin's own two (admin: true): never in the shop, only with the admin
 // code. Both carry 3.57 hp per kg with the rider on, so they pull the same
 // way: the static jet thrust grows with power^(2/3) from the 600 and the race

@@ -122,19 +122,30 @@ uniform vec3 uColor;
 uniform float uI, uChase, uTime;
 varying vec2 vUv;
 void main() {
-  vec2 p = vUv * 2.0 - 1.0;
-  float r = length(p);
-  // a soft neon pool: bright under the hull, falling away round it
-  float pool = smoothstep(1.0, 0.0, r);
-  pool = pool * pool * 0.7 + smoothstep(0.6, 0.0, r) * 0.45;
-  float spot = 0.0;
+  vec2 p = vUv * 2.0 - 1.0;            // -1..1 over the patch of water
+  vec2 e = p / vec2(0.36, 0.2);        // the hull's footprint is the unit ellipse
+  float d = length(e);                 // 1 at the hull's edge
+  float ang = atan(e.y, e.x);
+  // the LED strip under the hull: a hot line of light on the water hugging
+  // the hull, a wide glow thrown out round it, shadow right under it
+  float rim = exp(-pow((d - 1.06) / 0.1, 2.0));
+  float halo = exp(-pow((d - 1.15) / 0.38, 2.0));
+  float pool = exp(-max(d - 1.0, 0.0) * 1.1);
+  float under = smoothstep(0.45, 0.98, d);
+  float edge = 1.0 - smoothstep(0.72, 1.0, max(abs(p.x), abs(p.y)));
+  float k = (rim * 1.5 + halo * 0.7 + pool * 0.45) * under * edge;
   if (uChase > 0.5) {
-    float ang = atan(p.y, p.x);
-    float d = mod(ang - uTime * 3.4 + 3.14159, 6.28318) - 3.14159;
-    spot = exp(-d * d * 6.0) * smoothstep(1.0, 0.55, r) * smoothstep(0.15, 0.5, r);
-    pool *= 0.55;
+    // three comets of light racing round the hull, each with a long tail
+    float c = 0.0;
+    for (int i = 0; i < 3; i++) {
+      float a0 = uTime * 2.4 + float(i) * 2.0944;
+      float da = mod(ang - a0 + 3.14159, 6.28318) - 3.14159;
+      c += exp(-da * da * 60.0) * 2.4 + (da < 0.0 ? exp(da * 2.6) * 0.9 : 0.0);
+    }
+    float base = (rim * 0.35 + pool * 0.2) * under * edge;
+    k = base + c * (rim * 1.7 + halo * 0.8 + pool * 0.25) * under * edge;
   }
-  float k = (pool + spot * 1.6) * uI;
+  k *= uI;
   if (k < 0.004) discard;
   gl_FragColor = vec4(uColor * k, 1.0);
 }
@@ -206,8 +217,8 @@ export function addFlair(model, look, spec, scene, eq = {}) {
   const mode = ug ? ug.mode : barsa ? 'barsa' : null;
   // (a small grid that is laid on the waves every frame, so the chop never
   // cuts hard edges through it)
-  const NX = 10, NZ = 7;
-  const hl = spec.L * 1.2, hw = spec.B * 2.1;
+  const NX = 16, NZ = 12;
+  const hl = spec.L * 1.45, hw = spec.B * 2.6;
   if (mode) {
     gU = { uColor: { value: new THREE.Color(ug ? ug.color : 0xff8a00) }, uI: { value: 0 }, uChase: { value: mode === 'chase' ? 1 : 0 }, uTime: { value: 0 } };
     const mat = new THREE.ShaderMaterial({ uniforms: gU, vertexShader: GLOW_VS, fragmentShader: GLOW_FS, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false });
@@ -228,6 +239,57 @@ export function addFlair(model, look, spec, scene, eq = {}) {
     glow.frustumCulled = false;
     glow.renderOrder = 2;
     scene.add(glow);
+  }
+  // the LED strip itself, along the hull's chine: always bright, day or
+  // night (on Chase the lights race along it)
+  let strip = null;
+  let sU = null;
+  if (mode) {
+    const sides = [];
+    model.group.traverse((o) => {
+      if (o.isMesh && (o.userData.part === 0 || o.userData.part === 2)) sides.push(o);
+    });
+    const loops = [];
+    for (const m of sides) {
+      const P = m.geometry.attributes.position, UV = m.geometry.attributes.uv;
+      const pts = [];
+      for (let i = 0; i < P.count; i++) if (UV.getY(i) < 0.01) pts.push([UV.getX(i), P.getX(i), P.getY(i), P.getZ(i)]);
+      pts.sort((a, b) => a[0] - b[0]);
+      if (pts.length > 4) loops.push(pts);
+    }
+    if (loops.length === 2) {
+      // right side stern to bow, left side bow to stern: one loop round the hull
+      const [a, b] = loops[0][0][3] > loops[1][0][3] ? loops : [loops[1], loops[0]];
+      const pts = [];
+      const step = Math.max(1, Math.floor(a.length / 40));
+      for (let i = 0; i < a.length; i += step) pts.push(new THREE.Vector3(a[i][1], a[i][2] - 0.01, a[i][3] + 0.018));
+      for (let i = b.length - 1; i >= 0; i -= step) pts.push(new THREE.Vector3(b[i][1], b[i][2] - 0.01, b[i][3] - 0.018));
+      const curve = new THREE.CatmullRomCurve3(pts, true);
+      sU = { uColor: gU.uColor, uI: { value: 1 }, uChase: gU.uChase, uTime: { value: 0 } };
+      const sm = new THREE.ShaderMaterial({
+        uniforms: sU,
+        toneMapped: false,
+        fog: false,
+        vertexShader: 'varying float vU; void main() { vU = uv.x; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `
+          uniform vec3 uColor; uniform float uI, uChase, uTime; varying float vU;
+          void main() {
+            float k = 1.0;
+            if (uChase > 0.5) {
+              float c = 0.0;
+              for (int i = 0; i < 3; i++) {
+                float d = fract(vU - uTime * 0.38 - float(i) / 3.0);
+                c += exp(-pow(d * 40.0, 2.0)) * 2.2 + exp(-d * 9.0) * 0.8;
+              }
+              k = 0.12 + c;
+            }
+            gl_FragColor = vec4(uColor * k * uI * 1.6, 1.0);
+          }`,
+      });
+      strip = new THREE.Mesh(new THREE.TubeGeometry(curve, 220, 0.022, 6, true), sm);
+      strip.userData.decal = true;
+      model.group.add(strip);
+    }
   }
   let thrS = 0;
 
@@ -269,14 +331,19 @@ export function addFlair(model, look, spec, scene, eq = {}) {
         }
         pa.needsUpdate = true;
         let i;
-        if (mode === 'barsa') i = 0.7 + 0.3 * k;
-        else if (mode === 'breathe') i = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t * 2.1));
-        else if (mode === 'throttle') i = 0.3 + 1.15 * thrS;
-        else i = 0.85 + 0.05 * Math.sin(t * 7.3);
+        if (mode === 'barsa') i = 1.2 + 0.4 * k;
+        else if (mode === 'breathe') i = 0.45 + 1.15 * (0.5 + 0.5 * Math.sin(t * 2.1));
+        else if (mode === 'throttle') i = 0.55 + 1.6 * thrS;
+        else if (mode === 'chase') i = 1.5;
+        else i = 1.35 + 0.06 * Math.sin(t * 7.3);
         // neon is subtle in the sun and pops at dusk and night
         const day = Math.min(1, Math.max(0, ((d.day ?? 0.6) - 0.3) / 0.6));
-        gU.uI.value = i * Math.max(0, 1 - lift / 6) * (1 - 0.45 * day);
+        gU.uI.value = i * Math.max(0, 1 - lift / 6) * (1 - 0.25 * day);
         gU.uTime.value = t;
+        if (sU) {
+          sU.uI.value = i;
+          sU.uTime.value = t;
+        }
         glow.visible = gU.uI.value > 0.02;
       }
     },
@@ -290,6 +357,11 @@ export function addFlair(model, look, spec, scene, eq = {}) {
         glow.removeFromParent();
         glow.geometry.dispose();
         glow.material.dispose();
+      }
+      if (strip) {
+        strip.removeFromParent();
+        strip.geometry.dispose();
+        strip.material.dispose();
       }
     },
   };

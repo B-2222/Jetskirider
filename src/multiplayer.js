@@ -70,7 +70,7 @@ class Remote {
     // their jet and pump wash, the same real streams of water as your own
     const u = mp.game.spray.uniforms;
     // their stream a touch fuller than your own (you see it from further away)
-    this.jet = new JetStream(u, { wide: 1.2 });
+    this.jet = new JetStream(u, { wide: 1.2, thick: 1.8 });
     this.wash = new JetStream(u, { wide: 1.7, sheath: 1.45 });
     mp.game.scene.add(this.jet.mesh, this.wash.mesh);
   }
@@ -526,6 +526,7 @@ export class Multiplayer {
   }
 
   setNick(n) {
+    if (this.nameLockedFor() > 0) return; // the admin set your name for now
     this.nick = cleanName(n) || this.nick;
     try {
       localStorage.setItem('jetski-rider-nick', this.nick);
@@ -811,6 +812,28 @@ export class Multiplayer {
 
   // Admin only: send one rider out of the lobbies for ten minutes. Same
   // signed channel as gifts.
+  // Admin only: other signed commands for one rider, on the same channel:
+  // 'trial' (a wrap to try for 2 minutes), 'xp' (give XP), 'rename'
+  async sendCmd(peer, k, extra = {}) {
+    if (!this.adminKey || !this.room || !peer) return false;
+    const j = JSON.stringify({ to: peer, k, ...extra, i: Math.random().toString(36).slice(2, 9), t: Date.now() });
+    if (j.length > 300) return false;
+    const g = await sign(this.adminKey, j);
+    await this.room.presence({ gf: { j, g } }).catch(() => {});
+    return true;
+  }
+
+  // the admin renamed me: my name stays as they set it for an hour
+  nameLockedFor() {
+    let until = 0;
+    try {
+      until = parseInt(localStorage.getItem('jetski-namelock') || '0', 10) || 0;
+    } catch {
+      /* ignore */
+    }
+    return Math.max(0, until - Date.now());
+  }
+
   async sendKick(peer) {
     if (!this.adminKey || !this.room || !peer) return false;
     const j = JSON.stringify({ to: peer, k: 'kick', i: Math.random().toString(36).slice(2, 9), t: Date.now() });
@@ -838,6 +861,33 @@ export class Multiplayer {
     this.room.presence({ rp: r }).catch(() => {});
     if (this.onReportOut) this.onReportOut({ ...r, by: this.nick });
     return null;
+  }
+
+  // Anyone: send the admin an idea for the game (rides in your presence; the
+  // game also keeps it in the database)
+  idea(text) {
+    if (!this.room || this.status !== 'ready') return 'offline';
+    const m = cleanChat(text).slice(0, 200);
+    if (m.length < 3) return 'short';
+    const now = Date.now();
+    if (now - (this.ideaT || 0) < 120000) return 'slow';
+    this.ideaT = now;
+    const r = { m, t: now, i: Math.random().toString(36).slice(2, 9) };
+    this.room.presence({ id: r }).catch(() => {});
+    if (this.onIdeaOut) this.onIdeaOut({ ...r, by: this.nick });
+    return null;
+  }
+
+  // (admin) ideas in everyone's presence, newest first
+  ideas() {
+    if (!this.room) return [];
+    const out = [];
+    for (const p of this.room.peers()) {
+      const r = p.presence && p.presence.id;
+      if (!r || typeof r.m !== 'string' || !Number.isFinite(r.t) || Date.now() - r.t > 6 * 3600000) continue;
+      out.push({ by: cleanName(p.presence.n) || 'Rider', m: cleanChat(r.m).slice(0, 200), t: r.t });
+    }
+    return out.sort((a, b) => b.t - a.t).slice(0, 30);
   }
 
   // (admin) reports in everyone's presence, newest first
@@ -868,6 +918,31 @@ export class Multiplayer {
       }
       seen.add(gf.g);
       if (!o || o.to !== me || Math.abs(Date.now() - o.t) > 600000) continue;
+      if (o.k === 'trial' || o.k === 'xp' || o.k === 'rename') {
+        verify(gf.j, gf.g).then((ok) => {
+          if (!ok) return;
+          if (o.k === 'trial' && typeof o.w === 'string' && this.onTrial) this.onTrial(o.w);
+          if (o.k === 'xp' && Number.isFinite(o.a) && o.a > 0 && this.onXpGift) this.onXpGift(Math.min(1000000, Math.round(o.a)));
+          if (o.k === 'rename' && typeof o.n === 'string') {
+            const n = cleanName(o.n);
+            if (!n) return;
+            try {
+              localStorage.setItem('jetski-namelock', String(Date.now() + 3600000));
+            } catch {
+              /* ignore */
+            }
+            this.nick = n;
+            try {
+              localStorage.setItem('jetski-rider-nick', n);
+            } catch {
+              /* ignore */
+            }
+            if (this.room) this.room.presence({ n }).catch(() => {});
+            if (this.onRenamed) this.onRenamed(n);
+          }
+        });
+        continue;
+      }
       if (o.k === 'kick') {
         verify(gf.j, gf.g).then((ok) => {
           if (!ok) return;
@@ -958,7 +1033,7 @@ export class Multiplayer {
       m: g.mapId,
       lv: g.career.data.lv,
       pr: g.career.data.pr,
-      cs: g.career.data.eq,
+      cs: g.lookEq ? g.lookEq() : g.career.data.eq,
       cr: g.crown || 0,
       a: T.airborne ? 1 : 0,
       w: g.wipe.on ? 1 : 0,

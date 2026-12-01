@@ -49,6 +49,19 @@
         }
       }
     },
+    "ideas": {
+      ".read": false,
+      "$day": {
+        "$id": {
+          ".write": "!data.exists() && $day.matches(/^d[0-9]{8}$/) && $id.matches(/^[a-z0-9]{6,12}$/)",
+          ".validate": "newData.hasChildren(['by', 'm', 't'])",
+          "by": { ".validate": "newData.isString() && newData.val().length <= 16" },
+          "m": { ".validate": "newData.isString() && newData.val().length <= 200" },
+          "t": { ".validate": "newData.val() === now" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
     "accounts": {
       "$uid": {
         ".read": "auth != null && auth.uid === $uid",

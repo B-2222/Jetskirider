@@ -135,6 +135,50 @@ const APPLY = /* glsl */ `
     // forked bolts along the cloud edges, and a glow inside the clouds
     float bolt = (1.0 - smoothstep(0.0, 0.018, abs(cl - 0.56))) * strike * flick * 4.0;
     glow = uPaintC * (strike * flick * where * 1.6 + bolt + smoothstep(0.55, 0.8, cl) * (0.14 + 0.06 * sin(t * 0.9 + P.x)));
+  } else if (uPaintFx > 7.5 && uPaintFx < 8.5) {
+    // MYTHIC nebula: deep space on the hull, glowing gas drifting, stars
+    // twinkling, and now and then a shooting star
+    vec2 q = vec2(P.x * 1.3 - t * 0.04, (P.z + P.y) * 1.5);
+    float neb = pfbm(q * 1.2 + pfbm(q * 0.8 + t * 0.03) * 1.8);
+    float neb2 = pfbm(q * 2.3 - t * 0.05 + 4.0);
+    col = mix(uPaintA, uPaintB, smoothstep(0.35, 0.8, neb));
+    vec2 sp = floor(vec2(P.x, P.z + P.y) * 55.0);
+    float star = step(0.975, ph(sp)) * (0.4 + 0.6 * pow(0.5 + 0.5 * sin(t * 2.5 + ph(sp + 2.0) * 50.0), 6.0));
+    float tk = floor(t * 0.5);
+    float sx = fract(t * 0.5) * 9.0 - 4.5;
+    float shoot = step(0.5, ph(vec2(tk, 9.0))) * exp(-pow((P.x - sx) * 3.0, 2.0)) * (1.0 - smoothstep(0.0, 0.03, abs(P.y - 0.05 - ph(vec2(tk, 4.0)) * 0.25 + (P.x - sx) * 0.08)));
+    glow = uPaintC * (star * 2.4 + smoothstep(0.55, 0.85, neb) * neb2 * 0.8 + shoot * 4.0) + uPaintB * smoothstep(0.5, 0.9, neb) * 0.6;
+    metalnessFactor = max(metalnessFactor, 0.4);
+    roughnessFactor = min(roughnessFactor, 0.25);
+  } else if (uPaintFx > 8.5 && uPaintFx < 9.5) {
+    // MYTHIC plasma reactor: bands of plasma that flow and surge, the whole
+    // hull breathing with energy
+    vec2 q = vec2(P.x * 1.8, (P.z + P.y) * 2.2);
+    float w1 = sin(q.x * 3.0 + sin(q.y * 2.0 + t * 1.3) * 1.6 - t * 1.8);
+    float w2 = sin(q.y * 4.0 + sin(q.x * 1.6 - t) * 2.0 + t * 1.1);
+    float pl = 0.5 + 0.25 * w1 + 0.25 * w2;
+    float surge = 0.75 + 0.25 * sin(t * 3.1) + 0.15 * sin(t * 7.3);
+    col = mix(uPaintA, uPaintB, smoothstep(0.2, 0.8, pl));
+    float hot = smoothstep(0.78, 0.98, pl);
+    glow = uPaintC * (hot * 2.6 * surge + smoothstep(0.55, 0.8, pl) * 0.35 * surge) + uPaintB * 0.08 * surge;
+    roughnessFactor = min(roughnessFactor, 0.3);
+  } else if (uPaintFx > 9.5 && uPaintFx < 10.5) {
+    // MYTHIC phantom: near-black paint; a wave of light sweeps the hull and
+    // a glowing hex pattern appears behind it, then fades away again
+    vec2 g = vec2(P.x, P.z + P.y) * 7.0;
+    vec2 h = vec2(g.x + g.y * 0.57735, g.y * 1.1547);
+    vec2 hi = floor(h), hf = fract(h);
+    float hexEdge = min(min(hf.x, hf.y), min(1.0 - hf.x, 1.0 - hf.y));
+    float lines = 1.0 - smoothstep(0.02, 0.06, hexEdge);
+    float sx = fract(t * 0.34) * 7.0 - 3.5;
+    float behind = P.x - sx;
+    float front = exp(-pow(behind * 6.0, 2.0));
+    float trail = behind > 0.0 ? exp(-behind * 0.9) : 0.0;
+    float cellPulse = 0.6 + 0.4 * sin(t * 4.0 + ph(hi) * 6.2832);
+    col = mix(uPaintA, uPaintB, trail * 0.5 + front);
+    glow = uPaintC * (front * 2.4 + lines * trail * cellPulse * 1.8 + lines * 0.14 * cellPulse);
+    metalnessFactor = max(metalnessFactor, 0.7);
+    roughnessFactor = min(roughnessFactor, 0.2);
   } else {
     // caustics: light through moving water
     vec2 q = vec2(P.x, P.z + P.y) * 3.4;
