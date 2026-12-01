@@ -45,3 +45,24 @@ export function cleanWords(text) {
 }
 
 export const isClean = (text) => cleanWords(text) === String(text || '');
+
+// ------------------------------------------------------------------ renames
+// Names the admin changed (from the signed world settings): everyone's game
+// shows the new name for anyone using the old one, matched without caring
+// about case or spaces. Chains (A to B, then B to C) follow through.
+const nameKey = (s) => cleanWords(String(s || '')).toLowerCase().replace(/\s+/g, ' ').trim();
+let RENAMES = new Map();
+export function setRenames(list) {
+  RENAMES = new Map();
+  for (const r of list || []) if (r && r.f && r.n) RENAMES.set(nameKey(r.f), r.n);
+}
+export function renamed(name) {
+  let n = name;
+  for (let i = 0; i < 4 && n; i++) {
+    const m = RENAMES.get(nameKey(n));
+    if (!m || nameKey(m) === nameKey(n)) break;
+    n = m;
+  }
+  return n;
+}
+export const sameName = (a, b) => nameKey(a) === nameKey(b);

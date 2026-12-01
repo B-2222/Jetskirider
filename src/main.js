@@ -1253,6 +1253,10 @@ class Game {
         return;
       }
       mp.adminKey = key;
+      // once the world settings from riders online have come in, put back
+      // any renames that were lost while nobody was on
+      clearTimeout(this.renameT);
+      this.renameT = setTimeout(() => mp.restoreRenames(), 8000);
       try {
         localStorage.setItem('jetski-admin', code);
       } catch {
@@ -1417,16 +1421,31 @@ class Game {
       const ok = await mp.sendCmd(sel.value, 'xp', { a: amt });
       $('admStatus').textContent = ok ? 'Gave ' + amt.toLocaleString() + ' XP to ' + sel.options[sel.selectedIndex].textContent + '.' : 'Not online, so nothing sent.';
     });
-    // rename a rider (the one picked in RIDER)
-    $('admRename').addEventListener('keydown', (e) => e.stopPropagation());
-    $('admRenameGo').addEventListener('click', async () => {
-      const r = modPick();
+    // rename: the rider picked in RIDER, or any name typed in (offline, on
+    // the leaderboard). It sticks for everyone, on every device.
+    const renameGo = async () => {
+      const from = $('admRenameFrom').value.trim() || (modPick() || {}).name || '';
       const n = $('admRename').value.trim().slice(0, 16);
-      if (!r) return say('pick a rider first.');
+      if (!from) return say('type their name (or pick them in RIDER).');
       if (!n) return say('type their new name.');
-      const ok = await mp.sendCmd(r.peer, 'rename', { n });
-      $('admStatus').textContent = ok ? 'Renamed ' + r.name + ' to ' + n + ' (locked for an hour).' : 'Not online, so nothing sent.';
-      $('admRename').value = '';
+      const ok = await mp.renameName(from, n);
+      $('admStatus').textContent = ok ? 'Renamed ' + from + ' to ' + n + ' for everyone. They cannot change it for a week (undo it below).' : 'That did not work: check both names are different.';
+      if (ok) {
+        $('admRename').value = '';
+        $('admRenameFrom').value = '';
+        this.refreshMp();
+      }
+    };
+    for (const id of ['admRename', 'admRenameFrom']) {
+      $(id).addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') renameGo();
+      });
+    }
+    $('admRenameGo').addEventListener('click', renameGo);
+    $('admModTo').addEventListener('change', () => {
+      const r = modPick();
+      if (r) $('admRenameFrom').value = r.name;
     });
     // give a rider any wrap to try for 2 minutes (the one picked in RIDER)
     $('admTrial').addEventListener('click', async () => {
@@ -1640,6 +1659,7 @@ class Game {
         return this.showHint('The admin set your name. You can change it again in ' + Math.ceil(lock / 60000) + ' min.', 3);
       }
       this.mp.setNick(e.target.value);
+      e.target.value = this.mp.nick; // (a name the admin changed comes out as the new one)
       this.accounts.setNick(this.mp.nick);
     });
     $('mpName').addEventListener('keydown', (e) => {
@@ -2283,6 +2303,34 @@ class Game {
         for (const [k, r] of here) ss.append(new Option(r.name, k));
         if (here.some(([k]) => k === keep)) ss.value = keep;
       }
+      // names the admin changed, with undo
+      const rn = mp.world.rn || [];
+      const nkey = JSON.stringify(rn);
+      const rl = $('admRenamed');
+      if (rl._key !== nkey) {
+        rl._key = nkey;
+        rl.textContent = '';
+        if (!rn.length) {
+          const li = document.createElement('li');
+          li.className = 'empty';
+          li.textContent = 'Nobody renamed';
+          rl.append(li);
+        }
+        for (const r of rn) {
+          const li = document.createElement('li');
+          const t = document.createElement('span');
+          t.textContent = r.f + ' → ' + r.n;
+          const x = document.createElement('button');
+          x.textContent = 'UNDO';
+          x.addEventListener('click', async () => {
+            await mp.unrename(r.f);
+            $('admStatus').textContent = r.f + ' can pick their own name again.';
+            this.refreshMp();
+          });
+          li.append(t, x);
+          rl.append(li);
+        }
+      }
       // ideas from riders (live while they are online)
       const ideas = mp.ideas();
       const ikey = ideas.map((r) => r.t).join('|');
@@ -2353,7 +2401,9 @@ class Game {
       // your online name follows your account
       if (A.nick && A.nick !== this.mp.nick) {
         this.mp.setNick(A.nick);
-        $('mpName').value = A.nick;
+        $('mpName').value = this.mp.nick;
+        // a name the admin set wins over the one saved in the account
+        if (this.mp.nick !== A.nick) this.accounts.setNick(this.mp.nick);
       }
     } else {
       t.textContent = A.state === 'loading' ? 'Loading your account…' : 'Guest (saved on this device)';

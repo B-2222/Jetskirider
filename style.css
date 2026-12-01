@@ -476,6 +476,10 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .adm-reports li { font-size: 12px; background: var(--panel); border-radius: 3px; padding: 4px 8px; display: flex; justify-content: space-between; gap: 8px; }
 .adm-reports li small { color: var(--mist); white-space: nowrap; }
 .adm-reports li.empty { color: var(--mist); }
+#admRenameFrom, #admRename { width: 120px; }
+.adm-renamed li { align-items: center; }
+.adm-renamed li span { overflow-wrap: anywhere; }
+.admin .adm-renamed li button { padding: 2px 8px 1px; font-size: 11px; flex: none; }
 .spec-bar { position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 12; display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; background: rgba(4, 18, 26, 0.88); border: 1px solid #ffc531; border-radius: 6px; }
 .spec-bar b { font-family: var(--display); font-weight: 800; font-size: 20px; letter-spacing: 0.04em; color: #ffc531; min-width: 80px; }
 .spec-bar button { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px 11px 5px; font-family: var(--display); font-weight: 800; font-size: 15px; }

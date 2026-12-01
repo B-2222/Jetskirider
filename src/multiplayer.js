@@ -22,7 +22,7 @@ import { itemOf, skiLook, applyFinish, riderLook } from './cosmetics.js';
 import { addFlair } from './flair.js';
 import { applyPaint } from './paint.js';
 import { DEFAULT_WORLD, cleanWorld, sign, verify } from './world.js';
-import { cleanWords } from './filter.js';
+import { cleanWords, setRenames, renamed, sameName } from './filter.js';
 import { SEA_STATES } from './waves.js';
 
 export const LOBBIES = [
@@ -36,7 +36,13 @@ const r2 = (v) => Math.round(v * 100) / 100;
 const r4 = (v) => Math.round(v * 10000) / 10000;
 // (bad words come out as stars: see filter.js)
 const cleanChat = (s) => cleanWords(String(s || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 90));
-const cleanName = (s) => cleanWords(String(s || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f]/g, '').trim().slice(0, 16));
+// a name as typed, cleaned (no bad words, no hidden characters)
+const plainName = (s) => cleanWords(String(s || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f]/g, '').trim().slice(0, 16));
+// ...and as everyone sees it (after any rename by the admin)
+const cleanName = (s) => renamed(plainName(s));
+// the signed world settings ride in presence beside an admin command, and the
+// whole presence has to fit in 1100 characters (fireroom.js): keep them under this
+const WS_MAX = 620;
 
 const rx0 = (s) => (Number.isFinite(s.rx) ? clamp(s.rx, 1, 2.5) : 1);
 
@@ -527,6 +533,9 @@ export class Multiplayer {
 
   setNick(n) {
     if (this.nameLockedFor() > 0) return; // the admin set your name for now
+    // a name the admin changed: you get the new one, and keep it a while
+    const plain = plainName(n), nn = renamed(plain);
+    if (plain && nn !== plain) return this.takeName(nn, plain);
     this.nick = cleanName(n) || this.nick;
     try {
       localStorage.setItem('jetski-rider-nick', this.nick);
@@ -775,6 +784,8 @@ export class Multiplayer {
   adoptWorld(pack, o) {
     this.world = cleanWorld(o, SEA_STATES.length);
     this.worldPack = pack;
+    setRenames(this.world.rn);
+    this.applyMyRename();
     // pass it on, so it holds after the admin has gone
     if (this.room) this.room.presence({ ws: pack }).catch(() => {});
     if (this.onWorld) this.onWorld(this.world);
@@ -786,7 +797,8 @@ export class Multiplayer {
   // names the rider by their label for this visit; only that rider's game
   // takes it, once. Nobody else can fake one.
   generalId() {
-    const me = this.room ? this.room.peers().find((p) => p.sameTab || p.isMe) : null;
+    const ps = this.room ? this.room.peers() : [];
+    const me = ps.find((p) => p.sameTab) || ps.find((p) => p.isMe);
     return me ? me.peer : null;
   }
 
@@ -800,46 +812,132 @@ export class Multiplayer {
   }
 
   async sendGift(peer, amount) {
-    if (!this.adminKey || !this.room) return false;
     // negative takes cash away
     const a = Math.max(-1000000, Math.min(1000000, Math.round(amount)));
     if (!a) return false;
-    const j = JSON.stringify({ to: peer, a, i: Math.random().toString(36).slice(2, 9), t: Date.now() });
-    const g = await sign(this.adminKey, j);
-    await this.room.presence({ gf: { j, g } }).catch(() => {});
-    return true;
+    return this.sendSigned({ to: peer, a });
   }
 
-  // Admin only: send one rider out of the lobbies for ten minutes. Same
-  // signed channel as gifts.
   // Admin only: other signed commands for one rider, on the same channel:
-  // 'trial' (a wrap to try for 2 minutes), 'xp' (give XP), 'rename'
+  // 'trial' (a wrap to try for 2 minutes), 'xp' (give XP), 'kick'
   async sendCmd(peer, k, extra = {}) {
-    if (!this.adminKey || !this.room || !peer) return false;
-    const j = JSON.stringify({ to: peer, k, ...extra, i: Math.random().toString(36).slice(2, 9), t: Date.now() });
+    return this.sendSigned({ to: peer, k, ...extra });
+  }
+
+  // sign it and put it in my presence; false if it could not go out (then
+  // it is taken back out, so it does not block the next one)
+  async sendSigned(o) {
+    if (!this.adminKey || !this.room || !o.to) return false;
+    const j = JSON.stringify({ ...o, i: Math.random().toString(36).slice(2, 9), t: Date.now() + this.clockOffset });
     if (j.length > 300) return false;
     const g = await sign(this.adminKey, j);
-    await this.room.presence({ gf: { j, g } }).catch(() => {});
-    return true;
+    const sent = this.room.presence({ gf: { j, g } }).then(() => true, () => false);
+    // Firebase answers once the server has it; offline it waits, so do not hang the button
+    const ok = await Promise.race([sent, new Promise((r) => setTimeout(() => r(true), 6000))]);
+    if (!ok) this.room.presence({ gf: null }).catch(() => {});
+    return ok;
   }
 
-  // the admin renamed me: my name stays as they set it for an hour
-  nameLockedFor() {
-    let until = 0;
+  // The admin renamed me: my name stays as they set it for a week (or until
+  // they undo it). Kept as { f: old name, n: new name, u: until, at: when }.
+  nameLock() {
     try {
-      until = parseInt(localStorage.getItem('jetski-namelock') || '0', 10) || 0;
+      const v = localStorage.getItem('jetski-namelock');
+      if (!v) return null;
+      if (/^\d+$/.test(v)) return { f: '', n: '', u: parseInt(v, 10), at: 0 }; // older saves
+      const o = JSON.parse(v);
+      return o && Number.isFinite(o.u) ? o : null;
+    } catch {
+      return null;
+    }
+  }
+
+  nameLockedFor() {
+    const l = this.nameLock();
+    return l ? Math.max(0, l.u - Date.now()) : 0;
+  }
+
+  setNameLock(f, n, ms) {
+    try {
+      if (!ms) localStorage.removeItem('jetski-namelock');
+      else localStorage.setItem('jetski-namelock', JSON.stringify({ f, n, u: Date.now() + ms, at: Date.now() + this.clockOffset }));
     } catch {
       /* ignore */
     }
-    return Math.max(0, until - Date.now());
+  }
+
+  // take a name the admin gave me
+  takeName(n, from) {
+    this.setNameLock(from || this.nick, n, 7 * 86400000);
+    this.nick = n;
+    try {
+      localStorage.setItem('jetski-rider-nick', n);
+    } catch {
+      /* ignore */
+    }
+    if (this.room) this.room.presence({ n }).catch(() => {});
+    if (this.onRenamed) this.onRenamed(n);
+  }
+
+  // after new world settings: did the admin rename the name I am using (or
+  // undo my rename)?
+  applyMyRename() {
+    const lock = this.nameLock();
+    if (lock && lock.f && this.worldPack && this.world.v > lock.at && !this.world.rn.some((r) => sameName(r.f, lock.f) || sameName(r.f, lock.n))) {
+      this.setNameLock('', '', 0); // undone: free to pick a name again
+    }
+    if (!this.nick) return;
+    const n = renamed(this.nick);
+    if (n && n !== this.nick) this.takeName(n, this.nick);
+  }
+
+  // Admin only: rename a name, for everyone, from now on (online or not,
+  // on the leaderboards too). It lives in the signed world settings; this
+  // device remembers the list and puts it back after everyone has gone.
+  async renameName(from, to) {
+    if (!this.adminKey) return false;
+    const f = plainName(from), n = plainName(to);
+    if (!f || !n || sameName(f, n)) return false;
+    let list = (this.world.rn || []).filter((r) => !sameName(r.f, f) && !sameName(r.f, n));
+    list = list.map((r) => (sameName(r.n, f) ? { f: r.f, n } : r)); // A to B, then B to C: A goes to C
+    list.push({ f, n });
+    list = list.slice(-12);
+    this.saveRenames(list);
+    return this.setWorld({ rn: list });
+  }
+
+  async unrename(from) {
+    if (!this.adminKey) return false;
+    const list = (this.world.rn || []).filter((r) => !sameName(r.f, from));
+    this.saveRenames(list);
+    return this.setWorld({ rn: list });
+  }
+
+  saveRenames(list) {
+    try {
+      localStorage.setItem('jetski-renames', JSON.stringify(list));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  // (admin, a little after unlocking) put back any renames the world lost
+  restoreRenames() {
+    if (!this.adminKey) return;
+    let mine = [];
+    try {
+      mine = JSON.parse(localStorage.getItem('jetski-renames') || '[]');
+    } catch {
+      mine = [];
+    }
+    if (!Array.isArray(mine) || !mine.length) return;
+    const have = this.world.rn || [];
+    const missing = mine.filter((r) => r && r.f && r.n && !have.some((h) => sameName(h.f, r.f)));
+    if (missing.length) this.setWorld({ rn: [...have, ...missing].slice(-12) });
   }
 
   async sendKick(peer) {
-    if (!this.adminKey || !this.room || !peer) return false;
-    const j = JSON.stringify({ to: peer, k: 'kick', i: Math.random().toString(36).slice(2, 9), t: Date.now() });
-    const g = await sign(this.adminKey, j);
-    await this.room.presence({ gf: { j, g } }).catch(() => {});
-    return true;
+    return this.sendSigned({ to: peer, k: 'kick' });
   }
 
   // Admin only: mute (or unmute) a rider's chat for everyone
@@ -917,28 +1015,15 @@ export class Multiplayer {
         continue;
       }
       seen.add(gf.g);
-      if (!o || o.to !== me || Math.abs(Date.now() - o.t) > 600000) continue;
+      if (!o || o.to !== me || Math.abs(Date.now() + this.clockOffset - o.t) > 600000) continue;
       if (o.k === 'trial' || o.k === 'xp' || o.k === 'rename') {
         verify(gf.j, gf.g).then((ok) => {
           if (!ok) return;
           if (o.k === 'trial' && typeof o.w === 'string' && this.onTrial) this.onTrial(o.w);
           if (o.k === 'xp' && Number.isFinite(o.a) && o.a > 0 && this.onXpGift) this.onXpGift(Math.min(1000000, Math.round(o.a)));
           if (o.k === 'rename' && typeof o.n === 'string') {
-            const n = cleanName(o.n);
-            if (!n) return;
-            try {
-              localStorage.setItem('jetski-namelock', String(Date.now() + 3600000));
-            } catch {
-              /* ignore */
-            }
-            this.nick = n;
-            try {
-              localStorage.setItem('jetski-rider-nick', n);
-            } catch {
-              /* ignore */
-            }
-            if (this.room) this.room.presence({ n }).catch(() => {});
-            if (this.onRenamed) this.onRenamed(n);
+            const n = plainName(o.n);
+            if (n) this.takeName(n, this.nick);
           }
         });
         continue;
@@ -970,8 +1055,20 @@ export class Multiplayer {
     const base = this.nextWorld || this.world;
     const w = { ...base, ...changes, fun: { ...base.fun, ...(changes.fun || {}) } };
     w.v = Math.max(base.v + 1, Math.round(this.worldClock() * 1000));
+    // keep it small enough to ride in presence: old mutes go, then the
+    // oldest renames, then the end of a long banner
+    const now = Date.now() + this.clockOffset;
+    w.mute = (w.mute || []).filter((m) => m.u > now);
+    w.rn = (w.rn || []).slice(-12);
+    let j = JSON.stringify(w);
+    while (JSON.stringify(j).length > WS_MAX) {
+      if (w.mute.length) w.mute = w.mute.slice(1);
+      else if (w.rn.length > 4) w.rn = w.rn.slice(1);
+      else if (w.banner && w.banner.m.length > 40) w.banner = { ...w.banner, m: w.banner.m.slice(0, -20) };
+      else break;
+      j = JSON.stringify(w);
+    }
     this.nextWorld = w;
-    const j = JSON.stringify(w);
     const g = await sign(this.adminKey, j);
     if (w.v > this.world.v) this.adoptWorld({ j, g }, w);
     if (this.nextWorld === w) this.nextWorld = null;

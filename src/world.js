@@ -22,7 +22,7 @@ export const DEFAULT_WORLD = Object.freeze({ v: 0, sea: 1, day: null, fun: {}, h
 
 // Whatever arrives from the network: keep only what we know, in range.
 export function cleanWorld(o, seaCount) {
-  const w = { v: 0, sea: 1, day: null, fun: {}, huge: null, summon: 0, banner: null, mute: [] };
+  const w = { v: 0, sea: 1, day: null, fun: {}, huge: null, summon: 0, banner: null, mute: [], rn: [] };
   if (!o || typeof o !== 'object') return w;
   if (Number.isFinite(o.v)) w.v = o.v;
   if (Number.isInteger(o.sea) && o.sea >= 0 && o.sea < seaCount) w.sea = o.sea;
@@ -42,6 +42,15 @@ export function cleanWorld(o, seaCount) {
   if (Array.isArray(o.mute)) {
     for (const m of o.mute.slice(0, 20)) {
       if (m && typeof m.p === 'string' && typeof m.n === 'string' && Number.isFinite(m.u)) w.mute.push({ p: m.p.slice(0, 40), n: m.n.slice(0, 16), u: m.u });
+    }
+  }
+  // names the admin changed: { f: the old name, n: the new one }
+  if (Array.isArray(o.rn)) {
+    const strip = (x) => x.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f]/g, '').trim().slice(0, 16);
+    for (const r of o.rn.slice(-12)) {
+      if (!r || typeof r.f !== 'string' || typeof r.n !== 'string') continue;
+      const f = strip(r.f), n = strip(r.n);
+      if (f && n) w.rn.push({ f, n });
     }
   }
   return w;
