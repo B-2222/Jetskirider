@@ -458,6 +458,57 @@ SKIS.push(
       { name: 'Redline / Carbon', hull: 0x0b0c0e, deck: 0x15171a, accent: 0xff2a2a, seat: 0x101114, trim: 0xff2a2a },
       { name: 'Arctic White / Cyan', hull: 0xeef2f5, deck: 0x1b1e22, accent: 0x2ad8ff, seat: 0x101114, trim: 0x2ad8ff },
     ],
+  }),
+  // the stand-up for people who want speed: a turbo on the race stand-up
+  from('srace', {
+    id: 'srace500',
+    price: 140000,
+    name: 'TURBO RACE STANDUP',
+    tagline: 'Turbo two-stroke · 500 hp',
+    blurb: 'A turbo build on a longer, stiffer race stand-up. 120 km/h, 0 to 100 in under two seconds, and it carves harder than anything else you stand on. It still flips, and the air is huge.',
+    turbo: true,
+    L: 2.5,
+    B: 0.76,
+    mass: 255,
+    thrust: 7270, // 4700 x (500 / 260)^(2/3)
+    top: 33.1, // ~119 km/h
+    jet: 50,
+    grip: 36,
+    gMax: 1.85,
+    flipRate: 5.4,
+    spinRate: 5.5,
+    idleRpm: 1700,
+    maxRpm: 8600,
+    stats: { speed: 0.78, accel: 1.0, grip: 0.95, tricks: 0.75 },
+    colorways: [
+      { name: 'Carbon / Volt', hull: 0x0b0c0e, deck: 0x15171a, accent: 0xc8ff1f, seat: 0x1a1d21, trim: 0xc8ff1f },
+      { name: 'Gunmetal / Orange', hull: 0x2a2e34, deck: 0x15171a, accent: 0xff6a13, seat: 0x1a1d21, trim: 0xff6a13 },
+    ],
+  }),
+  // the fastest ski you can buy: 1500 hp, three quarters of the admin's 2000
+  from('rxp600', {
+    id: 'rxp1500',
+    price: 500000,
+    name: 'RXP-X 1500 APEX',
+    tagline: 'Quad-turbo race build · 1500 hp',
+    blurb: 'The fastest ski in the shop. 1500 hp in a stretched race hull: 0 to 100 in under a second and a half with launch control, 0 to 200 in four and a half, and about 205 flat out. Start your turns early.',
+    launchRpm: 0.69,
+    L: 3.4,
+    B: 1.27,
+    mass: 520,
+    thrust: 14370, // 7800 x (1500 / 600)^(2/3)
+    top: 57, // ~205 km/h
+    jet: 75,
+    grip: 43,
+    gMax: 1.95,
+    sternBias: 1.2,
+    idleRpm: 2000,
+    maxRpm: 9400,
+    stats: { speed: 1.0, accel: 1.0, grip: 1.0, tricks: 0.3 },
+    colorways: [
+      { name: 'Gunmetal / Orange', hull: 0x1a1d22, deck: 0x2a2f36, accent: 0xff6a13, seat: 0x0f1013, trim: 0xff6a13 },
+      { name: 'Satin Black / Ice', hull: 0x0a0b0d, deck: 0x131417, accent: 0x9fe8ff, seat: 0x0c0d0f, trim: 0x9fe8ff },
+    ],
   })
 );
 
