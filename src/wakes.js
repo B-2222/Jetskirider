@@ -79,9 +79,11 @@ export class Wakes {
     });
   }
 
+  // (a slot marked self is your own boat's wake: drawn on the water, but it
+  // does not push your own hull about)
   height(x, z) {
     let h = 0;
-    for (const s of this.slots) if (s.A > 0.01) h += wakeOne(s, x, z);
+    for (const s of this.slots) if (s.A > 0.01 && !s.self) h += wakeOne(s, x, z);
     return h;
   }
 
@@ -89,7 +91,7 @@ export class Wakes {
   addTo(x, z, out) {
     const e = 0.3;
     for (const s of this.slots) {
-      if (s.A <= 0.01) continue;
+      if (s.A <= 0.01 || s.self) continue;
       const h0 = wakeOne(s, x, z);
       if (h0 === 0) continue;
       const gx = (wakeOne(s, x + e, z) - h0) / e;

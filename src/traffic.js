@@ -91,7 +91,8 @@ export class Traffic {
       if (player && Math.hypot(b.x - player.x, b.z - player.z) < 260) this.churn(b, dt);
     }
     if (W) W.slots = saved;
-    if (W) W.set(this.slots, cam.x, cam.z);
+    // (plus the wakes of boats driven by people: yours and other players')
+    if (W) W.set(this.extra && this.extra.length ? this.slots.concat(this.extra) : this.slots, cam.x, cam.z);
     // the wakeboarder rides the boat's real wake
     for (const b of this.boats) if (b.rider) b.rider.update(b, t, dt, this.waves, S);
   }

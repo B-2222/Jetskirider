@@ -664,7 +664,7 @@ SKIS.push(
     colorways: [{ name: 'White / Red Stripe', hull: 0xf6f6f4, deck: 0xe23a1f, accent: 0xff8a1e, seat: 0xf4f1ea, trim: 0xe23a1f }],
   },
   {
-    id: 'cruise', boat: 'cruise', style: 'boat', wip: true, // (not in the garage until it is finished)
+    id: 'cruise', boat: 'cruise', style: 'boat',
     price: 10000000,
     name: 'CRUISE SHIP',
     tagline: 'Cruise ship · 150 m, twin pods',

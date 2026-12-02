@@ -64,6 +64,9 @@ export const BOAT_KIND = {
   rib50: { draft: 2.8, deck: 1.3, A: 0.8, lam: 7, tanT: 0.27, len: 240, foam: 0.95, trim: 3, bob: 0.85 },
   racer: { draft: 2.5, deck: 1.1, A: 0.6, lam: 6, tanT: 0.2, len: 260, foam: 1, trim: 4, bob: 1 },
   cigarette: { draft: 2.5, deck: 1.1, A: 0.7, lam: 6.5, tanT: 0.22, len: 260, foam: 1, trim: 4, bob: 1 },
+  jetboat: { draft: 1.5, deck: 0.8, A: 0.45, lam: 5, tanT: 0.26, len: 150, foam: 0.95, trim: 3, bob: 1 },
+  cruise: { draft: 7, deck: 6.5, A: 1.6, lam: 16, tanT: 0.35, len: 620, foam: 0.85, trim: 0, bob: 0.1 },
+  tug: { draft: 4, deck: 2.4, A: 0.8, lam: 8, tanT: 0.33, len: 220, foam: 0.8, trim: 1, bob: 0.5 },
 };
 
 // rough sizes for clearance before the models exist

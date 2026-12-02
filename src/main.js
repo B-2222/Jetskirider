@@ -28,6 +28,7 @@ import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_PRICE, ELITE_PRI
 import { GorgeScene } from './gorgescene.js';
 import { BeachScene } from './beachscene.js';
 import { HarbourScene } from './harbourscene.js';
+import { BOAT_KIND } from './routes.js';
 import { QUAY as HQUAY, CANAL_W, BRIDGES as HBRIDGES, BRIDGE_W } from './harbour.js';
 import { firebase } from './fbapp.js';
 import { MAX_LEVEL, xpFor, trickXp, titleFor, PRESTIGE_BONUS } from './levels.js';
@@ -2682,7 +2683,7 @@ class Game {
     $('tTrick').hidden = !!this.spec.standup; // Superman on sit-downs
     // stand-ups have no trim system, so no VTS gauge
     document.querySelector('#hud .vts').hidden = !!this.spec.standup;
-    $('trimVal').parentElement.hidden = !!this.spec.standup;
+    $('trimVal').parentElement.hidden = !!this.spec.standup || !this.spec.trimUp; // (a ship has no trim)
     $('alsTag').hidden = !(turbo && this.phys.als);
   }
 
@@ -3410,6 +3411,7 @@ class Game {
     p.assist = MAP.noZone || params.get('assist') === '0' ? 0 : smoothstep(0.02, 0.3, this.waves.zoneMask(p.px, p.pz));
     const steps = clamp(Math.round(dt / FIXED), 1, 12);
     const h = dt / steps;
+    this.traffic.extra = this.driverWakes(riding);
     this.traffic.update(p.time + dt, dt, this.camera.position, this.state === 'ride' ? { x: p.px, z: p.pz } : null);
     for (let i = 0; i < steps; i++) {
       p.step(h);
@@ -3693,6 +3695,34 @@ class Game {
       if (this.hintTimer <= 0) this.showHint('Too tall for ' + this.tooTall.name + ' (' + this.tooTall.clear.toFixed(1) + ' m). Aim for the middle of the arch, or find a lower boat.', 2.6);
       this.tooTall = null;
     }
+  }
+
+  // the wakes of boats people are driving: your own (drawn, but it does not
+  // push your hull) and other players' (jump them)
+  driverWakes(riding) {
+    const out = this._dw || (this._dw = []);
+    out.length = 0;
+    const slot = (key, spec, x, z, dx, dz, v, self) => {
+      const k = BOAT_KIND[spec.boat];
+      if (!k) return;
+      const c = this._dwc || (this._dwc = new Map());
+      let s = c.get(key);
+      if (!s) c.set(key, (s = {}));
+      const grow = smoothstep(2, 9, v);
+      Object.assign(s, { x, z, dx, dz, v, L: spec.L, B: spec.B, A: k.A * grow, lam: k.lam, tanT: k.tanT, len: k.len, foam: k.foam * grow, self });
+      out.push(s);
+    };
+    const p = this.phys;
+    if (riding && this.spec.boat) slot('me', this.spec, p.px, p.pz, p.fhx, p.fhz, Math.hypot(p.vx, p.vz), true);
+    for (const [id, r] of this.mp.remotes) {
+      const sp = r.skiId && SKIS.find((q) => q.id === r.skiId);
+      if (!sp || !sp.boat || !r.model || (r.state ? r.state.m || 'bay' : '') !== this.mapId) continue;
+      const f = this._dwv || (this._dwv = new THREE.Vector3());
+      f.set(1, 0, 0).applyQuaternion(r.quat);
+      const l = Math.hypot(f.x, f.z) || 1;
+      slot(id, sp, r.pos.x, r.pos.z, f.x / l, f.z / l, Math.hypot(r.vel.x, r.vel.z), false);
+    }
+    return out;
   }
 
   passBridge(b) {
