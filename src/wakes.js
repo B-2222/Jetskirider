@@ -97,8 +97,9 @@ export class Wakes {
       out.h += h0;
       out.nx -= gx;
       out.nz -= gz;
-      // the pattern travels with the boat: the surface here rises as its slope arrives
-      out.vy -= s.v * (s.dx * gx + s.dz * gz);
+      // the pattern travels with the boat: the surface here rises as its slope
+      // arrives (capped: right by a bow it would be a slam, not a wave)
+      out.vy += Math.max(-2.2, Math.min(2.2, -s.v * (s.dx * gx + s.dz * gz)));
     }
   }
 }

@@ -668,3 +668,8 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   .pin-prog { grid-column: auto; grid-template-columns: 1fr; }
 }
 .showcasing #menu .menu-panel, .showcasing #menu .menu-side, .showcasing #hud { opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+
+/* ---------- mini map ---------- */
+.minimap { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); top: max(128px, calc(env(safe-area-inset-top, 0px) + 122px)); border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.85); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35); pointer-events: auto; cursor: pointer; background: #14537c; }
+.minimap.big { top: 50%; transform: translateY(-50%); }
+@media (max-width: 720px) { .minimap { top: max(112px, calc(env(safe-area-inset-top, 0px) + 106px)); } }

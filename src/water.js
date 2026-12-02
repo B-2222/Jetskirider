@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { WAVES_GLSL } from './waves.js';
 import { SURF_GLSL } from './surf.js';
+import { Wakes, WAKE_GLSL } from './wakes.js';
 import { SKY_GLSL, Sky } from './sky.js';
 import { TERRAIN } from './terrain.js';
 
@@ -289,6 +290,7 @@ export class Ocean {
       uFogDist: { value: 6500 },
       uShoreW: { value: 1.4 }, // how far out the shore wash reaches (in depth)
     };
+    Object.assign(u, (waves.wakes || (waves.wakes = new Wakes())).uniforms(THREE));
     Sky.link(u, sky.uniforms);
     this.uniforms = u;
     this.material = new THREE.ShaderMaterial({
@@ -297,6 +299,7 @@ export class Ocean {
       vertexShader: /* glsl */ `
         ${WAVES_GLSL}
         ${SURF_GLSL}
+        ${WAKE_GLSL}
         uniform vec2 uCenter;
         uniform sampler2D uHeightMap;
         uniform float uWorldSize;
@@ -311,6 +314,7 @@ export class Ocean {
           vec3 wp = vec3(base.x, 0.0, base.y) + d;
           float sfoam;
           wp.y += surfField(wp.xz, sfoam);
+          wp.y += wakeField(wp.xz);
           vWorld = wp;
           vBase = base;
           vAtt = att;
@@ -320,6 +324,7 @@ export class Ocean {
         ${WAVES_GLSL}
         ${SKY_GLSL}
         ${SURF_GLSL}
+        ${WAKE_GLSL}
         uniform sampler2D uHeightMap;
         uniform sampler2D uNormalMap;
         uniform sampler2D uFoamMap;
@@ -351,6 +356,13 @@ export class Ocean {
             float sz = surfField(vWorld.xz + vec2(0.0, se), sTmp);
             gn.xz -= vec2(sx - sH, sz - sH) / se;
           }
+          // boat wakes: their slope, and the white water they churn up
+          float wH = wakeField(vWorld.xz);
+          if (abs(wH) > 0.003) {
+            float we = 0.3;
+            gn.xz -= vec2(wakeField(vWorld.xz + vec2(we, 0.0)) - wH, wakeField(vWorld.xz + vec2(0.0, we)) - wH) / we;
+          }
+          if (uWakeN > 0) sFoam = max(sFoam, wakeFoam(vWorld.xz));
           float sSteep = clamp(length(gn.xz) * 1.4, 0.0, 1.0);
           vec3 N = normalize(gn.xyz);
           vec2 xz = vWorld.xz;

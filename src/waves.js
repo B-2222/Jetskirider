@@ -180,6 +180,8 @@ export class Waves {
     }
     out.x = ox;
     out.y = oy + this.surf.height(x + ox, z + oz, t);
+    // boat wakes (traffic.js sets them each frame)
+    if (this.wakes && this.wakes.slots.length) out.y += this.wakes.height(x + ox, z + oz);
     out.z = oz;
     return out;
   }
@@ -246,6 +248,8 @@ export class Waves {
     out.vy = vy;
     out.nx = nx; // un-normalised surface normal = (nx, 1, nz)
     out.nz = nz;
+    // boat wakes: real bumps you can jump
+    if (this.wakes && this.wakes.slots.length) this.wakes.addTo(x, z, out);
     return out;
   }
 

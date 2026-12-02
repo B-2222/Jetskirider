@@ -1,17 +1,21 @@
-// Boats, built in code: the drivable ones (a 37 ft centre-console cat, a
-// 50 ft luxury RIB, an offshore racer, a cigarette go-fast) and the traffic
-// (speedboats, cruisers, yachts under sail, fishing boats, a wakeboard boat,
-// ferries, container ships, the harbour patrol).
+// Boats, built in code: the drivable ones (a 37 ft centre-console cat after
+// the Freeman 37, a 50 ft luxury RIB after the Pirelli P50, an offshore
+// racer and a cigarette go-fast) and the traffic (speedboat, cruiser, yacht
+// under sail, fishing boat, wakeboard boat, ferry, container ship, patrol).
 //
-// Every boat is a group with the bow along +x, the waterline at y = 0 and
-// the middle of the hull at the origin. A boat's `drives` are the outboards
-// or sterndrives: each has a `pivot` (trim, about z), a `steer` (about y)
-// and a `prop` (spins about x), so the drivable boats can show them working.
+// Every boat is a group with the bow along +x, the waterline at y = 0 and the
+// middle of the hull at the origin. A boat's `drives` are its outboards or
+// sterndrives: each has a `pivot` (trim, about z), a `steer` (about y) and a
+// `prop` (spins about x), so the drivable boats show them working.
 
 import * as THREE from 'three';
 
 const col = (c) => (c instanceof THREE.Color ? c : new THREE.Color(c));
 const DEG = Math.PI / 180;
+const sm = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
 
 // ------------------------------------------------------------------ geometry helpers
 function tint(g, c) {
@@ -22,8 +26,13 @@ function tint(g, c) {
   g.setAttribute('color', new THREE.BufferAttribute(a, 3));
   return g;
 }
+function withUv(g) {
+  if (!g.getAttribute('uv')) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count * 2), 2));
+  if (!g.getAttribute('normal')) g.computeVertexNormals();
+  return g;
+}
 export function merge(list) {
-  const geos = list.map((g) => (g.index ? g.toNonIndexed() : g));
+  const geos = list.map((g) => withUv(g.index ? g.toNonIndexed() : g));
   const out = new THREE.BufferGeometry();
   for (const a of ['position', 'normal', 'color', 'uv']) {
     if (!geos.every((g) => g.getAttribute(a))) continue;
@@ -42,7 +51,6 @@ export function merge(list) {
 }
 const box = (w, h, d, x, y, z, c) => tint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
 const cyl = (r0, r1, h, x, y, z, c, seg = 12, rx = 0, rz = 0) => tint(new THREE.CylinderGeometry(r0, r1, h, seg).rotateX(rx).rotateZ(rz).translate(x, y, z), c);
-// a tube between two points
 function tube(a, b, r, c, seg = 8) {
   const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
   const d = B.clone().sub(A);
@@ -51,71 +59,87 @@ function tube(a, b, r, c, seg = 8) {
   g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
   return tint(g, c);
 }
-// a rounded slab (cushions, consoles): a box with its top edges bevelled
-function slab(w, h, d, x, y, z, c, r = 0.08) {
+// a soft rounded block (cushions, consoles, hardtops): every edge bevelled
+export function soft(w, h, d, x, y, z, c, r = 0.06) {
+  const rr = Math.min(r, w / 2 - 0.01, h / 2 - 0.01, d / 2 - 0.01);
   const s = new THREE.Shape();
-  const hw = w / 2, hh = h / 2;
+  const hw = w / 2 - rr, hh = h / 2 - rr;
   s.moveTo(-hw, -hh);
   s.lineTo(hw, -hh);
-  s.lineTo(hw, hh - r);
-  s.quadraticCurveTo(hw, hh, hw - r, hh);
-  s.lineTo(-hw + r, hh);
-  s.quadraticCurveTo(-hw, hh, -hw, hh - r);
+  s.lineTo(hw, hh);
+  s.lineTo(-hw, hh);
   s.closePath();
-  const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false, curveSegments: 3 });
-  g.translate(0, 0, -d / 2);
+  const g = new THREE.ExtrudeGeometry(s, { depth: Math.max(0.01, d - 2 * rr), bevelEnabled: true, bevelThickness: rr, bevelSize: rr, bevelSegments: 3, curveSegments: 4 });
+  g.translate(0, 0, -(d - 2 * rr) / 2);
+  g.computeVertexNormals();
   g.translate(x, y, z);
+  return tint(g, c);
+}
+// a side profile (x, y points) extruded across the beam, edges rounded
+function profile(pts, width, z, c, r = 0.05) {
+  const s = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
+  const g = new THREE.ExtrudeGeometry(s, { depth: Math.max(0.01, width - 2 * r), bevelEnabled: true, bevelThickness: r, bevelSize: r, bevelSegments: 2, curveSegments: 6 });
+  g.translate(0, 0, z - (width - 2 * r) / 2);
+  g.computeVertexNormals();
   return tint(g, c);
 }
 
 // ------------------------------------------------------------------ hulls
-// A planing hull from cross sections. o:
-//   L, B (beam), F (freeboard at the stern), D (keel depth below the waterline)
-//   dead (deadrise, degrees), bowStart (where the plan starts to narrow, 0..1),
-//   nose (plan taper power: >1 = long pointed nose), sheer (bow rise, m),
-//   top/bottom/stripe colours, stripeY (boot stripe height), cat (twin hulls)
-// Returns { geo, deckY(u), halfW(u) } with uvs (u along, v up) on the topsides.
+// A planing hull. o:
+//   L, B (beam), F (freeboard at the transom), rise (sheer rise to the bow),
+//   D (keel below the waterline), dead (deadrise degrees), bs (where the plan
+//   starts to narrow), nose (taper: >1 = long sharp nose), keelUp (where the
+//   forefoot starts to sweep up), flare (topside flare at the bow),
+//   top/bottom colours, stripe + stripeY (a band on the topsides), cat (twin)
+// Returns { geo, sheerY(u), halfW(u) (deck edge), keelY(u), L, B, x(u) }.
+// Topside uvs: u along the hull (reversed on the port side so liveries read
+// the right way), v from the chine (0) to the sheer (1).
 export function hullGeo(o) {
-  const N = 44;
+  const N = 64;
   const L = o.L, B = o.B, F = o.F, D = o.D;
   const dead = (o.dead ?? 22) * DEG;
-  const bs = o.bowStart ?? 0.55;
+  const bs = o.bs ?? 0.5;
   const nose = o.nose ?? 1;
-  const halfW = (u) => {
-    let w = B / 2;
-    if (u > bs) w *= Math.pow(Math.max(0, 1 - Math.pow((u - bs) / (1 - bs), 2)), 0.5 * nose);
-    if (u < 0.04) w *= 0.97;
-    return Math.max(w, 0.02);
+  const ku = o.keelUp ?? 0.55;
+  const flareK = o.flare ?? 0.1;
+  const plan = (u) => {
+    let k = 1;
+    if (u > bs) k = Math.pow(Math.max(0, 1 - Math.pow((u - bs) / (1 - bs), 2)), 0.5 * nose);
+    if (u < 0.03) k *= 0.985;
+    return Math.max(k, 0.004);
   };
-  const sheerY = (u) => F + (o.sheer ?? F * 0.35) * Math.pow(Math.max(0, (u - 0.35) / 0.65), 1.6);
-  const keelY = (u) => {
-    const k = -D;
-    // the forefoot sweeps up to the stem
-    return u > 0.7 ? k + (sheerY(1) * 0.55 - k) * Math.pow((u - 0.7) / 0.3, 1.8) : k;
-  };
-  const top = col(o.top ?? 0xf4f5f3), bot = col(o.bottom ?? 0xf0f0ee), stripe = col(o.stripe ?? o.top ?? 0xf4f5f3);
-  const stripeY = o.stripeY ?? 0.18;
-  // section points from the sheer down to the keel (one side, +z)
+  const sheerY = (u) => F + (o.rise ?? F * 0.4) * Math.pow(Math.max(0, (u - 0.25) / 0.75), 1.7);
+  const stemY = sheerY(1) * 0.92;
+  const keelY = (u) => (u < ku ? -D : -D + (stemY + D) * Math.pow((u - ku) / (1 - ku), 2.1));
+  const half = (u) => (B / 2) * plan(u);
+  // deck edge: the topsides flare out toward the bow
+  const halfDeck = (u) => (o.cat ? B / 2 * Math.max(plan(u), u > 0.92 ? 0 : 0.0) * 1 : half(u) * (1 + flareK * sm(0.45, 0.9, u)));
+  // a stripe is painted into a texture on the topsides (crisp at any size)
+  const tex = o.stripe !== undefined ? stripeTex(o.top ?? 0xf4f5f3, o.stripe, o.stripeV ?? [0.4, 0.55]) : null;
+  const top = tex ? col(0xffffff) : col(o.top ?? 0xf4f5f3), bot = col(o.bottom ?? 0xf0f0ee);
+  // one side's section, sheer to keel: [w, y, isTopside]
   const section = (u) => {
-    const w = halfW(u);
+    const w = half(u);
+    const ws = halfDeck(u);
     const sy = sheerY(u);
     const ky = keelY(u);
-    const chineY = Math.min(ky + w * Math.tan(dead), sy - 0.15);
-    const flare = 1 + 0.08 * Math.max(0, (u - 0.5) / 0.5);
+    const cy = Math.min(ky + w * Math.tan(dead), sy - 0.12 - 0.15 * (1 - sm(0.8, 1, u)));
     return [
-      [w * flare, sy], // sheer
-      [w * (flare * 0.6 + 0.4), (sy + chineY) * 0.5 + 0.05],
-      [w, chineY + 0.03], // chine (topsides end)
-      [w * 0.985, chineY], // chine flat
-      [w * 0.62, ky + (chineY - ky) * 0.58], // strake
-      [w * 0.3, ky + (chineY - ky) * 0.28],
-      [0, ky], // keel
+      [ws, sy, 1],
+      [ws * 0.995 + w * 0.005, sy - (sy - cy) * 0.35, 1],
+      [w * 1.0, cy + 0.035, 1], // chine (topsides end)
+      [w * 0.985, cy, 0], // chine flat
+      [w * 0.7, ky + (cy - ky) * 0.66, 0], // outer strake
+      [w * 0.68, ky + (cy - ky) * 0.66 - 0.025, 0],
+      [w * 0.4, ky + (cy - ky) * 0.38, 0], // inner strake
+      [w * 0.385, ky + (cy - ky) * 0.38 - 0.02, 0],
+      [0, ky, 0], // keel
     ];
   };
+  const K = 9;
   const pos = [], colr = [], uvs = [], idx = [];
-  const K = 7;
-  const offs = o.cat ? [-(B / 2 - B * 0.19), B / 2 - B * 0.19] : [0];
-  const wScale = o.cat ? 0.38 : 1;
+  const offs = o.cat ? [-(B / 2 - B * 0.2), B / 2 - B * 0.2] : [0];
+  const wScale = o.cat ? 0.4 : 1;
   for (const zo of offs) {
     for (const side of [1, -1]) {
       const base = pos.length / 3;
@@ -123,21 +147,33 @@ export function hullGeo(o) {
         const u = i / N;
         const sec = section(u);
         for (let k = 0; k < K; k++) {
-          const [w, y] = sec[k];
+          const [w, y, topside] = sec[k];
           const x = (u - 0.5) * L;
-          // on a cat each demi-hull is narrow; the inner topsides run up into the tunnel
           const z = zo + side * w * wScale;
           pos.push(x, y, z);
-          const c = k <= 2 ? (y < stripeY + 0.12 && y > stripeY - 0.12 && o.stripe ? stripe : top) : bot;
+          const c = topside ? top : bot;
           colr.push(c.r, c.g, c.b);
-          uvs.push(u, k <= 2 ? (y + D) / (F + D + 1) : 0);
+          const v = topside ? (y - sec[2][1]) / Math.max(0.05, sec[0][1] - sec[2][1]) : 0;
+          uvs.push(side > 0 ? u : 1 - u, topside ? v : 0);
         }
       }
       for (let i = 0; i < N; i++) for (let k = 0; k < K - 1; k++) {
+        if (k === 2 || k === 4 || k === 6) continue; // crisp chine and strakes
         const a = base + i * K + k, b = a + K, c2 = a + 1, d = b + 1;
-        if (k === 2) continue; // crisp chine: the flat is its own strip
         if (side > 0) idx.push(a, b, c2, c2, b, d);
         else idx.push(a, c2, b, c2, d, b);
+      }
+      // the strake steps and the chine flat as their own crisp strips
+      for (const k of [2, 4, 6]) for (let i = 0; i < N; i++) {
+        const s0 = pos.length / 3;
+        for (const [ii, kk] of [[i, k], [i + 1, k], [i, k + 1], [i + 1, k + 1]]) {
+          const j = base + ii * K + kk;
+          pos.push(pos[j * 3], pos[j * 3 + 1], pos[j * 3 + 2]);
+          colr.push(colr[j * 3], colr[j * 3 + 1], colr[j * 3 + 2]);
+          uvs.push(0, 0);
+        }
+        if (side > 0) idx.push(s0, s0 + 1, s0 + 2, s0 + 2, s0 + 1, s0 + 3);
+        else idx.push(s0, s0 + 2, s0 + 1, s0 + 2, s0 + 3, s0 + 1);
       }
     }
   }
@@ -147,157 +183,274 @@ export function hullGeo(o) {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
-  // transom and deck as separate pieces
   const parts = [g];
-  const deckC = col(o.deck ?? 0xe9e6de);
-  const deckPos = [], deckCol = [];
-  const halfDeck = (u) => (o.cat ? B / 2 : halfW(u) * (1 + 0.08 * Math.max(0, (u - 0.5) / 0.5)));
-  for (let i = 0; i < N; i++) {
-    const u0 = i / N, u1 = (i + 1) / N;
-    const x0 = (u0 - 0.5) * L, x1 = (u1 - 0.5) * L;
-    const y0 = sheerY(u0) - 0.02, y1 = sheerY(u1) - 0.02;
-    const w0 = halfDeck(u0) * 0.995, w1 = halfDeck(u1) * 0.995;
-    for (const p of [[x0, y0, -w0], [x1, y1, -w1], [x0, y0, w0], [x0, y0, w0], [x1, y1, -w1], [x1, y1, w1]]) {
-      deckPos.push(...p);
-      deckCol.push(deckC.r, deckC.g, deckC.b);
-    }
-  }
-  const dg = new THREE.BufferGeometry();
-  dg.setAttribute('position', new THREE.Float32BufferAttribute(deckPos, 3));
-  dg.setAttribute('color', new THREE.Float32BufferAttribute(deckCol, 3));
-  dg.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((deckPos.length / 3) * 2), 2));
-  dg.computeVertexNormals();
-  parts.push(dg);
-  // transom: a flat face at the stern
+  // transom: slightly raked, with the bottom's V shape
   {
     const sec = section(0);
-    const sh = new THREE.Shape();
     const pts = [...sec.map(([w, y]) => [w * wScale, y]), ...sec.slice().reverse().map(([w, y]) => [-w * wScale, y])];
-    if (o.cat) {
-      // two demi-hull transoms joined under the deck
-      const zo = B / 2 - B * 0.19;
-      for (const s of [-1, 1]) {
-        const shp = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(z + s * zo, y)));
-        const tg = new THREE.ShapeGeometry(shp).rotateY(-Math.PI / 2).translate(-L / 2, 0, 0);
-        parts.push(tint(tg, top));
-      }
-      parts.push(box(0.05, F * 0.55, B - B * 0.38 * 2 * 0.5, -L / 2, F * 0.72, 0, top));
-    } else {
-      pts.forEach(([z, y], i) => (i ? sh.lineTo(z, y) : sh.moveTo(z, y)));
-      const tg = new THREE.ShapeGeometry(sh).rotateY(-Math.PI / 2).translate(-L / 2, 0, 0);
-      parts.push(tint(tg, top));
+    for (const zo of offs) {
+      const shp = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(z + zo, y)));
+      const tg = new THREE.ShapeGeometry(shp).rotateY(-Math.PI / 2).translate(-L / 2, 0, 0);
+      parts.push(tint(tg, o.transom ?? o.top ?? 0xf4f5f3));
     }
+    if (o.cat) parts.push(box(0.06, F * 0.5, B - 2 * B * 0.2 * 1.0, -L / 2 + 0.03, F * 0.72, 0, o.transom ?? o.top ?? 0xf4f5f3));
   }
-  if (o.cat) {
-    // the tunnel roof between the hulls
-    parts.push(box(L * 0.92, 0.08, B * 0.5, -L * 0.03, F * 0.45, 0, bot));
-  }
+  if (o.cat) parts.push(box(L * 0.9, 0.08, B * 0.62, -L * 0.04, F * 0.42, 0, bot)); // tunnel roof
   // rub rail along the sheer
   if (o.rail !== false) {
     const rc = col(o.rail ?? 0x2b2f33);
-    const rp = [], rcCol = [];
+    const rp = [], rcol = [];
     for (const s of [1, -1]) for (let i = 0; i < N; i++) {
       const u0 = i / N, u1 = (i + 1) / N;
-      const a = [(u0 - 0.5) * L, sheerY(u0), s * halfDeck(u0) * 1.012];
-      const b = [(u1 - 0.5) * L, sheerY(u1), s * halfDeck(u1) * 1.012];
-      const a2 = [a[0], a[1] - 0.09, a[2]], b2 = [b[0], b[1] - 0.09, b[2]];
+      const w0 = (o.cat ? B / 2 : halfDeck(u0)) * 1.006 + 0.03, w1 = (o.cat ? B / 2 : halfDeck(u1)) * 1.006 + 0.03;
+      const a = [(u0 - 0.5) * L, sheerY(u0) - 0.02, s * w0], b = [(u1 - 0.5) * L, sheerY(u1) - 0.02, s * w1];
+      const a2 = [a[0], a[1] - 0.1, a[2] * 0.995], b2 = [b[0], b[1] - 0.1, b[2] * 0.995];
       for (const p of s > 0 ? [a, a2, b, b, a2, b2] : [a, b, a2, a2, b, b2]) {
         rp.push(...p);
-        rcCol.push(rc.r, rc.g, rc.b);
+        rcol.push(rc.r, rc.g, rc.b);
       }
     }
     const rg = new THREE.BufferGeometry();
     rg.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3));
-    rg.setAttribute('color', new THREE.Float32BufferAttribute(rcCol, 3));
-    rg.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((rp.length / 3) * 2), 2));
+    rg.setAttribute('color', new THREE.Float32BufferAttribute(rcol, 3));
     rg.computeVertexNormals();
     parts.push(rg);
   }
-  return { geo: merge(parts.map((p) => (p.getAttribute('uv') ? p : (p.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(p.getAttribute('position').count * 2), 2)), p)))), sheerY, halfW: halfDeck, keelY };
+  const hd = o.cat ? (u) => (B / 2) * (u > 0.8 ? Math.max(0.02, plan(u) * 1.0 + 0) : 1) : halfDeck;
+  return { geo: merge(parts), tex, sheerY, halfW: hd, keelY, L, B, x: (u) => (u - 0.5) * L, u: (x) => x / L + 0.5 };
+}
+
+// topsides texture: the hull colour with a stripe between v0 and v1 (v = 0 at
+// the chine, 1 at the sheer); the bottom rows stay white so the vertex colours
+// of the bottom show through
+const STRIPES = new Map();
+function stripeTex(topC, stripeC, [v0, v1]) {
+  const key = topC + '|' + stripeC + '|' + v0 + '|' + v1;
+  if (STRIPES.has(key)) return STRIPES.get(key);
+  const c = document.createElement('canvas');
+  c.width = 4;
+  c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#' + col(topC).getHexString();
+  g.fillRect(0, 0, 4, 256);
+  g.fillStyle = '#' + col(stripeC).getHexString();
+  g.fillRect(0, 256 * (1 - v1), 4, 256 * (v1 - v0));
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 250, 4, 6);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  STRIPES.set(key, t);
+  return t;
+}
+// the hull's material: the shared gloss, or its own with the stripe texture
+function hullMat(h, base = MAT.hull) {
+  if (!h.tex) return base;
+  const m = base.clone();
+  m.map = h.tex;
+  return m;
+}
+
+// A deck over the hull from u0 to u1: crowned across the beam, following
+// the hull's outline. inset shrinks it from the edge (for gunwale caps).
+export function deckGeo(h, u0, u1, crown, c, o = {}) {
+  const N = 40, M = 10;
+  const pos = [], colr = [], idx = [];
+  const cc = col(c);
+  const inset = o.inset ?? 0, drop = o.drop ?? 0;
+  for (let i = 0; i <= N; i++) {
+    const u = u0 + ((u1 - u0) * i) / N;
+    const w = Math.max(0.01, h.halfW(u) - inset);
+    const y0 = h.sheerY(u) - drop;
+    for (let j = 0; j <= M; j++) {
+      const s = (j / M) * 2 - 1;
+      pos.push(h.x(u), y0 + crown * (1 - s * s) * Math.min(1, w / (h.B * 0.3)), s * w);
+      colr.push(cc.r, cc.g, cc.b);
+    }
+  }
+  for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) {
+    const a = i * (M + 1) + j, b = a + M + 1;
+    idx.push(a, a + 1, b, b, a + 1, b + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colr, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+// An open cockpit from u0 to u1: a sole sunk `depth` below the sheer, inner
+// gunwale walls and padded or capped gunwale tops (width gw).
+export function cockpitGeo(h, u0, u1, depth, gw, c, cap, sole) {
+  const parts = [];
+  const N = 24;
+  const C = col(c), CAP = col(cap ?? c), SOLE = col(sole ?? c);
+  const wall = [], wc = [], capP = [], cc = [];
+  for (let i = 0; i < N; i++) {
+    const ua = u0 + ((u1 - u0) * i) / N, ub = u0 + ((u1 - u0) * (i + 1)) / N;
+    const xa = h.x(ua), xb = h.x(ub);
+    const wa = h.halfW(ua) - gw, wb = h.halfW(ub) - gw;
+    const ya = h.sheerY(ua), yb = h.sheerY(ub);
+    for (const s of [1, -1]) {
+      // the inner wall
+      const q = [[xa, ya, s * wa], [xa, ya - depth, s * wa], [xb, yb, s * wb], [xb, yb, s * wb], [xa, ya - depth, s * wa], [xb, yb - depth, s * wb]];
+      for (const p of s > 0 ? q : [q[0], q[2], q[1], q[3], q[5], q[4]]) {
+        wall.push(...p);
+        wc.push(C.r, C.g, C.b);
+      }
+      // the gunwale cap
+      const ea = h.halfW(ua) * 1.005, eb = h.halfW(ub) * 1.005;
+      const r = [[xa, ya + 0.01, s * wa], [xb, yb + 0.01, s * wb], [xa, ya + 0.01, s * ea], [xa, ya + 0.01, s * ea], [xb, yb + 0.01, s * wb], [xb, yb + 0.01, s * eb]];
+      for (const p of s > 0 ? r : [r[0], r[2], r[1], r[3], r[5], r[4]]) {
+        capP.push(...p);
+        cc.push(CAP.r, CAP.g, CAP.b);
+      }
+    }
+  }
+  for (const [p, c2] of [[wall, wc], [capP, cc]]) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(c2, 3));
+    g.computeVertexNormals();
+    parts.push(g);
+  }
+  // the sole
+  const sp = [], sc = [];
+  for (let i = 0; i < N; i++) {
+    const ua = u0 + ((u1 - u0) * i) / N, ub = u0 + ((u1 - u0) * (i + 1)) / N;
+    const xa = h.x(ua), xb = h.x(ub);
+    const wa = h.halfW(ua) - gw, wb = h.halfW(ub) - gw;
+    const ya = h.sheerY(ua) - depth, yb = h.sheerY(ub) - depth;
+    for (const p of [[xa, ya, -wa], [xa, ya, wa], [xb, yb, -wb], [xb, yb, -wb], [xa, ya, wa], [xb, yb, wb]]) {
+      sp.push(...p);
+      sc.push(SOLE.r, SOLE.g, SOLE.b);
+    }
+  }
+  const sg = new THREE.BufferGeometry();
+  sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+  sg.setAttribute('color', new THREE.Float32BufferAttribute(sc, 3));
+  sg.computeVertexNormals();
+  parts.push(sg);
+  return merge(parts);
+}
+
+// a curved windscreen standing on the deck at u, wrapping round to the sides
+export function windscreen(h, u, height, rake, wrapU, frameC) {
+  const N = 18;
+  const pos = [], idx = [];
+  for (let i = 0; i <= N; i++) {
+    const t = (i / N) * 2 - 1; // -1 port .. 1 starboard
+    // round the front at u, sweep back along the sides by wrapU
+    const uu = u - wrapU * t * t;
+    const w = h.halfW(uu) * 0.94 * t;
+    const x = h.x(uu), y = h.sheerY(uu) + 0.02;
+    pos.push(x, y, w, x - rake * height, y + height, w * 0.96);
+  }
+  for (let i = 0; i < N; i++) {
+    const a = i * 2;
+    idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  const frame = [];
+  for (let i = 0; i < N; i++) {
+    const a = [pos[i * 6 + 3], pos[i * 6 + 4], pos[i * 6 + 5]], b = [pos[(i + 1) * 6 + 3], pos[(i + 1) * 6 + 4], pos[(i + 1) * 6 + 5]];
+    frame.push(tube(a, b, 0.022, frameC ?? 0xdfe3e6, 6));
+  }
+  return { glass: g, frame: merge(frame) };
 }
 
 // ------------------------------------------------------------------ outboards and sterndrives
-// An outboard on its transom bracket. Returns { group, pivot, steer, prop }.
-// size ~ 1 for a big V8 (about 1.1 m tall cowl)
-export function outboard(cowl = 0x9aa1a7, size = 1) {
+// A modern V8 outboard: a sculpted cowl, the lower cowl, the leg, the
+// gearcase with its skeg and an anti-ventilation plate, the prop.
+export function outboard(cowl = 0x9aa1a7, size = 1, lower = 0x2b2f33) {
   const s = size;
-  const steer = new THREE.Group(); // turns about y at the bracket
-  const pivot = new THREE.Group(); // trims about z at the bracket
-  steer.add(pivot);
-  const parts = [];
-  // cowling: a rounded, tall shape
-  const cg = new THREE.SphereGeometry(0.5, 18, 12);
-  cg.scale(0.72 * s, 0.95 * s, 0.52 * s);
-  cg.translate(-0.42 * s, 0.6 * s, 0);
-  parts.push(tint(cg, cowl));
-  parts.push(box(0.62 * s, 0.34 * s, 0.5 * s, -0.42 * s, 0.22 * s, 0, cowl));
-  parts.push(box(0.6 * s, 0.05 * s, 0.53 * s, -0.42 * s, 0.4 * s, 0, 0x1b1f24)); // the cowl seam
-  // midsection and the leg down to the gearcase
-  parts.push(box(0.38 * s, 0.5 * s, 0.3 * s, -0.36 * s, -0.18 * s, 0, 0x2b2f33));
-  parts.push(box(0.3 * s, 0.85 * s, 0.17 * s, -0.36 * s, -0.75 * s, 0, cowl));
-  // anti-ventilation (cavitation) plate
-  parts.push(box(0.56 * s, 0.025 * s, 0.38 * s, -0.42 * s, -1.0 * s, 0, cowl));
-  // gearcase torpedo and skeg
-  parts.push(cyl(0.085 * s, 0.085 * s, 0.6 * s, -0.36 * s, -1.22 * s, 0, cowl, 12, 0, Math.PI / 2));
-  const nose = new THREE.SphereGeometry(0.085 * s, 10, 8).translate(-0.06 * s, -1.22 * s, 0);
-  parts.push(tint(nose, cowl));
-  parts.push(box(0.26 * s, 0.24 * s, 0.03 * s, -0.42 * s, -1.4 * s, 0, cowl));
-  // bracket on the transom
-  parts.push(box(0.14 * s, 0.42 * s, 0.4 * s, -0.04 * s, 0.05 * s, 0, 0x2b2f33));
-  const body = new THREE.Mesh(merge(parts), MAT.engine);
-  body.castShadow = true;
-  pivot.add(body);
-  // the propeller: three blades on a hub, spinning about x
-  const prop = new THREE.Group();
-  prop.position.set(-0.7 * s, -1.22 * s, 0);
-  const blades = [cyl(0.06 * s, 0.07 * s, 0.14 * s, 0, 0, 0, 0xc9ccd0, 10, 0, Math.PI / 2)];
-  for (let i = 0; i < 3; i++) {
-    const bl = new THREE.BoxGeometry(0.03 * s, 0.24 * s, 0.13 * s);
-    bl.translate(0, 0.14 * s, 0);
-    bl.rotateY(0.45);
-    bl.rotateX((i * Math.PI * 2) / 3);
-    blades.push(tint(bl, 0xc9ccd0));
-  }
-  const pm = new THREE.Mesh(merge(blades), MAT.metal);
-  prop.add(pm);
-  pivot.add(prop);
-  return { group: steer, pivot, steer, prop };
-}
-
-// a surface-piercing sterndrive (racers and go-fasts): low, long, the prop half out of the water
-export function sterndrive(c = 0x2b2f33) {
   const steer = new THREE.Group();
   const pivot = new THREE.Group();
   steer.add(pivot);
-  const parts = [box(0.7, 0.22, 0.26, -0.3, 0.05, 0, c), box(0.18, 0.5, 0.12, -0.55, -0.18, 0, c), box(0.55, 0.03, 0.26, -0.55, -0.12, 0, c), cyl(0.07, 0.07, 0.5, -0.6, -0.36, 0, c, 10, 0, Math.PI / 2)];
+  const parts = [];
+  // the cowl: a side profile (rounded back, sloped face toward the boat) extruded and bevelled
+  const cp = new THREE.Shape();
+  const pts = [[0.02, 0.0], [0.02, 0.62], [-0.08, 0.92], [-0.32, 1.05], [-0.62, 1.02], [-0.8, 0.86], [-0.84, 0.45], [-0.8, 0.0]];
+  cp.moveTo(pts[0][0] * s, pts[0][1] * s);
+  for (let i = 1; i < pts.length; i++) cp.lineTo(pts[i][0] * s, pts[i][1] * s);
+  cp.closePath();
+  const cg = new THREE.ExtrudeGeometry(cp, { depth: 0.44 * s, bevelEnabled: true, bevelThickness: 0.07 * s, bevelSize: 0.07 * s, bevelSegments: 4, curveSegments: 8 });
+  cg.translate(0, 0.3 * s, -0.22 * s);
+  cg.computeVertexNormals();
+  parts.push(tint(cg, cowl));
+  // a darker band and the lower cowl
+  parts.push(soft(0.9 * s, 0.32 * s, 0.6 * s, -0.4 * s, 0.18 * s, 0, lower, 0.06 * s));
+  parts.push(soft(0.92 * s, 0.05 * s, 0.62 * s, -0.4 * s, 0.36 * s, 0, 0x14161a, 0.02 * s));
+  // midsection and leg
+  parts.push(soft(0.42 * s, 0.6 * s, 0.32 * s, -0.42 * s, -0.25 * s, 0, lower, 0.05 * s));
+  parts.push(soft(0.34 * s, 0.75 * s, 0.17 * s, -0.42 * s, -0.85 * s, 0, cowl, 0.05 * s));
+  parts.push(soft(0.62 * s, 0.03 * s, 0.4 * s, -0.48 * s, -1.08 * s, 0, cowl, 0.01 * s)); // anti-ventilation plate
+  // gearcase torpedo, nose cone and skeg
+  parts.push(cyl(0.09 * s, 0.09 * s, 0.58 * s, -0.42 * s, -1.3 * s, 0, cowl, 14, 0, Math.PI / 2));
+  parts.push(tint(new THREE.SphereGeometry(0.09 * s, 12, 8).scale(1.4, 1, 1).translate(-0.12 * s, -1.3 * s, 0), cowl));
+  parts.push(profile([[-0.3 * s, -1.36 * s], [-0.6 * s, -1.38 * s], [-0.56 * s, -1.62 * s], [-0.46 * s, -1.62 * s]], 0.035 * s, 0, cowl, 0.008 * s));
+  // transom bracket and the trim rams
+  parts.push(soft(0.16 * s, 0.5 * s, 0.46 * s, -0.05 * s, 0.05 * s, 0, 0x1b1f24, 0.03 * s));
+  parts.push(cyl(0.04 * s, 0.04 * s, 0.45 * s, -0.12 * s, -0.2 * s, 0.14 * s, 0xc9ccd0, 8, 0, 0.5), cyl(0.04 * s, 0.04 * s, 0.45 * s, -0.12 * s, -0.2 * s, -0.14 * s, 0xc9ccd0, 8, 0, 0.5));
   const body = new THREE.Mesh(merge(parts), MAT.engine);
+  body.castShadow = true;
   pivot.add(body);
   const prop = new THREE.Group();
-  prop.position.set(-0.9, -0.36, 0);
-  const blades = [cyl(0.06, 0.07, 0.12, 0, 0, 0, 0xd9a441, 10, 0, Math.PI / 2)];
-  for (let i = 0; i < 5; i++) {
-    const bl = new THREE.BoxGeometry(0.025, 0.26, 0.11).translate(0, 0.15, 0).rotateY(0.5).rotateX((i * Math.PI * 2) / 5);
-    blades.push(tint(bl, 0xd9a441));
+  prop.position.set(-0.76 * s, -1.3 * s, 0);
+  const blades = [cyl(0.075 * s, 0.085 * s, 0.18 * s, 0, 0, 0, 0xc9ccd0, 12, 0, Math.PI / 2)];
+  for (let i = 0; i < 3; i++) {
+    const bl = new THREE.SphereGeometry(0.15 * s, 10, 6).scale(0.12, 1, 0.75).translate(0, 0.17 * s, 0).rotateY(0.5).rotateX((i * Math.PI * 2) / 3);
+    blades.push(tint(bl, 0xd5d8dc));
   }
   prop.add(new THREE.Mesh(merge(blades), MAT.metal));
   pivot.add(prop);
-  return { group: steer, pivot, steer, prop };
+  return { group: steer, pivot, steer, prop, kind: 'outboard' };
+}
+
+// a surface-piercing drive (racers, go-fasts): long and low, the prop half out
+export function sterndrive(c = 0x2b2f33, size = 1) {
+  const s = size;
+  const steer = new THREE.Group();
+  const pivot = new THREE.Group();
+  steer.add(pivot);
+  const parts = [
+    soft(0.9 * s, 0.24 * s, 0.3 * s, -0.38 * s, 0.02 * s, 0, c, 0.06 * s),
+    profile([[-0.4 * s, -0.08 * s], [-0.95 * s, -0.08 * s], [-0.9 * s, -0.5 * s], [-0.6 * s, -0.5 * s]], 0.14 * s, 0, c, 0.03 * s),
+    cyl(0.075 * s, 0.075 * s, 0.6 * s, -0.75 * s, -0.42 * s, 0, c, 12, 0, Math.PI / 2),
+    soft(0.7 * s, 0.025 * s, 0.32 * s, -0.75 * s, -0.12 * s, 0, c, 0.01 * s),
+  ];
+  const body = new THREE.Mesh(merge(parts), MAT.engine);
+  body.castShadow = true;
+  pivot.add(body);
+  const prop = new THREE.Group();
+  prop.position.set(-1.1 * s, -0.42 * s, 0);
+  const blades = [cyl(0.07 * s, 0.08 * s, 0.16 * s, 0, 0, 0, 0xd9a441, 12, 0, Math.PI / 2)];
+  for (let i = 0; i < 5; i++) {
+    const bl = new THREE.SphereGeometry(0.16 * s, 10, 6).scale(0.1, 1, 0.65).translate(0, 0.18 * s, 0).rotateY(0.55).rotateX((i * Math.PI * 2) / 5);
+    blades.push(tint(bl, 0xe0b45a));
+  }
+  prop.add(new THREE.Mesh(merge(blades), MAT.metal));
+  pivot.add(prop);
+  return { group: steer, pivot, steer, prop, kind: 'drive' };
 }
 
 // ------------------------------------------------------------------ materials
 export const MAT = {
-  hull: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.0, clearcoat: 0.8, clearcoatRoughness: 0.12, side: THREE.DoubleSide }),
+  hull: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.0, clearcoat: 0.9, clearcoatRoughness: 0.1, side: THREE.DoubleSide }),
   solid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, side: THREE.DoubleSide }),
   soft: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }),
-  engine: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.15, clearcoat: 0.6 }),
-  metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.9 }),
-  glass: new THREE.MeshPhysicalMaterial({ color: 0x1a2a33, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.55, side: THREE.DoubleSide }),
+  engine: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.08 }),
+  metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, metalness: 0.95 }),
+  glass: new THREE.MeshPhysicalMaterial({ color: 0x2a3a44, roughness: 0.03, metalness: 0.1, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }),
   window: new THREE.MeshStandardMaterial({ color: 0x14222c, roughness: 0.1, metalness: 0.5, emissive: 0x000000 }),
   lightR: new THREE.MeshBasicMaterial({ color: 0xff2a2a }),
   lightG: new THREE.MeshBasicMaterial({ color: 0x2aff6a }),
   lightW: new THREE.MeshBasicMaterial({ color: 0xffffff }),
 };
-// lit windows at night
+// lit windows and navigation lights at night
 export function setBoatNight(k) {
   MAT.window.emissive.setRGB(1.0 * k, 0.78 * k, 0.45 * k);
   for (const m of [MAT.lightR, MAT.lightG, MAT.lightW]) m.visible = k > 0.15;
@@ -309,316 +462,361 @@ function mesh(geo, mat = MAT.solid, shadow = true) {
   m.receiveShadow = true;
   return m;
 }
-// navigation lights: red to port (-z, the left looking forward), green to starboard, white aft
-function navLights(group, L, B, y, mastY) {
-  const g = new THREE.SphereGeometry(0.09, 8, 6);
+// navigation lights: red to port (-z), green to starboard (+z), white aft
+function navLights(group, h, y, mastY) {
+  const g = new THREE.SphereGeometry(0.07, 8, 6);
+  const u = 0.86;
   const r = new THREE.Mesh(g, MAT.lightR);
-  r.position.set(L * 0.36, y, -B * 0.42);
+  r.position.set(h.x(u), h.sheerY(u) + 0.08, -h.halfW(u) * 0.9);
   const gr = new THREE.Mesh(g, MAT.lightG);
-  gr.position.set(L * 0.36, y, B * 0.42);
+  gr.position.set(h.x(u), h.sheerY(u) + 0.08, h.halfW(u) * 0.9);
   const w = new THREE.Mesh(g, MAT.lightW);
-  w.position.set(-L * 0.1, mastY, 0);
+  w.position.set(h.x(0.3), mastY, 0);
   group.add(r, gr, w);
 }
-
-// ------------------------------------------------------------------ the drivable boats
-// Each returns { group, drives, L, B, helm: {x, y, z}, stand }
-
-// 37 ft centre-console catamaran: triple outboards, T-top with a radar, rods
-export function buildCat37(o = {}) {
-  const hullC = o.hull ?? 0x8f969c, topC = o.top ?? 0xf4f5f3, cowl = o.cowl ?? 0x9aa1a7;
-  const L = 11.3, B = 3.45;
-  const group = new THREE.Group();
-  const h = hullGeo({ L, B, F: 1.25, D: 0.62, dead: 20, bowStart: 0.5, sheer: 0.55, top: hullC, bottom: 0xf2f2f0, cat: true, deck: 0xe6e3da, rail: 0x2b2f33 });
-  group.add(mesh(h.geo, MAT.hull));
-  const dy = h.sheerY(0.5);
-  const parts = [];
-  // gunwales and the cockpit
-  parts.push(box(L * 0.7, 0.42, 0.18, -L * 0.08, dy + 0.21, B / 2 - 0.09, topC), box(L * 0.7, 0.42, 0.18, -L * 0.08, dy + 0.21, -B / 2 + 0.09, topC));
-  // the console with its windscreen frame
-  parts.push(slab(1.5, 1.25, 1.35, 0.1, dy + 0.62, 0, topC, 0.12));
-  parts.push(box(0.5, 0.06, 1.3, 0.55, dy + 1.3, 0, 0x1b1f24)); // the dash
-  // leaning post with seats and a livewell
-  parts.push(slab(1.0, 0.9, 1.5, -1.3, dy + 0.45, 0, topC), slab(0.6, 0.18, 1.45, -1.3, dy + 0.98, 0, 0x2b3a46, 0.07));
-  // forward seating
-  parts.push(slab(1.4, 0.5, 1.6, L * 0.27, dy + 0.25, 0, topC), slab(1.35, 0.14, 1.55, L * 0.27, dy + 0.56, 0, 0x2b3a46, 0.06));
-  // transom: the motor well and splash board
-  parts.push(box(0.5, 0.55, B * 0.9, -L / 2 + 0.3, dy + 0.27, 0, topC));
-  group.add(mesh(merge(parts), MAT.solid));
-  // T-top: four legs, the top, a radar dome and an antenna; rods in the holders
-  const tt = [];
-  const tx = -0.15, ty = dy + 2.35;
-  for (const sx of [-0.5, 0.75]) for (const sz of [-0.62, 0.62]) tt.push(tube([tx + sx, dy + 0.1, sz], [tx + sx * 0.9, ty, sz * 0.92], 0.045, 0xdfe3e6));
-  tt.push(slab(2.6, 0.1, 1.85, tx + 0.1, ty + 0.04, 0, topC, 0.05));
-  tt.push(cyl(0.32, 0.36, 0.22, tx + 0.15, ty + 0.2, 0, 0xf1f1ee, 16));
-  tt.push(cyl(0.02, 0.025, 2.2, tx - 0.9, ty + 1.15, 0.5, 0xf1f1ee, 6));
-  for (let i = 0; i < 5; i++) {
-    const zz = -0.6 + i * 0.3;
-    tt.push(tube([tx - 1.1, ty + 0.05, zz], [tx - 3.4, ty + 2.4, zz * 2.2], 0.018, 0x1b1f24, 5));
-  }
-  // outriggers up
-  tt.push(tube([tx + 0.4, ty + 0.1, 0.92], [tx - 1.5, ty + 4.5, 1.5], 0.025, 0xc9ccd0, 5), tube([tx + 0.4, ty + 0.1, -0.92], [tx - 1.5, ty + 4.5, -1.5], 0.025, 0xc9ccd0, 5));
-  group.add(mesh(merge(tt), MAT.metal));
-  const ws = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.42, 1.3).rotateZ(-0.5).translate(0.88, dy + 1.45, 0), MAT.glass);
-  group.add(ws);
-  // three outboards
-  const drives = [];
-  for (const zz of [-0.75, 0, 0.75]) {
-    const ob = outboard(cowl, 1);
-    ob.group.position.set(-L / 2 - 0.05, dy - 0.25, zz);
-    group.add(ob.group);
-    drives.push(ob);
-  }
-  navLights(group, L, B, dy + 0.15, ty + 0.6);
-  return { group, drives, L, B, helm: { x: -0.55, y: dy + 0.1, z: 0 }, stand: true, deckY: dy };
-}
-
-// 50 ft luxury RIB: dark tubes, a hardtop, sunpads and teak, twin outboards
-export function buildRib50(o = {}) {
-  const tubeC = o.tube ?? 0x2b2f33, topC = o.top ?? 0xf6f6f4, cowl = o.cowl ?? 0xf1f1ee;
-  const L = 15.2, B = 4.2;
-  const group = new THREE.Group();
-  const h = hullGeo({ L: L * 0.97, B: B * 0.8, F: 0.85, D: 0.75, dead: 22, bowStart: 0.48, sheer: 0.5, top: 0xf6f6f4, bottom: 0xf6f6f4, deck: 0xc69a6b, rail: false });
-  group.add(mesh(h.geo, MAT.hull));
-  const dy = h.sheerY(0.5);
-  // the tubes: a sweep round the hull, pointing up at the bow
-  const pts = [];
-  for (let i = 0; i <= 40; i++) {
-    const u = i / 40;
-    const w = h.halfW(u) * 1.0 + 0.05;
-    pts.push(new THREE.Vector3((u - 0.5) * L * 0.97, h.sheerY(u) - 0.18 + 0.2 * Math.max(0, (u - 0.75) / 0.25), w));
-  }
-  const tubes = [];
-  for (const s of [1, -1]) {
-    const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p.x, p.y, p.z * s)));
-    tubes.push(tint(new THREE.TubeGeometry(curve, 60, 0.36, 12, false), tubeC));
-  }
-  // the bow cap joining the tubes
-  tubes.push(tint(new THREE.SphereGeometry(0.38, 12, 10).translate(L * 0.485, h.sheerY(1) + 0.02, 0), tubeC));
-  group.add(mesh(merge(tubes), MAT.soft));
-  // deck furniture: sunpads, the helm, the hardtop, a wet bar
-  const parts = [];
-  parts.push(slab(3.0, 0.32, 2.2, L * 0.27, dy + 0.16, 0, 0xf1efe9), slab(2.9, 0.12, 2.1, L * 0.27, dy + 0.38, 0, 0xb5875a, 0.05));
-  parts.push(slab(1.8, 1.1, 1.8, 0.6, dy + 0.55, 0, topC, 0.15)); // console
-  parts.push(slab(1.1, 0.5, 2.6, -1.0, dy + 0.25, 0, topC), slab(1.0, 0.14, 2.5, -1.0, dy + 0.56, 0, 0xb5875a, 0.06)); // helm bench
-  parts.push(slab(2.2, 0.5, 2.6, -L * 0.3, dy + 0.25, 0, topC), slab(2.1, 0.14, 2.5, -L * 0.3, dy + 0.56, 0, 0xb5875a, 0.06)); // aft sunpad
-  group.add(mesh(merge(parts), MAT.solid));
-  // hardtop on two swept pillars
-  const ht = [];
-  ht.push(tube([1.0, dy + 1.0, 1.05], [-0.4, dy + 2.25, 1.0], 0.07, topC), tube([1.0, dy + 1.0, -1.05], [-0.4, dy + 2.25, -1.0], 0.07, topC));
-  ht.push(slab(3.4, 0.14, 2.5, -0.6, dy + 2.3, 0, topC, 0.07));
-  group.add(mesh(merge(ht), MAT.hull));
-  group.add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.5, 1.75).rotateZ(-0.7).translate(1.55, dy + 1.25, 0), MAT.glass));
-  const drives = [];
-  for (const zz of [-0.55, 0.55]) {
-    const ob = outboard(cowl, 1.05);
-    ob.group.position.set(-L * 0.485 - 0.05, dy - 0.2, zz);
-    group.add(ob.group);
-    drives.push(ob);
-  }
-  navLights(group, L, B, dy + 0.4, dy + 2.6);
-  return { group, drives, L, B, helm: { x: -0.6, y: dy + 0.1, z: 0 }, stand: false, deckY: dy };
-}
-
-// a canvas livery for a hull's topsides (u along the hull, v up)
-function livery(draw, w = 1024, h = 256) {
+function canvasTex(w, hh, draw) {
   const c = document.createElement('canvas');
   c.width = w;
-  c.height = h;
-  draw(c.getContext('2d'), w, h);
+  c.height = hh;
+  draw(c.getContext('2d'), w, hh);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   return t;
 }
+// a seat: base, cushion and a backrest
+function seat(x, y, z, w, d, c, cushion, back = 0.45) {
+  return [soft(d, 0.42, w, x, y + 0.21, z, c, 0.06), soft(d * 0.96, 0.13, w * 0.96, x, y + 0.48, z, cushion, 0.06), soft(0.14, back, w * 0.92, x - d * 0.42, y + 0.5 + back / 2, z, cushion, 0.06)];
+}
 
-// offshore racer: a long stepped V hull in race orange and yellow, an open cockpit, surface drives
-export function buildRacer(o = {}) {
-  const L = 12.2, B = 2.6;
+// ------------------------------------------------------------------ the drivable boats
+// Each returns { group, drives, L, B, hull, helm: {x, y, z}, stand }
+
+// After the Freeman 37: a stepped-hull power cat, grey topsides, a white
+// deck, a T-top with outriggers and a rocket launcher of rods, three V8s.
+export function buildCat37(o = {}) {
+  const hullC = o.hull ?? 0x646d74, deckC = 0xf3f3f0, cowl = o.cowl ?? 0x9ea5aa;
+  const L = 11.3, B = 3.45;
   const group = new THREE.Group();
-  const h = hullGeo({ L, B, F: 0.95, D: 0.55, dead: 24, bowStart: 0.38, nose: 1.5, sheer: 0.25, top: 0xffffff, bottom: 0xeef0f2, deck: 0xffffff, rail: 0x1b1f24 });
-  const tex = livery((g, w, hh) => {
+  const h = hullGeo({ L, B, F: 1.3, rise: 0.55, D: 0.62, dead: 22, bs: 0.46, nose: 1.15, keelUp: 0.5, flare: 0.06, top: hullC, bottom: 0xf3f3f1, cat: true, rail: 0x22262a });
+  group.add(mesh(h.geo, hullMat(h)));
+  // decks: a crowned foredeck, the cockpit, a low aft deck over the motor well
+  const parts = [];
+  parts.push(deckGeo(h, 0.7, 1.0, 0.08, deckC));
+  parts.push(cockpitGeo(h, 0.08, 0.7, 0.62, 0.2, deckC, deckC, 0xe6e4dd));
+  parts.push(deckGeo(h, 0.0, 0.08, 0.02, deckC));
+  // forward seating in the bow, with cushions
+  const ub = h.x(0.62), yb = h.sheerY(0.62) - 0.62;
+  parts.push(soft(1.3, 0.42, 1.9, ub, yb + 0.21, 0, deckC, 0.08), soft(1.25, 0.12, 1.85, ub, yb + 0.48, 0, 0x2b3a46, 0.05));
+  // the console: raked front, rounded top, a dash and a grab rail
+  const cx = h.x(0.47), cy = h.sheerY(0.47) - 0.62;
+  parts.push(profile([[cx - 0.75, cy], [cx + 0.75, cy], [cx + 0.55, cy + 1.05], [cx + 0.2, cy + 1.32], [cx - 0.75, cy + 1.32]], 1.4, 0, deckC, 0.08));
+  parts.push(soft(0.55, 0.05, 1.2, cx + 0.2, cy + 1.36, 0, 0x14161a, 0.02));
+  // leaning post with a cushioned seat
+  const lx = h.x(0.37);
+  parts.push(profile([[lx - 0.45, cy], [lx + 0.45, cy], [lx + 0.4, cy + 0.95], [lx - 0.45, cy + 0.95]], 1.5, 0, deckC, 0.07), soft(0.6, 0.16, 1.45, lx, cy + 1.03, 0, 0x2b3a46, 0.06), soft(0.14, 0.45, 1.4, lx - 0.32, cy + 1.3, 0, 0x2b3a46, 0.06));
+  // the transom: a bench and the motor well wall
+  parts.push(soft(0.55, 0.45, 2.4, h.x(0.12), cy + 0.22, 0, deckC, 0.06), soft(0.5, 0.12, 2.35, h.x(0.12), cy + 0.5, 0, 0x2b3a46, 0.05));
+  group.add(mesh(merge(parts), MAT.hull));
+  // windscreen on the console
+  const ws = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.5, 1.36).rotateZ(-0.55).translate(cx + 0.38, cy + 1.55, 0), MAT.glass);
+  group.add(ws);
+  // T-top: four legs, the top with its canvas edge, radar, antennas, rods, outriggers
+  const tt = [];
+  const tx = cx - 0.2, ty = cy + 2.6;
+  for (const sx of [-0.55, 0.7]) for (const sz of [-0.66, 0.66]) tt.push(tube([tx + sx, cy + 1.0, sz], [tx + sx * 0.9, ty, sz * 0.93], 0.045, 0xe8ebee));
+  tt.push(tube([tx - 0.55, cy + 1.6, -0.66], [tx - 0.55, cy + 1.6, 0.66], 0.035, 0xe8ebee));
+  const top = [soft(2.7, 0.12, 2.0, tx + 0.1, ty + 0.05, 0, deckC, 0.05), soft(2.72, 0.16, 2.02, tx + 0.1, ty - 0.08, 0, 0x2b3a46, 0.02)];
+  top.push(cyl(0.34, 0.38, 0.24, tx + 0.15, ty + 0.25, 0, 0xf6f6f4, 18), cyl(0.12, 0.14, 0.14, tx - 0.6, ty + 0.17, 0, 0x2b2f33, 10));
+  group.add(mesh(merge(top), MAT.hull));
+  tt.push(tube([tx - 0.9, ty + 0.1, 0.55], [tx - 0.95, ty + 2.4, 0.6], 0.016, 0xf6f6f4, 6), tube([tx - 0.9, ty + 0.1, -0.55], [tx - 0.95, ty + 1.8, -0.6], 0.016, 0xf6f6f4, 6));
+  for (let i = 0; i < 5; i++) {
+    const zz = -0.6 + i * 0.3;
+    tt.push(tube([tx - 1.15, ty + 0.05, zz], [tx - 3.3, ty + 2.3, zz * 2.3], 0.017, 0x1b1f24, 5));
+    tt.push(cyl(0.035, 0.035, 0.12, tx - 1.25, ty + 0.15, zz, 0xd9a441, 8)); // the reels
+  }
+  tt.push(tube([tx + 0.5, ty + 0.1, 0.95], [tx - 1.6, ty + 4.6, 1.55], 0.025, 0xc9ccd0, 5), tube([tx + 0.5, ty + 0.1, -0.95], [tx - 1.6, ty + 4.6, -1.55], 0.025, 0xc9ccd0, 5));
+  // bow rail
+  const rail = [];
+  for (let i = 0; i < 10; i++) {
+    const u0 = 0.66 + i * 0.033, u1 = u0 + 0.033;
+    for (const s of [1, -1]) rail.push(tube([h.x(u0), h.sheerY(u0) + 0.45, s * h.halfW(u0) * 0.9], [h.x(u1), h.sheerY(u1) + 0.45, s * h.halfW(u1) * 0.9], 0.02, 0xd0d4d8, 6));
+    if (i % 3 === 0) for (const s of [1, -1]) rail.push(tube([h.x(u0), h.sheerY(u0), s * h.halfW(u0) * 0.9], [h.x(u0), h.sheerY(u0) + 0.45, s * h.halfW(u0) * 0.9], 0.018, 0xd0d4d8, 6));
+  }
+  group.add(mesh(merge([...tt, ...rail]), MAT.metal));
+  // three outboards on the transom
+  const drives = [];
+  for (const zz of [-0.78, 0, 0.78]) {
+    const ob = outboard(cowl, 1.0);
+    ob.group.position.set(-L / 2 - 0.08, h.sheerY(0) - 0.3, zz);
+    group.add(ob.group);
+    drives.push(ob);
+  }
+  navLights(group, h, 0, ty + 0.7);
+  return { group, drives, L, B, hull: h, helm: { x: lx + 0.55, y: cy, z: 0 }, stand: true, deckY: cy };
+}
+
+// After the Pirelli P50: a deep-V RIB with charcoal tubes, teak decks,
+// cream sunpads, a white hardtop on swept pillars and twin white V8s.
+export function buildRib50(o = {}) {
+  const tubeC = o.tube ?? 0x2a2e33, topC = 0xf6f6f4, cowl = o.cowl ?? 0xf3f3f1, teak = 0xb68558, cream = 0xece6d8;
+  const L = 15.2, B = 4.25;
+  const group = new THREE.Group();
+  const h = hullGeo({ L: L * 0.97, B: B * 0.78, F: 0.9, rise: 0.55, D: 0.78, dead: 23, bs: 0.42, nose: 1.1, keelUp: 0.52, top: 0xf6f6f4, bottom: 0xf6f6f4, rail: false });
+  group.add(mesh(h.geo, hullMat(h)));
+  // the tubes: they sweep round the hull and lift at the bow
+  const tubes = [];
+  for (const s of [1, -1]) {
+    const pts = [];
+    for (let i = 0; i <= 40; i++) {
+      const u = 0.02 + (i / 40) * 0.97;
+      const w = h.halfW(u) + 0.12;
+      pts.push(new THREE.Vector3(h.x(u), h.sheerY(u) - 0.12 + 0.28 * sm(0.75, 1, u), s * w));
+    }
+    tubes.push(tint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 80, 0.38, 16, false), tubeC));
+    // tube end cones at the stern
+    tubes.push(tint(new THREE.SphereGeometry(0.38, 14, 10).scale(1.4, 1, 1).translate(h.x(0.02) - 0.15, h.sheerY(0.02) - 0.12, s * (h.halfW(0.02) + 0.12)), tubeC));
+    // the rub strake and a handline
+    const strake = pts.map((p) => new THREE.Vector3(p.x, p.y - 0.12, p.z * 1.09));
+    tubes.push(tint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(strake), 60, 0.06, 6, false), 0x5a5f66));
+  }
+  tubes.push(tint(new THREE.SphereGeometry(0.4, 14, 12).translate(h.x(0.995), h.sheerY(0.995) + 0.16, 0), tubeC));
+  group.add(mesh(merge(tubes), new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.55, clearcoat: 0.3 })));
+  // teak deck, a sunpad forward, the helm console, a bench, the aft sunpad
+  const parts = [deckGeo(h, 0.0, 1.0, 0.04, teak)];
+  const yd = h.sheerY(0.5) + 0.05;
+  parts.push(soft(2.8, 0.36, 2.3, h.x(0.76), yd + 0.18, 0, topC, 0.1), soft(2.7, 0.16, 2.2, h.x(0.76), yd + 0.42, 0, cream, 0.08));
+  parts.push(soft(0.5, 0.2, 1.1, h.x(0.76) - 1.2, yd + 0.6, 0.5, 0x6b4a2e, 0.08), soft(0.5, 0.2, 1.1, h.x(0.76) - 1.2, yd + 0.6, -0.5, 0x6b4a2e, 0.08));
+  const cx = h.x(0.55);
+  parts.push(profile([[cx - 0.9, yd], [cx + 0.9, yd], [cx + 0.75, yd + 0.85], [cx + 0.3, yd + 1.1], [cx - 0.9, yd + 1.1]], 1.9, 0, topC, 0.12));
+  parts.push(soft(0.6, 0.05, 1.5, cx + 0.3, yd + 1.14, 0, 0x14161a, 0.02));
+  parts.push(...seat(h.x(0.45), yd, 0.55, 1.0, 0.85, topC, cream, 0.55), ...seat(h.x(0.45), yd, -0.55, 1.0, 0.85, topC, cream, 0.55));
+  parts.push(soft(1.6, 0.85, 2.2, h.x(0.34), yd + 0.42, 0, topC, 0.12), soft(1.0, 0.08, 1.6, h.x(0.34), yd + 0.88, 0, teak, 0.03)); // wet bar
+  parts.push(soft(2.6, 0.4, 2.5, h.x(0.15), yd + 0.2, 0, topC, 0.1), soft(2.5, 0.16, 2.4, h.x(0.15), yd + 0.46, 0, cream, 0.08));
+  group.add(mesh(merge(parts), MAT.hull));
+  // the hardtop: swept pillars and a long top with a dark glass panel
+  const ht = [];
+  for (const s of [1, -1]) ht.push(profile([[cx + 0.75, yd + 0.85], [cx + 0.95, yd + 0.85], [cx - 0.6, yd + 2.3], [cx - 0.85, yd + 2.3]], 0.12, s * 1.05, topC, 0.03));
+  ht.push(soft(3.6, 0.14, 2.5, cx - 0.9, yd + 2.36, 0, topC, 0.07));
+  group.add(mesh(merge(ht), MAT.hull));
+  group.add(mesh(soft(2.0, 0.02, 1.6, cx - 0.9, yd + 2.44, 0, 0x14222c, 0.01), MAT.window));
+  const w = windscreen(h, 0.62, 0.42, 0.6, 0.05, 0xdfe3e6);
+  group.add(new THREE.Mesh(w.glass.translate(0, yd + 0.85 - h.sheerY(0.62), 0), MAT.glass));
+  const drives = [];
+  for (const zz of [-0.58, 0.58]) {
+    const ob = outboard(cowl, 1.05, 0xd8dade);
+    ob.group.position.set(-L * 0.485 - 0.1, h.sheerY(0) - 0.25, zz);
+    group.add(ob.group);
+    drives.push(ob);
+  }
+  navLights(group, h, 0, yd + 2.6);
+  return { group, drives, L, B, hull: h, helm: { x: h.x(0.45) - 0.05, y: yd + 0.5, z: 0.55 }, stand: false, deckY: yd };
+}
+
+// An offshore racer: a long stepped V in race orange running into yellow,
+// flames down the topsides, a white running bottom, an open two-seat
+// cockpit and twin surface drives.
+export function buildRacer(o = {}) {
+  const L = 12.4, B = 2.55;
+  const group = new THREE.Group();
+  const h = hullGeo({ L, B, F: 0.95, rise: 0.3, D: 0.5, dead: 24, bs: 0.33, nose: 1.6, keelUp: 0.46, flare: 0.04, top: 0xffffff, bottom: 0xf4f4f2, rail: 0x14161a });
+  const c0 = o.c0 ?? '#ff3d0f', c1 = o.c1 ?? '#ffcc1a';
+  const tex = canvasTex(2048, 256, (g, w, hh) => {
     const gr = g.createLinearGradient(0, 0, w, 0);
-    gr.addColorStop(0, o.c0 ?? '#ff4a12');
-    gr.addColorStop(1, o.c1 ?? '#ffd21f');
+    gr.addColorStop(0, c0);
+    gr.addColorStop(0.55, '#ff8a12');
+    gr.addColorStop(1, c1);
     g.fillStyle = gr;
     g.fillRect(0, 0, w, hh);
-    // flames licking forward along the hull
-    g.fillStyle = 'rgba(255,240,140,.55)';
-    for (let i = 0; i < 9; i++) {
-      const x = w * 0.32 + i * 46, y = hh * 0.52 + Math.sin(i * 1.7) * 20;
-      g.beginPath();
-      g.moveTo(x - 60, y + 30);
-      g.quadraticCurveTo(x + 20, y + 10, x + 90, y - 18);
-      g.quadraticCurveTo(x + 20, y + 22, x - 60, y + 46);
-      g.fill();
+    // flames licking forward
+    for (let k = 0; k < 2; k++) {
+      g.fillStyle = k ? 'rgba(255,245,170,.5)' : 'rgba(255,210,60,.55)';
+      for (let i = 0; i < 12; i++) {
+        const x = w * 0.42 + i * 90 + k * 30, y = hh * (0.45 + 0.18 * Math.sin(i * 1.9 + k));
+        g.beginPath();
+        g.moveTo(x - 160, y + 40);
+        g.bezierCurveTo(x - 40, y + 20, x + 40, y - 30, x + 170, y - 14);
+        g.bezierCurveTo(x + 40, y + 6, x - 20, y + 40, x - 160, y + 66);
+        g.fill();
+      }
     }
+    // a black sheer stripe and the sponsor-style panels
+    g.fillStyle = '#14161a';
+    g.fillRect(0, 0, w, hh * 0.09);
+    g.fillStyle = 'rgba(20,22,26,.85)';
+    g.font = 'italic 900 54px Arial Black, sans-serif';
+    g.fillText('JETSKI RIDER', w * 0.06, hh * 0.42);
+    g.font = 'italic 700 30px Arial, sans-serif';
+    g.fillText('Factory Racing Team', w * 0.065, hh * 0.62);
+    // a white running bottom below the chine
+    g.fillStyle = '#f4f4f2';
+    g.fillRect(0, hh * 0.95, w, hh * 0.05);
     // the race number in a white oval
     g.fillStyle = '#fff';
     g.beginPath();
-    g.ellipse(w * 0.6, hh * 0.52, 74, 46, 0, 0, Math.PI * 2);
+    g.ellipse(w * 0.56, hh * 0.56, 150, 78, 0, 0, Math.PI * 2);
     g.fill();
-    g.lineWidth = 6;
+    g.lineWidth = 9;
     g.strokeStyle = '#111';
     g.stroke();
     g.fillStyle = '#111';
-    g.font = '900 58px Arial Black, sans-serif';
+    g.font = '900 96px Arial Black, sans-serif';
     g.textAlign = 'center';
-    g.fillText(o.number ?? 'JR-7', w * 0.6, hh * 0.52 + 20);
-    // the white running bottom below the chine
-    g.fillStyle = '#f4f4f2';
-    g.fillRect(0, hh * 0.86, w, hh * 0.14);
+    g.fillText(o.number ?? 'R1-07', w * 0.56, hh * 0.56 + 34);
   });
-  const hm = mesh(h.geo, new THREE.MeshPhysicalMaterial({ map: tex, vertexColors: true, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.08, side: THREE.DoubleSide }));
-  group.add(hm);
-  const dy = h.sheerY(0.4);
+  const hullMat = new THREE.MeshPhysicalMaterial({ map: tex, vertexColors: true, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide });
+  group.add(mesh(h.geo, hullMat));
+  // the deck: a long crowned foredeck in yellow, a black cockpit opening, an orange aft deck
   const parts = [];
-  // the long deck with a raised canopy fairing and the cockpit tub
-  parts.push(slab(L * 0.55, 0.28, B * 0.8, L * 0.18, dy + 0.12, 0, o.c1n ?? 0xffc531, 0.14));
-  parts.push(slab(2.6, 0.5, B * 0.75, -1.6, dy + 0.18, 0, 0x14161a, 0.1));
-  // race seats (two bolsters) and the headrest fairings
-  for (const zz of [-0.42, 0.42]) parts.push(slab(0.6, 0.75, 0.55, -1.9, dy + 0.55, zz, 0xffd21f, 0.18), slab(0.9, 0.35, 0.5, -2.7, dy + 0.4, zz, 0xff6a13, 0.15));
-  group.add(mesh(merge(parts), MAT.hull));
-  group.add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.32, B * 0.7).rotateZ(-0.9).translate(-0.85, dy + 0.48, 0), MAT.glass));
-  const drives = [];
+  parts.push(deckGeo(h, 0.42, 1.0, 0.32, 0xffc21a));
+  parts.push(deckGeo(h, 0.0, 0.22, 0.18, 0xff5a12));
+  parts.push(cockpitGeo(h, 0.22, 0.42, 0.55, 0.14, 0x14161a, 0xffa012, 0x1b1d22));
+  // two race seats with headrests and padded bolsters
   for (const zz of [-0.45, 0.45]) {
+    const sx = h.x(0.31), sy = h.sheerY(0.31) - 0.55;
+    parts.push(soft(0.7, 0.4, 0.62, sx, sy + 0.2, zz, 0xffd21f, 0.12), soft(0.2, 0.85, 0.6, sx - 0.32, sy + 0.62, zz, 0xffd21f, 0.1), soft(0.9, 0.42, 0.55, sx - 0.9, sy + 0.62, zz, 0xff7a12, 0.18));
+  }
+  group.add(mesh(merge(parts), MAT.hull));
+  // a low smoked screen over the cockpit
+  const ws = windscreen(h, 0.43, 0.32, 1.3, 0.04, 0x14161a);
+  group.add(new THREE.Mesh(ws.glass, MAT.glass), mesh(ws.frame, MAT.metal));
+  const drives = [];
+  for (const zz of [-0.42, 0.42]) {
     const sd = sterndrive(0x1b1f24);
-    sd.group.position.set(-L / 2, -0.05, zz);
+    sd.group.position.set(-L / 2 - 0.02, -0.02, zz);
     group.add(sd.group);
     drives.push(sd);
   }
-  navLights(group, L, B, dy + 0.2, dy + 1.0);
-  return { group, drives, L, B, helm: { x: -1.9, y: dy + 0.1, z: 0.42 }, stand: false, deckY: dy, seated: true };
+  navLights(group, h, 0, h.sheerY(0.3) + 1.0);
+  return { group, drives, L, B, hull: h, helm: { x: h.x(0.31), y: h.sheerY(0.31) - 0.55, z: 0.45 }, stand: false, deckY: h.sheerY(0.31) - 0.55, seated: true };
 }
 
-// cigarette go-fast: a very long pointed nose, low windscreen, metallic champagne over bronze
+// A cigarette go-fast: a very long sharp nose, champagne deck over bronze
+// topsides with a gold pinstripe, a wraparound screen, a vented engine hatch.
 export function buildCigarette(o = {}) {
-  const L = 14.0, B = 2.75;
+  const L = 14.2, B = 2.75;
   const group = new THREE.Group();
-  const topC = o.top ?? 0xd8cdb4, hullC = o.hull ?? 0x6b4a2a;
-  const h = hullGeo({ L, B, F: 0.9, D: 0.55, dead: 24, bowStart: 0.3, nose: 1.8, sheer: 0.2, top: hullC, bottom: 0xe9e5dc, stripe: 0xc9b48a, stripeY: 0.55, deck: topC, rail: 0xc9b48a });
-  const hm = mesh(h.geo, new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide }));
-  group.add(hm);
-  const dy = h.sheerY(0.4);
+  const deckC = o.top ?? 0xd6bf8c, hullC = o.hull ?? 0x5a3214;
+  const h = hullGeo({ L, B, F: 0.95, rise: 0.22, D: 0.52, dead: 24, bs: 0.26, nose: 1.85, keelUp: 0.42, flare: 0.03, top: hullC, bottom: 0xece8de, stripe: 0xe8c068, stripeV: [0.7, 0.76], rail: 0xe8c068 });
+  const metallic = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.0, clearcoat: 0.45, clearcoatRoughness: 0.15, envMapIntensity: 0.4, side: THREE.DoubleSide });
+  group.add(mesh(h.geo, hullMat(h, metallic)));
   const parts = [];
-  // the long sculpted deck over the engines and the nose
-  parts.push(slab(L * 0.45, 0.22, B * 0.85, L * 0.2, dy + 0.08, 0, topC, 0.1));
-  parts.push(slab(3.2, 0.35, B * 0.85, -L * 0.33, dy + 0.12, 0, topC, 0.12)); // engine hatch
-  for (let i = 0; i < 6; i++) parts.push(box(0.5, 0.04, 0.05, -L * 0.36 + i * 0.12, dy + 0.31, 0.45, 0x2b2f33), box(0.5, 0.04, 0.05, -L * 0.36 + i * 0.12, dy + 0.31, -0.45, 0x2b2f33));
-  // cockpit tub with bolsters and a sun pad
-  parts.push(slab(3.0, 0.4, B * 0.78, -1.2, dy + 0.1, 0, 0x2a2018, 0.12));
-  for (const zz of [-0.45, 0.45]) parts.push(slab(0.65, 0.65, 0.6, -0.4, dy + 0.42, zz, 0xf1efe9, 0.18));
-  parts.push(slab(1.2, 0.35, B * 0.7, -2.0, dy + 0.3, 0, 0xf1efe9, 0.12));
-  group.add(mesh(merge(parts), new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.45, clearcoat: 1, side: THREE.DoubleSide })));
-  // the wraparound windscreen
-  const wg = new THREE.CylinderGeometry(1.25, 1.25, 0.32, 20, 1, true, -Math.PI * 0.42, Math.PI * 0.84).rotateY(Math.PI / 2).scale(0.75, 1, 1);
-  group.add(new THREE.Mesh(wg.translate(0.2, dy + 0.5, 0), MAT.glass));
+  parts.push(deckGeo(h, 0.47, 1.0, 0.24, deckC));
+  parts.push(deckGeo(h, 0.0, 0.24, 0.16, deckC));
+  parts.push(cockpitGeo(h, 0.24, 0.47, 0.5, 0.16, 0xf1ece0, deckC, 0x2a2018));
+  // vented hatch over the engines
+  for (let i = 0; i < 7; i++) for (const s of [1, -1]) parts.push(soft(0.55, 0.06, 0.08, h.x(0.1) + i * 0.13 - 0.4, h.sheerY(0.1) + 0.17, s * 0.42, 0x2b2f33, 0.02));
+  // the cockpit: bolsters, a big rear sunpad, a dash
+  for (const zz of [-0.48, 0.48]) parts.push(...seat(h.x(0.38), h.sheerY(0.38) - 0.5, zz, 0.62, 0.7, 0xf1ece0, 0xf6f2e8, 0.5));
+  parts.push(soft(1.4, 0.4, B * 0.62, h.x(0.29), h.sheerY(0.29) - 0.3, 0, 0xf6f2e8, 0.14));
+  parts.push(soft(0.45, 0.32, 1.6, h.x(0.45), h.sheerY(0.45) - 0.05, 0, 0x2a2018, 0.06));
+  group.add(mesh(merge(parts), new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.2, clearcoat: 1, side: THREE.DoubleSide })));
+  const ws = windscreen(h, 0.48, 0.38, 1.2, 0.07, 0xe8c068);
+  group.add(new THREE.Mesh(ws.glass, MAT.glass), mesh(ws.frame, MAT.metal));
   const drives = [];
   for (const zz of [-0.5, 0.5]) {
     const sd = sterndrive(0x2b2f33);
-    sd.group.position.set(-L / 2, -0.05, zz);
+    sd.group.position.set(-L / 2 - 0.02, -0.02, zz);
     group.add(sd.group);
     drives.push(sd);
   }
-  navLights(group, L, B, dy + 0.2, dy + 1.1);
-  return { group, drives, L, B, helm: { x: -0.4, y: dy + 0.1, z: 0.45 }, stand: false, deckY: dy, seated: true };
+  navLights(group, h, 0, h.sheerY(0.3) + 1.1);
+  return { group, drives, L, B, hull: h, helm: { x: h.x(0.38), y: h.sheerY(0.38) - 0.5, z: 0.48 }, stand: false, deckY: h.sheerY(0.38) - 0.5, seated: true };
 }
 
 // ------------------------------------------------------------------ traffic boats
 export function buildSpeedboat(o = {}) {
   const L = 7.4, B = 2.5, c = o.color ?? 0x1f5a8a;
   const group = new THREE.Group();
-  const h = hullGeo({ L, B, F: 0.85, D: 0.45, dead: 21, bowStart: 0.5, top: 0xf4f5f3, stripe: c, stripeY: 0.45, deck: 0xe9e6de });
-  group.add(mesh(h.geo, MAT.hull));
-  const dy = h.sheerY(0.5);
-  group.add(mesh(merge([slab(1.0, 0.7, 0.6, 0.6, dy + 0.35, 0.6, 0xf4f5f3), slab(1.0, 0.7, 0.6, 0.6, dy + 0.35, -0.6, 0xf4f5f3), slab(1.6, 0.45, 2.0, -2.0, dy + 0.22, 0, 0xe9e6de), slab(1.5, 0.12, 1.9, -2.0, dy + 0.5, 0, c, 0.05)]), MAT.solid));
-  group.add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.35, 2.1).rotateZ(-0.6).translate(1.15, dy + 0.85, 0), MAT.glass));
-  const ob = outboard(0x1b1f24, 0.85);
-  ob.group.position.set(-L / 2 - 0.05, dy - 0.25, 0);
+  const h = hullGeo({ L, B, F: 0.9, rise: 0.35, D: 0.45, dead: 21, bs: 0.5, top: 0xf4f5f3, stripe: c, stripeV: [0.3, 0.62] });
+  group.add(mesh(h.geo, hullMat(h)));
+  const parts = [deckGeo(h, 0.72, 1.0, 0.1, 0xf4f5f3), cockpitGeo(h, 0.04, 0.72, 0.55, 0.14, 0xf1f1ee, 0xf4f5f3, 0xd8d2c4)];
+  const y0 = h.sheerY(0.4) - 0.55;
+  parts.push(...seat(h.x(0.52), y0, 0.55, 0.62, 0.6, 0xf1f1ee, c), ...seat(h.x(0.52), y0, -0.55, 0.62, 0.6, 0xf1f1ee, c));
+  parts.push(soft(0.8, 0.45, 1.9, h.x(0.14), y0 + 0.22, 0, 0xf1f1ee, 0.06), soft(0.75, 0.13, 1.85, h.x(0.14), y0 + 0.5, 0, c, 0.05));
+  parts.push(soft(0.45, 0.55, 0.7, h.x(0.62), y0 + 0.28, 0.55, 0xf1f1ee, 0.08));
+  group.add(mesh(merge(parts), MAT.hull));
+  const ws = windscreen(h, 0.68, 0.36, 0.7, 0.06, 0xdfe3e6);
+  group.add(new THREE.Mesh(ws.glass, MAT.glass), mesh(ws.frame, MAT.metal));
+  const ob = outboard(0x1b1f24, 0.8, 0x1b1f24);
+  ob.group.position.set(-L / 2 - 0.06, h.sheerY(0) - 0.3, 0);
   group.add(ob.group);
-  navLights(group, L, B, dy + 0.1, dy + 1.2);
-  return { group, drives: [ob], L, B };
+  navLights(group, h, 0, h.sheerY(0.3) + 1.2);
+  return { group, drives: [ob], L, B, hull: h };
 }
 
 export function buildCruiser(o = {}) {
   const L = 11.5, B = 3.7;
   const group = new THREE.Group();
-  const h = hullGeo({ L, B, F: 1.35, D: 0.8, dead: 19, bowStart: 0.55, top: 0xf6f6f4, stripe: o.color ?? 0x24436b, stripeY: 0.55, deck: 0xd8cdb8 });
-  group.add(mesh(h.geo, MAT.hull));
-  const dy = h.sheerY(0.5);
-  group.add(mesh(merge([slab(5.4, 1.5, 3.1, -0.9, dy + 0.75, 0, 0xf6f6f4, 0.3), slab(3.4, 1.0, 2.6, -1.4, dy + 1.95, 0, 0xf6f6f4, 0.25)]), MAT.hull));
-  group.add(mesh(merge([box(5.0, 0.55, 3.14, -0.8, dy + 1.0, 0, 0x14222c), box(3.0, 0.4, 2.64, -1.2, dy + 2.0, 0, 0x14222c)]), MAT.window));
-  navLights(group, L, B, dy + 0.3, dy + 3.2);
-  return { group, drives: [], L, B };
+  const h = hullGeo({ L, B, F: 1.4, rise: 0.5, D: 0.8, dead: 19, bs: 0.55, top: 0xf6f6f4, stripe: o.color ?? 0x24436b, stripeV: [0.42, 0.56] });
+  group.add(mesh(h.geo, hullMat(h)));
+  const y0 = h.sheerY(0.5);
+  group.add(mesh(merge([deckGeo(h, 0, 1, 0.08, 0xe9e4d8), profile([[h.x(0.18), y0], [h.x(0.68), y0], [h.x(0.6), y0 + 1.3], [h.x(0.25), y0 + 1.4], [h.x(0.18), y0 + 1.4]], 3.0, 0, 0xf6f6f4, 0.2), profile([[h.x(0.22), y0 + 1.4], [h.x(0.5), y0 + 1.4], [h.x(0.45), y0 + 2.2], [h.x(0.22), y0 + 2.2]], 2.4, 0, 0xf6f6f4, 0.15)]), MAT.hull));
+  group.add(mesh(merge([box(L * 0.4, 0.5, 3.05, h.x(0.42), y0 + 0.85, 0, 0x14222c), box(L * 0.22, 0.4, 2.45, h.x(0.36), y0 + 1.8, 0, 0x14222c)]), MAT.window));
+  navLights(group, h, 0, y0 + 3.0);
+  return { group, drives: [], L, B, hull: h };
 }
 
 export function buildSailboat(o = {}) {
   const L = 12, B = 3.8;
   const group = new THREE.Group();
-  const h = hullGeo({ L, B, F: 1.1, D: 0.7, dead: 12, bowStart: 0.5, top: o.color ?? 0x1f3f63, bottom: 0xf2f2f0, deck: 0xd8cdb8 });
-  group.add(mesh(h.geo, MAT.hull));
-  const dy = h.sheerY(0.5);
-  group.add(mesh(merge([slab(4.2, 0.65, 2.4, -0.4, dy + 0.32, 0, 0xf6f6f4, 0.2)]), MAT.solid));
-  // keel, mast, boom, mainsail and jib
-  const parts = [box(1.6, 1.8, 0.2, 0.2, -1.4, 0, 0x2b2f33), cyl(0.07, 0.1, 15.5, 0.8, dy + 7.6, 0, 0xe3e6e8, 8), cyl(0.06, 0.06, 4.8, -1.6, dy + 1.3, 0, 0xe3e6e8, 6, 0, Math.PI / 2)];
-  group.add(mesh(merge(parts), MAT.metal));
+  const h = hullGeo({ L, B, F: 1.1, rise: 0.35, D: 0.7, dead: 14, bs: 0.5, top: o.color ?? 0x1f3f63, bottom: 0xf2f2f0, rail: 0xc9b48f });
+  group.add(mesh(h.geo, hullMat(h)));
+  const y0 = h.sheerY(0.5);
+  group.add(mesh(merge([deckGeo(h, 0, 1, 0.08, 0xd8cdb8), soft(4.2, 0.6, 2.4, h.x(0.5), y0 + 0.3, 0, 0xf6f6f4, 0.2)]), MAT.hull));
+  group.add(mesh(merge([box(1.6, 1.8, 0.2, 0.2, -1.4, 0, 0x2b2f33), cyl(0.07, 0.1, 15.5, 0.8, y0 + 7.6, 0, 0xe3e6e8, 8), cyl(0.06, 0.06, 4.8, -1.6, y0 + 1.3, 0, 0xe3e6e8, 6, 0, Math.PI / 2)]), MAT.metal));
   const sail = new THREE.BufferGeometry();
-  sail.setAttribute('position', new THREE.Float32BufferAttribute([0.75, dy + 1.4, 0, 0.75, dy + 15.0, 0, -3.9, dy + 1.4, 0.35, 1.0, dy + 1.0, 0, 1.0, dy + 13.8, 0, L * 0.47, dy + 0.5, 0], 3));
+  sail.setAttribute('position', new THREE.Float32BufferAttribute([0.75, y0 + 1.4, 0, 0.75, y0 + 15.0, 0, -3.9, y0 + 1.4, 0.35, 1.0, y0 + 1.0, 0, 1.0, y0 + 13.8, 0, L * 0.47, y0 + 0.5, 0], 3));
   sail.computeVertexNormals();
-  const sm = new THREE.Mesh(sail, new THREE.MeshStandardMaterial({ color: 0xf7f5ef, roughness: 0.8, side: THREE.DoubleSide }));
-  sm.castShadow = true;
-  group.add(sm);
-  navLights(group, L, B, dy + 0.2, dy + 15.4);
-  return { group, drives: [], L, B, heel: 0.14 };
+  const sm2 = new THREE.Mesh(sail, new THREE.MeshStandardMaterial({ color: 0xf7f5ef, roughness: 0.8, side: THREE.DoubleSide }));
+  sm2.castShadow = true;
+  group.add(sm2);
+  navLights(group, h, 0, y0 + 15.4);
+  return { group, drives: [], L, B, hull: h, heel: 0.14 };
 }
 
 export function buildFishing(o = {}) {
   const L = 17, B = 5.4;
   const group = new THREE.Group();
-  const h = hullGeo({ L, B, F: 2.0, D: 1.6, dead: 12, bowStart: 0.62, sheer: 1.0, top: o.color ?? 0x8a2f2a, bottom: 0x2b2f33, stripe: 0xf1f1ee, stripeY: 1.6, deck: 0x8d949a });
-  group.add(mesh(h.geo, MAT.hull));
-  const dy = h.sheerY(0.5);
-  const parts = [slab(4.2, 2.6, 4.0, L * 0.18, dy + 1.3, 0, 0xf1f1ee, 0.15), box(3.0, 0.3, 4.2, L * 0.18, dy + 2.75, 0, 0x2b2f33)];
-  // gantry, outrigger booms and a net drum
-  parts.push(box(0.25, 5.2, 0.25, -L * 0.25, dy + 2.6, 1.8, 0xe07b26), box(0.25, 5.2, 0.25, -L * 0.25, dy + 2.6, -1.8, 0xe07b26), box(0.3, 0.3, 3.9, -L * 0.25, dy + 5.2, 0, 0xe07b26));
-  parts.push(tube([-1, dy + 3.2, 1.6], [-2, dy + 9.5, 6.0], 0.08, 0xc9ccd0), tube([-1, dy + 3.2, -1.6], [-2, dy + 9.5, -6.0], 0.08, 0xc9ccd0));
-  parts.push(cyl(0.8, 0.8, 3.0, -L * 0.36, dy + 0.9, 0, 0x2f7fa8, 14, Math.PI / 2));
+  const h = hullGeo({ L, B, F: 2.0, rise: 1.0, D: 1.6, dead: 12, bs: 0.62, top: o.color ?? 0x8a2f2a, bottom: 0x2b2f33, stripe: 0xf1f1ee, stripeV: [0.82, 0.9] });
+  group.add(mesh(h.geo, hullMat(h)));
+  const y0 = h.sheerY(0.5);
+  const parts = [deckGeo(h, 0, 1, 0.1, 0x8d949a), soft(4.2, 2.6, 4.0, L * 0.18, y0 + 1.3, 0, 0xf1f1ee, 0.15), box(3.0, 0.3, 4.2, L * 0.18, y0 + 2.75, 0, 0x2b2f33)];
+  parts.push(box(0.25, 5.2, 0.25, -L * 0.25, y0 + 2.6, 1.8, 0xe07b26), box(0.25, 5.2, 0.25, -L * 0.25, y0 + 2.6, -1.8, 0xe07b26), box(0.3, 0.3, 3.9, -L * 0.25, y0 + 5.2, 0, 0xe07b26));
+  parts.push(tube([-1, y0 + 3.2, 1.6], [-2, y0 + 9.5, 6.0], 0.08, 0xc9ccd0), tube([-1, y0 + 3.2, -1.6], [-2, y0 + 9.5, -6.0], 0.08, 0xc9ccd0));
+  parts.push(cyl(0.8, 0.8, 3.0, -L * 0.36, y0 + 0.9, 0, 0x2f7fa8, 14, Math.PI / 2));
   group.add(mesh(merge(parts), MAT.solid));
-  group.add(mesh(box(3.6, 0.7, 4.05, L * 0.18, dy + 2.1, 0, 0x14222c), MAT.window));
-  navLights(group, L, B, dy + 2.9, dy + 6.0);
-  return { group, drives: [], L, B };
+  group.add(mesh(box(3.6, 0.7, 4.05, L * 0.18, y0 + 2.1, 0, 0x14222c), MAT.window));
+  navLights(group, h, 0, y0 + 6.0);
+  return { group, drives: [], L, B, hull: h };
 }
 
 export function buildWakeboat(o = {}) {
   const b = buildSpeedboat({ color: o.color ?? 0xd9a441 });
-  const dy = 0.95;
-  // the tower the rope runs from
-  b.group.add(mesh(merge([tube([0.2, dy, 1.1], [-0.4, dy + 2.0, 0.9], 0.05, 0x2b2f33), tube([0.2, dy, -1.1], [-0.4, dy + 2.0, -0.9], 0.05, 0x2b2f33), box(0.9, 0.12, 2.0, -0.45, dy + 2.05, 0, 0x2b2f33)]), MAT.metal));
-  b.tow = { x: -0.45, y: dy + 2.05 };
+  const dy = b.hull.sheerY(0.45);
+  b.group.add(mesh(merge([tube([0.6, dy, 1.1], [-0.2, dy + 2.0, 0.9], 0.05, 0x2b2f33), tube([0.6, dy, -1.1], [-0.2, dy + 2.0, -0.9], 0.05, 0x2b2f33), soft(0.9, 0.12, 2.0, -0.25, dy + 2.05, 0, 0x2b2f33, 0.04)]), MAT.metal));
+  b.tow = { x: -0.25, y: dy + 2.05 };
   return b;
 }
 
-export function buildFerry(o = {}) {
+export function buildFerry() {
   const F = 72;
   const group = new THREE.Group();
-  const h = hullGeo({ L: F, B: 16.5, F: 3.6, D: 3.2, dead: 8, bowStart: 0.7, sheer: 1.6, top: 0xf4f6f8, bottom: 0x1f5a8a, stripe: 0x1f5a8a, stripeY: 0.9, deck: 0x9aa3aa });
-  group.add(mesh(h.geo, MAT.hull));
-  const parts = [
-    slab(F * 0.68, 3.4, 15, -2, 5.3, 0, 0xf4f6f8, 0.4), slab(F * 0.52, 3, 13.5, -4, 8.5, 0, 0xf4f6f8, 0.4), slab(11, 3, 11, 12, 11.4, 0, 0xf4f6f8, 0.3),
-    cyl(2.3, 2.7, 6, -12, 13.0, 0, 0xc9262c, 16), cyl(2.35, 2.35, 1.2, -12, 16.4, 0, 0x1b1f24, 16),
-  ];
+  const h = hullGeo({ L: F, B: 16.5, F: 3.6, rise: 1.6, D: 3.2, dead: 8, bs: 0.7, top: 0xf4f6f8, bottom: 0x1f5a8a, stripe: 0x1f5a8a, stripeV: [0.0, 0.3], rail: false });
+  group.add(mesh(h.geo, hullMat(h)));
+  const parts = [deckGeo(h, 0, 1, 0.1, 0x9aa3aa), soft(F * 0.68, 3.4, 15, -2, 5.3, 0, 0xf4f6f8, 0.4), soft(F * 0.52, 3, 13.5, -4, 8.5, 0, 0xf4f6f8, 0.4), soft(11, 3, 11, 12, 11.4, 0, 0xf4f6f8, 0.3), cyl(2.3, 2.7, 6, -12, 13.0, 0, 0xc9262c, 16), cyl(2.35, 2.35, 1.2, -12, 16.4, 0, 0x1b1f24, 16)];
   group.add(mesh(merge(parts), MAT.solid));
   group.add(mesh(merge([box(F * 0.66, 1.3, 15.15, -2, 5.8, 0, 0x14222c), box(F * 0.5, 1.2, 13.65, -4, 8.8, 0, 0x14222c), box(11.1, 1.2, 11.15, 12, 11.8, 0, 0x14222c)]), MAT.window));
-  navLights(group, F, 16.5, 4.0, 18);
-  return { group, drives: [], L: F, B: 16.5 };
+  navLights(group, h, 0, 18);
+  return { group, drives: [], L: F, B: 16.5, hull: h };
 }
 
 export function buildCargo(o = {}) {
   const L = 190, B = 30;
   const group = new THREE.Group();
-  const h = hullGeo({ L, B, F: 9, D: 10, dead: 4, bowStart: 0.82, sheer: 3, top: o.color ?? 0x24436b, bottom: 0x8a2a22, stripe: 0xf1f1ee, stripeY: 1.5, deck: 0x5a5f63, rail: false });
-  group.add(mesh(h.geo, MAT.hull));
-  const parts = [slab(16, 20, 26, -80, 19, 0, 0xf1f1ee, 0.5), box(18, 2, 32, -80, 28, 0, 0xf1f1ee), cyl(3, 3.4, 10, -90, 30, 0, 0xc9262c, 14)];
+  const h = hullGeo({ L, B, F: 9, rise: 3, D: 10, dead: 4, bs: 0.82, top: o.color ?? 0x24436b, bottom: 0x8a2a22, stripe: 0xf1f1ee, stripeV: [0.04, 0.12], rail: false });
+  group.add(mesh(h.geo, hullMat(h)));
+  const parts = [deckGeo(h, 0, 1, 0.2, 0x5a5f63), soft(16, 20, 26, -80, 19, 0, 0xf1f1ee, 0.5), box(18, 2, 32, -80, 28, 0, 0xf1f1ee), cyl(3, 3.4, 10, -90, 30, 0, 0xc9262c, 14)];
   const cols = [0xc46a3c, 0x2f7fa8, 0xd9a441, 0x6f9e9a, 0x8a2f2a, 0x3b5f3a, 0xe3e3e0];
   let k = 0;
   for (let x = -65; x < 72; x += 13) for (let z = -11; z <= 11; z += 2.5) {
@@ -627,36 +825,36 @@ export function buildCargo(o = {}) {
   }
   group.add(mesh(merge(parts), MAT.solid));
   group.add(mesh(box(16.2, 1.6, 26.2, -80, 26, 0, 0x14222c), MAT.window));
-  navLights(group, L, B, 10, 33);
-  return { group, drives: [], L, B };
+  navLights(group, h, 0, 33);
+  return { group, drives: [], L, B, hull: h };
 }
 
-export function buildPatrol(o = {}) {
+export function buildPatrol() {
   const L = 11, B = 3.6;
   const group = new THREE.Group();
-  const h = hullGeo({ L, B, F: 1.0, D: 0.6, dead: 22, top: 0x2b2f33, bottom: 0x1b1f24, deck: 0x5d646b, rail: false });
-  group.add(mesh(h.geo, MAT.hull));
-  const dy = h.sheerY(0.5);
+  const h = hullGeo({ L, B: B * 0.8, F: 1.0, rise: 0.4, D: 0.6, dead: 22, top: 0x2b2f33, bottom: 0x1b1f24, rail: false });
+  group.add(mesh(h.geo, hullMat(h)));
   const t = [];
   for (const s of [1, -1]) {
     const pts = [];
     for (let i = 0; i <= 30; i++) {
-      const u = i / 30;
-      pts.push(new THREE.Vector3((u - 0.5) * L, h.sheerY(u) - 0.1 + 0.15 * Math.max(0, (u - 0.8) / 0.2), s * (h.halfW(u) + 0.05)));
+      const u = 0.02 + (i / 30) * 0.96;
+      pts.push(new THREE.Vector3(h.x(u), h.sheerY(u) - 0.1 + 0.2 * sm(0.78, 1, u), s * (h.halfW(u) + 0.12)));
     }
-    t.push(tint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.4, 10, false), 0xff6a13));
+    t.push(tint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 50, 0.4, 12, false), 0xff6a13));
   }
   group.add(mesh(merge(t), MAT.soft));
-  group.add(mesh(merge([slab(3.4, 1.7, 2.6, 0.3, dy + 0.85, 0, 0xf6f6f4, 0.15), box(3.9, 0.3, 3.0, 0.2, dy + 1.85, 0, 0x2b2f33)]), MAT.solid));
-  group.add(mesh(box(3.0, 0.7, 2.62, 0.4, dy + 1.25, 0, 0x14222c), MAT.window));
+  const y0 = h.sheerY(0.5);
+  group.add(mesh(merge([deckGeo(h, 0, 1, 0.04, 0x5d646b), soft(3.4, 1.7, 2.4, 0.3, y0 + 0.85, 0, 0xf6f6f4, 0.15), soft(3.9, 0.3, 2.8, 0.2, y0 + 1.85, 0, 0x2b2f33, 0.08)]), MAT.solid));
+  group.add(mesh(box(3.0, 0.7, 2.42, 0.4, y0 + 1.25, 0, 0x14222c), MAT.window));
   const bar = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.4, 0.7), new THREE.MeshStandardMaterial({ color: 0x2a5cff, emissive: 0x2a6cff, emissiveIntensity: 4 }));
-  bar.position.set(0.2, dy + 2.2, 0);
+  bar.position.set(0.2, y0 + 2.2, 0);
   group.add(bar);
-  const ob = outboard(0x1b1f24, 0.9);
-  ob.group.position.set(-L / 2 - 0.05, dy - 0.25, 0);
+  const ob = outboard(0x1b1f24, 0.9, 0x1b1f24);
+  ob.group.position.set(-L / 2 - 0.06, h.sheerY(0) - 0.3, 0);
   group.add(ob.group);
-  navLights(group, L, B, dy + 0.2, dy + 2.4);
-  return { group, drives: [ob], L, B, bar };
+  navLights(group, h, 0, y0 + 2.4);
+  return { group, drives: [ob], L, B, hull: h, bar };
 }
 
 export const TRAFFIC_BUILDERS = {

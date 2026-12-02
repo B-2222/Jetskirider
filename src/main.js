@@ -33,6 +33,9 @@ import { Boards, thisWeek } from './boards.js';
 import { MISSIONS, checkMissions } from './missions.js';
 import { Race, clock, QUEUE_S } from './races.js';
 import { Rain } from './rain.js';
+import { Traffic } from './traffic.js';
+import { MiniMap } from './minimap.js';
+import { Wildlife } from './wildlife.js';
 
 // names come from other players: keep them out of anything read as HTML
 const plain = (s) => String(s || '').replace(/[<>&"'`]/g, '');
@@ -214,6 +217,15 @@ class Game {
     this.breakers = new Breakers({ waves: this.waves, ocean: this.ocean, sky: this.sky, spray: this.spray, foam: this.foam });
     this.scene.add(this.breakers.mesh);
     this.breakers.camPos = this.camera.position;
+    // boats on their loops (wakes you can jump), and the wildlife
+    this.traffic = new Traffic({ map: MAP, world: this.world, waves: this.waves, scene: this.scene, zone: WAVE_ZONE, foam: this.foam, spray: this.spray });
+    this.wildlife = new Wildlife({ map: MAP, scene: this.scene, world: this.world, waves: this.waves, spray: this.spray, foam: this.foam, traffic: this.traffic });
+    this.wildlife.onEscort = () => {
+      const pay = Math.round(600 * this.mapMult());
+      this.career.earn(pay);
+      this.gainXp(150);
+      this.toast('DOLPHIN ESCORT', 'A pod rode with you', pay);
+    };
     // THE GORGE: its canyon, river, rocks and bridge (and no sea)
     if (MAP.beach) {
       this.beachScene = new BeachScene({ beach: MAP.beach, terrain: this.terrain, scene: this.scene });
@@ -1093,6 +1105,7 @@ class Game {
     this.ocean.setTime(tod);
     if (this.gorge) this.gorge.setAmbient(tod.ambient);
     this.spray.setLight(tod);
+    if (this.traffic) this.traffic.setNight(clamp((0.8 - tod.ambient) / 0.45, 0, 1));
     this.renderer.toneMappingExposure = tod.exposure;
     this.sun.color.setRGB(tod.sun[0], tod.sun[1], tod.sun[2]);
     this.sun.intensity = tod.sunPower * 0.92;
@@ -3377,6 +3390,7 @@ class Game {
     }
     if (inp.was('KeyH')) $('help').hidden = !$('help').hidden;
     if (inp.was('KeyI')) this.setFps(!this.showFps);
+    if (inp.was('KeyJ') && this.minimap) this.minimap.cycle();
     if (this.state === 'ride') {
       if (inp.was('KeyC')) this.nextCam();
       if (inp.was('KeyF')) this.setCam(this.camMode === 4 ? 0 : 4);
@@ -3616,7 +3630,9 @@ class Game {
     p.assist = MAP.noZone || params.get('assist') === '0' ? 0 : smoothstep(0.02, 0.3, this.waves.zoneMask(p.px, p.pz));
     const steps = clamp(Math.round(dt / FIXED), 1, 12);
     const h = dt / steps;
+    this.traffic.update(p.time + dt, dt, this.camera.position, this.state === 'ride' ? { x: p.px, z: p.pz } : null);
     for (let i = 0; i < steps; i++) p.step(h);
+    if (riding) this.boatHit();
     this.syncWorldClock(dt);
     this.waves.update(dt);
     const time = p.time;
@@ -3749,12 +3765,14 @@ class Game {
     // other riders, their name tags and the lobby board
     this.mp.update(dt, this.camera.position);
     if (this.state === 'ride' && !this.wipe.on) this.sprayHits(dt);
+    this.wildlife.update(dt, time, p, this.state === 'ride' && !this.wipe.on);
     this.wetLens.update(dt);
     this.mp.tags(this.camera);
     if (this.state === 'ride') {
       this.updateHUD(dt);
       this.updateRaceHud(dt);
       this.updateCirclePointer();
+      this.drawMiniMap(dt);
     } else {
       if (!this.ui.race.hidden) this.ui.race.hidden = true;
       this.race.steer(null, dt, false);
@@ -3778,6 +3796,57 @@ class Game {
   // ----------------------------------------------------------- wave zone
   // where: 'lagoon', 'zone', 'circle' (the race circle) or 'race' with the
   // start-grid spot
+  // ran into a boat: bounce off it, and a hard hit is a wipeout
+  boatHit() {
+    const p = this.phys;
+    const hit = this.traffic.hit(p.px, p.py, p.pz);
+    if (!hit) return;
+    p.px += hit.nx * hit.pen;
+    p.pz += hit.nz * hit.pen;
+    const rvx = p.vx - hit.vx, rvz = p.vz - hit.vz;
+    const vn = rvx * hit.nx + rvz * hit.nz;
+    if (vn < 0) {
+      p.vx -= 1.4 * vn * hit.nx;
+      p.vz -= 1.4 * vn * hit.nz;
+    }
+    if (-vn > 7) this.startWipeout('HIT A BOAT');
+    else if (-vn > 1.5) {
+      this.cam.shake = Math.max(this.cam.shake, 0.5);
+      this.audio.slap(0.8);
+      this.input.rumble(0.6, 0.6, 140);
+    }
+  }
+
+  // the mini map in the corner
+  drawMiniMap(dt) {
+    if (!this.minimap) {
+      const cv = $('minimap');
+      if (!cv) return;
+      this.minimap = new MiniMap({ world: this.world, terrain: this.terrain, canvas: cv, store });
+      cv.addEventListener('click', () => this.minimap.cycle());
+    }
+    const p = this.phys;
+    const riders = [];
+    for (const r of this.mp.remotes.values()) if (r.model && (r.state ? r.state.m || 'bay' : '') === this.mapId) riders.push({ x: r.pos.x, z: r.pos.z });
+    const racing = this.race.state === 'run' || this.race.state === 'grid';
+    this.minimap.draw(dt, {
+      x: p.px,
+      z: p.pz,
+      hx: p.fhx,
+      hz: p.fhz,
+      riders,
+      boats: this.traffic.list(),
+      animals: this.wildlife.list(),
+      ramps: this.world.ramps,
+      zone: MAP.noZone ? null : { x: WAVE_ZONE.x, z: WAVE_ZONE.z, r: WAVE_ZONE.rOut },
+      gates: this.race.gates,
+      next: this.race.next,
+      open: this.race.open,
+      racing,
+      circle: MAP.race && MAP.race.circle,
+    });
+  }
+
   teleport(where, gridSpot) {
     const spot = where === 'zone' ? ZONE_IN : where === 'race' ? gridSpot : where === 'circle' ? this.race.startSpot() : SPAWN;
     if (where !== 'race') {
