@@ -27,6 +27,8 @@ import { applyPaint, PAINT_T } from './paint.js';
 import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY, MASTERY_MAX, bookHits, pageDone, masteryWrapOf } from './progress.js';
 import { GorgeScene } from './gorgescene.js';
 import { BeachScene } from './beachscene.js';
+import { HarbourScene } from './harbourscene.js';
+import { QUAY as HQUAY, CANAL_W, BRIDGES as HBRIDGES, BRIDGE_W } from './harbour.js';
 import { firebase } from './fbapp.js';
 import { MAX_LEVEL, xpFor, trickXp, titleFor, PRESTIGE_BONUS } from './levels.js';
 import { dayNow, msToNextDay, SWEEP_PAY } from './daily.js';
@@ -101,6 +103,8 @@ const store = {
 // page), so every module sees the same islands, surf and spawn point.
 const MAP = applyMap(mapById(params.get('map') || store.get('map', 'bay')));
 const SPAWN = MAP.spawn;
+// points round the hull checked against the quay walls (along, across: fractions of length and beam)
+const WALL_PTS = [[0.5, 0], [0.36, 0.5], [0.36, -0.5], [0, 0.5], [0, -0.5], [-0.45, 0.5], [-0.45, -0.5], [-0.5, 0]];
 {
   const t = document.getElementById('loadText');
   if (t) t.textContent = MAP.load;
@@ -234,6 +238,12 @@ class Game {
       // a gentle beach: the wash is a thin line of foam, not a wide band
       this.ocean.uniforms.uShoreW.value = 0.35;
     }
+    // HARBOUR CITY: quays, town, bridges, people; spray lands on what is solid
+    if (MAP.harbour) {
+      this.harbourScene = new HarbourScene({ harbour: MAP.harbour, scene: this.scene });
+      this.ocean.uniforms.uShoreW.value = 0.1;
+      this.spray.onLand = (x, y, z, sz) => this.sprayLanded(x, y, z, sz);
+    }
     if (MAP.gorge) {
       this.ocean.mesh.visible = false;
       this.breakers.mesh.visible = false;
@@ -300,6 +310,7 @@ class Game {
     this.tricks.zoneAt = (x, z) => this.waves.zoneMask(x, z);
     this.tricks.barrelAt = (x, z) => this.waves.surf.barrelAt(x, z, this.phys.time);
     this.tricks.rampAt = (x, z) => this.world.ramps.some((r) => Math.hypot(r.x - x, r.z - z) < 30);
+    this.tricks.wakeAt = (x, z) => !!this.waves.wakes && this.waves.wakes.height(x, z) > 0.12;
     this.inZone = false;
 
     // --- state ---------------------------------------------------------------
@@ -467,6 +478,13 @@ class Game {
       this.flair = addFlair(this.model, look, spec, this.scene, { dec: has('dec'), glow: has('glow') });
     }
     this.setJets(spec);
+    // how tall it stands above the water (for the bridges)
+    {
+      this.skiGroup.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(this.model.group);
+      const base = this.skiGroup.position.y;
+      this.craftTop = spec.boat ? Math.max(1.7, Math.min(bb.max.y - base, (this.model.roofTop ?? 99))) : spec.standup ? 1.85 : 1.6;
+    }
     const pl = document.querySelector('#pumpVal') && document.querySelector('#pumpVal').previousElementSibling;
     if (pl) pl.textContent = spec.boat ? 'PROP' : 'PUMP';
     this.skiGroup.add(this.model.group);
@@ -576,7 +594,7 @@ class Game {
     if (kind === 'note' || !(pts > 0)) return null;
     const b = MAP.bonus.id;
     let mult = 1;
-    if ((b === 'ramp' && info.ramp) || (b === 'wave' && info.wave) || (b === 'flat' && (info.water || info.flat)) || (b === 'drop' && info.air)) mult = 2;
+    if ((b === 'ramp' && info.ramp) || (b === 'wave' && info.wave) || (b === 'flat' && (info.water || info.flat)) || (b === 'drop' && info.air) || (b === 'wake' && info.wake)) mult = 2;
     else if (b === 'all') mult = 1.5;
     const cash = this.career.earn(pts * CASH_PER_POINT * mult * this.starMult() + (info.spray ? SPRAY_PAY * this.mapMult() : 0));
     this.gainXp(trickXp(pts));
@@ -646,7 +664,9 @@ class Game {
       const s = G.st(this.phys.px, this.phys.pz, {}).s;
       drop = G.drops.some((d) => s > d.s - 6 && s < d.s + d.len + 70);
     }
-    const ctx = { drop, standup: !!this.spec.standup };
+    const H = MAP.harbour;
+    const ctx = { drop, standup: !!this.spec.standup, canal: !!H && H.inCanal(this.phys.px, this.phys.pz) };
+    if (H && info.wake && /FLIP/.test(label) && this.spec.standup) this.challenge('wakeflip');
     // the trick book
     const C = this.career;
     const hits = bookHits(MAP.id, label, info, ctx, C.data.book);
@@ -974,8 +994,9 @@ class Game {
       this.gainXp(300 + Math.max(0, d.medal) * 150 + beaten * 200);
       this.masteryXp(300 + Math.max(0, d.medal) * 200);
       if (MAP.id === 'gorge' && !this.raceTouched) this.challenge('rockfree');
+      if (MAP.id === 'harbour' && !this.raceTouched) this.challenge('canalclean');
       if (d.medal === 2 && !this.raceWiped) this.challenge('cleangold');
-      if (Object.values(this.career.data.races).filter((r) => r.medal === 2).length >= 6) this.challenge('allgold');
+      if (Object.values(this.career.data.races).filter((r) => r.medal === 2).length >= MAPS.filter((m) => m.race).length) this.challenge('allgold');
       this.dailyEvent('race', 1);
       if (d.medal === 2) this.dailyEvent('gold', 1);
       this.weekRace(d.time);
@@ -1142,6 +1163,7 @@ class Game {
     if (this.gorge) this.gorge.setAmbient(tod.ambient);
     this.spray.setLight(tod);
     if (this.traffic) this.traffic.setNight(clamp((0.8 - tod.ambient) / 0.45, 0, 1));
+    if (this.harbourScene) this.harbourScene.setNight(clamp((0.8 - tod.ambient) / 0.45, 0, 1));
     this.renderer.toneMappingExposure = tod.exposure;
     this.sun.color.setRGB(tod.sun[0], tod.sun[1], tod.sun[2]);
     this.sun.intensity = tod.sunPower * 0.92;
@@ -3358,7 +3380,10 @@ class Game {
     const steps = clamp(Math.round(dt / FIXED), 1, 12);
     const h = dt / steps;
     this.traffic.update(p.time + dt, dt, this.camera.position, this.state === 'ride' ? { x: p.px, z: p.pz } : null);
-    for (let i = 0; i < steps; i++) p.step(h);
+    for (let i = 0; i < steps; i++) {
+      p.step(h);
+      if (this.harbourScene && riding) this.wallHit(i === steps - 1);
+    }
     if (riding) this.boatHit();
     this.syncWorldClock(dt);
     this.waves.update(dt);
@@ -3384,12 +3409,18 @@ class Game {
     }
     const river = this.world.river;
     const shallow = !!river || this.terrain.heightAt(p.px, p.pz) > -3;
-    const bound = shallow ? 1e9 : this.waves.maxHeight(p.px, p.pz, time) + 0.4;
+    const HB = MAP.harbour;
+    let bound = shallow ? 1e9 : this.waves.maxHeight(p.px, p.pz, time) + 0.4;
+    if (HB) bound = Math.max(bound, HB.solidMaxNear(this.camera.position.x, this.camera.position.z, 120) + 0.5);
     const waves = this.waves;
     const terrain = this.terrain;
     const tmp = this._d || (this._d = {});
-    const surfAt = (this._surfAt = (x, z) => {
+    const surfAt = (this._surfAt = (x, z, y) => {
       const wy = river ? river.waterLevel(x, z) : waves.displace(x, z, time, tmp).y;
+      if (HB) {
+        const sh = HB.solidAt(x, z, y === undefined ? 99 : y);
+        return sh > wy ? sh : wy;
+      }
       if (!shallow) return wy;
       const g = terrain.heightAt(x, z);
       return g > wy ? g : wy;
@@ -3407,6 +3438,7 @@ class Game {
     }
     this.audio.surfLevel = this.breakers.roar;
     if (this.beachScene) this.beachScene.update(dt, time);
+    if (this.harbourScene) this.harbourScene.update(dt, time, this.camera.position);
     if (this.gorge) {
       this.gorge.update(dt, time, this.camera.position, this._v4 || (this._v4 = { x: 0, z: 0 }), this.effects.density || 1);
       this._v4.x = p.px;
@@ -3542,6 +3574,130 @@ class Game {
       this.audio.slap(0.8);
       this.input.rumble(0.6, 0.6, 140);
     }
+  }
+
+  // HARBOUR CITY: the quay walls, pontoons and moored boats are solid (you
+  // bounce off them), and the bridges have a roof: mind your head
+  wallHit(last) {
+    const H = MAP.harbour, p = this.phys, sp = this.spec;
+    const L = sp.L || 3.3, B = sp.B || 1.2;
+    const fx = p.fhx, fz = p.fhz, rx = -fz, rz = fx;
+    const n = this._wn || (this._wn = { x: 0, z: 0 });
+    if (p.py < HQUAY + 0.6) {
+      let best = 0, nx = 0, nz = 0;
+      for (const [a, b] of WALL_PTS) {
+        const x = p.px + fx * a * L + rx * b * B, z = p.pz + fz * a * L + rz * b * B;
+        const pen = 0.15 - H.dist(x, z);
+        if (pen > best) {
+          best = pen;
+          H.normal(x, z, n);
+          nx = n.x;
+          nz = n.z;
+        }
+      }
+      if (best > 0) {
+        p.px += nx * best;
+        p.pz += nz * best;
+        const vn = p.vx * nx + p.vz * nz;
+        if (vn < 0) {
+          p.vx -= 1.3 * vn * nx;
+          p.vz -= 1.3 * vn * nz;
+          p.vx *= 0.985;
+          p.vz *= 0.985;
+          this.wallVn = Math.max(this.wallVn || 0, -vn);
+        }
+        if (this.race.state === 'run') this.raceTouched = true;
+      }
+    }
+    // the bridges: the arch over a canal is a roof
+    const top = this.craftTop || 1.6;
+    const bx = p.px + fx * L * 0.42, bz = p.pz + fz * L * 0.42;
+    const ceil = Math.min(H.ceilingAt(bx, bz), H.ceilingAt(p.px, p.pz));
+    if (ceil < 1e6 && p.py + top > ceil) {
+      if (p.tele.airborne || p.vy > 0.6) {
+        // up into the underside of the arch
+        if (p.vy > 0) p.vy = -1.5;
+        this.bonk = Math.max(this.bonk || 0, Math.hypot(p.vx, p.vz));
+      } else {
+        // too tall to fit under: pushed back the way you came
+        const r = H.bridgeAt(bx, bz) || H.bridgeAt(p.px, p.pz);
+        if (r) {
+          const b = r.b, sgn = Math.sign(r.v) || 1, half = BRIDGE_W / 2 + L * 0.5 + 0.4;
+          if (b.along === 'x') {
+            p.pz = b.z + sgn * half;
+            if (p.vz * sgn < 0) p.vz *= -0.3;
+          } else {
+            p.px = b.x + sgn * half;
+            if (p.vx * sgn < 0) p.vx *= -0.3;
+          }
+          this.tooTall = b;
+        }
+      }
+    }
+    if (!last) return;
+    // under a bridge right now? (the trick book and the challenges count them)
+    const r = H.bridgeAt(p.px, p.pz);
+    const under = r && Math.abs(r.u) < CANAL_W / 2 ? r.b : null;
+    if (under !== this.underBridge) {
+      if (under) this.passBridge(under);
+      this.underBridge = under;
+    }
+    if (this.wallVn) {
+      const v = this.wallVn;
+      this.wallVn = 0;
+      if (v > 9.5 && !this.wipe.on) this.startWipeout('HIT THE QUAY');
+      else if (v > 1.5) {
+        this.cam.shake = Math.max(this.cam.shake, Math.min(1, v / 8));
+        this.audio.slap(Math.min(1, v / 6));
+        this.input.rumble(0.4, 0.6, 120);
+      }
+    }
+    if (this.bonk) {
+      const v = this.bonk;
+      this.bonk = 0;
+      if (v > 6 && !this.wipe.on) this.startWipeout('HIT THE BRIDGE');
+      else this.cam.shake = Math.max(this.cam.shake, 0.6);
+    }
+    if (this.tooTall) {
+      if (this.hintTimer <= 0) this.showHint('Too tall for ' + this.tooTall.name + ' (' + this.tooTall.clear.toFixed(1) + ' m). Aim for the middle of the arch, or find a lower boat.', 2.6);
+      this.tooTall = null;
+    }
+  }
+
+  passBridge(b) {
+    const now = performance.now() / 1000;
+    const seen = this.bridgesRun || (this.bridgesRun = new Map());
+    for (const [k, t] of seen) if (now - t > 150) seen.delete(k);
+    seen.set(b.name, now);
+    if (seen.size >= HBRIDGES.length) this.challenge('sevenbridges');
+    const kmh = this.phys.tele.speed * 3.6;
+    if (b.low && kmh >= 80) this.tricks.award('LIMBO 80', 600, 'trick', { water: true });
+    else if (b.low && kmh >= 40) this.tricks.award('LIMBO', 250, 'trick', { water: true });
+  }
+
+  // a drop of spray came down on something solid (a bridge, a quay, a roof)
+  sprayLanded(x, y, z, sz) {
+    const H = MAP.harbour;
+    const top = H.solidAt(x, z, y + 1);
+    if (top < 0.6) return false;
+    const fresh = this.harbourScene.hit(x, y, z, sz, top);
+    if (fresh > 0 && this.state === 'ride') {
+      this.soakN = (this.soakN || 0) + fresh;
+      clearTimeout(this.soakT);
+      this.soakT = setTimeout(() => this.paySoak(), 1200);
+    }
+    return true;
+  }
+
+  paySoak() {
+    const n = this.soakN || 0;
+    this.soakN = 0;
+    if (!n) return;
+    const pay = Math.round(60 * n * (n >= 5 ? 2 : 1) * this.mapMult());
+    this.career.earn(pay);
+    this.gainXp(20 * n);
+    this.toast(n === 1 ? 'SOAKED SOMEONE' : 'SOAKED ' + n + ' PEOPLE', n >= 5 ? 'A whole crowd, double pay' : 'Right off the ' + (this.underBridge ? 'bridge' : 'quay'), pay);
+    if (n >= 5) this.tricks.award('SOAKED x' + n, 300 + 60 * n, 'trick', { spray: false });
   }
 
   // the mini map in the corner

@@ -13,6 +13,7 @@ import { SURF, WAVE_ZONE, SET_SHAPE } from './surf.js';
 import { ISLANDS, SANDBARS, TERRAIN } from './terrain.js';
 import { Gorge } from './gorge.js';
 import { Beach } from './beach.js';
+import { Harbour, KICKERS, HARBOUR_RACE } from './harbour.js';
 
 const PI = Math.PI;
 
@@ -171,6 +172,27 @@ export const MAPS = [
     veg: { palms: 0, canopy: 0, rocks: 0 },
     race: { name: 'Bar Run', circle: [120, 315], gates: [[-420, 610], [0, 650], [420, 610], [640, 430], [380, 330], [0, 320], [-380, 330], [-640, 430]], medals: [140, 127, 99] },
   },
+  {
+    id: 'harbour',
+    name: 'HARBOUR CITY',
+    blurb: 'A busy harbour town: stone canals under seven bridges (one only 2.3 m high), a marina with a harbour patrol, a container terminal, ferries and ships with big wakes, and people on every bridge waiting to be soaked.',
+    waves: 'Light chop, ship wakes everywhere',
+    bonus: { id: 'wake', text: 'Air off boat wakes pays 2x' },
+    load: 'Opening the harbour…',
+    land: 'harbour', // its own quays, canals and bridges (see harbour.js)
+    noZone: true,
+    noArch: true,
+    sea: 1,
+    zone: { x: 99999, z: 99999, rIn: 1, rOut: 2, dir: 0 },
+    spots: ['The basin', 'The canals', 'Race circle'],
+    zoneSpot: { x: -150, z: -215, yaw: Math.PI / 2 },
+    spawn: { x: 0, z: 40, yaw: Math.PI / 2 }, // facing the town
+    ramps: KICKERS,
+    veg: { palms: 0, canopy: 0, rocks: 0 },
+    // harbour water: greener and darker than the open lagoons
+    mood: { grey: 0.05, dark: 1, sun: 1, cloud: 0.5, fog: 6500, exposure: 1, water: [0.62, 0.8, 0.74] },
+    race: { ...HARBOUR_RACE },
+  },
 ];
 
 export const mapById = (id) => MAPS.find((m) => m.id === id) || MAPS[0];
@@ -205,6 +227,13 @@ export function applyMap(map) {
     TERRAIN.size = b.size;
     TERRAIN.res = b.res;
     map.beach = b;
+  }
+  if (map.land === 'harbour') {
+    const h = new Harbour();
+    TERRAIN.land = h;
+    TERRAIN.size = h.size;
+    TERRAIN.res = h.res;
+    map.harbour = h;
   }
   if (map.seed) TERRAIN.seed = map.seed;
   if (map.islands) ISLANDS.splice(0, ISLANDS.length, ...map.islands.map((o) => ({ ...o })));

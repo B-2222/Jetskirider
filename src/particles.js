@@ -196,10 +196,12 @@ export class Spray {
       gAge[i] += dt;
       let done = gAge[i] > 6; // mist that never comes down
       if (!done && gy[i] < bound && gvy[i] < 0) {
-        const h = surfaceAt(gx[i], gz[i]);
+        const h = surfaceAt(gx[i], gz[i], gy[i] - gvy[i] * dt);
         if (gy[i] < h) {
           done = true;
-          if (foam) foam.stamp(gx[i], gz[i], 0.22 + gSize[i] * 0.7, gFoam[i], gFoam[i] * 0.6);
+          // (on a bridge, a quay or a roof: no foam on the water)
+          const solid = this.onLand && this.onLand(gx[i], gy[i] - gvy[i] * dt, gz[i], gSize[i]);
+          if (foam && !solid) foam.stamp(gx[i], gz[i], 0.22 + gSize[i] * 0.7, gFoam[i], gFoam[i] * 0.6);
         }
       }
       if (done) {
@@ -238,14 +240,13 @@ export class Spray {
         vy[i] = vy[i] * dk - 9.81 * grav[i] * dt;
         px[i] += vx[i] * dt; py[i] += vy[i] * dt; pz[i] += vz[i] * dt;
         if (py[i] < bound && vy[i] < 0) {
-          const h = surfaceAt(px[i], pz[i]);
+          const h = surfaceAt(px[i], pz[i], py[i] - vy[i] * dt);
           if (py[i] < h) {
             dead = true;
-            if (foamAmt[i] > 0 && foam) {
-              const t = a / life[i];
-              const sz = s0[i] + (s1[i] - s0[i]) * Math.sqrt(t);
-              foam.stamp(px[i], pz[i], 0.22 + sz * 0.7, foamAmt[i], foamAmt[i] * 0.6);
-            }
+            const t = a / life[i];
+            const sz = s0[i] + (s1[i] - s0[i]) * Math.sqrt(t);
+            const solid = this.onLand && this.onLand(px[i], py[i] - vy[i] * dt, pz[i], sz);
+            if (foamAmt[i] > 0 && foam && !solid) foam.stamp(px[i], pz[i], 0.22 + sz * 0.7, foamAmt[i], foamAmt[i] * 0.6);
           }
         }
       }

@@ -182,6 +182,7 @@ export class Tricks {
         a.y0 = phys.py;
         a.wave = this.zoneAt ? this.zoneAt(phys.px, phys.pz) > 0.4 : false;
         a.ramp = this.rampAt ? this.rampAt(phys.px, phys.pz) : false;
+        a.wake = this.wakeAt ? this.wakeAt(phys.px, phys.pz) : false;
         a.sm = 0;
         a.flat = this.popPending;
         this.popPending = false;
@@ -243,7 +244,7 @@ export class Tricks {
           pts *= 1.2;
           this.onEvent('CLEAN LANDING', 0, 'note', this.combo, {});
         }
-        this.award(label, pts, 'trick', { air: a.time, wave: a.wave, ramp: a.ramp, flat: a.flat && parts.length > 0 });
+        this.award(label, pts, 'trick', { air: a.time, wave: a.wave, ramp: a.ramp, wake: a.wake, flat: a.flat && parts.length > 0 });
       }
     }
   }

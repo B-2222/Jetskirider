@@ -179,6 +179,7 @@ export class World {
 
   // how deep the still water is here (negative on land)
   depthAt(x, z) {
+    if (this.land && this.land.depthAt) return this.land.depthAt(x, z);
     return this.levelAt(x, z) - this.terrain.heightAt(x, z);
   }
 

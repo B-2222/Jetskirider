@@ -25,7 +25,7 @@
         "$board": {
           ".indexOn": ["v"],
           "$uid": {
-            ".write": "auth != null && auth.uid === $uid && $week.matches(/^w[0-9]{4,6}$/) && $board.matches(/^(tricks|race-(bay|reef|lake|storm|gorge|beach))$/)",
+            ".write": "auth != null && auth.uid === $uid && $week.matches(/^w[0-9]{4,6}$/) && $board.matches(/^(tricks|race-(bay|reef|lake|storm|gorge|beach|harbour))$/)",
             ".validate": "newData.hasChildren(['n', 'v', 't'])",
             "n": { ".validate": "newData.isString() && newData.val().length <= 16" },
             "v": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() < 10000000" },

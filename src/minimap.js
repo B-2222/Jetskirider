@@ -36,7 +36,7 @@ export class MiniMap {
       for (let i = 0; i < N; i++) {
         const x = (i / N - 0.5) * size;
         const depth = this.world.depthAt(x, z);
-        const h = this.terrain.heightAt(x, z);
+        const h = this.terrain.land && this.terrain.land.mapHeight ? this.terrain.land.mapHeight(x, z) : this.terrain.heightAt(x, z);
         let r, gg, b;
         if (depth > 0) {
           // water: pale over the shallows, deep blue offshore

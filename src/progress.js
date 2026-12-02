@@ -95,6 +95,16 @@ export const BOOK = [
       { id: 'wave-flip', text: 'Flip or Superman off a wave', test: (l, i) => i.wave && has(l, 'FLIP', 'SUPERMAN') },
     ],
   },
+  {
+    map: 'harbour', title: 'Harbour City', entries: [
+      { id: 'wake-air', text: 'Air off a boat wake', test: (l, i) => i.wake && has(l, 'AIR') },
+      { id: 'limbo', text: 'Under the Limbo at 80 km/h', test: (l) => has(l, 'LIMBO 80') },
+      { id: 'kicker-super', text: 'Superman off a kicker', test: (l, i) => i.ramp && has(l, 'SUPERMAN') },
+      { id: 'canal-slide', text: 'Powerslide in a canal', test: (l, i, c) => c.canal && has(l, 'POWERSLIDE', 'BIG SLIDE') },
+      { id: 'patrol', text: 'Outrun the Harbour Patrol', test: (l) => has(l, 'OUTRUN THE PATROL') },
+      { id: 'soak', text: 'Soak 5 people at once', test: (l) => has(l, 'SOAKED x') },
+    ],
+  },
 ];
 export const BOOK_ENTRY_PAY = 400;
 export const BOOK_PAGE_PAY = 6000;
@@ -119,7 +129,10 @@ export const CHALLENGES = [
   { id: 'beachcombo', text: 'Max the combo (x8) at Breaker Beach', pay: 12000, crates: 1 },
   { id: 'slot100', text: 'Fly through the bridge slot at 100 km/h', pay: 10000, crates: 1 },
   { id: 'dropdouble', text: 'Land a double flip off a Gorge drop (stand-up)', pay: 20000, crates: 2 },
-  { id: 'allgold', text: 'Win gold on all six races', pay: 30000, crates: 2, n: 6 },
+  { id: 'allgold', text: 'Win gold on every race', pay: 30000, crates: 2, n: 7 },
+  { id: 'canalclean', text: 'Finish the Canal Sprint without touching a wall', pay: 15000, crates: 1 },
+  { id: 'sevenbridges', text: 'Go under all seven Harbour City bridges in one run', pay: 12000, crates: 1 },
+  { id: 'wakeflip', text: 'Backflip off a boat wake (stand-up)', pay: 20000, crates: 2 },
   { id: 'master3', text: 'Master three skis (M10)', pay: 25000, crates: 2, n: 3 },
 ];
 
