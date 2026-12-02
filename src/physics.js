@@ -114,8 +114,6 @@ export class SkiPhysics {
     this.lcArmed = false; // launch control: on the line, revs held
     this.lcLaunch = 0; // seconds of managed launch left
     this.lcTrimSave = 0;
-    this.atLaunch = 0; // race builds: automatic launch trim left
-    this.atTrimSave = 0;
     this.leanIn = 0;
     this.powLag = 0;
     this.fhx = 1;
@@ -270,29 +268,11 @@ export class SkiPhysics {
     }
     // stand-ups have no reverse: the lever only cuts the throttle
     const brake = this.lcArmed || sp.standup ? 0 : c.brake;
-    // Race builds: the ECU sets the trim bow-down for every full-throttle
-    // launch until the hull is on the plane, so it does not kite off the
-    // water (launch control does the same, with the revs held as well).
-    if (sp.autoTrim) {
-      if (!this.lcArmed && this.lcLaunch <= 0 && !(this.atLaunch > 0) && spdNow < 3 && c.throttle > 0.5 && brake <= 0.05) {
-        this.atLaunch = 3;
-        this.atTrimSave = this.trim;
-      } else if (this.atLaunch > 0) {
-        const was = this.atLaunch;
-        this.atLaunch -= dt;
-        if (spdNow > sp.top * 0.45) this.atLaunch = Math.min(this.atLaunch, 0.9); // planing: hand the trim back
-        if (c.throttle < 0.3 || this.lcArmed || brake > 0.05) this.atLaunch = 0;
-        if (this.atLaunch <= 0 && was > 0) this.trim = this.atTrimSave;
-      }
-    }
-
     // --- actuators ----------------------------------------------------------
     this.steerAngle = damp(this.steerAngle, c.steer * sp.steerMax, 0.045, dt);
     this.trim = sp.standup ? 0 : clamp(this.trim + c.trimCmd * dt * 1.6, -1, 1); // stand-ups have no trim
     if (this.lcArmed || this.lcLaunch > 1.4) this.trim = damp(this.trim, -1, 0.12, dt);
     else if (this.lcLaunch > 0) this.trim = damp(this.trim, this.lcTrimSave, 0.35, dt);
-    else if (this.atLaunch > 0.9) this.trim = damp(this.trim, -1, 0.12, dt);
-    else if (this.atLaunch > 0) this.trim = damp(this.trim, this.atTrimSave, 0.22, dt);
     const trimAngle = this.trim > 0 ? this.trim * sp.trimUp : this.trim * sp.trimDown;
     const delta = this.steerAngle;
 
