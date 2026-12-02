@@ -1074,7 +1074,25 @@ export function buildCruise(o = {}) {
   return { group, drives, L, B, hull: h, helm: { x: 43, y: F + deck * 7, z: 0 }, wheel: { x: 47.5, y: F + deck * 7 + 1.1 }, stand: true, deckY: F + deck * 7, mat: cruiseTex() };
 }
 
+// a harbour tug: a short, beamy black and red hull ringed with tyre fenders,
+// a tall wheelhouse with windows all round, a mast and a towing hook aft
+export function buildTug() {
+  const L = 24, B = 8;
+  const group = new THREE.Group();
+  const h = hullGeo({ L, B, F: 2.2, rise: 1.2, D: 3, dead: 10, bs: 0.6, nose: 0.9, top: 0x1b1f24, bottom: 0x8a2a22, stripe: 0xc9262c, stripeV: [0.78, 0.92], rail: false });
+  group.add(mesh(h.geo, hullMat(h)));
+  const y0 = h.sheerY(0.5);
+  const parts = [deckGeo(h, 0, 1, 0.1, 0x5a5f63), soft(9, 3, 6.4, 1.5, y0 + 1.5, 0, 0xf1f1ee, 0.3), soft(6, 2.6, 5.6, 2.5, y0 + 4.3, 0, 0xf1f1ee, 0.25), soft(6.6, 0.4, 6.2, 2.5, y0 + 5.8, 0, 0xc9262c, 0.1), cyl(0.9, 1.1, 4, -1.5, y0 + 6.2, 0, 0xc9262c, 12), cyl(0.95, 0.95, 0.6, -1.5, y0 + 8.4, 0, 0x1b1f24, 12), cyl(0.15, 0.15, 6, 3.5, y0 + 8.5, 0, 0xd9dde1, 8), box(1.4, 1.4, 1.4, -7, y0 + 0.9, 0, 0x2b2f33)];
+  // tyre fenders all round
+  for (let u = 0.06; u < 0.95; u += 0.06) for (const sd of [-1, 1]) parts.push(tint(new THREE.TorusGeometry(0.5, 0.22, 8, 14).rotateY(Math.PI / 2).translate(h.x(u), h.sheerY(u) - 0.9, sd * (h.halfW(u) + 0.15)), 0x15171a));
+  group.add(mesh(merge(parts), MAT.solid));
+  group.add(mesh(merge([box(5.7, 1.1, 5.65, 2.5, y0 + 4.6, 0, 0x14222c), box(8.7, 1, 6.45, 1.5, y0 + 2, 0, 0x14222c)]), MAT.window));
+  navLights(group, h, 0, y0 + 11.5);
+  return { group, drives: [], L, B, hull: h };
+}
+
 export const TRAFFIC_BUILDERS = {
+  tug: buildTug,
   jetboat: buildJetboat,
   cruise: buildCruise,
   speedboat: buildSpeedboat,

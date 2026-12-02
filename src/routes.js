@@ -48,6 +48,16 @@ export const TRAFFIC = {
     { type: 'cat37', loop: [-300, 1150, 1100, 260, -0.05], v: 15, dir: 1 },
   ],
   gorge: [], // only jet skis on the river
+  // (paths are laid by hand round the quays, through the harbour mouth)
+  harbour: [
+    { type: 'ferry', path: [[330, -150], [290, 40], [200, 300], [130, 560], [160, 820], [380, 1120], [640, 1160], [700, 960], [420, 760], [205, 575], [250, 300], [350, 40], [330, -150]], v: 8, dir: 1 },
+    { type: 'tug', path: [[380, 240], [230, 400], [60, 320], [120, 120], [300, 60], [380, 240]], v: 4.5, dir: 1 },
+    { type: 'speedboat', path: [[-380, 420], [-150, 500], [40, 430], [-60, 300], [-160, 260], [-400, 280], [-380, 420]], v: 13, dir: 1 },
+    { type: 'cargo', loop: [0, 1350, 1450, 160, 0], v: 7, dir: -1 },
+    { type: 'cruise', loop: [100, 1180, 1250, 220, 0.05], v: 7.5, dir: 1 },
+    { type: 'sail', loop: [-450, 950, 260, 110, 0.2], v: 3.4, dir: 1 },
+    { type: 'cigarette', loop: [200, 1250, 1350, 300, -0.05], v: 26, dir: 1 },
+  ],
 };
 
 // how each kind of boat sits, moves and makes waves
@@ -70,7 +80,7 @@ export const BOAT_KIND = {
 };
 
 // rough sizes for clearance before the models exist
-const SIZE = { speedboat: [7.4, 2.5], cruiser: [11.5, 3.7], sail: [12, 3.8], fishing: [17, 5.4], wakeboat: [7.4, 2.5], ferry: [72, 16.5], cargo: [190, 30], patrol: [11, 3.6], cat37: [11.3, 3.45], rib50: [15.2, 4.2], racer: [12.2, 2.6], cigarette: [14, 2.75] };
+const SIZE = { tug: [24, 8], jetboat: [6.6, 2.25], cruise: [150, 22], speedboat: [7.4, 2.5], cruiser: [11.5, 3.7], sail: [12, 3.8], fishing: [17, 5.4], wakeboat: [7.4, 2.5], ferry: [72, 16.5], cargo: [190, 30], patrol: [11, 3.6], cat37: [11.3, 3.45], rib50: [15.2, 4.2], racer: [12.2, 2.6], cigarette: [14, 2.75] };
 
 // keep-clear circles: [x, z, r]
 export function obstaclesFor(map, zone) {
@@ -133,6 +143,7 @@ function fieldFor(depthAt, obstacles, minD) {
 
 // build a boat's loop: { pts: [[x, z]...], cum: [...], len, v, laps }
 export function buildRoute(spec, depthAt, obstacles = []) {
+  if (spec.path) return pathRoute(spec);
   const [cx, cz, rx, rz, rot] = spec.loop;
   const k = BOAT_KIND[spec.type];
   const [L, B] = SIZE[spec.type];
@@ -187,6 +198,31 @@ export function buildRoute(spec, depthAt, obstacles = []) {
   // a whole number of laps an hour (the world clock wraps every hour)
   const laps = Math.max(1, Math.round((3600 * spec.v) / len));
   return { pts: dense, cum, len, laps, v: (laps * len) / 3600, minD };
+}
+
+// a loop laid by hand (already clear of everything): smoothed, as it is
+function pathRoute(spec) {
+  const P = spec.path, n = P.length - 1; // (closed: the last point is the first)
+  const dense = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = P[(i - 1 + n) % n], p1 = P[i], p2 = P[(i + 1) % n], p3 = P[(i + 2) % n];
+    const seg = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+    const steps = Math.max(4, Math.ceil(seg / 10));
+    for (let k = 0; k < steps; k++) {
+      const t = k / steps, t2 = t * t, t3 = t2 * t;
+      const f = (a, b, cc, d) => 0.5 * (2 * b + (-a + cc) * t + (2 * a - 5 * b + 4 * cc - d) * t2 + (-a + 3 * b - 3 * cc + d) * t3);
+      dense.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+    }
+  }
+  if ((spec.dir || 1) < 0) dense.reverse();
+  const cum = [0];
+  for (let i = 1; i <= dense.length; i++) {
+    const a = dense[i - 1], b = dense[i % dense.length];
+    cum.push(cum[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]));
+  }
+  const len = cum[cum.length - 1];
+  const laps = Math.max(1, Math.round((3600 * spec.v) / len));
+  return { pts: dense, cum, len, laps, v: (laps * len) / 3600, minD: BOAT_KIND[spec.type].draft };
 }
 
 // where a boat is at time t: { x, z, dx, dz } (dx, dz = heading)

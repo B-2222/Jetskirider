@@ -28,6 +28,7 @@ import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_PRICE, ELITE_PRI
 import { GorgeScene } from './gorgescene.js';
 import { BeachScene } from './beachscene.js';
 import { HarbourScene } from './harbourscene.js';
+import { HarbourPatrol } from './harbourpatrol.js';
 import { BOAT_KIND } from './routes.js';
 import { QUAY as HQUAY, CANAL_W, BRIDGES as HBRIDGES, BRIDGE_W } from './harbour.js';
 import { firebase } from './fbapp.js';
@@ -244,6 +245,9 @@ class Game {
       this.harbourScene = new HarbourScene({ harbour: MAP.harbour, scene: this.scene });
       this.ocean.uniforms.uShoreW.value = 0.1;
       this.spray.onLand = (x, y, z, sz) => this.sprayLanded(x, y, z, sz);
+      // the Harbour Patrol, moored by the marina
+      this.patrol = new HarbourPatrol({ scene: this.scene, harbour: MAP.harbour, waves: this.waves });
+      this.patrol.onEvent = (e) => this.onPatrol(e);
     }
     if (MAP.gorge) {
       this.ocean.mesh.visible = false;
@@ -3472,6 +3476,14 @@ class Game {
     this.audio.surfLevel = this.breakers.roar;
     if (this.beachScene) this.beachScene.update(dt, time);
     if (this.harbourScene) this.harbourScene.update(dt, time, this.camera.position);
+    if (this.patrol) {
+      const ride = this.state === 'ride' && !this.watching;
+      this.patrol.update(dt, time, { x: p.px, z: p.pz, vx: p.vx, vz: p.vz, speed: p.tele.speed }, ride && !this.wipe.on);
+      // the no-wake zone: a word on the way in
+      const inZ = ride && this.patrol.inZone(p.px, p.pz);
+      if (inZ && !this.inNoWake && this.patrol.state === 'moor') this.showHint('No-wake zone: 5 knots. The Harbour Patrol is watching.', 2.6);
+      this.inNoWake = inZ;
+    }
     if (this.gorge) {
       this.gorge.update(dt, time, this.camera.position, this._v4 || (this._v4 = { x: 0, z: 0 }), this.effects.density || 1);
       this._v4.x = p.px;
@@ -3692,7 +3704,11 @@ class Game {
       else this.cam.shake = Math.max(this.cam.shake, 0.6);
     }
     if (this.tooTall) {
-      if (this.hintTimer <= 0) this.showHint('Too tall for ' + this.tooTall.name + ' (' + this.tooTall.clear.toFixed(1) + ' m). Aim for the middle of the arch, or find a lower boat.', 2.6);
+      const now = performance.now();
+      if (!(now - (this.tallHintAt || -1e9) < 5000)) {
+        this.tallHintAt = now;
+        this.showHint('Too tall for ' + this.tooTall.name + ' (' + this.tooTall.clear.toFixed(1) + ' m). Aim for the middle of the arch, or find a lower boat.', 2.6);
+      }
       this.tooTall = null;
     }
   }
@@ -3723,6 +3739,24 @@ class Game {
       slot(id, sp, r.pos.x, r.pos.z, f.x / l, f.z / l, Math.hypot(r.vel.x, r.vel.z), false);
     }
     return out;
+  }
+
+  // the Harbour Patrol: after you, caught you, or gave up
+  onPatrol(e) {
+    if (e === 'start') {
+      this.banner('HARBOUR PATROL', 1.8);
+      this.showHint('Speeding in the marina! Lose the patrol boat, or stop and take the fine.', 3);
+      this.input.rumble(0.3, 0.5, 200);
+    } else if (e === 'caught') {
+      const fine = this.career.take(Math.round(500 * this.mapMult()));
+      this.toast('CAUGHT BY THE PATROL', fine ? 'Speeding in the no-wake zone: fined ' + money(fine) : 'Speeding in the no-wake zone: a warning this time', 0);
+    } else if (e === 'escaped') {
+      const pay = Math.round(1200 * this.mapMult());
+      this.career.earn(pay);
+      this.gainXp(200);
+      this.toast('OUTRUN THE PATROL', 'They gave up the chase', pay);
+      this.tricks.award('OUTRUN THE PATROL', 500, 'trick', {});
+    }
   }
 
   passBridge(b) {
@@ -3779,7 +3813,7 @@ class Game {
       hx: p.fhx,
       hz: p.fhz,
       riders,
-      boats: this.traffic.list(),
+      boats: this.patrol ? [...this.traffic.list(), { ...this.patrol.info(), L: 11, B: 3.6, type: 'patrol' }] : this.traffic.list(),
       animals: this.wildlife.list(),
       ramps: this.world.ramps,
       zone: MAP.noZone ? null : { x: WAVE_ZONE.x, z: WAVE_ZONE.z, r: WAVE_ZONE.rOut },

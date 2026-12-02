@@ -260,6 +260,7 @@ export class HarbourScene {
       g.lineTo(X(-1600), Z(330));
       g.stroke();
     }, false);
+    plan.flipY = false; // (canvas rows run north to south, the same way as z)
     const top = new THREE.MeshStandardMaterial({ map: this.paving, roughness: 0.92 });
     top.onBeforeCompile = (sh) => {
       sh.uniforms.tPlan = { value: plan };
