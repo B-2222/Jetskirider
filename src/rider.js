@@ -587,6 +587,14 @@ export class Rider {
         rollIn *= 1 - sm;
       }
     }
+    if (A.boat) {
+      // at a boat's helm: upright, hands on the wheel, knees soaking up the chop
+      hip.copy(A.seat);
+      hip.y -= rough * 0.06 + Math.max(this.crouch, 0) * (su ? 0.06 : 0);
+      hip.z += sd * (su ? 0.05 : 0.02);
+      lean = (su ? 0.1 : 0.16) + clamp(T.pitch, -0.3, 0.6) * 0.7 + this.crouch * 0.4;
+      rollIn = sd * 0.08;
+    }
     lean = clamp(lean, -0.1, su || sm > 0.001 ? 1.5 : 1.25);
     const chest = this.chest;
     _c.set(Math.sin(lean), Math.cos(lean) * Math.cos(rollIn), Math.cos(lean) * Math.sin(rollIn));

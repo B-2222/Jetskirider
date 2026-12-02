@@ -509,11 +509,11 @@ export function buildCat37(o = {}) {
   const ub = h.x(0.62), yb = h.sheerY(0.62) - 0.62;
   parts.push(soft(1.3, 0.42, 1.9, ub, yb + 0.21, 0, deckC, 0.08), soft(1.25, 0.12, 1.85, ub, yb + 0.48, 0, 0x2b3a46, 0.05));
   // the console: raked front, rounded top, a dash and a grab rail
-  const cx = h.x(0.47), cy = h.sheerY(0.47) - 0.62;
+  const cx = h.x(0.5), cy = h.sheerY(0.5) - 0.62;
   parts.push(profile([[cx - 0.75, cy], [cx + 0.75, cy], [cx + 0.55, cy + 1.05], [cx + 0.2, cy + 1.32], [cx - 0.75, cy + 1.32]], 1.4, 0, deckC, 0.08));
   parts.push(soft(0.55, 0.05, 1.2, cx + 0.2, cy + 1.36, 0, 0x14161a, 0.02));
   // leaning post with a cushioned seat
-  const lx = h.x(0.37);
+  const lx = h.x(0.33); // leaning post (the driver stands between it and the console)
   parts.push(profile([[lx - 0.45, cy], [lx + 0.45, cy], [lx + 0.4, cy + 0.95], [lx - 0.45, cy + 0.95]], 1.5, 0, deckC, 0.07), soft(0.6, 0.16, 1.45, lx, cy + 1.03, 0, 0x2b3a46, 0.06), soft(0.14, 0.45, 1.4, lx - 0.32, cy + 1.3, 0, 0x2b3a46, 0.06));
   // the transom: a bench and the motor well wall
   parts.push(soft(0.55, 0.45, 2.4, h.x(0.12), cy + 0.22, 0, deckC, 0.06), soft(0.5, 0.12, 2.35, h.x(0.12), cy + 0.5, 0, 0x2b3a46, 0.05));
@@ -553,7 +553,7 @@ export function buildCat37(o = {}) {
     drives.push(ob);
   }
   navLights(group, h, 0, ty + 0.7);
-  return { group, drives, L, B, hull: h, helm: { x: lx + 0.55, y: cy, z: 0 }, stand: true, deckY: cy };
+  return { group, drives, L, B, hull: h, helm: { x: lx + 0.62, y: cy, z: 0 }, wheel: { x: cx - 0.86, y: cy + 1.12 }, stand: true, deckY: cy };
 }
 
 // After the Pirelli P50: a deep-V RIB with charcoal tubes, teak decks,
@@ -675,6 +675,22 @@ export function buildRacer(o = {}) {
   for (const zz of [-0.45, 0.45]) {
     const sx = h.x(0.31), sy = h.sheerY(0.31) - 0.55;
     parts.push(soft(0.7, 0.4, 0.62, sx, sy + 0.2, zz, 0xffd21f, 0.12), soft(0.2, 0.85, 0.6, sx - 0.32, sy + 0.62, zz, 0xffd21f, 0.1), soft(0.9, 0.42, 0.55, sx - 0.9, sy + 0.62, zz, 0xff7a12, 0.18));
+  }
+  // the engine bay: twin raised hatches split by a black seam, each with an
+  // air scoop and a slatted vent, and a race wing across the transom
+  {
+    const xa = h.x(0.035), xb = h.x(0.195), xc = (xa + xb) / 2, len = xb - xa;
+    const ys = h.sheerY(0.11);
+    for (const zz of [-0.55, 0.55]) {
+      parts.push(soft(len, 0.14, 0.86, xc, ys + 0.15, zz, 0xff6a14, 0.06));
+      parts.push(soft(0.55, 0.16, 0.42, xc + len * 0.28, ys + 0.27, zz, 0x14161a, 0.06), soft(0.06, 0.1, 0.36, xc + len * 0.28 + 0.27, ys + 0.27, zz, 0x050607, 0.02));
+      for (let k = 0; k < 4; k++) parts.push(soft(0.06, 0.03, 0.6, xc - len * 0.18 - k * 0.14, ys + 0.235, zz, 0x14161a, 0.012));
+    }
+    parts.push(soft(len, 0.05, 0.08, xc, ys + 0.2, 0, 0x14161a, 0.02));
+    const xw = h.x(0.02), yw = h.sheerY(0.02);
+    for (const zz of [-0.7, 0.7]) parts.push(profile([[xw - 0.18, yw + 0.1], [xw + 0.12, yw + 0.1], [xw - 0.02, yw + 0.66], [xw - 0.2, yw + 0.66]], 0.07, zz, 0x14161a, 0.02));
+    parts.push(soft(0.56, 0.07, 2.1, xw - 0.12, yw + 0.7, 0, 0x14161a, 0.03));
+    for (const zz of [-1.06, 1.06]) parts.push(soft(0.66, 0.28, 0.04, xw - 0.12, yw + 0.66, zz, 0xffc21a, 0.015));
   }
   group.add(mesh(merge(parts), MAT.hull));
   // a low smoked screen over the cockpit
@@ -871,3 +887,89 @@ export const TRAFFIC_BUILDERS = {
   racer: buildRacer,
   cigarette: buildCigarette,
 };
+
+// ------------------------------------------------------------------ a boat you drive
+// Wraps a drivable boat so the game can use it like a jet ski model: the
+// drives trim, steer and spin with the physics, a wheel at the helm turns,
+// and the rider stands or sits at it (anchors + grips for rider.js).
+export class BoatModel {
+  constructor(spec) {
+    const b = TRAFFIC_BUILDERS[spec.boat]({});
+    this.b = b;
+    this.group = new THREE.Group();
+    // line the hull's bottom up with the physics hull (about 0.4 m under its origin)
+    const dy = -0.4 - b.hull.keelY(0.3);
+    b.group.position.y = dy;
+    this.group.add(b.group);
+    this.group.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
+    });
+    this.drives = b.drives;
+    this.offsets = b.drives.map((d) => d.group.position.z);
+    // for other players' view of this boat (multiplayer.js aims its spray from here)
+    const mid = b.drives[Math.floor(b.drives.length / 2)];
+    this.nozzleExit = mid.prop;
+    this.nozzlePitch = mid.pivot;
+    // the wheel the driver holds
+    const H = b.helm, stand = !!b.stand;
+    const wheel = new THREE.Group();
+    const W = b.wheel || { x: H.x + 0.52, y: H.y + 0.66 };
+    wheel.position.set(W.x, W.y, H.z);
+    wheel.rotation.z = stand ? -0.6 : -1.1;
+    const spin = new THREE.Group();
+    wheel.add(spin);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.022, 8, 28).rotateY(Math.PI / 2), MAT.metal);
+    const hub = new THREE.Mesh(merge([cyl(0.04, 0.05, 0.08, 0, 0, 0, 0x1b1f24, 10, 0, Math.PI / 2), box(0.02, 0.36, 0.03, 0, 0, 0, 0xc9ccd0), box(0.02, 0.03, 0.36, 0, 0, 0, 0xc9ccd0)]), MAT.metal);
+    spin.add(rim, hub);
+    const column = new THREE.Mesh(cyl(0.03, 0.03, 0.3, -0.15, 0, 0, 0x1b1f24, 8, 0, Math.PI / 2), MAT.metal);
+    wheel.add(column);
+    b.group.add(wheel);
+    this.wheel = spin;
+    this.gripL = new THREE.Object3D();
+    this.gripR = new THREE.Object3D();
+    this.gripL.position.set(0, 0.06, -0.17);
+    this.gripR.position.set(0, 0.06, 0.17);
+    spin.add(this.gripL, this.gripR);
+    // where the driver's hips and feet go (in the boat's own frame)
+    const fy = H.y + dy;
+    this.anchors = stand
+      ? {
+          standup: true,
+          boat: true,
+          seat: new THREE.Vector3(H.x - 0.08, fy + 0.86, H.z),
+          footL: new THREE.Vector3(H.x + 0.12, fy, H.z - 0.17),
+          footR: new THREE.Vector3(H.x + 0.05, fy, H.z + 0.17),
+          footBackL: new THREE.Vector3(H.x - 0.2, fy, H.z - 0.17),
+          footBackR: new THREE.Vector3(H.x - 0.25, fy, H.z + 0.17),
+        }
+      : {
+          standup: false,
+          boat: true,
+          seat: new THREE.Vector3(H.x, fy + 0.5, H.z),
+          footL: new THREE.Vector3(H.x + 0.6, fy + 0.02, H.z - 0.14),
+          footR: new THREE.Vector3(H.x + 0.6, fy + 0.02, H.z + 0.14),
+          footBackL: new THREE.Vector3(H.x + 0.4, fy + 0.02, H.z - 0.14),
+          footBackR: new THREE.Vector3(H.x + 0.4, fy + 0.02, H.z + 0.14),
+        };
+  }
+
+  update(T, dt) {
+    const trim = T.trimAngle || 0, steer = T.steerAngle || 0;
+    for (const d of this.drives) {
+      // trimmed out the lower unit swings up and aft
+      d.pivot.rotation.z = -trim;
+      d.steer.rotation.y = steer * 1.15;
+      d.prop.rotation.x += (8 + 140 * (T.rpmN || 0)) * dt;
+    }
+    this.wheel.rotation.x = -steer * 5;
+  }
+
+  dispose() {
+    this.group.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+    });
+  }
+}

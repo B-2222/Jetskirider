@@ -162,6 +162,16 @@ export class SkiPhysics {
     this.vFree = spec.top * 1.06;
     const tTop = spec.thrust * (1 - 0.78 * Math.pow(spec.top / this.vFree, 2));
     this.dragQ = (tTop - 0.45 * spec.top * spec.top) / (spec.top * spec.top) / spec.mass;
+    this.dragK = 1;
+    // Boats: a bigger hull carries more per square metre, and the "nozzle" is
+    // the propeller on the outboard's (or drive's) lower unit, behind the
+    // transom and below the hull. Its depth decides whether it bites or
+    // ventilates.
+    if (spec.boat) {
+      this.mh *= spec.hullK || 1;
+      this.nozzleL = { x: -0.5 * spec.L - 0.7, y: spec.propY ?? -0.62, z: 0 };
+      this.intakeL = { x: this.nozzleL.x, y: this.nozzleL.y, z: 0 };
+    }
     if (this.ptPos && this.ptPos.length !== this.points.length * 3) {
       this.ptPos = new Float32Array(this.points.length * 3);
       this.ptVel = new Float32Array(this.points.length * 3);
@@ -414,7 +424,7 @@ export class SkiPhysics {
       // horizontal hydrodynamics (applied at CoM height: yaw torque only)
       const vp = (pvx - wcx) * rhx + (pvz - wcz) * rhz;
       const wetL = 0.3 + 0.7 * Math.sqrt(sub);
-      let fu = -(0.16 * up + this.dragQ * up * Math.abs(up)) * wetL * p.w * 0.82;
+      let fu = -(0.16 * up + this.dragQ * this.dragK * up * Math.abs(up)) * wetL * p.w * 0.82;
       if (up < 0) fu *= 1.7;
       const gripSub = Math.min(1, depth / 0.05);
       const vpk = 1.3 + 0.075 * Math.abs(ucm);
@@ -434,14 +444,24 @@ export class SkiPhysics {
 
     // --- jet pump -----------------------------------------------------------
     const il = this.intakeL;
-    const ix = il.x * fx + il.y * ux, iy = il.x * fy + il.y * uy, iz = il.x * fz + il.y * uz;
+    // Trimming an outboard out swings the lower unit up and aft: the prop
+    // runs nearer the surface (more so on a high-mounted race setup)
+    // (the top of the range is the tilt zone: the prop climbs right up to the surface)
+    const rise = sp.boat ? (Math.max(0, Math.min(this.trim, 0.7)) / 0.7) * (sp.propRise ?? 0.2) + (Math.max(0, this.trim - 0.7) / 0.3) * (sp.tiltRise ?? 0.42) : 0;
+    const ily = il.y + rise;
+    const ix = il.x * fx + ily * ux, iy = il.x * fy + ily * uy, iz = il.x * fz + ily * uz;
     this.world.sample(this.px + ix, this.pz + iz, t, S);
-    let load = smoothstep(-0.07, 0.04, S.water - (this.py + iy));
+    // a prop bites by how deep it runs: near the surface it starts to suck
+    // air down (ventilation), the revs flare and the thrust drops away
+    // (surface drives are made to run half out of the water and keep biting)
+    const pd = S.water - (this.py + iy);
+    let load = sp.boat ? (sp.surface ? smoothstep(-0.24, 0.06, pd) : smoothstep(-0.14, 0.2, pd)) : smoothstep(-0.07, 0.04, pd);
     if (S.ground > S.water - 0.06) load = 0;
     this.pumpLoad = damp(this.pumpLoad, load, load > this.pumpLoad ? 0.03 : 0.09, dt);
 
     const nl = this.nozzleL;
-    const nx = nl.x * fx + nl.y * ux, ny = nl.x * fy + nl.y * uy, nz = nl.x * fz + nl.y * uz;
+    const nly = nl.y + rise;
+    const nx = nl.x * fx + nly * ux, ny = nl.x * fy + nly * uy, nz = nl.x * fz + nly * uz;
     this.world.sample(this.px + nx, this.pz + nz, t, S);
     const nozzleDepth = S.water - (this.py + ny);
     T.waterAtNozzle = S.water;
@@ -636,6 +656,31 @@ export class SkiPhysics {
       tp -= this.Iz * k * wPitch;
       const tr = -this.Ix * k * 0.6 * wRoll;
       Tx += fx * tr; Ty += fy * tr; Tz += fz * tr;
+    }
+    if (sp.boat) {
+      // A boat's attitude comes from the hull, the drive trim and the
+      // throttle: trimmed out the bow rides higher on less wetted hull,
+      // trimmed in it is planted. Over-trimmed at speed too little hull is
+      // left in the water to hold it and it porpoises.
+      const spdB = Math.abs(ucm);
+      const wetK = Math.min(1, wet * 3) * upright;
+      tp = m * G * (sp.cgAft ?? 0.17) * wetK;
+      const plane = smoothstep(sp.top * 0.28, sp.top * 0.5, spdB) * wetK;
+      const run = Math.max(0, Math.min(this.trim, 0.7)) / 0.7; // the running trim range
+      const target = 0.035 + (sp.trimLift ?? 0.09) * run + 0.03 * Math.max(0, this.trim - 0.7) / 0.3 - 0.05 * Math.max(-this.trim, 0);
+      tp += this.Iz * ((sp.pitchK ?? 60) * (target - pitchNow) - 11 * wPitch) * plane;
+      // over-trimmed at speed: a rhythmic bounce of the bow (porpoising)
+      const over = smoothstep(0.62, 1, this.trim) * smoothstep(sp.top * 0.6, sp.top * 0.9, spdB) * plane;
+      this.porp = (this.porp || 0) + dt * 8.2;
+      tp += this.Iz * 7 * over * Math.sin(this.porp);
+      T.porpoise = over;
+      // the hole shot: the bow climbs over its own bow wave until the hull planes (trim in keeps it lower)
+      const hole = smoothstep(1, 4, spdB) * (1 - smoothstep(sp.top * 0.3, sp.top * 0.55, spdB)) * wetK;
+      tp += this.Iz * (sp.holeLift ?? 8) * power * this.pumpLoad * (1 + 0.6 * this.trim) * hole;
+      // never so far it goes over backwards
+      if (pitchNow > 0.3) tp -= this.Iz * 30 * (pitchNow - 0.3) * wetK;
+      // trimmed out a little less hull drags, trimmed in more
+      this.dragK = 1 - 0.1 * run + 0.14 * Math.max(-this.trim, 0);
     }
     // --- stand-up: sink the nose, then pop out of the water --------------------
     // Freestyle riders bury the bow at low speed (weight forward, no steering),

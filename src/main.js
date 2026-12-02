@@ -15,7 +15,8 @@ import { SkiEffects } from './effects.js';
 import { JetStream } from './jetstream.js';
 import { WetLens } from './wetlens.js';
 import { todAt, DAY_LEN, PRESET_PHASE, clockText, hourOf, phaseOfHour } from './daycycle.js';
-import { unlock, FUN } from './world.js';
+import { FUN } from './world.js';
+import { openAdmin, resumeAdmin, forgetAdmin } from './admin-gate.js';
 import { SURF } from './surf.js';
 import { MAPS, mapById, applyMap } from './maps.js';
 import { Career, START_SKI, CASH_PER_POINT, RACE_PAY, SPRAY_PAY, money } from './career.js';
@@ -40,6 +41,7 @@ import { Wildlife } from './wildlife.js';
 // names come from other players: keep them out of anything read as HTML
 const plain = (s) => String(s || '').replace(/[<>&"'`]/g, '');
 import { JetskiModel } from './jetski.js';
+import { BoatModel } from './boatmodels.js';
 import { Rider } from './rider.js';
 import { buildTerrainMesh, buildVegetation, buildRampMesh, buildZoneArch, Buoys } from './scenery.js';
 import { Input, PAD } from './input.js';
@@ -250,7 +252,9 @@ class Game {
     this.boards = new Boards(this.accounts);
     this.careerKey = this.career.key;
     // the garage in price order
-    this.order = SKIS.map((s, i) => i).sort((a, b) => (SKIS[a].admin ? 1e9 : SKIS[a].price || 0) - (SKIS[b].admin ? 1e9 : SKIS[b].price || 0));
+    // skis by price, then the boats, then the admin's own
+    const rank = (s) => (s.admin ? 2e9 : s.boat ? 1e9 : 0) + (s.price || 0);
+    this.order = SKIS.map((s, i) => i).sort((a, b) => rank(SKIS[a]) - rank(SKIS[b]));
     // the last ski you rode, if you own it (?ski= picks any, for testing)
     const oldIdx = parseInt(store.get('ski', '-1'), 10);
     const want = params.get('ski') || store.get('ski-id', SKIS[oldIdx] ? SKIS[oldIdx].id : START_SKI);
@@ -450,12 +454,21 @@ class Game {
       this.rider.group.removeFromParent();
       this.rider.dispose();
     }
-    this.model = new JetskiModel(spec, cw);
-    applyFinish(this.model.group, look.finish, cw);
-    applyPaint(this.model.group, look.paint, THREE);
     if (this.flair) this.flair.dispose();
-    const has = (k) => (eq[k] && this.career.hasCos(k, eq[k]) ? eq[k] : null);
-    this.flair = addFlair(this.model, look, spec, this.scene, { dec: has('dec'), glow: has('glow') });
+    this.flair = null;
+    if (spec.boat) {
+      // a boat: its own paint (wraps and flair are for skis)
+      this.model = new BoatModel(spec);
+    } else {
+      this.model = new JetskiModel(spec, cw);
+      applyFinish(this.model.group, look.finish, cw);
+      applyPaint(this.model.group, look.paint, THREE);
+      const has = (k) => (eq[k] && this.career.hasCos(k, eq[k]) ? eq[k] : null);
+      this.flair = addFlair(this.model, look, spec, this.scene, { dec: has('dec'), glow: has('glow') });
+    }
+    this.setJets(spec);
+    const pl = document.querySelector('#pumpVal') && document.querySelector('#pumpVal').previousElementSibling;
+    if (pl) pl.textContent = spec.boat ? 'PROP' : 'PUMP';
     this.skiGroup.add(this.model.group);
     this.rider = new Rider(riderLook(cw, eq.fit));
     this.skiGroup.add(this.rider.group);
@@ -469,6 +482,29 @@ class Game {
     const lum = new THREE.Color(cw.trim).getHSL({}).l;
     document.documentElement.style.setProperty('--accent-ink', lum > 0.45 ? '#07131a' : '#f1f7f9');
     if (this.scene.environment) this.applyEnv();
+  }
+
+  // a boat with two or three engines throws a rooster tail off each one
+  setJets(spec) {
+    const n = spec.boat ? Math.max(1, spec.drives || 1) : 1;
+    this.extraJets = this.extraJets || [];
+    while (this.extraJets.length < n - 1) {
+      const j = new JetStream(this.spray.uniforms, { thick: 1.8 });
+      this.scene.add(j.mesh);
+      this.extraJets.push(j);
+    }
+    this.extraJets.forEach((j, i) => {
+      j.mesh.visible = i < n - 1;
+      j.clear();
+      j.setTint(null);
+    });
+    if (n > 1) {
+      this.effects.jets = [this.effects.jet, ...this.extraJets.slice(0, n - 1)];
+      this.effects.jetOffsets = this.model.offsets;
+    } else {
+      this.effects.jets = null;
+      this.effects.jetOffsets = null;
+    }
   }
 
   applyEnv() {
@@ -1238,49 +1274,48 @@ class Game {
     const tod = this._tod;
     $('worldSea').textContent = SEA_STATES[this.seaIndex].name;
     if (tod) $('worldTime').textContent = clockText(tod.phase) + ' · ' + tod.name + (this.mp.world.day && this.mp.world.day.speed === 0 ? ' (frozen)' : '');
-    if (this.mp.adminKey) {
-      const el = $('admTime');
-      if (document.activeElement !== el && tod) el.value = hourOf(tod.phase).toFixed(2);
-      $('admTimeLbl').textContent = tod ? clockText(tod.phase) : '';
-      const d = this.mp.world.day;
-      const mode = !d ? 'auto' : String(d.speed === 0 ? 0 : d.speed <= 1 ? 1 : 12);
-      for (const b of $('admClock').children) b.setAttribute('aria-pressed', b.dataset.s === mode ? 'true' : 'false');
-      for (const b of $('admFun').children) b.setAttribute('aria-pressed', this.mp.world.fun[b.dataset.f] ? 'true' : 'false');
-      [...$('admSea').children].forEach((b, i) => b.setAttribute('aria-pressed', i === this.seaIndex ? 'true' : 'false'));
-    }
+    if (this.adm) this.adm.refreshWorld(tod);
   }
 
   // ------------------------------------------------------------- admin
   setupAdmin(seg) {
     const mp = this.mp;
-    const go = async (code, quiet) => {
-      const key = await unlock(code).catch(() => null);
-      if (!key) {
+    const deps = () => ({
+      $, SKIS, WRAPS, itemOf, FUN, SEA_STATES, SURF, money, clockText, phaseOfHour, hourOf, seg,
+      host: $('codeBox'),
+      lock: async () => {
+        await forgetAdmin();
+        location.reload();
+      },
+    });
+    const open = (got, quiet) => {
+      if (this.adm) return;
+      if (!got) {
         if (!quiet) {
-          const el = $('adminCode');
-          el.classList.remove('admin-bad');
+          const el = $('codeIn');
+          el.classList.remove('code-bad');
           void el.offsetWidth;
-          el.classList.add('admin-bad');
-          this.showHint('That is not the admin code.', 2);
+          el.classList.add('code-bad');
+          this.showHint('That code does not work.', 2);
         }
         return;
       }
-      mp.adminKey = key;
+      mp.adminKey = got.key;
       // once the world settings from riders online have come in, put back
       // any renames that were lost while nobody was on
       clearTimeout(this.renameT);
       this.renameT = setTimeout(() => mp.restoreRenames(), 8000);
+      $('codeRow').hidden = true;
+      $('codeIn').value = '';
       try {
-        localStorage.setItem('jetski-admin', code);
-      } catch {
-        /* ignore */
+        this.adm = got.mount(this, deps());
+      } catch (e) {
+        console.error(e);
       }
-      $('adminLock').hidden = true;
-      $('adminPanel').hidden = false;
-      // the admin's own wrap
       this.career.isAdmin = true;
+      for (const i of this.order) if (SKIS[i].admin) this.addSkiButton(i);
       this.buildStyleShop();
-      this.refreshAdminWrap();
+      if (this.adm) this.adm.refreshWrap();
       // back on the admin ski you rode last time
       if (this.adminSkiWanted >= 0 && this.state === 'menu') this.selectSki(this.adminSkiWanted);
       this.adminSkiWanted = -1;
@@ -1291,238 +1326,25 @@ class Game {
         this.accounts.riders = n;
         this.refreshRiderStats();
       });
-      if (!quiet) this.showHint('Admin unlocked.', 1.6);
+      if (!quiet) this.showHint('Unlocked.', 1.6);
       this.refreshWorldUi();
     };
-    $('adminGo').addEventListener('click', () => go($('adminCode').value));
-    $('adminCode').addEventListener('keydown', (e) => {
+    const tryCode = async () => {
+      const btn = $('codeGo');
+      if (btn.disabled) return;
+      btn.disabled = true;
+      const got = await openAdmin($('codeIn').value).catch(() => null);
+      btn.disabled = false;
+      open(got, false);
+    };
+    $('codeGo').addEventListener('click', tryCode);
+    $('codeIn').addEventListener('keydown', (e) => {
       e.stopPropagation();
-      if (e.key === 'Enter') go($('adminCode').value);
+      if (e.key === 'Enter') tryCode();
     });
-    try {
-      const saved = localStorage.getItem('jetski-admin');
-      if (saved) go(saved, true);
-    } catch {
-      /* ignore */
-    }
-    const say = (t) => {
-      $('admStatus').textContent = (mp.room ? 'Sent to everyone online: ' : 'Offline, so just for you: ') + t;
-    };
-    // time of day
-    $('admTime').addEventListener('input', (e) => {
-      const d = mp.world.day;
-      mp.setWorld({ day: { t0: mp.worldClock(), p0: phaseOfHour(parseFloat(e.target.value)), speed: d ? d.speed : 1 } });
-      say('time set to ' + clockText(phaseOfHour(parseFloat(e.target.value))) + '.');
-    });
-    for (const b of $('admClock').children) {
-      b.addEventListener('click', () => {
-        const s = b.dataset.s;
-        if (s === 'auto') mp.setWorld({ day: null });
-        else mp.setWorld({ day: { t0: mp.worldClock(), p0: this.dayPhase(), speed: parseFloat(s) } });
-        say(s === 'auto' ? 'the normal day and night cycle.' : s === '0' ? 'time frozen.' : s === '1' ? 'time running.' : 'time running fast.');
-      });
-    }
-    // water
-    seg($('admSea'), SEA_STATES, () => this.seaIndex, (i) => {
-      mp.setWorld({ sea: i });
-      say('water ' + SEA_STATES[i].name.toLowerCase() + '.');
-    });
-    // fun extras
-    for (const f of FUN) {
-      const b = document.createElement('button');
-      b.textContent = f.name;
-      b.dataset.f = f.id;
-      b.addEventListener('click', () => {
-        const on = !mp.world.fun[f.id];
-        mp.setWorld({ fun: { [f.id]: on } });
-        say(f.name.toLowerCase() + (on ? ' on.' : ' off.'));
-      });
-      $('admFun').appendChild(b);
-    }
-    // events
-    $('admHuge').addEventListener('click', () => {
-      // the next set that has not got close to breaking yet
-      const t = this.phys.time;
-      const cur = Math.floor(t / SURF.period);
-      const sc = SURF.spawnS + SURF.c * (t - cur * SURF.period);
-      const set = sc < -180 ? cur : cur + 1;
-      const eta = Math.round(set * SURF.period - t + 44);
-      mp.setWorld({ huge: set });
-      say('a huge set is on its way (about ' + Math.max(10, eta) + ' s).');
-    });
-    $('admSummon').addEventListener('click', () => {
-      mp.setWorld({ summon: Math.round(mp.worldClock() * 1000) });
-      if (this.state === 'ride') this.teleport('zone');
-      say('everyone is off to the wave zone.');
-    });
-    // gifts: cash for one rider online
-    $('admGiftAmt').addEventListener('keydown', (e) => e.stopPropagation());
-    $('admGift').addEventListener('click', async () => {
-      const sel = $('admGiftTo');
-      const peer = sel.value;
-      const amt = parseInt($('admGiftAmt').value, 10);
-      if (!peer) return say('pick someone to give to.');
-      if (!amt) return say('type an amount (minus to take cash away).');
-      const name = sel.options[sel.selectedIndex].textContent;
-      $('admGift').disabled = true;
-      const ok = await mp.sendGift(peer, amt);
-      const a = Math.max(-1000000, Math.min(1000000, amt));
-      $('admStatus').textContent = !ok ? 'Not online, so nothing sent.' : a > 0 ? 'Gave ' + money(a) + ' to ' + name + '.' : 'Took ' + money(-a) + ' from ' + name + ' (never below $0).';
-      // one at a time, so each gift reaches its rider
-      setTimeout(() => ($('admGift').disabled = false), 3000);
-    });
-    // a message across everyone's screen
-    $('admBannerText').addEventListener('keydown', (e) => {
-      e.stopPropagation();
-      if (e.key === 'Enter') $('admBanner').click();
-    });
-    $('admBanner').addEventListener('click', () => {
-      const m = $('admBannerText').value.trim().slice(0, 140);
-      if (!m) return say('type a message first.');
-      mp.setWorld({ banner: { m, t: Date.now() + mp.clockOffset, i: Math.random().toString(36).slice(2, 9) } });
-      $('admBannerText').value = '';
-      say('banner: "' + m + '"');
-    });
-    // moderation: kick, mute
-    const modPick = () => {
-      const sel = $('admModTo');
-      return sel.value ? { peer: sel.value, name: (sel.options[sel.selectedIndex].dataset.name || '').slice(0, 16) } : null;
-    };
-    $('admKick').addEventListener('click', async () => {
-      const r = modPick();
-      if (!r) return say('pick a rider first.');
-      const ok = await mp.sendKick(r.peer);
-      $('admStatus').textContent = ok ? 'Kicked ' + r.name + ' out of the lobbies for 10 minutes.' : 'Not online, so nothing sent.';
-    });
-    $('admMute').addEventListener('click', async () => {
-      const r = modPick();
-      if (!r) return say('pick a rider first.');
-      await mp.setMute(r.peer, r.name, 10);
-      $('admStatus').textContent = 'Muted ' + r.name + ' for 10 minutes: nobody sees their chat.';
-    });
-    $('admUnmute').addEventListener('click', async () => {
-      const r = modPick();
-      if (!r) return say('pick a rider first.');
-      await mp.setMute(r.peer, r.name, 0);
-      $('admStatus').textContent = r.name + ' can chat again.';
-    });
-    // spectate a rider in your lobby
-    $('admSpec').addEventListener('click', () => {
-      const peer = $('admSpecTo').value;
-      if (!peer) return ($('admStatus').textContent = 'Join a lobby with riders in it to watch them.');
-      if (!this.startSpectate(peer)) $('admStatus').textContent = 'They are not on this map right now.';
-    });
-    // the admin's own skis, one tap away
-    for (const sk of SKIS.filter((x) => x.admin)) {
-      const b = document.createElement('button');
-      b.textContent = sk.name + ' · ' + sk.tagline.split('·').pop().trim();
-      b.dataset.ski = sk.id;
-      b.addEventListener('click', () => {
-        this.selectSki(SKIS.indexOf(sk));
-        this.showTab('garage');
-        $('admStatus').textContent = sk.name + ' in the garage. Hit RIDE.';
-      });
-      $('admSkis').appendChild(b);
-    }
-    // give a rider XP (the one picked in GIFT)
-    $('admXpAmt').addEventListener('keydown', (e) => e.stopPropagation());
-    $('admXp').addEventListener('click', async () => {
-      const sel = $('admGiftTo');
-      const amt = Math.max(0, Math.min(1000000, parseInt($('admXpAmt').value, 10) || 0));
-      if (!sel.value) return say('pick someone in GIFT first.');
-      if (!amt) return say('type how much XP.');
-      const ok = await mp.sendCmd(sel.value, 'xp', { a: amt });
-      $('admStatus').textContent = ok ? 'Gave ' + amt.toLocaleString() + ' XP to ' + sel.options[sel.selectedIndex].textContent + '.' : 'Not online, so nothing sent.';
-    });
-    // rename: the rider picked in RIDER, or any name typed in (offline, on
-    // the leaderboard). It sticks for everyone, on every device.
-    const renameGo = async () => {
-      const from = $('admRenameFrom').value.trim() || (modPick() || {}).name || '';
-      const n = $('admRename').value.trim().slice(0, 16);
-      if (!from) return say('type their name (or pick them in RIDER).');
-      if (!n) return say('type their new name.');
-      const ok = await mp.renameName(from, n);
-      $('admStatus').textContent = ok ? 'Renamed ' + from + ' to ' + n + ' for everyone. They cannot change it for a week (undo it below).' : 'That did not work: check both names are different.';
-      if (ok) {
-        $('admRename').value = '';
-        $('admRenameFrom').value = '';
-        this.refreshMp();
-      }
-    };
-    for (const id of ['admRename', 'admRenameFrom']) {
-      $(id).addEventListener('keydown', (e) => {
-        e.stopPropagation();
-        if (e.key === 'Enter') renameGo();
-      });
-    }
-    $('admRenameGo').addEventListener('click', renameGo);
-    $('admModTo').addEventListener('change', () => {
-      const r = modPick();
-      if (r) $('admRenameFrom').value = r.name;
-    });
-    // give a rider any wrap to try for 2 minutes (the one picked in RIDER)
-    $('admTrial').addEventListener('click', async () => {
-      const r = modPick();
-      const w = $('admTrialWrap').value;
-      if (!r) return say('pick a rider first.');
-      if (!w) return say('pick a wrap.');
-      const ok = await mp.sendCmd(r.peer, 'trial', { w });
-      $('admStatus').textContent = ok ? r.name + ' is trying ' + itemOf('wrap', w).name + ' for 2 minutes.' : 'Not online, so nothing sent.';
-    });
-    // try any wrap (shop, mastery, crate, admin) without it going in your save
-    for (const selId of ['admTrialWrap']) {
-      const sel = $(selId);
-      for (const [label, test] of [['Shop', (w) => !w.admin && !w.mastery && !w.crate], ['Mastery (animated)', (w) => w.mastery && !w.admin], ['Crate', (w) => w.crate]]) {
-        const og = document.createElement('optgroup');
-        og.label = label;
-        for (const w of WRAPS.filter(test)) og.append(new Option(w.name + (w.paint ? ' ✦' : '') + (w.crate ? ' · ' + w.crate : ''), w.id));
-        sel.append(og);
-      }
-      sel.addEventListener('keydown', (e) => e.stopPropagation());
-    }
-    {
-      const sel = $('admWrapTest');
-      const groups = [
-        ['Shop', (w) => !w.admin && !w.mastery && !w.crate],
-        ['Mastery (animated)', (w) => w.mastery],
-        ['Crate', (w) => w.crate],
-        ['Admin', (w) => w.admin && !w.mastery],
-      ];
-      for (const [label, test] of groups) {
-        const og = document.createElement('optgroup');
-        og.label = label;
-        for (const w of WRAPS.filter(test)) og.append(new Option(w.name + (w.paint ? ' ✦' : '') + (w.crate ? ' · ' + w.crate : ''), w.id));
-        sel.append(og);
-      }
-      sel.addEventListener('keydown', (e) => e.stopPropagation());
-      sel.addEventListener('change', () => {
-        this.testWrap = sel.value || null;
-        this.buildSki();
-        $('admStatus').textContent = this.testWrap ? 'Testing ' + itemOf('wrap', this.testWrap).name + ' (not saved, only you see it).' : 'Back to your own wrap.';
-      });
-    }
-    $('admWrap').addEventListener('click', () => {
-      const on = this.career.data.eq.wrap === 'barsa';
-      this.career.wear('wrap', on ? null : 'barsa');
-      this.buildSki();
-      this.refreshAdminWrap();
-      this.refreshMenu();
-      $('admStatus').textContent = on ? 'Barsa Edition wrap off.' : 'Barsa Edition wrap on. Everyone online sees it.';
-    });
-    $('admCash').addEventListener('click', () => {
-      this.career.earn(10000);
-      $('admStatus').textContent = 'Added $10,000 to your wallet (just you).';
-    });
-    $('admReset').addEventListener('click', () => {
-      mp.setWorld({ sea: 1, day: null, fun: Object.fromEntries(FUN.map((f) => [f.id, false])), huge: null });
-      say('world back to normal.');
-    });
-  }
-
-  refreshAdminWrap() {
-    const on = this.career.data.eq.wrap === 'barsa';
-    $('admWrap').textContent = on ? 'BARSA EDITION: ON' : 'BARSA EDITION: OFF';
-    $('admWrap').setAttribute('aria-pressed', on ? 'true' : 'false');
+    resumeAdmin()
+      .then((got) => got && open(got, true))
+      .catch(() => {});
   }
 
   setupPost(on) {
@@ -1560,25 +1382,33 @@ class Game {
   }
 
   // ---------------------------------------------------------------- UI
+  addSkiButton(i) {
+    const s = SKIS[i];
+    const b = document.createElement('button');
+    b.className = 'ski-opt';
+    b.dataset.i = i;
+    b.setAttribute('role', 'option');
+    const hp = document.createElement('small');
+    hp.textContent = s.tagline.split('·').pop().trim();
+    const pr = document.createElement('em');
+    pr.className = 'price';
+    b.append(s.name, hp, pr);
+    if (s.admin) b.classList.add('admin-ski');
+    b.addEventListener('click', () => this.selectSki(i));
+    $('skiList').appendChild(b);
+  }
+
   setupUI() {
-    const list = $('skiList');
+    // (the admin's own skis are only added once the admin unlocks)
     for (const i of this.order) {
-      const s = SKIS[i];
-      const b = document.createElement('button');
-      b.className = 'ski-opt';
-      b.dataset.i = i;
-      b.setAttribute('role', 'option');
-      const hp = document.createElement('small');
-      hp.textContent = s.tagline.split('·').pop().trim();
-      const pr = document.createElement('em');
-      pr.className = 'price';
-      b.append(s.name, hp, pr);
-      if (s.admin) {
-        b.classList.add('admin-ski');
-        b.hidden = true;
+      if (SKIS[i].admin) continue;
+      if (SKIS[i].boat && !$('skiList').querySelector('.list-head')) {
+        const h = document.createElement('div');
+        h.className = 'list-head';
+        h.textContent = 'BOATS';
+        $('skiList').appendChild(h);
       }
-      b.addEventListener('click', () => this.selectSki(i));
-      list.appendChild(b);
+      this.addSkiButton(i);
     }
     $('btnBuy').addEventListener('click', () => this.buySki());
     $('btnTrimx').addEventListener('click', () => this.buyTrimx());
@@ -2278,123 +2108,7 @@ class Game {
         if (list.some((o) => o.peer === keep)) sel.value = keep;
       }
     }
-    if (mp.adminKey) {
-      const sel = $('admGiftTo');
-      const list = mp.online();
-      const key = list.map((o) => o.peer + o.name + o.lobby).join('|');
-      if (sel._key !== key && document.activeElement !== sel) {
-        sel._key = key;
-        const keep = sel.value;
-        sel.textContent = '';
-        if (!list.length) sel.append(new Option('Nobody online', ''));
-        for (const o of list) sel.append(new Option(o.name + (o.lobby ? ' · ' + o.lobby.replace('lobby-', 'Lobby ') : ''), o.peer));
-        if (list.some((o) => o.peer === keep)) sel.value = keep;
-      }
-      // moderation list: the same riders
-      const ms = $('admModTo');
-      if (ms._key !== key && document.activeElement !== ms) {
-        ms._key = key;
-        const keep = ms.value;
-        ms.textContent = '';
-        if (!list.length) ms.append(new Option('Nobody online', ''));
-        for (const o of list) {
-          const op = new Option(o.name + (mp.isMuted(o.peer, o.name) ? ' (muted)' : '') + (o.lobby ? ' · ' + o.lobby.replace('lobby-', 'Lobby ') : ''), o.peer);
-          op.dataset.name = o.name;
-          ms.append(op);
-        }
-        if (list.some((o) => o.peer === keep)) ms.value = keep;
-      }
-      // riders in your lobby on this map, to watch
-      const ss = $('admSpecTo');
-      const here = [...mp.remotes.entries()].filter(([, r]) => r.model && (r.state ? r.state.m || 'bay' : '') === this.mapId);
-      const skey = here.map(([k, r]) => k + r.name).join('|');
-      if (ss._key !== skey && document.activeElement !== ss) {
-        ss._key = skey;
-        const keep = ss.value;
-        ss.textContent = '';
-        if (!here.length) ss.append(new Option('Nobody in your lobby', ''));
-        for (const [k, r] of here) ss.append(new Option(r.name, k));
-        if (here.some(([k]) => k === keep)) ss.value = keep;
-      }
-      // names the admin changed, with undo
-      const rn = mp.world.rn || [];
-      const nkey = JSON.stringify(rn);
-      const rl = $('admRenamed');
-      if (rl._key !== nkey) {
-        rl._key = nkey;
-        rl.textContent = '';
-        if (!rn.length) {
-          const li = document.createElement('li');
-          li.className = 'empty';
-          li.textContent = 'Nobody renamed';
-          rl.append(li);
-        }
-        for (const r of rn) {
-          const li = document.createElement('li');
-          const t = document.createElement('span');
-          t.textContent = r.f + ' → ' + r.n;
-          const x = document.createElement('button');
-          x.textContent = 'UNDO';
-          x.addEventListener('click', async () => {
-            await mp.unrename(r.f);
-            $('admStatus').textContent = r.f + ' can pick their own name again.';
-            this.refreshMp();
-          });
-          li.append(t, x);
-          rl.append(li);
-        }
-      }
-      // ideas from riders (live while they are online)
-      const ideas = mp.ideas();
-      const ikey = ideas.map((r) => r.t).join('|');
-      const il = $('admIdeas');
-      if (il._key !== ikey) {
-        il._key = ikey;
-        il.textContent = '';
-        if (!ideas.length) {
-          const li = document.createElement('li');
-          li.className = 'empty';
-          li.textContent = 'No ideas yet';
-          il.append(li);
-        }
-        for (const r of ideas) {
-          const li = document.createElement('li');
-          const a = document.createElement('span');
-          a.textContent = r.m;
-          const b = document.createElement('small');
-          b.textContent = r.by + ' · ' + Math.max(1, Math.round((Date.now() - r.t) / 60000)) + ' min ago';
-          li.append(a, b);
-          il.append(li);
-        }
-      }
-      // reports from riders (live while they are online)
-      const reps = mp.reports();
-      const rkey = reps.map((r) => r.t).join('|');
-      const ol = $('admReports');
-      if (ol._key !== rkey) {
-        ol._key = rkey;
-        ol.textContent = '';
-        const why = { chat: 'rude chat', name: 'bad name', cheat: 'cheating', other: 'something else' };
-        if (!reps.length) {
-          const li = document.createElement('li');
-          li.className = 'empty';
-          li.textContent = 'No reports right now';
-          ol.append(li);
-        }
-        for (const r of reps) {
-          const li = document.createElement('li');
-          const a = document.createElement('span');
-          a.textContent = r.who + ': ' + (why[r.why] || r.why);
-          const b = document.createElement('small');
-          b.textContent = 'by ' + r.by + ' · ' + Math.max(1, Math.round((Date.now() - r.t) / 60000)) + ' min ago';
-          li.append(a, b);
-          ol.append(li);
-        }
-      }
-      const n = this.accounts.riders;
-      const a = (n === undefined ? 'Counting…' : n < 0 ? 'Not available here' : n.toLocaleString() + (n === 1 ? ' rider has' : ' riders have') + ' played') + ' · ' + online + ' online now';
-      if ($('admRiders').textContent !== a) $('admRiders').textContent = a;
-    }
+    if (this.adm) this.adm.refreshMp(online);
   }
 
   onAccount() {
@@ -2554,6 +2268,7 @@ class Game {
     const s = this.spec;
     const C = this.career;
     for (const b of $('skiList').children) {
+      if (!b.dataset.i) continue;
       const i = +b.dataset.i;
       const sk = SKIS[i];
       const own = C.owns(sk.id);
@@ -2592,7 +2307,7 @@ class Game {
       }
     }
     $('btnRide').disabled = !own;
-    for (const b of $('admSkis').children) b.setAttribute('aria-pressed', b.dataset.ski === s.id ? 'true' : 'false');
+    if (this.adm) this.adm.refreshMenu(s);
     // map
     for (const b of $('segMap').children) b.setAttribute('aria-pressed', b.dataset.map === MAP.id ? 'true' : 'false');
     const rb = C.race(MAP.id);
@@ -2635,6 +2350,7 @@ class Game {
     $('mTag').textContent = s.tagline;
     $('mBlurb').textContent = s.blurb;
     $('skiName').textContent = s.name;
+    document.querySelector('#skiChip .chip-brand').textContent = s.boat ? 'BOAT' : 'SEA-DOO';
     const st = $('mStats');
     const rows = [
       ['TOP SPEED', s.stats.speed, Math.round(s.top * 3.6) + ' km/h'],
@@ -2683,7 +2399,7 @@ class Game {
       const p = this.phys;
       this.spotIndex = this.waves.zoneMask(p.px, p.pz) > 0.05 || Math.hypot(p.px - ZONE_IN.x, p.pz - ZONE_IN.z) < 200 ? 1 : Math.hypot(p.px - rs.x, p.pz - rs.z) < 60 ? 2 : 0;
     }
-    for (const id of ['segSpot', 'admSea']) {
+    for (const id of ['segSpot']) {
       const el = $(id);
       [...el.children].forEach((b, i) => b.setAttribute('aria-pressed', i === el._get() ? 'true' : 'false'));
     }
@@ -3153,12 +2869,15 @@ class Game {
     if (this.watching && this.state === 'ride' && this.spectateCamera(dt)) return;
     if (this.state === 'menu') {
       c.orbit += dt * 0.22;
-      const r = this.mobile || innerWidth < 760 ? 7.2 : 6.4;
-      const side = innerWidth >= 760 ? 1.15 : 0; // push the ski to the right of the panel
+      // boats are three or four times longer than a ski: stand back to match
+      const big = this.spec.boat ? 1 + Math.max(0, (this.spec.L || 3.4) / 3.6 - 1) * 0.75 : 1;
+      const r = (this.mobile || innerWidth < 760 ? 7.2 : 6.4) * big;
+      // (a boat sits out in the open water, clear of the panel)
+      const side = (innerWidth >= 760 ? 1.15 : 0) * big * (this.spec.boat ? -1 : 1);
       const ox = Math.cos(c.orbit) * r;
       const oz = Math.sin(c.orbit) * r;
-      const des = new THREE.Vector3(p.px + ox, p.py + 1.55, p.pz + oz);
-      const lookAt = new THREE.Vector3(p.px + Math.sin(c.orbit) * side, p.py + 0.35, p.pz - Math.cos(c.orbit) * side);
+      const des = new THREE.Vector3(p.px + ox, p.py + 1.55 * Math.sqrt(big) + 0.5 * (big - 1), p.pz + oz);
+      const lookAt = new THREE.Vector3(p.px + Math.sin(c.orbit) * side, p.py + 0.35 + 0.35 * (big - 1), p.pz - Math.cos(c.orbit) * side);
       const k = snap ? 1 : 1 - Math.exp(-dt * 3);
       c.pos.lerp(des, k);
       c.look.lerp(lookAt, k);
@@ -3182,7 +2901,12 @@ class Game {
       { dist: 0, h: 0, look: 6, lookH: 0, fov: 78 },
       { dist: 0, h: 0, look: 6, lookH: 0, fov: 80 },
     ];
-    const m = modes[this.camMode];
+    let m = modes[this.camMode];
+    // a boat is far bigger than a ski: pull the camera back and up to match
+    if (this.spec.boat && m.dist > 0) {
+      const k = Math.max(1, this.spec.L / 4.6);
+      m = { dist: m.dist * k, h: m.h * k * 0.8, look: m.look * k, lookH: m.lookH * k * 0.7, fov: m.fov };
+    }
     const spd = T.speed;
 
     // follow a blend of where the ski points and where it is actually going
@@ -3334,11 +3058,12 @@ class Game {
       });
       u.trimVal.textContent = this.spec.standup ? '—' : (lit > 0 ? '+' : '') + lit;
     }
-    const pump = T.pumpLoad > 0.5 ? 'LOADED' : 'AIR';
+    // (a boat's prop: biting, venting near the surface, or right out)
+    const pump = this.spec.boat ? (T.pumpLoad > 0.85 ? 'BITING' : T.pumpLoad > 0.3 ? 'VENTING' : 'AIR') : T.pumpLoad > 0.5 ? 'LOADED' : 'AIR';
     if (cch.pump !== pump) {
       cch.pump = pump;
       u.pumpVal.textContent = pump;
-      u.pumpVal.classList.toggle('warn', pump === 'AIR');
+      u.pumpVal.classList.toggle('warn', pump === 'AIR' || pump === 'VENTING');
     }
     set('mode', u.modeVal, T.lcArmed ? 'LAUNCH' : T.lcLaunch > 0 ? 'GO' : lim > 0.5 ? 'LIMIT' : T.reverse > 0.05 ? (T.u < 0.5 ? 'R' : 'iBR') : T.power > 0.02 ? 'F' : 'N');
     if (this.spec.turbo) set('boost', u.boostVal, Math.round((T.boost || 0) * 32) + ' psi');
@@ -3613,6 +3338,8 @@ class Game {
       p.ctrl.lean = ctl.lean;
       p.ctrl.trimCmd = ctl.trimCmd;
       p.ctrl.trick = ctl.trick;
+      // boats have no rider to throw about: no leaning, no tricks
+      if (this.spec.boat) p.ctrl.lean = p.ctrl.trick = 0;
     } else {
       p.ctrl.throttle = 0;
       p.ctrl.brake = 0;
@@ -3668,7 +3395,7 @@ class Game {
       return g > wy ? g : wy;
     });
     this.spray.update(dt, surfAt, bound, this.foam);
-    this.effects.jet.update(dt, surfAt, this.foam, this.spray, this.effects.density);
+    for (const j of this.effects.jets || [this.effects.jet]) j.update(dt, surfAt, this.foam, this.spray, this.effects.density);
     this.effects.wash.update(dt, surfAt, this.foam, null, this.effects.density);
     // breaking surf: lips, barrels, spray and whitewater foam (only nearby)
     if (Math.hypot(p.px - WAVE_ZONE.x, p.pz - WAVE_ZONE.z) < 2400) {
@@ -3783,7 +3510,7 @@ class Game {
     this.input.rumbleEngine(rumbling ? 0.12 + 0.55 * T.power * T.pumpLoad + (this.audio.limiter || 0) * 0.6 + (T.lcArmed ? 0.35 : 0) : 0, dt);
     if (!this.noRender) {
       const cd = this.camera.getWorldDirection(this._camDir || (this._camDir = new THREE.Vector3()));
-      this.effects.jet.build(this.camera.position, cd);
+      for (const j of this.effects.jets || [this.effects.jet]) j.build(this.camera.position, cd);
       this.effects.wash.build(this.camera.position, cd);
       this.mp.buildJets(this.camera.position, cd);
       if (this.bloomOn && this.composer) this.composer.render(dt);
@@ -3863,7 +3590,7 @@ class Game {
     this.safe.yaw = spot.yaw;
     this.foam.clear();
     this.spray.clear();
-    this.effects.jet.clear();
+    for (const j of this.effects.jets || [this.effects.jet]) j.clear();
     this.effects.wash.clear();
     this.tricks.lastYaw = null;
     for (let i = 0; i < 120; i++) this.phys.step(FIXED);

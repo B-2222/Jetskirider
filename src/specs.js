@@ -577,6 +577,78 @@ SKIS.push(
   })
 );
 
+// Boats (style 'boat'): driven from the helm, with outboards or surface
+// drives you trim yourself. Trim in (down) for the hole shot and the turns,
+// trim out (up) on the plane for a higher bow, less drag and more speed and a
+// taller rooster tail; too far out and the prop ventilates (the revs flare)
+// and the hull porpoises. Masses include fuel and crew.
+SKIS.push(
+  {
+    id: 'cat37', boat: 'cat37', style: 'boat',
+    price: 160000,
+    name: 'CAT 37 CONSOLE',
+    tagline: 'Power catamaran · triple 425 hp outboards',
+    blurb: 'A 37 ft centre-console power cat (think Freeman 37): grey topsides, a T-top bristling with rods, three big V8 outboards. Trim them out on the plane and it flies, with three rooster tails behind you.',
+    L: 11.3, B: 3.45, mass: 8200,
+    thrust: 36000, top: 28.5, jet: 26, // ~103 km/h
+    trimUp: 18 * DEG, trimDown: 6 * DEG, steerMax: 32 * DEG,
+    turnR: 15, grip: 26, gMax: 0.95, slide: 0.55, sternBias: 1.05, carve: 0.95, unhook: 0.4,
+    leanTorque: 330, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
+    hullK: 2.8, propRise: 0.18, tiltRise: 0.36, rooster: 1.8, cgAft: 0.22, trimLift: 0.1, holeLift: 3.2,
+    drives: 3, idleRpm: 700, maxRpm: 6000, cyl: 8, supercharged: true,
+    stats: { speed: 0.55, accel: 0.5, grip: 0.45, tricks: 0.05 },
+    colorways: [{ name: 'Shark Grey', hull: 0x646d74, deck: 0xf3f3f0, accent: 0x9ea5aa, seat: 0x2b3a46, trim: 0x9ea5aa }],
+  },
+  {
+    id: 'rib50', boat: 'rib50', style: 'boat',
+    price: 260000,
+    name: 'P50 RIB',
+    tagline: 'Luxury RIB · twin 600 hp V12 outboards',
+    blurb: 'A 50 ft luxury RIB (think Pirelli P50): charcoal tubes, teak decks, cream sunpads and a hardtop, pushed by two V12 outboards. Big, soft riding and very quick for its size.',
+    L: 15.2, B: 3.3, mass: 9600,
+    thrust: 40000, top: 26.5, jet: 25, // ~95 km/h
+    trimUp: 16 * DEG, trimDown: 6 * DEG, steerMax: 30 * DEG,
+    turnR: 19, grip: 24, gMax: 0.9, slide: 0.55, sternBias: 1.05, carve: 0.95, unhook: 0.4,
+    leanTorque: 330, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
+    hullK: 2.7, propRise: 0.16, tiltRise: 0.36, rooster: 1.6, cgAft: 0.2, trimLift: 0.08, holeLift: 2.8,
+    drives: 2, idleRpm: 650, maxRpm: 5800, cyl: 12, supercharged: false,
+    stats: { speed: 0.5, accel: 0.45, grip: 0.45, tricks: 0.05 },
+    colorways: [{ name: 'Charcoal / Teak', hull: 0xf6f6f4, deck: 0xb68558, accent: 0x2a2e33, seat: 0xece6d8, trim: 0xb68558 }],
+  },
+  {
+    id: 'cigarette', boat: 'cigarette', style: 'boat',
+    price: 420000,
+    name: 'CIGARETTE 46',
+    tagline: 'Go-fast · twin 1350 hp, surface drives',
+    blurb: 'A 46 ft cigarette go-fast (think Cigarette or Fountain): a nose that goes on forever, bronze and champagne paint and two monster engines on surface drives. Trim the drives out and it rides on a few feet of hull at 160 km/h.',
+    L: 14.2, B: 2.75, mass: 7400,
+    thrust: 47000, top: 45, jet: 34, // ~162 km/h
+    trimUp: 14 * DEG, trimDown: 5 * DEG, steerMax: 26 * DEG,
+    turnR: 24, grip: 26, gMax: 1.0, slide: 0.5, sternBias: 1.1, carve: 0.95, unhook: 0.4,
+    leanTorque: 330, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
+    hullK: 2.4, surface: true, propRise: 0.14, tiltRise: 0.3, propY: -0.4, rooster: 2.0, cgAft: 0.2, trimLift: 0.07, holeLift: 2.3,
+    drives: 2, idleRpm: 800, maxRpm: 6200, cyl: 8, supercharged: true,
+    stats: { speed: 0.85, accel: 0.75, grip: 0.4, tricks: 0.05 },
+    colorways: [{ name: 'Bronze / Champagne', hull: 0x5a3214, deck: 0xd6bf8c, accent: 0xe8c068, seat: 0xf1ece0, trim: 0xe8c068 }],
+  },
+  {
+    id: 'racer', boat: 'racer', style: 'boat',
+    price: 650000,
+    name: 'OFFSHORE RACER',
+    tagline: 'Race boat · twin 1100 hp, stepped hull',
+    blurb: 'A full offshore race boat in orange and yellow flames, on a stepped V hull with two seats and twin surface drives. 180 km/h, and it wants a delicate hand on the trim: too far out and it starts to dance.',
+    L: 12.4, B: 2.55, mass: 4200,
+    thrust: 37000, top: 50, jet: 36, // ~180 km/h
+    trimUp: 14 * DEG, trimDown: 5 * DEG, steerMax: 24 * DEG,
+    turnR: 22, grip: 28, gMax: 1.15, slide: 0.5, sternBias: 1.1, carve: 0.95, unhook: 0.4,
+    leanTorque: 330, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
+    hullK: 1.6, surface: true, propRise: 0.14, tiltRise: 0.3, propY: -0.4, rooster: 2.2, cgAft: 0.18, trimLift: 0.07, holeLift: 2.4,
+    drives: 2, idleRpm: 900, maxRpm: 6800, cyl: 8, supercharged: true,
+    stats: { speed: 0.95, accel: 0.85, grip: 0.5, tricks: 0.05 },
+    colorways: [{ name: 'Race Orange / Flames', hull: 0xff6a13, deck: 0xffc21a, accent: 0xff3d0f, seat: 0xffd21f, trim: 0xff8a12 }],
+  }
+);
+
 // TRIM-X kits (bought per ski): more trim range for a taller rooster tail.
 // The Trixx has stage 1 built in. Stand-ups have no trim to extend.
 export const TRIMX = [

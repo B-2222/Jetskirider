@@ -11,6 +11,7 @@
 import { mapById } from './maps.js';
 import * as THREE from 'three';
 import { JetskiModel } from './jetski.js';
+import { BoatModel } from './boatmodels.js';
 import { Rider } from './rider.js';
 import { skiById } from './specs.js';
 import { clamp, smoothstep } from './util.js';
@@ -107,11 +108,16 @@ class Remote {
     this.cw = cwI;
     this.spec = spec;
     const look = skiLook(spec, cwI, wrap);
-    this.model = new JetskiModel(spec, look.cw);
-    applyFinish(this.model.group, look.finish, look.cw);
-    applyPaint(this.model.group, look.paint, THREE);
     if (this.flair) this.flair.dispose();
-    this.flair = addFlair(this.model, look, spec, this.mp.game.scene, { dec, glow });
+    this.flair = null;
+    if (spec.boat) {
+      this.model = new BoatModel(spec);
+    } else {
+      this.model = new JetskiModel(spec, look.cw);
+      applyFinish(this.model.group, look.finish, look.cw);
+      applyPaint(this.model.group, look.paint, THREE);
+      this.flair = addFlair(this.model, look, spec, this.mp.game.scene, { dec, glow });
+    }
     this.rider = new Rider(riderLook(look.cw, fit));
     this.group.add(this.model.group, this.rider.group);
     this.applyEnv();

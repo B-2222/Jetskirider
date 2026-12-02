@@ -28,6 +28,10 @@ export class SkiEffects {
   }
 
   update(dt, phys, time) {
+    if (phys.spec.boat) {
+      this.updateBoat(dt, phys, time);
+      return this.updateHull(dt, phys, time);
+    }
     const T = phys.tele;
     const S = this.spray;
     const F = this.foam;
@@ -40,7 +44,10 @@ export class SkiEffects {
     // water still in the pump keeps the jet going for a moment after the
     // intake leaves the water (a hop at speed doesn't cut it dead)
     this.held = Math.max(T.pumpLoad, (this.held || 0) * Math.exp(-dt / 0.3));
-    const flow = clamp(T.power * this.held, 0, 1);
+    // a boat's prop running right at the surface (trimmed or tilted up) throws
+    // water whether or not it is driving the boat: the standing-start blast
+    const atSurface = phys.spec.boat ? clamp(1 - Math.abs(T.nozzleDepth + 0.08) / 0.42, 0, 1) : 0;
+    const flow = clamp(T.power * Math.max(this.held, atSurface), 0, 1);
     const e = T.exposure;
     const d = Math.max(T.nozzleDepth, 0);
     // the jet leaves along the nozzle as it is drawn (swinging further than
@@ -89,7 +96,13 @@ export class SkiEffects {
         const ly = jd.y * (1 + trimK * 1.25) + kick + trimLift * (1 - e * 0.5);
         const ll = Math.hypot(jd.x, ly, jd.z) || 1;
         const mg = this.mega;
-        this.jet.feed(dt, nx, ny, nz, nv.x, nv.y, nv.z, jd.x / ll, ly / ll, jd.z / ll, vjet * (1 + 0.2 * (mg - 1)), Math.min(1, flow * out * mg * (1 + (rx - 1) * 0.5 * trimN)), (0.8 + 0.5 * (1 - e) - trimK * 0.15 + T.speed / 80) * Math.sqrt(mg) * (1 + (rx - 1) * 0.3 * trimN));
+        // one stream per engine (boats with two or three drives)
+        const jets = this.jets || [this.jet];
+        const offs = this.jetOffsets || [0];
+        for (let k = 0; k < jets.length; k++) {
+          const o = offs[k] || 0;
+          jets[k].feed(dt, nx + rhx * o, ny, nz + rhz * o, nv.x, nv.y, nv.z, jd.x / ll, ly / ll, jd.z / ll, vjet * (1 + 0.2 * (mg - 1)), Math.min(1, flow * out * mg * (1 + (rx - 1) * 0.5 * trimN)), (0.8 + 0.5 * (1 - e) - trimK * 0.15 + T.speed / 80) * Math.sqrt(mg) * (1 + (rx - 1) * 0.3 * trimN));
+        }
         this.jetOut = flow * out;
       }
       // the droplets are now only the fringe of the stream
@@ -168,11 +181,138 @@ export class SkiEffects {
     }
     if (!(flow > 0.015 && !reversing)) {
       // pump idle: no water to follow (and no bridge to wherever it starts next)
-      if (this.jet) this.jet.last = null;
+      for (const j of this.jets || [this.jet]) if (j) j.last = null;
       if (this.wash) this.wash.last = null;
       this.jetOut = this.washAmt = 0;
     }
     this.prevPower += (T.power - this.prevPower) * Math.min(1, dt * 6);
+    return this.updateHull(dt, phys, time, level);
+  }
+
+  // A boat's prop rooster tail: a tall, narrow plume straight up behind each
+  // drive. Trimmed out the prop wash is aimed upward and the prop runs nearer
+  // the surface, so the plume climbs; tilted right up at a standstill the gas
+  // blasts water up and back behind the boat.
+  updateBoat(dt, phys) {
+    const T = phys.tele;
+    this.held = Math.max(T.pumpLoad, (this.held || 0) * Math.exp(-dt / 0.3));
+    const S = this.spray, F = this.foam, dn = this.density;
+    const fhx = phys.fhx, fhz = phys.fhz, rhx = -fhz, rhz = fhx;
+    const sp = phys.spec;
+    const atSurface = clamp(1 - Math.abs(T.nozzleDepth + 0.05) / 0.45, 0, 1);
+    const trimN = clamp(T.trimAngle / (sp.trimUp || 1), 0, 1);
+    const spdK = smoothstep(4, 18, T.speed);
+    const pw = T.power;
+    const run = pw * spdK * (0.25 + 0.75 * trimN) * (0.45 + 0.55 * atSurface) * Math.max(T.pumpLoad, atSurface);
+    const stand = pw * atSurface * (1 - spdK * 0.7) * (0.35 + 0.65 * trimN);
+    const R = clamp(Math.max(run, stand * 1.15), 0, 1);
+    // how much of it is the standing blast (prop thrashing at the surface with
+    // the boat barely moving): that throws the water up in a steep arc
+    const sK = R > 0.01 ? clamp((stand * 1.15) / R, 0, 1) * (1 - spdK) : 0;
+    const tall = (sp.rooster || 1.6) / 1.8;
+    this.rooster = R * smoothstep(0.15, 0.6, trimN);
+    this.jetOut = R;
+    this.washAmt = 0;
+    const offs = this.jetOffsets || [0];
+    const vx = phys.vx, vz = phys.vz;
+    const fwd = T.speed;
+    // the plume, per drive
+    this.acc.jet += (220 + 1700 * R) * offs.length * dn * dt * (pw > 0.03 ? 1 : 0.15);
+    let n = this.acc.jet | 0;
+    this.acc.jet -= n;
+    if (n > 600) n = 600;
+    const wy = T.waterAtNozzle + 0.02;
+    for (let i = 0; i < n; i++) {
+      const o = offs[i % offs.length];
+      const px = T.nozzle.x + rhx * o, pz = T.nozzle.z + rhz * o;
+      // the water leaves the prop backwards (relative to the boat) and up
+      const back = 2.5 + 7 * (1 - spdK) * (0.4 + atSurface) * (1 - 0.55 * sK) + 3.5 * R;
+      const up = (1.2 + 11 * R * (0.55 + 0.45 * rnd()) + 6 * sK * R * (0.6 + 0.4 * rnd())) * tall;
+      const side = rs() * (0.35 + 0.9 * R) * (1 - 0.35 * sK);
+      const ex = vx - fhx * back + rhx * side, ez = vz - fhz * back + rhz * side;
+      const k = rnd() * dt;
+      const core = rnd() < 0.7;
+      S.emit(px + ex * k + rs() * 0.12, wy + rnd() * 0.15, pz + ez * k + rs() * 0.12, ex, up * (core ? 1 : 0.75), ez,
+        (0.9 + rnd() * 0.9) * (0.7 + R * 0.6), core ? 0.12 + rnd() * 0.08 : 0.2 + rnd() * 0.15, (core ? 0.45 + rnd() * 0.45 : 0.7 + rnd() * 0.8) * (0.8 + R * 0.5),
+        1, core ? 0.12 : 0.35, core ? 0.95 : 0.7, 0.2);
+    }
+    // the standing blast: trimmed right up with the boat barely moving, the
+    // prop thrashes at the surface and throws a white column almost straight
+    // up, far higher than the boat, with a cloud of mist hanging off the top
+    const col = pw * smoothstep(0.35, 0.9, trimN) * clamp(atSurface * 1.6, 0, 1) * (1 - spdK);
+    this.standCol = col;
+    if (col > 0.02) {
+      this.acc.col = (this.acc.col || 0) + (380 + 820 * col) * offs.length * dn * dt;
+      let c = this.acc.col | 0;
+      this.acc.col -= c;
+      if (c > 400) c = 400;
+      for (let i = 0; i < c; i++) {
+        const o = offs[i % offs.length];
+        const px = T.nozzle.x + rhx * o, pz = T.nozzle.z + rhz * o;
+        const up = (8 + 10 * col * (0.55 + 0.45 * rnd())) * tall;
+        const back = 0.8 + 2.6 * rnd();
+        const side = rs() * 1.3;
+        const ex = vx - fhx * back + rhx * side, ez = vz - fhz * back + rhz * side;
+        const core = rnd() < 0.6;
+        S.emit(px + rs() * 0.18, wy + rnd() * 0.2, pz + rs() * 0.18, ex, up * (core ? 1 : 0.8), ez,
+          2.2 + rnd() * 1.3, core ? 0.18 + rnd() * 0.12 : 0.3 + rnd() * 0.2, core ? 0.9 + rnd() * 0.9 : 1.4 + rnd() * 1.4,
+          1, core ? 0.14 : 0.3, core ? 0.85 : 0.6, 0.25);
+      }
+      this.acc.colMist = (this.acc.colMist || 0) + (70 + 230 * col) * offs.length * dn * dt;
+      let cm = this.acc.colMist | 0;
+      this.acc.colMist -= cm;
+      for (let i = 0; i < cm; i++) {
+        const o = offs[i % offs.length];
+        const up = (6 + 7 * rnd()) * tall * Math.sqrt(col);
+        S.emit(T.nozzle.x + rhx * o + rs() * 0.4, wy + 0.4, T.nozzle.z + rhz * o + rs() * 0.4, vx - fhx * (0.6 + rnd()) + rhx * rs() * 1.2, up, vz - fhz * (0.6 + rnd()) + rhz * rs() * 1.2,
+          3.2 + rnd() * 1.8, 0.8 + rnd() * 0.5, 3.4 + rnd() * 2.6, 0.3, 0.55, 0.26, 0.02);
+      }
+    }
+    // a veil of mist hanging off the top of the tail
+    this.acc.mist += (40 + 420 * R) * offs.length * dn * dt * (pw > 0.03 ? 1 : 0);
+    let m = this.acc.mist | 0;
+    this.acc.mist -= m;
+    for (let i = 0; i < m; i++) {
+      const o = offs[i % offs.length];
+      const up = (2 + 9 * R) * tall * (0.6 + rnd() * 0.5);
+      S.emit(T.nozzle.x + rhx * o + rs() * 0.2, wy + 0.3, T.nozzle.z + rhz * o + rs() * 0.2, vx * (0.82 + rnd() * 0.1) + rhx * rs(), up, vz * (0.82 + rnd() * 0.1) + rhz * rs(),
+        (1.6 + rnd() * 1.4) * (0.8 + R * 0.5), 0.35, 1.3 + rnd() * 1.4, 0.35, 1.2, 0.18, 0.03);
+    }
+    // the prop wash boiling white behind the transom, stretched out at speed
+    if (T.wet > 0.05) {
+      for (const o of offs) {
+        const x = T.nozzle.x + rhx * o - fhx * 0.6, z = T.nozzle.z + rhz * o - fhz * 0.6;
+        const mv = clamp(1.6 - fwd / 22, 0.5, 1.6);
+        F.stamp(x, z, 0.7 + 0.5 * pw, (0.3 + pw * 1.4) * dt * 2.4 * mv, (0.4 + pw) * dt * 4);
+      }
+    }
+    // a hard shot of gas with the prop at the surface: it coughs out a wall of water
+    const rising = pw - this.prevPower;
+    if (atSurface > 0.45 && rising > 0.015 && this.burstCool <= 0 && spdK < 0.4) {
+      this.burstCool = 0.6;
+      const nb = (420 * dn) | 0;
+      for (let i = 0; i < nb; i++) {
+        const o = offs[i % offs.length];
+        const sv = 6 + rnd() * 9;
+        S.emit(T.nozzle.x + rhx * o, wy, T.nozzle.z + rhz * o, vx - fhx * sv * 0.8 + rhx * rs() * 2, sv * (0.5 + rnd() * 0.6) * tall, vz - fhz * sv * 0.8 + rhz * rs() * 2, 1.0 + rnd() * 1.4, 0.1 + rnd() * 0.08, 0.4 + rnd() * 0.5, 1, 0.4, 0.9, 0.2);
+      }
+    }
+    this.burstCool -= dt;
+    this.prevPower += (pw - this.prevPower) * Math.min(1, dt * 6);
+    for (const j of this.jets || [this.jet]) if (j) j.last = null;
+    if (this.wash) this.wash.last = null;
+  }
+
+  updateHull(dt, phys, time, level0 = 0) {
+    const T = phys.tele;
+    const S = this.spray;
+    const F = this.foam;
+    const dn = this.density;
+    const fhx = phys.fhx, fhz = phys.fhz;
+    const rhx = -fhz, rhz = fhx;
+    let level = level0;
+    const reversing = T.reverse > 0.05;
+    const flow = clamp(T.power * (this.held || 0), 0, 1);
 
     // ---------------------------------------------------------- iBR braking
     if (reversing && flow > 0.03) {

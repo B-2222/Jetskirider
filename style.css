@@ -300,6 +300,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .menu-head .tag { position: static; display: block; white-space: normal; text-shadow: none; will-change: auto; margin: 8px 0 0; color: var(--mist); letter-spacing: 0.04em; }
 .garage { display: grid; gap: 12px; }
 .ski-list { display: flex; flex-wrap: wrap; gap: 4px; }
+.ski-list .list-head { flex-basis: 100%; margin: 8px 0 2px; font-family: var(--display); font-weight: 800; font-size: 12px; letter-spacing: 0.16em; color: var(--mist); }
 .ski-opt { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 5px 9px 4px; font-family: var(--display); font-weight: 800; font-size: 16px; line-height: 1; letter-spacing: 0.03em; }
 .ski-opt small { display: inline; font-family: var(--text); font-weight: 500; font-size: 10px; color: var(--mist); letter-spacing: 0.03em; margin-left: 6px; }
 .ski-opt[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
@@ -437,18 +438,13 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 @media (max-width: 720px) { .mp-panel { width: 170px; } }
 
 .world-val { font-family: var(--display); font-weight: 700; letter-spacing: 0.06em; font-size: 16px; }
-.admin #adminLock input { width: 150px; }
-.admin-note { margin: 2px 0 6px; font-size: 13px; color: var(--accent); }
-.admin input[type='range'] { flex: 1; min-width: 120px; accent-color: var(--accent); }
 .seg.wrap { flex-wrap: wrap; }
-.admin-bad { animation: admShake 0.35s; }
-@keyframes admShake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
-.admin { display: grid; gap: 8px; }
-.admin #adminPanel { display: grid; gap: 8px; }
-.admin #adminPanel[hidden] { display: none; }
-.admin input[type='password'] { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; color: var(--foam); font: inherit; padding: 6px 10px; }
-.admin input[type='password']:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-#adminGo { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px 5px; font-size: 13px; }
+.codebox { display: grid; gap: 8px; }
+#codeIn { width: 150px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; color: var(--foam); font: inherit; padding: 6px 10px; }
+#codeIn:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+#codeGo { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px 5px; font-size: 13px; }
+.code-bad { animation: codeShake 0.35s; }
+@keyframes codeShake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
 
 /* chat */
 .chat { position: absolute; left: max(16px, env(safe-area-inset-left, 0px)); bottom: 190px; width: min(380px, 72vw); display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
@@ -463,23 +459,13 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 #chatInput:focus { outline: none; }
 @media (max-width: 720px) { .chat { bottom: 230px; } }
 
-/* ---------- admin: banner, moderation, spectate ---------- */
+/* ---------- banner, spectate ---------- */
 .adm-banner { position: absolute; top: max(14px, env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 12px; max-width: min(92vw, 760px); padding: 11px 18px 10px; background: rgba(4, 18, 26, 0.92); border: 1px solid #ffc531; border-radius: 6px; box-shadow: 0 10px 34px rgba(0, 0, 0, 0.45); animation: banner-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); pointer-events: none; }
 .adm-banner b { font-family: var(--display); font-weight: 900; font-style: italic; letter-spacing: 0.1em; font-size: 15px; color: #15120a; background: #ffc531; padding: 3px 8px 2px; border-radius: 3px; flex: none; }
 .adm-banner span { font-size: 17px; font-weight: 600; color: var(--foam); line-height: 1.3; overflow-wrap: anywhere; }
 @keyframes banner-in { from { opacity: 0; transform: translate(-50%, -14px); } to { opacity: 1; transform: translate(-50%, 0); } }
-#admBannerText { flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; color: var(--foam); font: inherit; padding: 6px 10px; }
-.admin select, .report select { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; color: var(--foam); font: inherit; padding: 6px 8px; max-width: 200px; }
-.admin .row button, .report button { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px 5px; font-size: 13px; }
-#admKick { border-color: #ff6a4a; color: #ff8a6a; }
-.adm-reports { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; flex: 1; min-width: 0; max-height: 150px; overflow-y: auto; }
-.adm-reports li { font-size: 12px; background: var(--panel); border-radius: 3px; padding: 4px 8px; display: flex; justify-content: space-between; gap: 8px; }
-.adm-reports li small { color: var(--mist); white-space: nowrap; }
-.adm-reports li.empty { color: var(--mist); }
-#admRenameFrom, #admRename { width: 120px; }
-.adm-renamed li { align-items: center; }
-.adm-renamed li span { overflow-wrap: anywhere; }
-.admin .adm-renamed li button { padding: 2px 8px 1px; font-size: 11px; flex: none; }
+.report select { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; color: var(--foam); font: inherit; padding: 6px 8px; max-width: 200px; }
+.report button { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px 5px; font-size: 13px; }
 .spec-bar { position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 12; display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; background: rgba(4, 18, 26, 0.88); border: 1px solid #ffc531; border-radius: 6px; }
 .spec-bar b { font-family: var(--display); font-weight: 800; font-size: 20px; letter-spacing: 0.04em; color: #ffc531; min-width: 80px; }
 .spec-bar button { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px 11px 5px; font-family: var(--display); font-weight: 800; font-size: 15px; }
