@@ -873,7 +873,210 @@ export function buildPatrol() {
   return { group, drives: [ob], L, B, hull: h, bar };
 }
 
+// a jet unit at the transom: the housing, and the steering nozzle with its
+// trim deflector (the same interface as a drive: group, pivot, steer, prop)
+export function jetUnit(c = 0x9aa1a8) {
+  const steer = new THREE.Group();
+  const pivot = new THREE.Group();
+  steer.add(pivot);
+  const housing = new THREE.Mesh(merge([soft(0.5, 0.42, 0.56, 0.1, 0, 0, c, 0.08), cyl(0.2, 0.22, 0.3, -0.12, 0, 0, c, 14, 0, Math.PI / 2)]), MAT.metal);
+  housing.castShadow = true;
+  steer.add(housing);
+  const nozzle = new THREE.Mesh(merge([cyl(0.15, 0.19, 0.42, -0.42, 0, 0, 0x6f767d, 14, 0, Math.PI / 2), soft(0.3, 0.04, 0.46, -0.6, 0.2, 0, 0x6f767d, 0.015)]), MAT.metal);
+  nozzle.castShadow = true;
+  pivot.add(nozzle);
+  const prop = new THREE.Group();
+  prop.position.set(-0.66, 0, 0);
+  pivot.add(prop);
+  return { group: steer, pivot, steer, prop, kind: 'jet' };
+}
+
+// A classic blown jet boat (a 21 ft closed-bow V-drive jet): a white hull
+// with a red and orange stripe down the side, a long pointed bow deck, a low
+// wraparound screen, bench seats in the cockpit, and the supercharged big
+// block in the back with its chrome blower and injector hat sticking up
+// through the engine cover, under a black tow bar. A jet unit at the transom.
+export function buildJetboat(o = {}) {
+  const L = 6.6, B = 2.25;
+  const group = new THREE.Group();
+  const h = hullGeo({ L, B, F: 0.78, rise: 0.2, D: 0.4, dead: 21, bs: 0.34, nose: 1.45, keelUp: 0.42, flare: 0.05, top: 0xf6f6f4, bottom: 0xf1f1ee, stripe: o.color ?? 0xe23a1f, stripeV: [0.5, 0.78], rail: 0xd9dde1 });
+  group.add(mesh(h.geo, hullMat(h)));
+  // the stripe on the bow deck: red with an orange pinstripe, like the hull
+  const deckTex = canvasTex(512, 128, (g, w, hh) => {
+    g.fillStyle = '#f6f6f4';
+    g.fillRect(0, 0, w, hh);
+    g.fillStyle = '#e23a1f';
+    g.fillRect(0, hh * 0.3, w, hh * 0.4);
+    g.fillStyle = '#ff8a1e';
+    g.fillRect(0, hh * 0.26, w, hh * 0.04);
+    g.fillRect(0, hh * 0.7, w, hh * 0.04);
+  });
+  const bow = deckGeo(h, 0.58, 1.0, 0.14, 0xffffff);
+  {
+    // uvs: along the deck, and across it (the stripe runs down the middle)
+    const p = bow.getAttribute('position');
+    const uv = new Float32Array(p.count * 2);
+    for (let k = 0; k < p.count; k++) {
+      uv[k * 2] = (p.getX(k) - h.x(0.58)) / (h.x(1) - h.x(0.58));
+      uv[k * 2 + 1] = 0.5 + p.getZ(k) / 1.4;
+    }
+    bow.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  }
+  group.add(mesh(bow, new THREE.MeshPhysicalMaterial({ map: deckTex, vertexColors: true, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.08 })));
+  const parts = [];
+  parts.push(deckGeo(h, 0.0, 0.2, 0.06, 0xf6f6f4));
+  parts.push(cockpitGeo(h, 0.2, 0.58, 0.52, 0.12, 0xf1efe8, 0xe23a1f, 0x2b2f33));
+  const yd = h.sheerY(0.4) - 0.52;
+  // a pair of bucket seats up front and a bench behind, red and white tuck-and-roll
+  for (const zz of [-0.4, 0.4]) parts.push(soft(0.55, 0.3, 0.55, h.x(0.48), yd + 0.15, zz, 0xf4f1ea, 0.12), soft(0.16, 0.62, 0.54, h.x(0.48) - 0.3, yd + 0.5, zz, 0xe23a1f, 0.08));
+  parts.push(soft(0.5, 0.34, 1.6, h.x(0.3), yd + 0.17, 0, 0xf4f1ea, 0.12), soft(0.14, 0.55, 1.58, h.x(0.3) - 0.25, yd + 0.46, 0, 0xe23a1f, 0.07));
+  // the engine cover over the transom, with the blower stack poking through
+  const ex = h.x(0.1), ey = h.sheerY(0.1);
+  parts.push(soft(1.25, 0.3, 1.5, ex, ey + 0.05, 0, 0xf6f6f4, 0.14), soft(1.2, 0.04, 0.5, ex, ey + 0.21, 0, 0xe23a1f, 0.02));
+  group.add(mesh(merge(parts), MAT.hull));
+  const chrome = [soft(0.55, 0.28, 0.42, ex + 0.05, ey + 0.38, 0, 0xd9dde1, 0.05), soft(0.6, 0.06, 0.48, ex + 0.05, ey + 0.55, 0, 0xc9ccd0, 0.02)];
+  for (let k = -2; k <= 2; k++) chrome.push(cyl(0.035, 0.035, 0.24, ex + 0.05 + k * 0.1, ey + 0.7, 0, 0xd9dde1, 8));
+  chrome.push(soft(0.62, 0.12, 0.44, ex + 0.05, ey + 0.84, 0, 0x1b1f24, 0.04), cyl(0.05, 0.05, 0.5, ex - 0.3, ey + 0.3, 0.6, 0xd9dde1, 8, 0, 0.7), cyl(0.05, 0.05, 0.5, ex - 0.3, ey + 0.3, -0.6, 0xd9dde1, 8, 0, 0.7));
+  group.add(mesh(merge(chrome), MAT.metal));
+  // the black tow bar over the engine
+  const bar = [];
+  const bx0 = h.x(0.2), bt = ey + 1.05;
+  for (const zz of [-0.95, 0.95]) bar.push(cyl(0.04, 0.04, bt - yd - 0.3, bx0, (bt + yd + 0.3) / 2, zz, 0x1b1f24, 8));
+  bar.push(cyl(0.04, 0.04, 1.9, bx0, bt, 0, 0x1b1f24, 8, Math.PI / 2));
+  group.add(mesh(merge(bar), MAT.metal));
+  const ws = windscreen(h, 0.57, 0.26, 1.25, 0.02, 0xd9dde1);
+  group.add(new THREE.Mesh(ws.glass, MAT.glass), mesh(ws.frame, MAT.metal));
+  const jet = jetUnit(0xc9ccd0);
+  jet.group.position.set(-L / 2 - 0.12, -0.12, 0);
+  group.add(jet.group);
+  navLights(group, h, 0, bt + 0.1);
+  return { group, drives: [jet], L, B, hull: h, helm: { x: h.x(0.48) + 0.05, y: yd, z: 0.4 }, stand: false, seated: true, deckY: yd };
+}
+
+// balconies, cabin windows and a white band between decks, for the cruise
+// ship's sides (uvs in metres: 6 m per bay, 2.9 m per deck)
+let CRUISE_TEX = null;
+function cruiseTex() {
+  if (CRUISE_TEX) return CRUISE_TEX;
+  const t = canvasTex(256, 128, (g, w, hh) => {
+    g.fillStyle = '#f7f8fa';
+    g.fillRect(0, 0, w, hh);
+    // the glass doors and the balcony glass in front
+    g.fillStyle = '#22394d';
+    g.fillRect(18, 20, w - 36, 72);
+    g.fillStyle = 'rgba(160,205,230,.55)';
+    g.fillRect(18, 22, (w - 36) * 0.48, 66);
+    g.fillStyle = '#e9edf1';
+    g.fillRect(w / 2 - 3, 20, 6, 72);
+    g.fillStyle = 'rgba(190,220,235,.45)';
+    g.fillRect(8, 74, w - 16, 34);
+    g.fillStyle = '#dfe3e7';
+    g.fillRect(8, 72, w - 16, 4);
+    g.fillRect(0, 0, 8, hh);
+    g.fillRect(w - 8, 0, 8, hh);
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  CRUISE_TEX = new THREE.MeshStandardMaterial({ map: t, roughness: 0.4, metalness: 0.05, emissive: 0x000000 });
+  return CRUISE_TEX;
+}
+// a box with its sides mapped in metres (top and bottom plain white)
+function deckBox(w, hgt, d, x, y, z) {
+  const g = new THREE.BoxGeometry(w, hgt, d).translate(x, y, z);
+  const p = g.getAttribute('position'), n = g.getAttribute('normal'), uv = g.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) {
+    const nx = n.getX(i), ny = n.getY(i);
+    if (Math.abs(ny) > 0.5) uv.setXY(i, 0.02, 0.02);
+    else uv.setXY(i, (Math.abs(nx) > 0.5 ? p.getZ(i) : p.getX(i)) / 6, p.getY(i) / 2.9);
+  }
+  return g;
+}
+
+// A 150 m cruise ship: a white hull with a navy boot top and portholes, eight
+// decks of balconies stepping down at the stern, a bridge with wings, a big
+// raked funnel, orange lifeboats along both sides, and the pool deck on top
+// with two pools, loungers and a water slide.
+export function buildCruise(o = {}) {
+  const L = 150, B = 22;
+  const group = new THREE.Group();
+  const h = hullGeo({ L, B, F: 6.5, rise: 2.4, D: 6, dead: 5, bs: 0.76, nose: 1.15, keelUp: 0.5, flare: 0.05, top: 0xf6f7f9, bottom: 0x8a2a22, stripe: 0x1d2a44, stripeV: [0.0, 0.2], rail: false });
+  group.add(mesh(h.geo, hullMat(h)));
+  const parts = [deckGeo(h, 0, 1, 0.3, 0xd9cdb5)];
+  const F = h.sheerY(0.5) + 0.2;
+  const deck = 2.9;
+  const decks = [];
+  // the superstructure: eight decks, stepping back at the stern
+  for (let k = 0; k < 8; k++) {
+    const aft = -66 + Math.max(0, k - 3) * 7;
+    const fwd = 46 - Math.max(0, k - 5) * 6;
+    const wid = B - 0.6 - (k > 6 ? 2 : 0);
+    decks.push(deckBox(fwd - aft, deck, wid, (fwd + aft) / 2, F + deck * (k + 0.5), 0));
+  }
+  // the bridge and its wings, forward on the top deck
+  decks.push(deckBox(9, deck, B + 4, 44, F + deck * 7.5, 0));
+  group.add(mesh(merge(decks), cruiseTex()));
+  // bridge windows
+  group.add(mesh(merge([box(0.3, 1.4, B + 3.6, 48.6, F + deck * 7.6, 0, 0x14222c), box(8.6, 1.4, 0.3, 44, F + deck * 7.6, (B + 4) / 2 + 0.01, 0x14222c), box(8.6, 1.4, 0.3, 44, F + deck * 7.6, -(B + 4) / 2 - 0.01, 0x14222c)]), MAT.window));
+  // a curved glass front on the lower decks
+  for (let k = 0; k < 6; k++) parts.push(tint(new THREE.CylinderGeometry((B - 0.6) / 2, (B - 0.6) / 2, deck - 0.05, 24, 1, false, 0, Math.PI).rotateY(0).translate(46, F + deck * (k + 0.5), 0), 0xf7f8fa));
+  // portholes along the hull
+  const holes = [];
+  for (let x = -66; x < 56; x += 3.2) for (const zz of [-1, 1]) holes.push(box(1.0, 0.8, 0.1, x, 3.6, zz * (h.halfW(h.u ? h.u(x) : 0.5) + 0.02), 0x14222c));
+  group.add(mesh(merge(holes), MAT.window));
+  // lifeboats under the overhang of the fourth deck
+  for (let x = -40; x <= 30; x += 10) for (const zz of [-1, 1]) {
+    parts.push(soft(8.2, 2.4, 3.0, x, F + deck * 2.3, zz * (B / 2 - 1.2), 0xff7a1a, 1.0), soft(7, 0.9, 2.6, x, F + deck * 2.3 + 1.4, zz * (B / 2 - 1.2), 0xf6f7f9, 0.4));
+  }
+  // the funnel, raked back, with a navy cap and a red band
+  const fx = -38, fy = F + deck * 8;
+  parts.push(profile([[fx - 7, fy], [fx + 7, fy], [fx + 3, fy + 13], [fx - 9, fy + 13]], 8, 0, 0xf6f7f9, 0.8));
+  parts.push(profile([[fx + 2.4, fy + 10.5], [fx + 3.6, fy + 10.5], [fx + 3, fy + 13], [fx - 9, fy + 13], [fx - 8.6, fy + 10.5]], 8.1, 0, 0x1d2a44, 0.6));
+  parts.push(profile([[fx + 3.6, fy + 8], [fx + 4.4, fy + 8], [fx + 3.8, fy + 10.2], [fx - 8.5, fy + 10.2], [fx - 8.3, fy + 8]], 8.15, 0, 0xc9262c, 0.4));
+  // the pool deck: two pools, loungers, a water slide, a mast on the bridge
+  const top = F + deck * 8;
+  parts.push(box(22, 0.25, 9, -8, top + 0.13, 0, 0x2fb6d6), box(12, 0.25, 7, 18, top + 0.13, 0, 0x2fb6d6), box(26, 0.12, 13, -8, top + 0.04, 0, 0xc9b48f), box(16, 0.12, 11, 18, top + 0.04, 0, 0xc9b48f));
+  for (let x = -22; x <= 28; x += 2.6) for (const zz of [-8.2, 8.2]) parts.push(box(1.9, 0.35, 0.8, x, top + 0.3, zz, 0xf6f7f9));
+  {
+    const pts = [];
+    for (let i = 0; i <= 40; i++) {
+      const a = i * 0.32, r = 3.2;
+      pts.push(new THREE.Vector3(-54 + Math.cos(a) * r, top + 12 - i * 0.29, Math.sin(a) * r));
+    }
+    parts.push(tint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 120, 0.55, 10, false), 0xf2c14e));
+    parts.push(cyl(0.4, 0.4, 12, -54, top + 6, 0, 0xd9dde1, 8), box(4, 0.4, 4, -54, top + 12.2, 0, 0xd9dde1));
+  }
+  parts.push(cyl(0.35, 0.5, 9, 42, top + deck + 4.5, 0, 0xd9dde1, 8), box(0.3, 0.3, 6, 42, top + deck + 7.5, 0, 0xd9dde1));
+  group.add(mesh(merge(parts), MAT.solid));
+  // the name on the bow
+  const name = canvasTex(1024, 128, (g, w, hh) => {
+    g.fillStyle = 'rgba(0,0,0,0)';
+    g.clearRect(0, 0, w, hh);
+    g.fillStyle = '#1d2a44';
+    g.font = 'italic 800 92px Georgia, serif';
+    g.textAlign = 'center';
+    g.fillText(o.name ?? 'AURORA STAR', w / 2, 96);
+  });
+  for (const zz of [-1, 1]) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(22, 2.75), new THREE.MeshStandardMaterial({ map: name, transparent: true, roughness: 0.5 }));
+    const u = 0.84;
+    m.position.set(h.x(u), h.sheerY(u) - 1.6, zz * (h.halfW(u) + 0.08));
+    m.rotation.y = zz > 0 ? 0 : Math.PI;
+    group.add(m);
+  }
+  // twin pods under the stern
+  const drives = [];
+  for (const zz of [-4.5, 4.5]) {
+    const sd = sterndrive(0x2b2f33, 4.2);
+    sd.group.position.set(-L / 2 + 10, -4.2, zz);
+    group.add(sd.group);
+    drives.push(sd);
+  }
+  navLights(group, h, 0, top + deck + 9);
+  return { group, drives, L, B, hull: h, helm: { x: 43, y: F + deck * 7, z: 0 }, wheel: { x: 47.5, y: F + deck * 7 + 1.1 }, stand: true, deckY: F + deck * 7, mat: cruiseTex() };
+}
+
 export const TRAFFIC_BUILDERS = {
+  jetboat: buildJetboat,
+  cruise: buildCruise,
   speedboat: buildSpeedboat,
   cruiser: buildCruiser,
   sail: buildSailboat,

@@ -169,8 +169,15 @@ export class SkiPhysics {
     // ventilates.
     if (spec.boat) {
       this.mh *= spec.hullK || 1;
-      this.nozzleL = { x: -0.5 * spec.L - 0.7, y: spec.propY ?? -0.62, z: 0 };
-      this.intakeL = { x: this.nozzleL.x, y: this.nozzleL.y, z: 0 };
+      if (spec.drive === 'jet') {
+        // a jet boat: water in through the intake under the hull, out of the
+        // nozzle at the transom, right at the waterline (like a jet ski)
+        this.nozzleL = { x: -0.5 * spec.L - 0.3, y: -0.18, z: 0 };
+        this.intakeL = { x: -0.32 * spec.L, y: -0.42, z: 0 };
+      } else {
+        this.nozzleL = { x: -0.5 * spec.L - 0.7, y: spec.propY ?? -0.62, z: 0 };
+        this.intakeL = { x: this.nozzleL.x, y: this.nozzleL.y, z: 0 };
+      }
     }
     if (this.ptPos && this.ptPos.length !== this.points.length * 3) {
       this.ptPos = new Float32Array(this.points.length * 3);
@@ -280,7 +287,9 @@ export class SkiPhysics {
     const brake = this.lcArmed || sp.standup ? 0 : c.brake;
     // --- actuators ----------------------------------------------------------
     this.steerAngle = damp(this.steerAngle, c.steer * sp.steerMax, 0.045, dt);
-    this.trim = sp.standup ? 0 : clamp(this.trim + c.trimCmd * dt * 1.6, -1, 1); // stand-ups have no trim
+    // (a boat's power trim is slower: hold the switch and the outboard
+    // creeps up or down, the last part of its travel is the tilt)
+    this.trim = sp.standup ? 0 : clamp(this.trim + c.trimCmd * dt * (sp.boat && sp.drive !== 'jet' ? (this.trim > 0.69 ? 0.2 : sp.trimRate ?? 0.55) : 1.6), -1, 1); // stand-ups have no trim
     if (this.lcArmed || this.lcLaunch > 1.4) this.trim = damp(this.trim, -1, 0.12, dt);
     else if (this.lcLaunch > 0) this.trim = damp(this.trim, this.lcTrimSave, 0.35, dt);
     const trimAngle = this.trim > 0 ? this.trim * sp.trimUp : this.trim * sp.trimDown;
@@ -424,7 +433,7 @@ export class SkiPhysics {
       // horizontal hydrodynamics (applied at CoM height: yaw torque only)
       const vp = (pvx - wcx) * rhx + (pvz - wcz) * rhz;
       const wetL = 0.3 + 0.7 * Math.sqrt(sub);
-      let fu = -(0.16 * up + this.dragQ * this.dragK * up * Math.abs(up)) * wetL * p.w * 0.82;
+      let fu = -((sp.linDrag ?? 0.16) * up + this.dragQ * this.dragK * up * Math.abs(up)) * wetL * p.w * 0.82;
       if (up < 0) fu *= 1.7;
       const gripSub = Math.min(1, depth / 0.05);
       const vpk = 1.3 + 0.075 * Math.abs(ucm);
@@ -447,7 +456,8 @@ export class SkiPhysics {
     // Trimming an outboard out swings the lower unit up and aft: the prop
     // runs nearer the surface (more so on a high-mounted race setup)
     // (the top of the range is the tilt zone: the prop climbs right up to the surface)
-    const rise = sp.boat ? (Math.max(0, Math.min(this.trim, 0.7)) / 0.7) * (sp.propRise ?? 0.2) + (Math.max(0, this.trim - 0.7) / 0.3) * (sp.tiltRise ?? 0.42) : 0;
+    const prop = sp.boat && sp.drive !== 'jet';
+    const rise = prop ? (Math.max(0, Math.min(this.trim, 0.7)) / 0.7) * (sp.propRise ?? 0.2) + (Math.max(0, this.trim - 0.7) / 0.3) * (sp.tiltRise ?? 0.42) : 0;
     const ily = il.y + rise;
     const ix = il.x * fx + ily * ux, iy = il.x * fy + ily * uy, iz = il.x * fz + ily * uz;
     this.world.sample(this.px + ix, this.pz + iz, t, S);
@@ -455,7 +465,7 @@ export class SkiPhysics {
     // air down (ventilation), the revs flare and the thrust drops away
     // (surface drives are made to run half out of the water and keep biting)
     const pd = S.water - (this.py + iy);
-    let load = sp.boat ? (sp.surface ? smoothstep(-0.24, 0.06, pd) : smoothstep(-0.14, 0.2, pd)) : smoothstep(-0.07, 0.04, pd);
+    let load = prop ? (sp.surface ? smoothstep(-0.24, 0.06, pd) : smoothstep(-0.14, 0.2, pd)) : smoothstep(-0.07, 0.04, pd);
     if (S.ground > S.water - 0.06) load = 0;
     this.pumpLoad = damp(this.pumpLoad, load, load > this.pumpLoad ? 0.03 : 0.09, dt);
 
@@ -524,14 +534,15 @@ export class SkiPhysics {
       // only a committed slide lets the stern come round; otherwise the rider
       // eases the bars as soon as the hull starts to slip and it stays hooked up
       const loose = Math.max(smoothstep(0.16, 0.55, slipA), unhooked * 0.7) * smoothstep(3, 7, spdH) * smoothstep(0, 0.35, li);
-      let hold = 1 - (1 - smoothstep(0, 0.35, li)) * smoothstep(0.14, 0.36, slipA) * 0.85;
+      // (a boat has no rider easing off at the limit: the helm stays where you put it)
+      let hold = sp.boat && sp.drive !== 'jet' ? 1 : 1 - (1 - smoothstep(0, 0.35, li)) * smoothstep(0.14, 0.36, slipA) * 0.85;
       // a light stand-up would chatter on and off the limit: ease in and out smoothly
       if (sp.standup) hold = this.holdS = damp(this.holdS ?? 1, hold, hold < (this.holdS ?? 1) ? 0.06 : 0.25, dt);
       const rLoose = 0.8 + 1.7 * jetFrac;
       const rCmd = sN * (rHook + (Math.max(rLoose, rHook) - rHook) * loose) * hold;
-      const auth = wetStern * upright * (0.16 * clamp(au / 6, 0, 1) + 0.84 * jetFrac);
+      const auth = wetStern * upright * (sp.boat && sp.drive !== 'jet' ? 0.4 * clamp(au / 6, 0, 1) + 0.6 * jetFrac : 0.16 * clamp(au / 6, 0, 1) + 0.84 * jetFrac);
       // grippier hulls resist rotation harder, so the jet has to push harder
-      const ts = this.Iy * 7.5 * (1 + (sp.grip * gripMul) / 16) * (rCmd - yawRateR) * auth;
+      const ts = this.Iy * 7.5 * (1 + (sp.grip * gripMul) / 16) * (rCmd - yawRateR) * auth * (sp.yawK ?? 1);
       // turn about the vertical: about the hull's own axis this would start
       // rolling the ski over once it is banked hard in a slide
       Ty -= ts * (sp.standup ? smoothstep(0.05, 0.45, uy) : Math.max(uy, 0));
@@ -542,9 +553,11 @@ export class SkiPhysics {
     const aLat = yawRateR * Math.max(ucm, 0);
     // On a stand-up the rider leans the whole ski into the turn with their
     // body, so it banks much harder than a sit-down.
-    const bankRaw = sp.standup
-      ? clamp(Math.atan2(aLat, G) * 0.85 + sN * 0.22 * clamp(ucm / 7, 0, 1), -0.72, 0.72) + Math.sign(sN) * this.leanIn * 0.3
-      : clamp(Math.atan2(aLat, G) * 0.75 + sN * 0.1 * clamp(ucm / 8, 0, 1), -0.6, 0.6) + Math.sign(sN) * this.leanIn * 0.55;
+    const bankRaw = sp.boat
+      ? clamp(Math.atan2(aLat, G) * (sp.bankK ?? 0.3) + sN * 0.04 * clamp(ucm / 8, 0, 1), -(sp.bankMax ?? 0.28), sp.bankMax ?? 0.28)
+      : sp.standup
+        ? clamp(Math.atan2(aLat, G) * 0.85 + sN * 0.22 * clamp(ucm / 7, 0, 1), -0.72, 0.72) + Math.sign(sN) * this.leanIn * 0.3
+        : clamp(Math.atan2(aLat, G) * 0.75 + sN * 0.1 * clamp(ucm / 8, 0, 1), -0.6, 0.6) + Math.sign(sN) * this.leanIn * 0.55;
     this.bankS = damp(this.bankS || 0, clamp(bankRaw, -0.85, 0.85), 0.22, dt);
     const bankT = this.bankS;
     const roll = -Math.asin(clamp(ry, -1, 1));

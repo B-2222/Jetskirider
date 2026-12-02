@@ -590,11 +590,11 @@ SKIS.push(
     tagline: 'Power catamaran · triple 425 hp outboards',
     blurb: 'A 37 ft centre-console power cat (think Freeman 37): grey topsides, a T-top bristling with rods, three big V8 outboards. Trim them out on the plane and it flies, with three rooster tails behind you.',
     L: 11.3, B: 3.45, mass: 8200,
-    thrust: 36000, top: 28.5, jet: 26, // ~103 km/h
-    trimUp: 18 * DEG, trimDown: 6 * DEG, steerMax: 32 * DEG,
-    turnR: 15, grip: 26, gMax: 0.95, slide: 0.55, sternBias: 1.05, carve: 0.95, unhook: 0.4,
-    leanTorque: 330, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
-    hullK: 2.8, propRise: 0.18, tiltRise: 0.36, rooster: 1.8, cgAft: 0.22, trimLift: 0.1, holeLift: 3.2,
+    thrust: 56000, top: 34.5, jet: 30, // ~124 km/h trimmed out
+    trimUp: 18 * DEG, trimDown: 6 * DEG, steerMax: 34 * DEG,
+    turnR: 9, grip: 90, gMax: 1.55, slide: 0.55, sternBias: 1.05, carve: 0.95, unhook: 0.4,
+    leanTorque: 330, yawK: 2.4, bankK: 0.5, bankMax: 0.32, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
+    hullK: 2.8, drive: 'outboard', propRise: 0.18, tiltRise: 0.5, rooster: 1.8, cgAft: 0.22, trimLift: 0.1, holeLift: 3.2,
     drives: 3, idleRpm: 700, maxRpm: 6000, cyl: 8, supercharged: true,
     stats: { speed: 0.55, accel: 0.5, grip: 0.45, tricks: 0.05 },
     colorways: [{ name: 'Shark Grey', hull: 0x646d74, deck: 0xf3f3f0, accent: 0x9ea5aa, seat: 0x2b3a46, trim: 0x9ea5aa }],
@@ -606,11 +606,11 @@ SKIS.push(
     tagline: 'Luxury RIB · twin 600 hp V12 outboards',
     blurb: 'A 50 ft luxury RIB (think Pirelli P50): charcoal tubes, teak decks, cream sunpads and a hardtop, pushed by two V12 outboards. Big, soft riding and very quick for its size.',
     L: 15.2, B: 3.3, mass: 9600,
-    thrust: 40000, top: 26.5, jet: 25, // ~95 km/h
+    thrust: 62000, top: 32.5, jet: 29, // ~117 km/h trimmed out
     trimUp: 16 * DEG, trimDown: 6 * DEG, steerMax: 30 * DEG,
-    turnR: 19, grip: 24, gMax: 0.9, slide: 0.55, sternBias: 1.05, carve: 0.95, unhook: 0.4,
-    leanTorque: 330, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
-    hullK: 2.7, propRise: 0.16, tiltRise: 0.36, rooster: 1.6, cgAft: 0.2, trimLift: 0.08, holeLift: 2.8,
+    turnR: 10, grip: 85, gMax: 1.45, slide: 0.55, sternBias: 1.05, carve: 0.95, unhook: 0.4,
+    leanTorque: 330, yawK: 2.4, bankK: 0.5, bankMax: 0.32, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
+    hullK: 2.7, drive: 'outboard', propRise: 0.16, tiltRise: 0.5, rooster: 1.6, cgAft: 0.2, trimLift: 0.08, holeLift: 2.8,
     drives: 2, idleRpm: 650, maxRpm: 5800, cyl: 12, supercharged: false,
     stats: { speed: 0.5, accel: 0.45, grip: 0.45, tricks: 0.05 },
     colorways: [{ name: 'Charcoal / Teak', hull: 0xf6f6f4, deck: 0xb68558, accent: 0x2a2e33, seat: 0xece6d8, trim: 0xb68558 }],
@@ -620,13 +620,13 @@ SKIS.push(
     price: 420000,
     name: 'CIGARETTE 46',
     tagline: 'Go-fast · twin 1350 hp, surface drives',
-    blurb: 'A 46 ft cigarette go-fast (think Cigarette or Fountain): a nose that goes on forever, bronze and champagne paint and two monster engines on surface drives. Trim the drives out and it rides on a few feet of hull at 160 km/h.',
+    blurb: 'A 46 ft cigarette go-fast (think Cigarette or Fountain): a nose that goes on forever, bronze and champagne paint and two monster engines on surface drives. Trim the drives out and it rides on a few feet of hull at 200 km/h.',
     L: 14.2, B: 2.75, mass: 7400,
-    thrust: 47000, top: 45, jet: 34, // ~162 km/h
-    trimUp: 14 * DEG, trimDown: 5 * DEG, steerMax: 26 * DEG,
-    turnR: 24, grip: 26, gMax: 1.0, slide: 0.5, sternBias: 1.1, carve: 0.95, unhook: 0.4,
-    leanTorque: 330, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
-    hullK: 2.4, surface: true, propRise: 0.14, tiltRise: 0.3, propY: -0.4, rooster: 2.0, cgAft: 0.2, trimLift: 0.07, holeLift: 2.3,
+    thrust: 66000, top: 55, jet: 40, // ~198 km/h trimmed out
+    trimUp: 14 * DEG, trimDown: 5 * DEG, steerMax: 30 * DEG,
+    turnR: 13, grip: 90, gMax: 1.7, slide: 0.5, sternBias: 1.1, carve: 0.95, unhook: 0.4,
+    leanTorque: 330, yawK: 2.4, bankK: 0.5, bankMax: 0.32, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
+    hullK: 2.4, drive: 'inboard', surface: true, propRise: 0.14, tiltRise: 0.3, propY: -0.4, rooster: 2.0, cgAft: 0.2, trimLift: 0.07, holeLift: 2.3,
     drives: 2, idleRpm: 800, maxRpm: 6200, cyl: 8, supercharged: true,
     stats: { speed: 0.85, accel: 0.75, grip: 0.4, tricks: 0.05 },
     colorways: [{ name: 'Bronze / Champagne', hull: 0x5a3214, deck: 0xd6bf8c, accent: 0xe8c068, seat: 0xf1ece0, trim: 0xe8c068 }],
@@ -636,16 +636,48 @@ SKIS.push(
     price: 650000,
     name: 'OFFSHORE RACER',
     tagline: 'Race boat · twin 1100 hp, stepped hull',
-    blurb: 'A full offshore race boat in orange and yellow flames, on a stepped V hull with two seats and twin surface drives. 180 km/h, and it wants a delicate hand on the trim: too far out and it starts to dance.',
+    blurb: 'A full offshore race boat in orange and yellow flames, on a stepped V hull with two seats and twin surface drives. 225 km/h, and it wants a delicate hand on the trim: too far out and it starts to dance.',
     L: 12.4, B: 2.55, mass: 4200,
-    thrust: 37000, top: 50, jet: 36, // ~180 km/h
+    thrust: 52000, top: 63, jet: 44, // ~227 km/h trimmed out
     trimUp: 14 * DEG, trimDown: 5 * DEG, steerMax: 24 * DEG,
-    turnR: 22, grip: 28, gMax: 1.15, slide: 0.5, sternBias: 1.1, carve: 0.95, unhook: 0.4,
-    leanTorque: 330, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
-    hullK: 1.6, surface: true, propRise: 0.14, tiltRise: 0.3, propY: -0.4, rooster: 2.2, cgAft: 0.18, trimLift: 0.07, holeLift: 2.4,
+    turnR: 12, grip: 95, gMax: 1.9, slide: 0.5, sternBias: 1.1, carve: 0.95, unhook: 0.4,
+    leanTorque: 330, yawK: 2.4, bankK: 0.5, bankMax: 0.32, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
+    hullK: 1.6, drive: 'inboard', surface: true, propRise: 0.14, tiltRise: 0.3, propY: -0.4, rooster: 2.2, cgAft: 0.18, trimLift: 0.07, holeLift: 2.4,
     drives: 2, idleRpm: 900, maxRpm: 6800, cyl: 8, supercharged: true,
     stats: { speed: 0.95, accel: 0.85, grip: 0.5, tricks: 0.05 },
     colorways: [{ name: 'Race Orange / Flames', hull: 0xff6a13, deck: 0xffc21a, accent: 0xff3d0f, seat: 0xffd21f, trim: 0xff8a12 }],
+  },
+  {
+    id: 'jetboat', boat: 'jetboat', style: 'boat',
+    price: 95000,
+    name: 'BLOWN JET BOAT',
+    tagline: 'Jet boat · 900 hp supercharged, jet drive',
+    blurb: 'A classic blown jet boat: a 21 ft white hull with a red stripe, a supercharged big block with the chrome blower sticking out the back, and a jet unit instead of a propeller, the same idea as a jet ski. Trim the nozzle up at speed and it throws the biggest rooster tail on the water.',
+    L: 6.6, B: 2.25, mass: 1500,
+    thrust: 21000, top: 41, jet: 46, // ~148 km/h
+    trimUp: 12 * DEG, trimDown: 6 * DEG, steerMax: 30 * DEG,
+    turnR: 4.5, grip: 70, gMax: 2.4, slide: 0.62, sternBias: 1.05, carve: 1.0, unhook: 0.45,
+    leanTorque: 330, yawK: 2.2, bankK: 0.5, bankMax: 0.34, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
+    hullK: 1.25, drive: 'jet', rooster: 3.2, cgAft: 0.15, trimLift: 0.08, holeLift: 4.5,
+    drives: 1, idleRpm: 900, maxRpm: 7000, cyl: 8, supercharged: true,
+    stats: { speed: 0.7, accel: 0.9, grip: 0.8, tricks: 0.15 },
+    colorways: [{ name: 'White / Red Stripe', hull: 0xf6f6f4, deck: 0xe23a1f, accent: 0xff8a1e, seat: 0xf4f1ea, trim: 0xe23a1f }],
+  },
+  {
+    id: 'cruise', boat: 'cruise', style: 'boat', wip: true, // (not in the garage until it is finished)
+    price: 10000000,
+    name: 'CRUISE SHIP',
+    tagline: 'Cruise ship · 150 m, twin pods',
+    blurb: 'Your own 150 m cruise ship: eight decks of balconies, a pool deck with a water slide, lifeboats down both sides and a bridge with wings. It takes a long time to get going and a lot of room to turn, and its wake is the biggest thing on the water.',
+    L: 150, B: 22, mass: 9000000,
+    thrust: 5000000, top: 15, jet: 16, // ~54 km/h (29 knots)
+    trimUp: 0, trimDown: 0, steerMax: 35 * DEG,
+    turnR: 55, grip: 90, gMax: 0.2, slide: 0.5, sternBias: 1.0, carve: 0.95, unhook: 0.6,
+    leanTorque: 330, yawK: 7, bankK: 0.12, bankMax: 0.05, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
+    hullK: 26, linDrag: 0.01, drive: 'inboard', propY: -4.2, propRise: 0, tiltRise: 0, rooster: 0.3, cgAft: 0, trimLift: 0, holeLift: 0, pitchK: 30,
+    drives: 2, idleRpm: 300, maxRpm: 900, cyl: 16, supercharged: false,
+    stats: { speed: 0.2, accel: 0.05, grip: 0.3, tricks: 0 },
+    colorways: [{ name: 'Ocean White', hull: 0xf6f7f9, deck: 0xd9cdb5, accent: 0x1d2a44, seat: 0x1d2a44, trim: 0x1d2a44 }],
   }
 );
 
@@ -656,7 +688,7 @@ export const TRIMX = [
   { name: 'TRIM-X STAGE 1', price: 3000, trimUp: 17, rooster: 1.3 },
   { name: 'TRIM-X STAGE 2', price: 9000, trimUp: 25, rooster: 1.75 },
 ];
-export const trimxBase = (spec) => (spec.standup ? -1 : spec.trixx ? 1 : 0);
+export const trimxBase = (spec) => (spec.standup || spec.boat ? -1 : spec.trixx ? 1 : 0);
 export function tunedSpec(spec, stage) {
   const base = trimxBase(spec);
   if (base < 0 || stage <= base) return spec;

@@ -264,7 +264,7 @@ class Game {
     // the garage in price order
     // skis by price, then the boats, then the admin's own
     const rank = (s) => (s.admin ? 2e9 : s.boat ? 1e9 : 0) + (s.price || 0);
-    this.order = SKIS.map((s, i) => i).sort((a, b) => rank(SKIS[a]) - rank(SKIS[b]));
+    this.order = SKIS.map((s, i) => i).filter((i) => !SKIS[i].wip || params.get('wip')).sort((a, b) => rank(SKIS[a]) - rank(SKIS[b]));
     // the last ski you rode, if you own it (?ski= picks any, for testing)
     const oldIdx = parseInt(store.get('ski', '-1'), 10);
     const want = params.get('ski') || store.get('ski-id', SKIS[oldIdx] ? SKIS[oldIdx].id : START_SKI);
@@ -394,7 +394,7 @@ class Game {
     // one wave clock for everyone, so friends in a lobby see the same surf
     // (start a second early: the settle below runs the clock forward)
     this.phys.time = this.mp.worldTime() - 1;
-    this.phys.reset(SPAWN.x, SPAWN.z, SPAWN.yaw);
+    this.resetAt(SPAWN.x, SPAWN.z, SPAWN.yaw);
     this.setupUI();
     this.refreshMp();
     this.setupPointerOrbit();
@@ -486,7 +486,7 @@ class Game {
       this.craftTop = spec.boat ? Math.max(1.7, Math.min(bb.max.y - base, (this.model.roofTop ?? 99))) : spec.standup ? 1.85 : 1.6;
     }
     const pl = document.querySelector('#pumpVal') && document.querySelector('#pumpVal').previousElementSibling;
-    if (pl) pl.textContent = spec.boat ? 'PROP' : 'PUMP';
+    if (pl) pl.textContent = spec.boat && spec.drive !== 'jet' ? 'PROP' : 'PUMP';
     this.skiGroup.add(this.model.group);
     this.rider = new Rider(riderLook(cw, eq.fit));
     this.skiGroup.add(this.rider.group);
@@ -536,11 +536,38 @@ class Game {
     return tunedSpec(spec, this.career.trimx(spec));
   }
 
+  // put the craft down here, or (a ship too big for these shallows) in the
+  // nearest water deep and wide enough for it
+  resetAt(x, z, yaw) {
+    const sp = this.spec;
+    if (sp && sp.L > 40) {
+      const need = 9, L = sp.L * 0.55;
+      const hx = Math.cos(yaw), hz = -Math.sin(yaw);
+      const ok = (cx, cz) => [[0, 0], [L, 0], [-L, 0], [0, sp.B], [0, -sp.B]].every(([a, b]) => this.world.depthAt(cx + hx * a - hz * b, cz + hz * a + hx * b) > need);
+      if (!ok(x, z)) {
+        search: for (let r = 30; r < 2000; r += 30) {
+          for (let k = 0; k < 24; k++) {
+            const a = (k / 24) * Math.PI * 2;
+            const cx = x + Math.cos(a) * r, cz = z + Math.sin(a) * r;
+            if (ok(cx, cz)) {
+              x = cx;
+              z = cz;
+              break search;
+            }
+          }
+        }
+      }
+    }
+    this.phys.reset(x, z, yaw);
+  }
+
   selectSki(i) {
     this.skiIndex = (i + SKIS.length) % SKIS.length;
+    const big = this.spec && this.spec.L > 40;
     this.spec = this.tuned(SKIS[this.skiIndex]);
     if (this.career.owns(this.spec.id)) store.set('ski-id', this.spec.id);
     this.buildSki();
+    if (this.spec.L > 40 || big) this.resetAt(this.phys.px, this.phys.pz, this.phys.yaw);
     this.phys.trim = 0;
     this.refreshMenu();
   }
@@ -3072,16 +3099,20 @@ class Game {
     u.rpmFill.classList.toggle('lim', lim > 0.5);
     const trim = this.phys.trim;
     const lit = Math.round(trim * 4);
-    if (cch.trim !== lit) {
-      cch.trim = lit;
+    // (a boat's power trim reads out like the gauge on the dash: trimmed in
+    // below zero, up to 100% of the trim range, then the tilt)
+    const propBoat = this.spec.boat && this.spec.drive !== 'jet';
+    const fine = propBoat ? Math.round(trim * 40) : lit;
+    if (cch.trim !== fine) {
+      cch.trim = fine;
       this.vtsBars.forEach((b, i) => {
         const k = i - 4;
         b.classList.toggle('on', k === 0 || (lit > 0 && k > 0 && k <= lit) || (lit < 0 && k < 0 && k >= lit));
       });
-      u.trimVal.textContent = this.spec.standup ? '—' : (lit > 0 ? '+' : '') + lit;
+      u.trimVal.textContent = this.spec.standup ? '—' : propBoat ? (trim > 0.7 ? 'TILT ' + Math.round(((trim - 0.7) / 0.3) * 100) + '%' : Math.round((trim / (trim < 0 ? 1 : 0.7)) * 100) + '%') : (lit > 0 ? '+' : '') + lit;
     }
     // (a boat's prop: biting, venting near the surface, or right out)
-    const pump = this.spec.boat ? (T.pumpLoad > 0.85 ? 'BITING' : T.pumpLoad > 0.3 ? 'VENTING' : 'AIR') : T.pumpLoad > 0.5 ? 'LOADED' : 'AIR';
+    const pump = this.spec.boat && this.spec.drive !== 'jet' ? (T.pumpLoad > 0.85 ? 'BITING' : T.pumpLoad > 0.3 ? 'VENTING' : 'AIR') : T.pumpLoad > 0.5 ? 'LOADED' : 'AIR';
     if (cch.pump !== pump) {
       cch.pump = pump;
       u.pumpVal.textContent = pump;
@@ -3310,7 +3341,7 @@ class Game {
     else if (r === 'ok') {
       // spread everyone out at the start line
       const off = (Math.random() - 0.5) * 30;
-      this.phys.reset(SPAWN.x + off, SPAWN.z + Math.random() * 10, SPAWN.yaw);
+      this.resetAt(SPAWN.x + off, SPAWN.z + Math.random() * 10, SPAWN.yaw);
       this.syncSki();
       this.snapCamera();
     } else if (r === 'error') this.showHint('Could not join right now. Try again in a moment.', 2.5);
@@ -3739,7 +3770,7 @@ class Game {
       this.raceField = null;
     }
     this.phys.time = this.mp.worldTime() - 0.5;
-    this.phys.reset(spot.x, spot.z, spot.yaw);
+    this.resetAt(spot.x, spot.z, spot.yaw);
     this.phys.trim = 0;
     this.safe.x = spot.x;
     this.safe.z = spot.z;

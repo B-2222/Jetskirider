@@ -30,7 +30,9 @@ export class SkiEffects {
   update(dt, phys, time) {
     if (phys.spec.boat) {
       this.updateBoat(dt, phys, time);
-      return this.updateHull(dt, phys, time);
+      // (a jet boat also gets the jet ski's stream: the smooth curtain at the
+      // core of its rooster tail, with the thrown fan around it)
+      if (phys.spec.drive !== 'jet') return this.updateHull(dt, phys, time);
     }
     const T = phys.tele;
     const S = this.spray;
@@ -199,12 +201,24 @@ export class SkiEffects {
     const S = this.spray, F = this.foam, dn = this.density;
     const fhx = phys.fhx, fhz = phys.fhz, rhx = -fhz, rhz = fhx;
     const sp = phys.spec;
-    const atSurface = clamp(1 - Math.abs(T.nozzleDepth + 0.05) / 0.45, 0, 1);
+    // how much of the prop is in the water: 1 all the way under, 0.5 half
+    // out (where it throws the most water), 0 clear of the water (nothing)
+    const sub = clamp(0.5 + T.nozzleDepth / 0.44, 0, 1);
+    const half = sub <= 0 ? 0 : 1 - Math.abs(sub - 0.5) * 2;
+    const atSurface = half;
     const trimN = clamp(T.trimAngle / (sp.trimUp || 1), 0, 1);
     const spdK = smoothstep(4, 18, T.speed);
     const pw = T.power;
-    const run = pw * spdK * (0.25 + 0.75 * trimN) * (0.45 + 0.55 * atSurface) * Math.max(T.pumpLoad, atSurface);
-    const stand = pw * atSurface * (1 - spdK * 0.7) * (0.35 + 0.65 * trimN);
+    // under way (outboards and inboards alike): the higher the prop runs, the
+    // taller the tail, until it comes clear of the water
+    const runSub = sub <= 0 ? 0 : sub < 0.5 ? sub * 2 : 1 - (sub - 0.5) * 1.1;
+    // a jet boat: the nozzle trimmed up throws the jet itself into the air
+    const jetDrive = sp.drive === 'jet';
+    const run = jetDrive ? pw * smoothstep(5, 20, T.speed) * Math.pow(0.12 + 0.88 * trimN, 1.3) * Math.max(T.pumpLoad, 0.3) : pw * spdK * (0.3 + 0.7 * trimN) * runSub * Math.max(T.pumpLoad, 0.5);
+    // sitting still trimmed up: only an outboard can lift its prop to the
+    // surface and throw the standing blast; an inboard's drive stays down
+    const outboard = sp.drive !== 'inboard' && !jetDrive;
+    const stand = outboard ? pw * half * (1 - spdK * 0.8) : 0;
     const R = clamp(Math.max(run, stand * 1.15), 0, 1);
     // how much of it is the standing blast (prop thrashing at the surface with
     // the boat barely moving): that throws the water up in a steep arc
@@ -217,11 +231,33 @@ export class SkiEffects {
     const vx = phys.vx, vz = phys.vz;
     const fwd = T.speed;
     // the plume, per drive
-    this.acc.jet += (220 + 1700 * R) * offs.length * dn * dt * (pw > 0.03 ? 1 : 0.15);
+    this.acc.jet += (jetDrive ? 320 + 3200 * R : 220 + 1700 * R) * offs.length * dn * dt * (pw > 0.03 ? 1 : 0.15) * (sub > 0 || jetDrive ? 1 : 0);
     let n = this.acc.jet | 0;
     this.acc.jet -= n;
-    if (n > 600) n = 600;
+    if (n > 700) n = 700;
     const wy = T.waterAtNozzle + 0.02;
+    if (jetDrive) {
+      // The jet leaves the nozzle about as fast backwards as the boat goes
+      // forwards, so in the world the water hardly moves along: it is thrown
+      // straight up where it left the boat and the boat drives away from it.
+      // A huge fan stays behind, rising for a couple of seconds and spreading
+      // wide into mist at the top, then falling back as a white curtain.
+      const jv = T.speed * 0.93;
+      for (let i = 0; i < n; i++) {
+        const px = T.nozzle.x, pz = T.nozzle.z;
+        const core = rnd() < 0.55;
+        const up = (5 + 20 * R * (0.55 + 0.45 * rnd())) * ((sp.rooster || 3) / 3.2) * (core ? 1 : 0.85);
+        const back = jv + 1 + 3 * rnd();
+        const side = rs() * (0.3 + (core ? 1.1 : 3.2) * R * rnd());
+        const ex = vx - fhx * back + rhx * side, ez = vz - fhz * back + rhz * side;
+        const k = rnd() * dt;
+        // (big and slow to fade, so the fan reads as one white curtain)
+        S.emit(px + ex * k + rs() * 0.15, wy + rnd() * 0.25, pz + ez * k + rs() * 0.15, ex, up, ez,
+          (core ? 3.2 + rnd() * 1.4 : 3.8 + rnd() * 1.6) * (0.6 + 0.4 * R), core ? 0.3 + rnd() * 0.2 : 0.5 + rnd() * 0.4, (core ? 1.6 + rnd() * 1.4 : 2.8 + rnd() * 1.8) * (0.7 + 0.5 * R),
+          1, core ? 0.06 : 0.18, core ? 1 : 0.62, 0.25);
+      }
+      n = 0;
+    }
     for (let i = 0; i < n; i++) {
       const o = offs[i % offs.length];
       const px = T.nozzle.x + rhx * o, pz = T.nozzle.z + rhz * o;
@@ -239,7 +275,7 @@ export class SkiEffects {
     // the standing blast: trimmed right up with the boat barely moving, the
     // prop thrashes at the surface and throws a white column almost straight
     // up, far higher than the boat, with a cloud of mist hanging off the top
-    const col = pw * smoothstep(0.35, 0.9, trimN) * clamp(atSurface * 1.6, 0, 1) * (1 - spdK);
+    const col = outboard ? pw * smoothstep(0.15, 0.85, half) * (1 - spdK) : 0;
     this.standCol = col;
     if (col > 0.02) {
       this.acc.col = (this.acc.col || 0) + (380 + 820 * col) * offs.length * dn * dt;
@@ -269,13 +305,15 @@ export class SkiEffects {
       }
     }
     // a veil of mist hanging off the top of the tail
-    this.acc.mist += (40 + 420 * R) * offs.length * dn * dt * (pw > 0.03 ? 1 : 0);
+    this.acc.mist += (jetDrive ? 60 + 700 * R : 40 + 420 * R) * offs.length * dn * dt * (pw > 0.03 ? 1 : 0);
     let m = this.acc.mist | 0;
     this.acc.mist -= m;
     for (let i = 0; i < m; i++) {
       const o = offs[i % offs.length];
-      const up = (2 + 9 * R) * tall * (0.6 + rnd() * 0.5);
-      S.emit(T.nozzle.x + rhx * o + rs() * 0.2, wy + 0.3, T.nozzle.z + rhz * o + rs() * 0.2, vx * (0.82 + rnd() * 0.1) + rhx * rs(), up, vz * (0.82 + rnd() * 0.1) + rhz * rs(),
+      const up = jetDrive ? (5 + 13 * R) * (0.55 + rnd() * 0.5) : (2 + 9 * R) * tall * (0.6 + rnd() * 0.5);
+      const carry = jetDrive ? 0.06 + rnd() * 0.08 : 0.82 + rnd() * 0.1; // (the jet's mist is left behind with it)
+      if (jetDrive) S.emit(T.nozzle.x + rs() * 0.3, wy + 0.3, T.nozzle.z + rs() * 0.3, vx * carry + rhx * rs() * 3, up, vz * carry + rhz * rs() * 3, (3.5 + rnd() * 2.5) * (0.7 + R * 0.4), 0.6, 3.5 + rnd() * 3, 0.3, 0.9, 0.26, 0.03);
+      else S.emit(T.nozzle.x + rhx * o + rs() * 0.2, wy + 0.3, T.nozzle.z + rhz * o + rs() * 0.2, vx * carry + rhx * rs(), up, vz * carry + rhz * rs(),
         (1.6 + rnd() * 1.4) * (0.8 + R * 0.5), 0.35, 1.3 + rnd() * 1.4, 0.35, 1.2, 0.18, 0.03);
     }
     // the prop wash boiling white behind the transom, stretched out at speed
@@ -288,7 +326,7 @@ export class SkiEffects {
     }
     // a hard shot of gas with the prop at the surface: it coughs out a wall of water
     const rising = pw - this.prevPower;
-    if (atSurface > 0.45 && rising > 0.015 && this.burstCool <= 0 && spdK < 0.4) {
+    if (outboard && atSurface > 0.45 && rising > 0.015 && this.burstCool <= 0 && spdK < 0.4) {
       this.burstCool = 0.6;
       const nb = (420 * dn) | 0;
       for (let i = 0; i < nb; i++) {
@@ -299,6 +337,7 @@ export class SkiEffects {
     }
     this.burstCool -= dt;
     this.prevPower += (pw - this.prevPower) * Math.min(1, dt * 6);
+    if (jetDrive) return;
     for (const j of this.jets || [this.jet]) if (j) j.last = null;
     if (this.wash) this.wash.last = null;
   }
