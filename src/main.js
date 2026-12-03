@@ -1655,6 +1655,11 @@ class Game {
       e.currentTarget.blur(); // so Space keeps steering the game
       this.toggleBoard();
     });
+    $('mpBoard').addEventListener('click', (e) => {
+      const li = e.target.closest('li');
+      if (li && li.classList.contains('more')) this.setBoardMode('all');
+      else if (li && li.classList.contains('less')) this.setBoardMode('top');
+    });
     $('ideaText').addEventListener('keydown', (e) => e.stopPropagation());
     $('btnIdea').addEventListener('click', () => {
       const r = this.mp.idea($('ideaText').value);
@@ -3475,18 +3480,23 @@ class Game {
     this.boardT = 0.25;
     const all = this.mp.board().map((r, i) => ({ ...r, rank: i + 1 }));
     const lobby = LOBBIES.find((l) => l.id === this.mp.lobbyId);
-    const shut = this.boardShut();
+    const mode = this.boardMode();
     const me = all.find((r) => r.me);
-    const title = lobby.name.toUpperCase() + ' · ' + (shut && me ? 'YOU #' + me.rank + ' OF ' + all.length : all.length + (all.length === 1 ? ' RIDER' : ' RIDERS'));
+    const title = lobby.name.toUpperCase() + ' · ' + (mode === 'shut' && me ? 'YOU #' + me.rank + ' OF ' + all.length : all.length + (all.length === 1 ? ' RIDER' : ' RIDERS'));
     if ($('mpTitle').textContent !== title) $('mpTitle').textContent = title;
-    $('mpPanel').classList.toggle('shut', shut);
-    if (shut) return;
-    // only the top riders (and you, with your place, if you are further down)
+    $('mpPanel').classList.toggle('shut', mode === 'shut');
+    $('mpPanel').classList.toggle('all', mode === 'all');
+    if (mode === 'shut') return;
+    // 'top': the top riders (and you, with your place, if you are further
+    // down); 'all': everyone, scrolling inside the board
     const TOP = innerHeight < 640 ? 5 : 8;
     let rows = all;
-    if (all.length > TOP) rows = me && me.rank > TOP ? [...all.slice(0, TOP - 1), { gap: true }, me] : all.slice(0, TOP);
-    const more = all.length - rows.filter((r) => !r.gap).length;
-    if (more > 0) rows = [...rows, { more }];
+    if (mode === 'all') {
+      if (all.length > TOP) rows = [...all, { less: true }];
+    } else if (all.length > TOP) {
+      rows = me && me.rank > TOP ? [...all.slice(0, TOP - 1), { gap: true }, me] : all.slice(0, TOP);
+      rows.push({ more: all.length - rows.filter((r) => !r.gap).length });
+    }
     const ol = $('mpBoard');
     while (ol.children.length > rows.length) ol.lastChild.remove();
     rows.forEach((r, i) => {
@@ -3497,8 +3507,8 @@ class Game {
         ol.appendChild(li);
       }
       const [sp, b] = li.children;
-      const kind = r.gap ? 'gap' : r.more ? 'more' : 'row';
-      const key = kind === 'gap' ? '…' : kind === 'more' ? '+' + r.more : r.rank + '|' + r.who + '|' + r.where;
+      const kind = r.gap ? 'gap' : r.more ? 'more' : r.less ? 'less' : 'row';
+      const key = kind === 'gap' ? '…' : kind === 'more' ? '+' + r.more : kind === 'less' ? '-' : r.rank + '|' + r.who + '|' + r.where;
       li.className = kind === 'row' ? (r.me ? 'me' : '') : kind;
       if (li._key !== key) {
         li._key = key;
@@ -3513,35 +3523,51 @@ class Game {
           }
         } else {
           delete sp.dataset.rank;
-          sp.textContent = kind === 'gap' ? '· · ·' : '+' + r.more + ' more ' + (r.more === 1 ? 'rider' : 'riders');
+          sp.textContent = kind === 'gap' ? '· · ·' : kind === 'less' ? 'SHOW TOP ' + TOP : '+' + r.more + ' more · SEE ALL';
         }
       }
       const sc = kind === 'row' ? r.score.toLocaleString() : '';
       if (b.textContent !== sc) b.textContent = sc;
     });
-  }
-
-  // the live board can be folded down to one line (tap its title, or L)
-  boardShut() {
-    if (this._boardShut === undefined) {
-      try {
-        this._boardShut = localStorage.getItem('jetski-board-shut') === '1';
-      } catch {
-        this._boardShut = false;
-      }
+    // just opened everyone: make sure your own row is in view
+    if (mode === 'all' && this.boardScroll) {
+      this.boardScroll = false;
+      const mine = ol.querySelector('li.me');
+      if (mine && (mine.offsetTop < ol.scrollTop || mine.offsetTop + mine.offsetHeight > ol.scrollTop + ol.clientHeight)) ol.scrollTop = mine.offsetTop - ol.clientHeight / 2;
     }
-    return this._boardShut;
   }
 
-  toggleBoard() {
-    this._boardShut = !this.boardShut();
+  // the live board: 'top' (the top riders and you), 'all' (everyone,
+  // scrolling) or 'shut' (one line). Tap its title or press L to go round.
+  boardMode() {
+    if (this._boardMode === undefined) {
+      let m = null;
+      try {
+        m = localStorage.getItem('jetski-board-mode');
+        if (!m && localStorage.getItem('jetski-board-shut') === '1') m = 'shut';
+      } catch {
+        /* ignore */
+      }
+      this._boardMode = ['top', 'all', 'shut'].includes(m) ? m : 'top';
+    }
+    return this._boardMode;
+  }
+
+  setBoardMode(m) {
+    this._boardMode = m;
+    this.boardScroll = m === 'all';
     try {
-      localStorage.setItem('jetski-board-shut', this._boardShut ? '1' : '0');
+      localStorage.setItem('jetski-board-mode', m);
     } catch {
       /* ignore */
     }
     this.boardT = 0;
     this.updateBoard(0);
+  }
+
+  toggleBoard() {
+    const m = this.boardMode();
+    this.setBoardMode(m === 'top' ? 'all' : m === 'all' ? 'shut' : 'top');
   }
 
   frame(now) {

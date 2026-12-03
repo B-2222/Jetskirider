@@ -430,6 +430,11 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .mp-board li.gap { line-height: 0.7; }
 .mp-board li.gap span { text-align: center; }
 .mp-panel.shut .mp-board { display: none; }
+.mp-board li.more, .mp-board li.less { pointer-events: auto; cursor: pointer; letter-spacing: 0.04em; }
+.mp-board li.more:hover, .mp-board li.less:hover { color: var(--foam); }
+.mp-panel.all .mp-board { max-height: max(120px, calc(100vh - 360px)); overflow-y: auto; overscroll-behavior: contain; pointer-events: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding-right: 2px; }
+.mp-panel.all .mp-board li { font-size: 12px; }
+.mp-panel.all .mp-board li.less { padding-top: 3px; }
 .mp-feed { display: grid; gap: 2px; font-size: 12px; color: var(--mist); }
 .mp-feed b { color: var(--foam); }
 .feed-line { animation: feedIn 0.25s ease-out; }
