@@ -204,7 +204,9 @@ export class SkiEffects {
     // how much of the prop is in the water: 1 all the way under, 0.5 half
     // out (where it throws the most water), 0 clear of the water (nothing)
     const sub = clamp(0.5 + T.nozzleDepth / 0.44, 0, 1);
-    const half = sub <= 0 ? 0 : 1 - Math.abs(sub - 0.5) * 2;
+    // (a broad sweet spot: full spray from well in to mostly out, fading as
+    // the prop sinks deep, and nothing once it is right out of the water)
+    const half = smoothstep(-0.24, -0.12, T.nozzleDepth) * (1 - smoothstep(0.18, 0.4, T.nozzleDepth));
     const atSurface = half;
     const trimN = clamp(T.trimAngle / (sp.trimUp || 1), 0, 1);
     const spdK = smoothstep(4, 18, T.speed);
@@ -243,13 +245,16 @@ export class SkiEffects {
       // A huge fan stays behind, rising for a couple of seconds and spreading
       // wide into mist at the top, then falling back as a white curtain.
       const jv = T.speed * 0.93;
+      // (thrown the way the nozzle points: it swings with the wheel)
+      const jl = Math.hypot(T.jetDir.x, T.jetDir.z) || 1;
+      const jhx = T.jetDir.x / jl, jhz = T.jetDir.z / jl;
       for (let i = 0; i < n; i++) {
         const px = T.nozzle.x, pz = T.nozzle.z;
         const core = rnd() < 0.55;
         const up = (5 + 20 * R * (0.55 + 0.45 * rnd())) * ((sp.rooster || 3) / 3.2) * (core ? 1 : 0.85);
         const back = jv + 1 + 3 * rnd();
         const side = rs() * (0.3 + (core ? 1.1 : 3.2) * R * rnd());
-        const ex = vx - fhx * back + rhx * side, ez = vz - fhz * back + rhz * side;
+        const ex = vx + jhx * back + rhx * side, ez = vz + jhz * back + rhz * side;
         const k = rnd() * dt;
         // (big and slow to fade, so the fan reads as one white curtain)
         S.emit(px + ex * k + rs() * 0.15, wy + rnd() * 0.25, pz + ez * k + rs() * 0.15, ex, up, ez,

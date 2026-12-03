@@ -30,6 +30,7 @@ import { BeachScene } from './beachscene.js';
 import { HarbourScene } from './harbourscene.js';
 import { HarbourPatrol } from './harbourpatrol.js';
 import { BOAT_KIND } from './routes.js';
+import { makeSlot, WakeTrail } from './wakes.js';
 import { QUAY as HQUAY, CANAL_W, BRIDGES as HBRIDGES, BRIDGE_W } from './harbour.js';
 import { firebase } from './fbapp.js';
 import { MAX_LEVEL, xpFor, trickXp, titleFor, PRESTIGE_BONUS } from './levels.js';
@@ -3415,6 +3416,7 @@ class Game {
     p.assist = MAP.noZone || params.get('assist') === '0' ? 0 : smoothstep(0.02, 0.3, this.waves.zoneMask(p.px, p.pz));
     const steps = clamp(Math.round(dt / FIXED), 1, 12);
     const h = dt / steps;
+    this.wakeClock = (this.wakeClock || 0) + dt; // (steady: the game clock is nudged to match the world's)
     this.traffic.extra = this.driverWakes(riding);
     this.traffic.update(p.time + dt, dt, this.camera.position, this.state === 'ride' ? { x: p.px, z: p.pz } : null);
     for (let i = 0; i < steps; i++) {
@@ -3718,14 +3720,21 @@ class Game {
   driverWakes(riding) {
     const out = this._dw || (this._dw = []);
     out.length = 0;
-    const slot = (key, spec, x, z, dx, dz, v, self) => {
+    const cache = this._dwc || (this._dwc = new Map());
+    const now = this.wakeClock;
+    const slot = (key, spec, x, z, hx, hz, v, self) => {
       const k = BOAT_KIND[spec.boat];
       if (!k) return;
-      const c = this._dwc || (this._dwc = new Map());
-      let s = c.get(key);
-      if (!s) c.set(key, (s = {}));
+      let c = cache.get(key);
+      if (!c) cache.set(key, (c = { s: makeSlot(), trail: new WakeTrail(), seen: now }));
+      c.seen = now;
+      const s = c.s;
       const grow = smoothstep(2, 9, v);
-      Object.assign(s, { x, z, dx, dz, v, L: spec.L, B: spec.B, A: k.A * grow, lam: k.lam, tanT: k.tanT, len: k.len, foam: k.foam * grow, self });
+      Object.assign(s, { v, L: spec.L, B: spec.B, A: k.A * grow, lam: k.lam, tanT: k.tanT, len: k.len, foam: k.foam * grow, self });
+      // (the trail is where the bow has been: the wake stays on the water)
+      const bx = x + hx * spec.L * 0.5, bz = z + hz * spec.L * 0.5;
+      c.trail.push(now, bx, bz);
+      c.trail.fill(s, now, bx, bz, hx, hz);
       out.push(s);
     };
     const p = this.phys;
@@ -3738,25 +3747,9 @@ class Game {
       const l = Math.hypot(f.x, f.z) || 1;
       slot(id, sp, r.pos.x, r.pos.z, f.x / l, f.z / l, Math.hypot(r.vel.x, r.vel.z), false);
     }
+    // forget boats that have gone (or a different boat of yours)
+    for (const [k, c] of cache) if (now - c.seen > 5) cache.delete(k);
     return out;
-  }
-
-  // the Harbour Patrol: after you, caught you, or gave up
-  onPatrol(e) {
-    if (e === 'start') {
-      this.banner('HARBOUR PATROL', 1.8);
-      this.showHint('Speeding in the marina! Lose the patrol boat, or stop and take the fine.', 3);
-      this.input.rumble(0.3, 0.5, 200);
-    } else if (e === 'caught') {
-      const fine = this.career.take(Math.round(500 * this.mapMult()));
-      this.toast('CAUGHT BY THE PATROL', fine ? 'Speeding in the no-wake zone: fined ' + money(fine) : 'Speeding in the no-wake zone: a warning this time', 0);
-    } else if (e === 'escaped') {
-      const pay = Math.round(1200 * this.mapMult());
-      this.career.earn(pay);
-      this.gainXp(200);
-      this.toast('OUTRUN THE PATROL', 'They gave up the chase', pay);
-      this.tricks.award('OUTRUN THE PATROL', 500, 'trick', {});
-    }
   }
 
   passBridge(b) {

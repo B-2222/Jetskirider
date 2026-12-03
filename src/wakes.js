@@ -1,61 +1,244 @@
 // Boat wakes: the V of crests trailing a moving boat, the bulge at its bow,
 // the trough along its hull and the churned white water of its prop wash.
+//
+// A wake is left on the water, it does not swing round with the boat: each
+// boat carries a trail of the points its bow has passed (TRAIL of them,
+// newest first, with how far behind the bow each one is). A point on the
+// water is measured from that path: how far behind the bow (d) and how far
+// out to the side (b). The arms sit out at B/2 + d * tan(half angle), so on a
+// turn the V bends behind the boat and the old part stays where it was made,
+// still spreading out and fading as it ages.
+//
 // The same shape is worked out here (for the physics: you can jump them) and
 // in the water shader (WAKE_GLSL, so you see exactly what you hit).
 //
-// Each slot: position, heading, length and beam, crest height, crest spacing
-// (lam), how wide the V opens (tan of its half-angle), how long it lasts, how
-// much white water. Slow, heavy boats (ferries, ships) leave the classic
-// 19.5 degree Kelvin wake; fast planing boats a narrower, steeper one.
+// Each slot: { tr (Float32Array TRAIL * 3: x, z, d), hx, hz (heading), v,
+// L, B, A (crest height), lam (crest spacing), tanT (how wide the V opens),
+// len (how long it lasts), foam, self (your own boat: drawn, no physics) }.
 
-export const WAKE_MAX = 8; // slots the water shader draws (the nearest)
+export const WAKE_MAX = 6; // slots the water shader draws (the nearest)
+export const TRAIL = 10; // points along each wake's path
 
 const sm = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
 
-// one boat's wake height at (px, pz); s = { x, z, dx, dz, L, B, A, lam, tanT, len }
+export function makeSlot() {
+  return { tr: new Float32Array(TRAIL * 3), hx: 1, hz: 0, v: 0, L: 5, B: 2, A: 0, lam: 5, tanT: 0.3, len: 100, foam: 0.8, self: false, cx: 0, cz: 0, r2: 0 };
+}
+
+// after filling a slot's trail: the circle it all fits in (to skip it fast)
+export function prepareSlot(s) {
+  const tr = s.tr;
+  let cx = 0, cz = 0;
+  for (let k = 0; k < TRAIL; k++) {
+    cx += tr[k * 3];
+    cz += tr[k * 3 + 1];
+  }
+  cx /= TRAIL;
+  cz /= TRAIL;
+  let r = 0;
+  for (let k = 0; k < TRAIL; k++) r = Math.max(r, Math.hypot(tr[k * 3] - cx, tr[k * 3 + 1] - cz));
+  const dEnd = tr[(TRAIL - 1) * 3 + 2];
+  r += s.B + 3 * s.lam + Math.min(dEnd, s.len) * s.tanT + s.L + 4;
+  s.cx = cx;
+  s.cz = cz;
+  s.r2 = r * r;
+  return s;
+}
+
+// a straight-line trail (the boat has been going straight): for tests and
+// for slots that have no history yet
+export function straightTrail(s, x, z, hx, hz, len) {
+  for (let k = 0; k < TRAIL; k++) {
+    const d = (k / (TRAIL - 1)) * len;
+    s.tr[k * 3] = x + hx * (s.L * 0.5 - d);
+    s.tr[k * 3 + 1] = z + hz * (s.L * 0.5 - d);
+    s.tr[k * 3 + 2] = d;
+  }
+  s.hx = hx;
+  s.hz = hz;
+  return prepareSlot(s);
+}
+
+// where (px, pz) is from a slot's path: { d behind the bow, b out to the side }
+const _q = { d: 0, b: 0 };
+function measure(s, px, pz) {
+  const tr = s.tr;
+  let best = 1e18;
+  let found = false;
+  for (let i = 0; i < TRAIL - 1; i++) {
+    const o = i * 3;
+    const ax = tr[o], az = tr[o + 1], ad = tr[o + 2];
+    const ex = tr[o + 3] - ax, ez = tr[o + 4] - az;
+    const l2 = ex * ex + ez * ez;
+    if (l2 < 1e-4) continue;
+    let t = ((px - ax) * ex + (pz - az) * ez) / l2;
+    // (ahead of the bow on the first piece; past the end on the last)
+    if (i > 0 && t < 0) t = 0;
+    if (i < TRAIL - 2 && t > 1) t = 1;
+    const qx = ax + ex * t - px, qz = az + ez * t - pz;
+    const e2 = qx * qx + qz * qz;
+    if (e2 < best) {
+      best = e2;
+      _q.d = ad + (tr[o + 5] - ad) * t;
+      found = true;
+    }
+  }
+  if (!found) return null;
+  _q.b = Math.sqrt(best);
+  return _q;
+}
+
+// the path's sideways direction at trail point k (from its neighbours)
+function nrmAt(tr, k, out) {
+  const a = Math.max(0, k - 1), b = Math.min(TRAIL - 1, k + 1);
+  let dx = tr[a * 3] - tr[b * 3], dz = tr[a * 3 + 1] - tr[b * 3 + 1];
+  const l = Math.hypot(dx, dz);
+  if (l < 1e-4) return false;
+  out.x = dz / l;
+  out.z = -dx / l;
+  return true;
+}
+
+// Where (px, pz) is from one arm of the V (side +1 or -1): the arm is its own
+// line, laid out from the path at B/2 + d * tanT, so on the inside of a turn
+// it bunches up and crosses over like a real wake instead of breaking up.
+// { q: distance outside the arm (negative inside the V), d: behind the bow }
+const _a = { q: 0, d: 0 };
+const _na = { x: 0, z: 0 }, _nb = { x: 0, z: 0 };
+function measureArm(s, side, px, pz) {
+  const tr = s.tr;
+  let best = 1e18, found = false;
+  for (let i = 0; i < TRAIL - 1; i++) {
+    const o = i * 3;
+    if (!nrmAt(tr, i, _na) || !nrmAt(tr, i + 1, _nb)) continue;
+    const da = tr[o + 2], db = tr[o + 5];
+    const ya = (0.5 * s.B + Math.max(da, 0) * s.tanT) * side, yb = (0.5 * s.B + Math.max(db, 0) * s.tanT) * side;
+    const pax = tr[o], paz = tr[o + 1], pbx = tr[o + 3], pbz = tr[o + 4];
+    const ax = pax + _na.x * ya, az = paz + _na.z * ya;
+    const ex = pbx + _nb.x * yb - ax, ez = pbz + _nb.z * yb - az;
+    const l2 = ex * ex + ez * ez;
+    if (l2 < 1e-4) continue;
+    let t = ((px - ax) * ex + (pz - az) * ez) / l2;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const qx = ax + ex * t, qz = az + ez * t;
+    const e2 = (px - qx) * (px - qx) + (pz - qz) * (pz - qz);
+    if (e2 < best) {
+      best = e2;
+      // outward: from the path out to the arm
+      const cx = pax + (pbx - pax) * t, cz = paz + (pbz - paz) * t;
+      const out = (px - qx) * (qx - cx) + (pz - qz) * (qz - cz);
+      _a.q = out >= 0 ? 1 : -1;
+      _a.d = da + (db - da) * t;
+      found = true;
+    }
+  }
+  if (!found) return false;
+  _a.q *= Math.sqrt(best);
+  return true;
+}
+
+// one boat's wake height at (px, pz)
 export function wakeOne(s, px, pz) {
-  const rx = px - s.x, rz = pz - s.z;
-  const a = rx * s.dx + rz * s.dz; // ahead of the middle
-  const d = 0.5 * s.L - a; // behind the bow
-  if (d < -0.3 * s.L || d > s.len) return 0;
-  const b = -rx * s.dz + rz * s.dx;
-  const ab = Math.abs(b);
-  const yArm = 0.5 * s.B + Math.max(d, 0) * s.tanT;
-  if (ab > yArm + 3 * s.lam) return 0;
+  const rx = px - s.cx, rz = pz - s.cz;
+  if (rx * rx + rz * rz > s.r2) return 0;
   let h = 0;
-  if (d > 0) {
-    const q = ab - yArm;
+  // the V: from whichever arm is nearer
+  let q = 1e9, d = 0;
+  if (measureArm(s, 1, px, pz)) {
+    q = _a.q;
+    d = _a.d;
+  }
+  if (measureArm(s, -1, px, pz) && Math.abs(_a.q) < Math.abs(q)) {
+    q = _a.q;
+    d = _a.d;
+  }
+  if (q < 1e8 && d > 0 && d < s.len && q < 3 * s.lam) {
     const env = s.A * sm(0, 0.4 * s.L, d) / Math.sqrt(1 + d / (1.5 * s.L)) * (1 - sm(0.55 * s.len, s.len, d));
     const prof = q < 0 ? Math.cos((6.2832 * q) / s.lam) * Math.exp(q / (1.3 * s.lam)) : Math.exp(-(q * q) / (0.09 * s.lam * s.lam));
     h += env * prof;
-    const e1 = (d - 0.45 * s.L) / (0.5 * s.L), e2 = b / (0.7 * s.B);
-    h -= s.A * 0.35 * Math.exp(-e1 * e1 - e2 * e2);
   }
-  const f1 = (d + 0.02 * s.L) / (0.13 * s.L), f2 = b / (0.75 * s.B);
-  h += s.A * 0.45 * Math.exp(-f1 * f1 - f2 * f2);
+  // the bow wave and the trough along the hull: from the path itself
+  const m = measure(s, px, pz);
+  if (m && m.d < 1.5 * s.L) {
+    const ab = m.b, dd = m.d;
+    if (dd > 0) {
+      const e1 = (dd - 0.45 * s.L) / (0.5 * s.L), e2 = ab / (0.7 * s.B);
+      h -= s.A * 0.35 * Math.exp(-e1 * e1 - e2 * e2);
+    }
+    const f1 = (dd + 0.02 * s.L) / (0.13 * s.L), f2 = ab / (0.75 * s.B);
+    h += s.A * 0.45 * Math.exp(-f1 * f1 - f2 * f2);
+  }
   return h;
+}
+
+// The trail behind a boat that is driven (not on a route): where its bow has
+// been, sampled every fifth of a second, kept as long as its wake lasts.
+export class WakeTrail {
+  constructor() {
+    this.h = []; // { t, x, z } newest last
+  }
+
+  // t: seconds, (x, z): the bow
+  push(t, x, z) {
+    const h = this.h;
+    const last = h[h.length - 1];
+    if (last && t < last.t) h.length = 0; // (the clock jumped back: start again)
+    if (!last || t - last.t >= 0.2 || Math.hypot(x - last.x, z - last.z) > 6) h.push({ t, x, z });
+    while (h.length > 2 && t - h[1].t > 150) h.shift();
+    if (h.length > 900) h.shift();
+  }
+
+  // fill a slot's trail from now (bow at x, z) back along the history
+  fill(s, t, x, z, hx, hz) {
+    const h = this.h;
+    // how far back it reaches: until the path is as long as the wake lasts
+    const pts = [{ t, x, z, c: 0 }];
+    let c = 0;
+    for (let i = h.length - 1; i >= 0; i--) {
+      const p = pts[pts.length - 1];
+      c += Math.hypot(h[i].x - p.x, h[i].z - p.z);
+      pts.push({ t: h[i].t, x: h[i].x, z: h[i].z, c });
+      if (c > s.len || t - h[i].t > 120) break;
+    }
+    if (pts.length < 2) return straightTrail(s, x - hx * s.L * 0.5, z - hz * s.L * 0.5, hx, hz, 0.01);
+    const T = t - pts[pts.length - 1].t;
+    let j = 0;
+    for (let k = 0; k < TRAIL; k++) {
+      const age = Math.pow(k / (TRAIL - 1), 1.25) * T;
+      const tt = t - age;
+      while (j < pts.length - 2 && pts[j + 1].t > tt) j++;
+      const a = pts[j], b = pts[j + 1];
+      const f = a.t === b.t ? 0 : Math.min(1, Math.max(0, (a.t - tt) / (a.t - b.t)));
+      s.tr[k * 3] = a.x + (b.x - a.x) * f;
+      s.tr[k * 3 + 1] = a.z + (b.z - a.z) * f;
+      // distance behind the bow along the path, plus a little for its age
+      // (so a wake left behind a stopped boat still spreads out and fades)
+      s.tr[k * 3 + 2] = a.c + (b.c - a.c) * f + age * 0.8;
+    }
+    s.hx = hx;
+    s.hz = hz;
+    return prepareSlot(s);
+  }
 }
 
 export class Wakes {
   constructor() {
     this.slots = []; // every moving boat this frame
-    this.uA = Array.from({ length: WAKE_MAX }, () => [0, 0, 1, 0]);
-    this.uB = Array.from({ length: WAKE_MAX }, () => [1, 1, 0, 1]);
-    this.uC = Array.from({ length: WAKE_MAX }, () => [0.3, 0, 0, 0]);
     this.uN = { value: 0 };
     this._v = null;
   }
 
-  // three.js uniform values (Vector4 arrays) for the water shader
+  // three.js uniform values for the water shader
   uniforms(THREE) {
     if (!this._v) {
       this._v = {
-        uWakeA: { value: Array.from({ length: WAKE_MAX }, () => new THREE.Vector4(0, 0, 1, 0)) },
+        uWakeA: { value: Array.from({ length: WAKE_MAX }, () => new THREE.Vector4(0, 0, 0, 0)) },
         uWakeB: { value: Array.from({ length: WAKE_MAX }, () => new THREE.Vector4(1, 1, 0, 1)) },
         uWakeC: { value: Array.from({ length: WAKE_MAX }, () => new THREE.Vector4(0.3, 0, 0, 0)) },
+        uWakeT: { value: Array.from({ length: WAKE_MAX * TRAIL }, () => new THREE.Vector3(0, 0, 0)) },
         uWakeN: this.uN,
       };
     }
@@ -68,14 +251,15 @@ export class Wakes {
     if (!this._v) return;
     const order = slots
       .filter((s) => s.A > 0.01)
-      .map((s) => [s, Math.hypot(s.x - cx, s.z - cz) - s.len * 0.5])
+      .map((s) => [s, Math.hypot(s.cx - cx, s.cz - cz) - Math.sqrt(s.r2)])
       .sort((a, b) => a[1] - b[1])
       .slice(0, WAKE_MAX);
     this.uN.value = order.length;
     order.forEach(([s], i) => {
-      this._v.uWakeA.value[i].set(s.x, s.z, s.dx, s.dz);
+      this._v.uWakeA.value[i].set(s.cx, s.cz, s.r2, 0);
       this._v.uWakeB.value[i].set(s.L, s.B, s.A, s.lam);
       this._v.uWakeC.value[i].set(s.tanT, s.len, s.foam ?? 0.8, 0);
+      for (let k = 0; k < TRAIL; k++) this._v.uWakeT.value[i * TRAIL + k].set(s.tr[k * 3], s.tr[k * 3 + 1], s.tr[k * 3 + 2]);
     });
   }
 
@@ -99,40 +283,114 @@ export class Wakes {
       out.h += h0;
       out.nx -= gx;
       out.nz -= gz;
-      // the pattern travels with the boat: the surface here rises as its slope
-      // arrives (capped: right by a bow it would be a slam, not a wave)
-      out.vy += Math.max(-2.2, Math.min(2.2, -s.v * (s.dx * gx + s.dz * gz)));
+      // near the boat the pattern travels with it: the surface rises as its
+      // slope arrives (capped: right by a bow it would be a slam, not a wave)
+      out.vy += Math.max(-2.2, Math.min(2.2, -s.v * (s.hx * gx + s.hz * gz)));
     }
   }
 }
 
 export const WAKE_GLSL = /* glsl */ `
 #define WAKE_MAX ${WAKE_MAX}
-uniform vec4 uWakeA[WAKE_MAX]; // x, z, dir x, dir z
+#define WAKE_TRAIL ${TRAIL}
+uniform vec4 uWakeA[WAKE_MAX]; // centre x, z, radius squared (to skip it fast)
 uniform vec4 uWakeB[WAKE_MAX]; // length, beam, crest height, crest spacing
 uniform vec4 uWakeC[WAKE_MAX]; // tan(half angle), wake length, white water
+uniform vec3 uWakeT[WAKE_MAX * WAKE_TRAIL]; // the path: x, z, distance behind the bow
 uniform int uWakeN;
 
-float wakeOneG(vec2 p, vec4 A, vec4 B, vec4 C) {
-  vec2 r = p - A.xy;
-  float a = dot(r, A.zw);
-  float d = 0.5 * B.x - a;
-  if (d < -0.3 * B.x || d > C.y) return 0.0;
-  float b = -r.x * A.w + r.y * A.z;
-  float ab = abs(b);
-  float yArm = 0.5 * B.y + max(d, 0.0) * C.x;
-  if (ab > yArm + 3.0 * B.w) return 0.0;
+// how far behind the bow (x) and out to the side (y) p is, from wake i's path
+vec2 wakeMeasure(vec2 p, int i) {
+  float best = 1e18;
+  vec2 q = vec2(0.0, -1.0);
+  for (int k = 0; k < WAKE_TRAIL - 1; k++) {
+    vec3 a = uWakeT[i * WAKE_TRAIL + k];
+    vec3 b = uWakeT[i * WAKE_TRAIL + k + 1];
+    vec2 e = b.xy - a.xy;
+    float l2 = dot(e, e);
+    if (l2 < 1e-4) continue;
+    float t = dot(p - a.xy, e) / l2;
+    if (k > 0) t = max(t, 0.0);
+    if (k < WAKE_TRAIL - 2) t = min(t, 1.0);
+    vec2 r = a.xy + e * t - p;
+    float e2 = dot(r, r);
+    if (e2 < best) {
+      best = e2;
+      q = vec2(mix(a.z, b.z, t), 0.0);
+    }
+  }
+  q.y = q.y < 0.0 ? -1.0 : sqrt(best);
+  return q;
+}
+
+// the path's sideways direction at trail point k
+vec2 wakeNrm(int i, int k) {
+  vec2 a = uWakeT[i * WAKE_TRAIL + max(k - 1, 0)].xy;
+  vec2 b = uWakeT[i * WAKE_TRAIL + min(k + 1, WAKE_TRAIL - 1)].xy;
+  vec2 d = a - b;
+  float l = length(d);
+  return l < 1e-4 ? vec2(0.0) : vec2(d.y, -d.x) / l;
+}
+
+// distance outside one arm of the V (x; negative inside) and how far behind
+// the bow (y), for side +1 or -1. z is 0 if there is no arm here.
+vec3 wakeArm(vec2 p, int i, float side) {
+  vec4 B = uWakeB[i], C = uWakeC[i];
+  float best = 1e18;
+  vec3 r = vec3(0.0);
+  for (int k = 0; k < WAKE_TRAIL - 1; k++) {
+    vec3 pa = uWakeT[i * WAKE_TRAIL + k];
+    vec3 pb = uWakeT[i * WAKE_TRAIL + k + 1];
+    vec2 na = wakeNrm(i, k), nb = wakeNrm(i, k + 1);
+    if (dot(na, na) < 0.5 || dot(nb, nb) < 0.5) continue;
+    vec2 a = pa.xy + na * (0.5 * B.y + max(pa.z, 0.0) * C.x) * side;
+    vec2 e = pb.xy + nb * (0.5 * B.y + max(pb.z, 0.0) * C.x) * side - a;
+    float l2 = dot(e, e);
+    if (l2 < 1e-4) continue;
+    float t = clamp(dot(p - a, e) / l2, 0.0, 1.0);
+    vec2 q = a + e * t;
+    float e2 = dot(p - q, p - q);
+    if (e2 < best) {
+      best = e2;
+      vec2 c = mix(pa.xy, pb.xy, t);
+      r = vec3(dot(p - q, q - c) >= 0.0 ? 1.0 : -1.0, mix(pa.z, pb.z, t), 1.0);
+    }
+  }
+  r.x *= sqrt(best);
+  return r;
+}
+
+// the nearer arm of wake i: (distance outside it, behind the bow, found)
+vec3 wakeV(vec2 p, int i) {
+  vec3 l = wakeArm(p, i, 1.0), r = wakeArm(p, i, -1.0);
+  if (l.z < 0.5) return r;
+  if (r.z < 0.5) return l;
+  return abs(l.x) < abs(r.x) ? l : r;
+}
+
+float wakeOneG(vec2 p, int i) {
+  vec4 A = uWakeA[i];
+  vec2 rr = p - A.xy;
+  if (dot(rr, rr) > A.z) return 0.0;
+  vec4 B = uWakeB[i], C = uWakeC[i];
   float h = 0.0;
-  if (d > 0.0) {
-    float q = ab - yArm;
+  vec3 v = wakeV(p, i);
+  float q = v.x, d = v.y;
+  if (v.z > 0.5 && d > 0.0 && d < C.y && q < 3.0 * B.w) {
     float env = B.z * smoothstep(0.0, 0.4 * B.x, d) * inversesqrt(1.0 + d / (1.5 * B.x)) * (1.0 - smoothstep(0.55 * C.y, C.y, d));
     float prof = q < 0.0 ? cos(6.2832 * q / B.w) * exp(q / (1.3 * B.w)) : exp(-(q * q) / (0.09 * B.w * B.w));
     h += env * prof;
-    float e1 = (d - 0.45 * B.x) / (0.5 * B.x), e2 = b / (0.7 * B.y);
-    h -= B.z * 0.35 * exp(-e1 * e1 - e2 * e2);
   }
-  float f1 = (d + 0.02 * B.x) / (0.13 * B.x), f2 = b / (0.75 * B.y);
-  h += B.z * 0.45 * exp(-f1 * f1 - f2 * f2);
+  vec2 m = wakeMeasure(p, i);
+  if (m.y >= 0.0 && m.x < 1.5 * B.x) {
+    float dd = m.x, ab = m.y;
+    if (dd > 0.0) {
+      float e1 = (dd - 0.45 * B.x) / (0.5 * B.x), e2 = ab / (0.7 * B.y);
+      h -= B.z * 0.35 * exp(-e1 * e1 - e2 * e2);
+    }
+    float f1 = (dd + 0.02 * B.x) / (0.13 * B.x), f2 = ab / (0.75 * B.y);
+    h += B.z * 0.45 * exp(-f1 * f1 - f2 * f2);
+  }
   return h;
 }
 
@@ -140,7 +398,7 @@ float wakeField(vec2 p) {
   float h = 0.0;
   for (int i = 0; i < WAKE_MAX; i++) {
     if (i >= uWakeN) break;
-    h += wakeOneG(p, uWakeA[i], uWakeB[i], uWakeC[i]);
+    h += wakeOneG(p, i);
   }
   return h;
 }
@@ -150,17 +408,20 @@ float wakeFoam(vec2 p) {
   float f = 0.0;
   for (int i = 0; i < WAKE_MAX; i++) {
     if (i >= uWakeN) break;
-    vec4 A = uWakeA[i], B = uWakeB[i], C = uWakeC[i];
-    vec2 r = p - A.xy;
-    float a = dot(r, A.zw);
-    float d = 0.5 * B.x - a;
-    if (d < -0.1 * B.x || d > C.y) continue;
-    float b = abs(-r.x * A.w + r.y * A.z);
-    float wash = exp(-pow(b / (0.42 * B.y + 0.03 * max(d - B.x, 0.0)), 2.0)) * smoothstep(0.8 * B.x, 1.0 * B.x, d) * (1.0 - smoothstep(B.x, B.x + 0.5 * C.y, d));
-    float yArm = 0.5 * B.y + max(d, 0.0) * C.x;
-    float crest = exp(-pow((b - yArm) / (0.16 * B.w), 2.0)) * (1.0 - smoothstep(0.08 * C.y, 0.4 * C.y, d)) * smoothstep(0.0, 0.2 * B.x, d) * 0.75;
-    float bow = exp(-pow((d - 0.05 * B.x) / (0.12 * B.x), 2.0)) * exp(-pow((b - 0.5 * B.y) / (0.3 * B.y), 2.0)) * 0.8;
-    f = max(f, (max(wash, max(crest, bow))) * C.z * min(1.0, B.z * 2.5));
+    vec4 A = uWakeA[i];
+    vec2 rr = p - A.xy;
+    if (dot(rr, rr) > A.z) continue;
+    vec4 B = uWakeB[i], C = uWakeC[i];
+    float wash = 0.0, bow = 0.0, crest = 0.0;
+    vec2 m = wakeMeasure(p, i);
+    if (m.y >= 0.0 && m.x > -0.1 * B.x && m.x < C.y) {
+      float d = m.x, b = m.y;
+      wash = exp(-pow(b / (0.42 * B.y + 0.03 * max(d - B.x, 0.0)), 2.0)) * smoothstep(0.8 * B.x, 1.0 * B.x, d) * (1.0 - smoothstep(B.x, B.x + 0.5 * C.y, d));
+      bow = exp(-pow((d - 0.05 * B.x) / (0.12 * B.x), 2.0)) * exp(-pow((b - 0.5 * B.y) / (0.3 * B.y), 2.0)) * 0.8;
+    }
+    vec3 v = wakeV(p, i);
+    if (v.z > 0.5 && v.y > 0.0) crest = exp(-pow(v.x / (0.16 * B.w), 2.0)) * (1.0 - smoothstep(0.08 * C.y, 0.4 * C.y, v.y)) * smoothstep(0.0, 0.2 * B.x, v.y) * 0.75;
+    f = max(f, max(wash, max(crest, bow)) * C.z * min(1.0, B.z * 2.5));
   }
   return f;
 }

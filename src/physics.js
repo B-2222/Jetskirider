@@ -466,6 +466,13 @@ export class SkiPhysics {
     // (surface drives are made to run half out of the water and keep biting)
     const pd = S.water - (this.py + iy);
     let load = prop ? (sp.surface ? smoothstep(-0.24, 0.06, pd) : smoothstep(-0.14, 0.2, pd)) : smoothstep(-0.07, 0.04, pd);
+    // (an outboard barely moving with its prop near the surface sucks air
+    // down and spins in froth: it throws water but hardly pushes. Under way
+    // the flow keeps it biting, which is why a trimmed-out prop still drives)
+    if (prop && sp.drive === 'outboard') {
+      const flow = smoothstep(4, 13, Math.hypot(this.vx, this.vz));
+      load = Math.min(load, flow + (1 - flow) * smoothstep(0.16, 0.42, pd));
+    }
     if (S.ground > S.water - 0.06) load = 0;
     this.pumpLoad = damp(this.pumpLoad, load, load > this.pumpLoad ? 0.03 : 0.09, dt);
 

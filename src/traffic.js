@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { TRAFFIC, BOAT_KIND, buildRoute, routeAt, obstaclesFor } from './routes.js';
+import { makeSlot, prepareSlot, TRAIL } from './wakes.js';
 import { TRAFFIC_BUILDERS, setBoatNight, MAT } from './boatmodels.js';
 
 const PALETTE = [0x1f5a8a, 0x8a2f2a, 0x24436b, 0x3b5f3a, 0xd9a441, 0x1b1f24];
@@ -33,7 +34,7 @@ export class Traffic {
       m.group.rotation.order = 'YZX';
       scene.add(m.group);
       const boat = { spec, route, kind, model: m, phase: (i * 0.137 + 0.05) % 1, pitch: 0, roll: 0, heave: 0, x: 0, z: 0, dx: 1, dz: 0, v: route.v, emitT: 0 };
-      boat.slot = { x: 0, z: 0, dx: 1, dz: 0, v: route.v, L: m.L, B: m.B, A: kind.A, lam: kind.lam, tanT: kind.tanT, len: kind.len, foam: kind.foam };
+      boat.slot = Object.assign(makeSlot(), { v: route.v, L: m.L, B: m.B, A: kind.A, lam: kind.lam, tanT: kind.tanT, len: kind.len, foam: kind.foam });
       if (spec.type === 'wakeboat') boat.rider = makeWakeboarder(scene);
       this.boats.push(boat);
     });
@@ -81,12 +82,20 @@ export class Traffic {
       for (const d of b.model.drives) d.prop.rotation.x += dt * 40;
       // the patrol's light bar flashes
       if (b.model.bar) b.model.bar.material.emissive.setHex(Math.floor(this.flash * 3) % 2 ? 0x2a6cff : 0xff2a3a);
-      // its wake follows it
+      // its wake is left on the water behind it: the trail is where its bow
+      // was over the last stretch of its route (the same for everyone online)
       const s = b.slot;
-      s.x = b.x;
-      s.z = b.z;
-      s.dx = b.dx;
-      s.dz = b.dz;
+      const T = Math.min(240, s.len / Math.max(1, b.route.v));
+      for (let kk = 0; kk < TRAIL; kk++) {
+        const age = Math.pow(kk / (TRAIL - 1), 1.25) * T;
+        const past = kk ? routeAt(b.route, t - age, b.phase) : st;
+        s.tr[kk * 3] = past.x + past.dx * L * 0.5;
+        s.tr[kk * 3 + 1] = past.z + past.dz * L * 0.5;
+        s.tr[kk * 3 + 2] = age * b.route.v;
+      }
+      s.hx = b.dx;
+      s.hz = b.dz;
+      prepareSlot(s);
       // white water and bow spray close to the player
       if (player && Math.hypot(b.x - player.x, b.z - player.z) < 260) this.churn(b, dt);
     }

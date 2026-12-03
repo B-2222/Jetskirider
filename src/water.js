@@ -357,12 +357,13 @@ export class Ocean {
             gn.xz -= vec2(sx - sH, sz - sH) / se;
           }
           // boat wakes: their slope, and the white water they churn up
-          float wH = wakeField(vWorld.xz);
-          if (abs(wH) > 0.003) {
+          float wH = uWakeN > 0 && dist < 900.0 ? wakeField(vWorld.xz) : 0.0;
+          // (its slope only up close: far off it is too small to see)
+          if (abs(wH) > 0.003 && dist < 350.0) {
             float we = 0.3;
             gn.xz -= vec2(wakeField(vWorld.xz + vec2(we, 0.0)) - wH, wakeField(vWorld.xz + vec2(0.0, we)) - wH) / we;
           }
-          if (uWakeN > 0) sFoam = max(sFoam, wakeFoam(vWorld.xz));
+          if (uWakeN > 0 && dist < 1200.0) sFoam = max(sFoam, wakeFoam(vWorld.xz));
           float sSteep = clamp(length(gn.xz) * 1.4, 0.0, 1.0);
           vec3 N = normalize(gn.xyz);
           vec2 xz = vWorld.xz;

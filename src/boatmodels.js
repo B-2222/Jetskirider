@@ -1185,7 +1185,7 @@ export class BoatModel {
       d.steer.rotation.y = steer * 1.15;
       d.prop.rotation.x += (8 + 140 * (T.rpmN || 0)) * dt;
     }
-    this.wheel.rotation.x = -steer * 5;
+    this.wheel.rotation.x = steer * 5; // (seen from the helm: clockwise for a right turn)
   }
 
   dispose() {
