@@ -23,6 +23,23 @@ const MAX = 320; // parcels per stream (about 3 s at the emission rate)
 const VERTS = MAX * 6 + MAX * 4; // three ribbon layers, then a puff per parcel
 const RATE = 100; // parcels per second along the stream
 
+// How fast a stream may spread, by how fast the craft is going. Standing
+// still every parcel flies the same arc, so spreading reads as the cone
+// round one rope. Flat out the parcels are left behind one after another
+// along the track, and if each one still swelled to the width of a house the
+// stream drew as one huge flat sheet (along the water from behind, a wall
+// from the side): at speed it stays a rope that arches up behind.
+// (nothing changes up to about 110 km/h)
+export const spreadAt = (speed) => 1 / (1 + Math.max(0, speed - 30) / 10);
+// how long the young jet is drawn as a rope before it turns into puffs (1 =
+// as standing still)
+export const ropeAt = (speed) => 1 / (1 + Math.max(0, speed - 34) / 5);
+// right out at the top end there is no rope at all (round puffs only)
+const ropeK = (rope) => {
+  const t = Math.min(1, Math.max(0, (rope - 0.25) / 0.2));
+  return t * t * (3 - 2 * t);
+};
+
 // Spray close to the lens: a wide sheet right by the camera would cover the
 // screen (and its far edges would not be close enough to fade per pixel), so
 // whole pieces fade by how near they are for their size.
@@ -150,6 +167,8 @@ export class JetStream {
     this.grow = new Float32Array(MAX);
     this.drag = new Float32Array(MAX);
     this.born = new Float32Array(MAX);
+    this.rope = new Float32Array(MAX); // how long it is drawn as a rope (1 standing still)
+    this.thin = new Float32Array(MAX); // puffs denser when scattered at speed (no rope)
     this.seed = new Float32Array(MAX);
     this.alive = new Uint8Array(MAX);
     this.head = 0; // next slot (parcels are kept in emission order)
@@ -205,7 +224,14 @@ export class JetStream {
   // water it holds together longer).
   feed(dt, nx, ny, nz, nvx, nvy, nvz, dx, dy, dz, speed, amount, spread = 1) {
     const cur = { nx, ny, nz, vx: nvx + dx * speed, vy: nvy + dy * speed, vz: nvz + dz * speed, amount };
+    // flat out the parcels are strung out along the track: a rope through
+    // them reads as a flat band, so it gives way to round puffs much sooner
     const prev = this.last || cur;
+    // (judged by how fast the nozzle itself is moving, for every stream: the
+    // jet, the pump wash, other riders')
+    const ns = this.last && dt > 0 ? Math.min(200, Math.hypot(nx - prev.nx, nz - prev.nz) / dt) : 0;
+    const rope = ropeAt(ns);
+    spread *= spreadAt(ns);
     this.last = cur;
     if (amount < 0.02 && prev.amount < 0.02) {
       this.acc = 0;
@@ -230,17 +256,30 @@ export class JetStream {
       this.vx[i] = vx;
       this.vy[i] = vy;
       this.vz[i] = vz;
+      // flat out each lump of water leaves a little differently (strung out
+      // along the track, identical lumps lined up into a ruler-straight band):
+      // scattered, they make a ragged cloud of spray like the real thing
+      // (only once there is no rope left to draw through them: a rope through
+      // scattered lumps twists into shards)
+      const jt = (1 - rope) * (1 - ropeK(rope));
+      if (jt > 0.01) {
+        this.vx[i] += (Math.random() - 0.5) * 7 * jt;
+        this.vz[i] += (Math.random() - 0.5) * 7 * jt;
+        this.vy[i] *= 1 + (Math.random() - 0.35) * 0.9 * jt;
+      }
+      this.thin[i] = 1 + 1.1 * jt;
       this.vary = Math.min(1, Math.max(0, this.vary + (Math.random() - 0.5) * 0.08));
       const vr = this.vary;
       this.age[i] = lag;
       this.life[i] = 2.6 + vr * 0.6;
       this.dens[i] = am;
       // a fat column of water out of the nozzle that billows as it goes
-      this.w0[i] = (0.7 + 0.18 * this.wide) * this.thick;
+      this.w0[i] = (0.7 + 0.18 * this.wide) * this.thick * (0.5 + 0.5 * rope);
       this.grow[i] = (5.2 + 2.0 * vr) * spread * this.wide * (1 + (this.thick - 1) * 0.5);
       // a jet holds together, then breaks into drops that air slows hard
       this.drag[i] = 0.28 + 0.2 * (1 - vr);
       this.born[i] = this.clock - lag;
+      this.rope[i] = rope;
       this.seed[i] = Math.random();
       this.alive[i] = am >= 0.02 ? 1 : 0;
     }
@@ -404,8 +443,9 @@ export class JetStream {
       SX[k * 3 + 2] = sz;
       const ag = age[i];
       const w = this.w0[i] + this.grow[i] * Math.pow(ag, 0.8);
-      const rt = Math.min(1, Math.max(0, (ag - 0.3) / 0.6));
-      RB[k] = 1 - rt * rt * (3 - 2 * rt);
+      const rp = this.rope[i] || 1;
+      const rt = Math.min(1, Math.max(0, (ag - 0.3 * rp) / (0.6 * rp)));
+      RB[k] = (1 - rt * rt * (3 - 2 * rt)) * ropeK(rp);
       const t01 = ag / life[i];
       // thins out as it spreads and as it nears the end of its flight
       WD[k * 2] = w;
@@ -468,7 +508,7 @@ export class JetStream {
       const eo = EO[k];
       const pk = Math.max(0.03 + 0.2 * eo * eo * (3 - 2 * eo), 0.11 * (1 - RB[k] * EG[k]));
       const w = WD[k * 2] * (1.5 + 0.4 * (1 - RB[k]));
-      const dd = WD[k * 2 + 1] * pk * nearFade(DI[k], w);
+      const dd = WD[k * 2 + 1] * pk * nearFade(DI[k], w) * (this.thin[i] || 1);
       if (dd < 0.01) continue;
       const h = w * 0.5;
       // right and up across the view

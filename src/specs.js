@@ -667,18 +667,18 @@ SKIS.push(
   {
     id: 'mx37', boat: 'mx37', style: 'boat',
     price: 5500000,
-    name: 'MIDNIGHT EXPRESS 37',
-    tagline: 'Interceptor · twin 1400 hp inboards, surface drives',
-    blurb: 'The old-school Midnight Express: a 37 ft deep-V centre console in midnight black with a silver pinstripe, no outboards, just two big inboard engines under the aft hatch turning surface drives. Three bolster seats behind the console, a black T-top with a radar dome and a light bar, and it runs 240 km/h through chop that stops everything else.',
-    L: 11.3, B: 2.85, mass: 5800,
-    thrust: 76000, top: 66.7, jet: 44, // ~240 km/h trimmed out
+    name: 'MIDNIGHT EXPRESS 43',
+    tagline: 'Centre console · five 450 hp outboards',
+    blurb: 'The Midnight Express 43 Open: a 43 ft deep-V centre console in gloss black with a red and white interior, and five black and red 450 hp outboards across the transom, 2250 hp in all. Four bolster seats at the helm and five more on the bench aft, red T-top legs under a black hardtop with an open-array radar, horns and tower speakers. Trim the five up sitting still and they throw a wall of water; flat out it runs 240 km/h.',
+    L: 13.1, B: 3.5, mass: 7200,
+    thrust: 92000, top: 66.7, jet: 44, // ~240 km/h trimmed out
     trimUp: 14 * DEG, trimDown: 5 * DEG, steerMax: 26 * DEG,
-    turnR: 12, grip: 100, gMax: 1.95, slide: 0.5, sternBias: 1.1, carve: 0.95, unhook: 0.4,
+    turnR: 12.5, grip: 100, gMax: 1.95, slide: 0.5, sternBias: 1.1, carve: 0.95, unhook: 0.4,
     leanTorque: 330, yawK: 2.5, bankK: 0.5, bankMax: 0.32, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
-    hullK: 1.9, drive: 'inboard', surface: true, propRise: 0.14, tiltRise: 0.3, propY: -0.42, rooster: 2.2, cgAft: 0.19, trimLift: 0.07, holeLift: 2.4,
-    drives: 2, idleRpm: 800, maxRpm: 6600, cyl: 8, supercharged: true,
-    stats: { speed: 0.96, accel: 0.86, grip: 0.55, tricks: 0.05 },
-    colorways: [{ name: 'Midnight Black / Silver', hull: 0x15171b, deck: 0x2a2d33, accent: 0xc9ccd0, seat: 0x101114, trim: 0xc9ccd0 }],
+    hullK: 1.9, drive: 'outboard', propRise: 0.18, tiltRise: 0.5, rooster: 2.0, cgAft: 0.2, trimLift: 0.08, holeLift: 2.8,
+    drives: 5, idleRpm: 700, maxRpm: 6400, cyl: 8, supercharged: true,
+    stats: { speed: 0.96, accel: 0.88, grip: 0.55, tricks: 0.05 },
+    colorways: [{ name: 'Gloss Black / Red', hull: 0x0b0c0e, deck: 0x111214, accent: 0xc8141c, seat: 0xc8141c, trim: 0xd71920 }],
   },
   {
     id: 'jethydro', boat: 'jethydro', style: 'boat',

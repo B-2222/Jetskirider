@@ -98,17 +98,41 @@ export class SkiEffects {
         const ly = jd.y * (1 + trimK * 1.25) + kick + trimLift * (1 - e * 0.5);
         const ll = Math.hypot(jd.x, ly, jd.z) || 1;
         const mg = this.mega;
+        let fdx = jd.x / ll, fdy = ly / ll, fdz = jd.z / ll, fsp = vjet * (1 + 0.2 * (mg - 1));
+        let fam = Math.min(1, flow * out * mg * (1 + (rx - 1) * 0.5 * trimN));
+        let fsw = (0.8 + 0.5 * (1 - e) - trimK * 0.15 + Math.min(T.speed, 30) / 80) * Math.sqrt(mg) * (1 + (rx - 1) * 0.3 * trimN);
+        if (phys.spec.boat) {
+          // A jet boat flat out is going faster than its own jet: water
+          // leaving at jet speed would still be carried forward, over the
+          // boat. Its stream leaves at least as fast back as the boat goes
+          // forward (as the fan of spray round it does), so in the world it
+          // goes straight up where it left and hangs behind as one rooster
+          // tail with the spray, rising as high as the spray does.
+          const R = this.boatR || 0;
+          const hl = Math.hypot(fdx, fdz) || 1;
+          const hs = Math.max(fsp * hl, T.speed * 0.93 + 2);
+          const us = Math.max(fsp * fdy, (5 + 16 * R) * ((phys.spec.rooster || 3) / 3.2));
+          const sp2 = Math.hypot(hs, us);
+          fdx = ((fdx / hl) * hs) / sp2;
+          fdz = ((fdz / hl) * hs) / sp2;
+          fdy = us / sp2;
+          fsp = sp2;
+          // (and a big body of water, not a thin rope)
+          fam = Math.max(fam, Math.min(1, R * 1.2));
+          fsw *= 1.5 + R;
+        }
         // one stream per engine (boats with two or three drives)
         const jets = this.jets || [this.jet];
         const offs = this.jetOffsets || [0];
         for (let k = 0; k < jets.length; k++) {
           const o = offs[k] || 0;
-          jets[k].feed(dt, nx + rhx * o, ny, nz + rhz * o, nv.x, nv.y, nv.z, jd.x / ll, ly / ll, jd.z / ll, vjet * (1 + 0.2 * (mg - 1)), Math.min(1, flow * out * mg * (1 + (rx - 1) * 0.5 * trimN)), (0.8 + 0.5 * (1 - e) - trimK * 0.15 + T.speed / 80) * Math.sqrt(mg) * (1 + (rx - 1) * 0.3 * trimN));
+          jets[k].feed(dt, nx + rhx * o, ny, nz + rhz * o, nv.x, nv.y, nv.z, fdx, fdy, fdz, fsp, fam, fsw);
         }
         this.jetOut = flow * out;
       }
-      // the droplets are now only the fringe of the stream
-      n = Math.round(n * 0.16 * this.mega);
+      // the droplets are now only the fringe of the stream (a jet boat's
+      // spray and mist are its fan, thrown in updateBoat round the stream)
+      n = phys.spec.boat ? 0 : Math.round(n * 0.16 * this.mega);
       for (let i = 0; i < n; i++) {
         const sp = spread * (0.3 + rnd() * rnd() * 2.2);
         const dx = jd.x + rs() * sp, dy = jd.y * boost + rs() * sp * 0.8 + sp * 0.25, dz = jd.z + rs() * sp;
@@ -128,7 +152,7 @@ export class SkiEffects {
         );
       }
       // hanging mist around the tail
-      this.acc.mist += rate * (0.035 + e * 0.04) * dt;
+      if (!phys.spec.boat) this.acc.mist += rate * (0.035 + e * 0.04) * dt;
       let m = this.acc.mist | 0;
       this.acc.mist -= m;
       for (let i = 0; i < m; i++) {
@@ -228,12 +252,16 @@ export class SkiEffects {
     const tall = (sp.rooster || 1.6) / 1.8;
     this.rooster = R * smoothstep(0.15, 0.6, trimN);
     this.jetOut = R;
+    this.boatR = R;
     this.washAmt = 0;
     const offs = this.jetOffsets || [0];
+    // (spray for at most three and a half engines' worth: five outboards
+    // share it out, so a big rig does not cost twice the frame)
+    const nOff = Math.min(offs.length, 3.5);
     const vx = phys.vx, vz = phys.vz;
     const fwd = T.speed;
     // the plume, per drive
-    this.acc.jet += (jetDrive ? 320 + 3200 * R : 220 + 1700 * R) * offs.length * dn * dt * (pw > 0.03 ? 1 : 0.15) * (sub > 0 || jetDrive ? 1 : 0);
+    this.acc.jet += (jetDrive ? 320 + 3200 * R : 220 + 1700 * R) * nOff * dn * dt * (pw > 0.03 ? 1 : 0.15) * (sub > 0 || jetDrive ? 1 : 0);
     let n = this.acc.jet | 0;
     this.acc.jet -= n;
     if (n > 700) n = 700;
@@ -283,7 +311,7 @@ export class SkiEffects {
     const col = outboard ? pw * smoothstep(0.15, 0.85, half) * (1 - spdK) : 0;
     this.standCol = col;
     if (col > 0.02) {
-      this.acc.col = (this.acc.col || 0) + (380 + 820 * col) * offs.length * dn * dt;
+      this.acc.col = (this.acc.col || 0) + (380 + 820 * col) * nOff * dn * dt;
       let c = this.acc.col | 0;
       this.acc.col -= c;
       if (c > 400) c = 400;
@@ -299,7 +327,7 @@ export class SkiEffects {
           2.2 + rnd() * 1.3, core ? 0.18 + rnd() * 0.12 : 0.3 + rnd() * 0.2, core ? 0.9 + rnd() * 0.9 : 1.4 + rnd() * 1.4,
           1, core ? 0.14 : 0.3, core ? 0.85 : 0.6, 0.25);
       }
-      this.acc.colMist = (this.acc.colMist || 0) + (70 + 230 * col) * offs.length * dn * dt;
+      this.acc.colMist = (this.acc.colMist || 0) + (70 + 230 * col) * nOff * dn * dt;
       let cm = this.acc.colMist | 0;
       this.acc.colMist -= cm;
       for (let i = 0; i < cm; i++) {
@@ -310,7 +338,7 @@ export class SkiEffects {
       }
     }
     // a veil of mist hanging off the top of the tail
-    this.acc.mist += (jetDrive ? 60 + 700 * R : 40 + 420 * R) * offs.length * dn * dt * (pw > 0.03 ? 1 : 0);
+    this.acc.mist += (jetDrive ? 60 + 700 * R : 40 + 420 * R) * nOff * dn * dt * (pw > 0.03 ? 1 : 0);
     let m = this.acc.mist | 0;
     this.acc.mist -= m;
     for (let i = 0; i < m; i++) {

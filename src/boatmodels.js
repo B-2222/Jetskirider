@@ -759,68 +759,155 @@ function canopy(group, x, y, z, len, wid, hgt, frameC) {
   group.add(mesh(merge(fr), MAT.metal));
 }
 
-// After the original Midnight Express interceptors: a 37 ft deep-V centre
-// console in midnight black with a silver pinstripe, inboard engines under a
-// vented aft hatch on twin surface drives, three bolster seats behind the
-// console and a black T-top with a radar dome and a light bar.
+// After the Midnight Express 43 Open: a 43 ft deep-V centre console in gloss
+// black with a red and white interior, five black and red 450 hp outboards,
+// red T-top legs under a black hardtop with an open-array radar, horns and
+// tower speakers, four helm seats, a five-seat bench aft and a bow lounge.
+let MX_LOGO = null, MX_450 = null;
+function mxDecals() {
+  if (MX_LOGO) return;
+  const mat = (t) => new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.3, metalness: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  MX_LOGO = mat(canvasTex(1024, 96, (g, w, hh) => {
+    g.font = 'italic 600 62px Arial, sans-serif';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#c9ccd0';
+    g.fillText('MIDNIGHT EXPRESS', 150, hh / 2 + 4);
+    // the swept double chevron
+    g.strokeStyle = '#d71920';
+    g.lineWidth = 9;
+    for (const dx of [0, 34]) {
+      g.beginPath();
+      g.moveTo(14 + dx, 78);
+      g.lineTo(52 + dx, 18);
+      g.lineTo(90 + dx, 78);
+      g.stroke();
+    }
+  }));
+  MX_450 = mat(canvasTex(256, 112, (g, w, hh) => {
+    g.font = 'italic 900 84px Arial, sans-serif';
+    g.textBaseline = 'middle';
+    g.textAlign = 'center';
+    g.fillStyle = '#0c0d0f';
+    g.fillText('450R', w / 2, hh / 2 + 4);
+  }));
+}
 export function buildMx37(o = {}) {
-  const L = 11.3, B = 2.85;
-  const hullC = 0x15171b, deckC = 0x2a2d33, trimC = 0xc9ccd0, darkC = 0x101114;
+  const L = 13.1, B = 3.5, D = 0.62;
+  const hullC = 0x0b0c0e, redC = 0xc8141c, whiteC = 0xf2f0ec, darkC = 0x111214, soleC = 0x1c1d20;
   const group = new THREE.Group();
-  const h = hullGeo({ L, B, F: 1.2, rise: 0.42, D: 0.6, dead: 24, bs: 0.4, nose: 1.4, keelUp: 0.47, flare: 0.08, top: hullC, bottom: 0x1d2026, stripe: trimC, stripeV: [0.66, 0.71], rail: 0x3a3e45, transom: hullC });
-  const paint = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide });
+  const h = hullGeo({ L, B, F: 1.3, rise: 0.5, D, dead: 24, bs: 0.42, nose: 1.35, keelUp: 0.48, flare: 0.08, top: hullC, bottom: 0x15171a, rail: 0x0e0f11, transom: hullC });
+  const paint = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.04, side: THREE.DoubleSide });
   group.add(mesh(h.geo, hullMat(h, paint)));
+  mxDecals();
+  // the name on both sides, aft of the console
+  for (const sd of [1, -1]) {
+    const u = 0.36;
+    const pl = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.225), MX_LOGO);
+    pl.position.set(h.x(u), h.sheerY(u) - 0.34, sd * (h.halfW(u) + 0.014));
+    if (sd < 0) pl.rotation.y = Math.PI;
+    group.add(pl);
+  }
   const parts = [];
-  parts.push(deckGeo(h, 0.68, 1.0, 0.1, deckC));
-  parts.push(deckGeo(h, 0.0, 0.16, 0.04, deckC));
-  parts.push(cockpitGeo(h, 0.16, 0.68, 0.6, 0.18, deckC, 0x3a3e45, 0x24272c));
-  // the engine hatch over the inboards: raised, with slatted vents each side
+  // decks: the aft deck over the motor well (round hatches), the foredeck,
+  // and one long red-walled cockpit from the bench to the bow lounge
+  parts.push(deckGeo(h, 0.0, 0.1, 0.03, darkC));
+  parts.push(deckGeo(h, 0.88, 1.0, 0.08, darkC));
+  parts.push(cockpitGeo(h, 0.1, 0.88, D, 0.16, redC, darkC, soleC));
+  for (const zz of [-0.95, 0, 0.95]) parts.push(cyl(0.36, 0.36, 0.02, h.x(0.05), h.sheerY(0.05) + 0.04, zz, 0x24262a, 24));
+  // a red and white bolster seat facing forward: a black base, red cushion
+  // with a white middle, a red back with a white insert and two raised horns
+  const seatRW = (x, y, z, w, back) => [
+    soft(0.55, 0.36, w, x, y + 0.18, z, darkC, 0.05),
+    soft(0.56, 0.14, w, x, y + 0.43, z, redC, 0.06),
+    soft(0.34, 0.03, w * 0.44, x + 0.03, y + 0.505, z, whiteC, 0.012),
+    soft(0.16, back, w, x - 0.26, y + 0.5 + back / 2, z, redC, 0.06),
+    soft(0.035, back * 0.72, w * 0.44, x - 0.165, y + 0.48 + back * 0.52, z, whiteC, 0.012),
+    soft(0.16, 0.16, 0.12, x - 0.26, y + 0.53 + back, z - w / 2 + 0.07, redC, 0.05),
+    soft(0.16, 0.16, 0.12, x - 0.26, y + 0.53 + back, z + w / 2 - 0.07, redC, 0.05),
+  ];
+  // the five-seat bench across the stern
   {
-    const xa = h.x(0.02), xb = h.x(0.155), xc = (xa + xb) / 2, len = xb - xa, ys = h.sheerY(0.09);
-    parts.push(soft(len, 0.2, 2.0, xc, ys + 0.1, 0, deckC, 0.06));
-    for (const s of [1, -1]) for (let k = 0; k < 6; k++) parts.push(soft(0.07, 0.04, 0.5, xc - len * 0.3 + k * 0.16, ys + 0.215, s * 0.6, darkC, 0.015));
+    const u = 0.14, x = h.x(u), y = h.sheerY(u) - D;
+    for (let i = 0; i < 5; i++) parts.push(...seatRW(x, y, -1.22 + i * 0.61, 0.58, 0.5));
   }
-  const cx = h.x(0.5), cy = h.sheerY(0.5) - 0.6;
-  // the console: raked front, a black dash, a grab rail along its top
-  parts.push(profile([[cx - 0.62, cy], [cx + 0.62, cy], [cx + 0.42, cy + 1.02], [cx + 0.12, cy + 1.28], [cx - 0.62, cy + 1.28]], 1.25, 0, deckC, 0.07));
-  parts.push(soft(0.5, 0.05, 1.05, cx + 0.1, cy + 1.32, 0, darkC, 0.02));
-  // three bolster seats in a row behind it (the driver in the middle)
-  const lx = cx - 1.37;
-  for (const zz of [-0.64, 0, 0.64]) {
-    parts.push(soft(0.6, 0.38, 0.58, lx, cy + 0.19, zz, darkC, 0.1), soft(0.18, 0.78, 0.56, lx - 0.31, cy + 0.72, zz, darkC, 0.08), soft(0.5, 0.06, 0.06, lx + 0.02, cy + 0.4, zz - 0.25, trimC, 0.02), soft(0.5, 0.06, 0.06, lx + 0.02, cy + 0.4, zz + 0.25, trimC, 0.02));
+  const cx = h.x(0.53), cy = h.sheerY(0.53) - D;
+  // the console: black, raked, with a dash and two screens
+  parts.push(profile([[cx - 0.65, cy], [cx + 0.7, cy], [cx + 0.5, cy + 1.0], [cx + 0.15, cy + 1.25], [cx - 0.65, cy + 1.25]], 1.5, 0, darkC, 0.07));
+  parts.push(soft(0.52, 0.05, 1.3, cx + 0.12, cy + 1.29, 0, 0x0a0b0c, 0.02));
+  for (const zz of [-0.34, 0.34]) parts.push(box(0.03, 0.34, 0.55, cx + 0.33, cy + 1.42, zz, 0x0d1a24));
+  parts.push(soft(1.1, 0.06, 0.05, cx, cy + 0.62, 0.77, redC, 0.02), soft(1.1, 0.06, 0.05, cx, cy + 0.62, -0.77, redC, 0.02));
+  // four helm seats (the driver second from the right) and the black
+  // module behind them that the rear T-top legs stand on
+  const lx = cx - 1.35;
+  for (const zz of [-0.93, -0.31, 0.31, 0.93]) parts.push(...seatRW(lx, cy, zz, 0.58, 0.62));
+  const mx = cx - 2.25;
+  parts.push(soft(0.7, 0.95, 2.0, mx, cy + 0.475, 0, 0x0c0d0f, 0.06), soft(0.72, 0.04, 2.02, mx, cy + 0.6, 0, redC, 0.015));
+  // the bow lounge: red backs against the hull, white cushions, a sunpad
+  for (let i = 0; i < 4; i++) {
+    const u0 = 0.62 + i * 0.055, u = u0 + 0.0275;
+    const x = h.x(u), y = h.sheerY(u) - D, hw = h.halfW(u) - 0.16;
+    const len = h.x(u0 + 0.055) - h.x(u0) - 0.02;
+    for (const sd of [1, -1]) {
+      parts.push(soft(len, 0.4, 0.5, x, y + 0.2, sd * (hw - 0.27), redC, 0.05));
+      parts.push(soft(len, 0.12, 0.48, x, y + 0.46, sd * (hw - 0.28), whiteC, 0.05));
+      parts.push(soft(len, 0.38, 0.12, x, y + 0.72, sd * (hw - 0.07), redC, 0.05));
+    }
   }
-  parts.push(soft(0.7, 0.3, 2.1, lx - 0.05, cy + 0.15, 0, deckC, 0.05)); // the seat base
-  // forward seating in the bow
-  parts.push(soft(1.1, 0.36, 1.5, h.x(0.64), h.sheerY(0.64) - 0.42, 0, deckC, 0.08), soft(1.05, 0.1, 1.45, h.x(0.64), h.sheerY(0.64) - 0.2, 0, darkC, 0.05));
+  {
+    const u = 0.855, hw = h.halfW(u) - 0.2;
+    parts.push(soft(0.7, 0.42, hw * 2, h.x(u), h.sheerY(u) - D + 0.21, 0, redC, 0.06), soft(0.68, 0.12, hw * 2 - 0.06, h.x(u), h.sheerY(u) - D + 0.47, 0, whiteC, 0.06));
+  }
+  // the T-top: thick red legs swept back, a black hardtop with a red edge
+  const tx = cx - 0.55, ty = cy + 2.45;
+  const legs = [];
+  for (const sd of [1, -1]) {
+    legs.push(tube([cx + 0.35, cy + 1.02, sd * 0.62], [tx + 1.15, ty - 0.08, sd * 1.0], 0.07, redC, 10));
+    legs.push(tube([mx + 0.22, cy + 0.94, sd * 0.82], [tx - 1.05, ty - 0.08, sd * 1.0], 0.07, redC, 10));
+    legs.push(tube([tx + 0.75, ty - 0.75, sd * 0.9], [tx - 0.7, ty - 0.08, sd * 1.0], 0.045, redC, 8));
+  }
+  legs.push(tube([tx + 0.85, ty - 0.55, -0.93], [tx + 0.85, ty - 0.55, 0.93], 0.045, redC, 8));
+  parts.push(...legs);
+  parts.push(soft(3.0, 0.07, 2.6, tx, ty + 0.035, 0, darkC, 0.03), soft(3.02, 0.08, 2.62, tx, ty - 0.035, 0, redC, 0.02));
+  // on top: an open-array radar, two pairs of horns, a light, two antennas
+  parts.push(box(0.26, 0.18, 0.26, tx - 0.35, ty + 0.16, 0, darkC), soft(0.24, 0.13, 1.6, tx - 0.35, ty + 0.32, 0, 0x0a0b0c, 0.05));
+  for (const zz of [-0.78, -0.58, 0.58, 0.78]) parts.push(cyl(0.075, 0.02, 0.46, tx + 0.45, ty + 0.17, zz, 0x15171a, 12, 0, -Math.PI / 2));
+  parts.push(box(0.1, 0.08, 1.7, tx + 0.35, ty + 0.1, 0, 0x15171a));
+  parts.push(box(0.16, 0.11, 0.3, tx + 1.3, ty + 0.12, 0.7, 0x2a2c30), box(0.01, 0.08, 0.26, tx + 1.39, ty + 0.12, 0.7, 0xf4f6f8));
+  for (const sd of [1, -1]) parts.push(tube([tx + 0.95, ty + 0.1, sd * 1.12], [tx - 1.9, ty + 0.62, sd * 1.18], 0.013, 0xd8dadc, 5));
+  // tower speakers hung under the back edge, facing aft
+  for (const zz of [-0.84, -0.52, 0.52, 0.84]) {
+    parts.push(cyl(0.115, 0.115, 0.34, tx - 1.32, ty - 0.24, zz, 0x2a2c30, 16, 0, Math.PI / 2));
+    parts.push(cyl(0.1, 0.1, 0.01, tx - 1.5, ty - 0.24, zz, 0x8a8f96, 16, 0, Math.PI / 2));
+  }
+  parts.push(box(0.08, 0.1, 1.9, tx - 1.32, ty - 0.1, 0, 0x2a2c30));
   group.add(mesh(merge(parts), MAT.hull));
-  const ws = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.46, 1.18).rotateZ(-0.6).translate(cx + 0.28, cy + 1.5, 0), MAT.glass);
+  const ws = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.42, 1.36).rotateZ(-0.62).translate(cx + 0.32, cy + 1.45, 0), MAT.glass);
   group.add(ws);
-  // the black T-top: legs from the console and the seat base, the top, a
-  // radar dome, two antennas and a light bar along its front edge
-  const tt = [];
-  const tx = cx - 0.55, ty = cy + 2.42;
-  for (const [sx, y0] of [[-0.95, cy + 0.3], [0.5, cy + 1.0]]) for (const sz of [-0.62, 0.62]) tt.push(tube([tx + sx, y0, sz], [tx + sx * 0.92, ty, sz * 0.95], 0.045, darkC));
-  tt.push(tube([tx - 0.4, ty + 0.06, 0.55], [tx - 0.45, ty + 2.2, 0.6], 0.015, 0xe8ebee, 6), tube([tx - 0.4, ty + 0.06, -0.55], [tx - 0.45, ty + 1.7, -0.6], 0.015, 0xe8ebee, 6));
-  group.add(mesh(merge(tt), MAT.metal));
-  const top = [soft(2.5, 0.1, 1.85, tx, ty + 0.04, 0, darkC, 0.04), soft(2.52, 0.12, 1.87, tx, ty - 0.06, 0, 0x22252a, 0.02), cyl(0.3, 0.34, 0.22, tx - 0.1, ty + 0.2, 0, 0xf2f3f4, 18), soft(0.12, 0.08, 1.4, tx + 1.24, ty - 0.08, 0, 0xe8ebee, 0.02)];
-  group.add(mesh(merge(top), MAT.hull));
-  // a low stainless bow rail
-  const rail = [];
-  for (let i = 0; i < 9; i++) {
-    const u0 = 0.7 + i * 0.03, u1 = u0 + 0.03;
-    for (const s of [1, -1]) rail.push(tube([h.x(u0), h.sheerY(u0) + 0.32, s * h.halfW(u0) * 0.9], [h.x(u1), h.sheerY(u1) + 0.32, s * h.halfW(u1) * 0.9], 0.018, 0xd0d4d8, 6));
-    if (i % 3 === 0) for (const s of [1, -1]) rail.push(tube([h.x(u0), h.sheerY(u0), s * h.halfW(u0) * 0.9], [h.x(u0), h.sheerY(u0) + 0.32, s * h.halfW(u0) * 0.9], 0.016, 0xd0d4d8, 6));
-  }
-  group.add(mesh(merge(rail), MAT.metal));
+  // five black and red 450s across the transom
   const drives = [];
-  for (const zz of [-0.5, 0.5]) {
-    const sd = sterndrive(0x1b1f24);
-    sd.group.position.set(-L / 2 - 0.02, -0.02, zz);
-    group.add(sd.group);
-    drives.push(sd);
+  const sz = 1.12;
+  const panel = [[-0.14, 0.44], [-0.1, 0.9], [-0.28, 1.16], [-0.6, 1.2], [-0.74, 1.08], [-0.77, 0.44]].map(([x, y]) => [x * sz, y * sz]);
+  const slash = [[-0.24, 0.44], [-0.13, 0.44], [-0.5, 1.19], [-0.61, 1.19]].map(([x, y]) => [x * sz, y * sz]);
+  for (const zz of [-1.32, -0.66, 0, 0.66, 1.32]) {
+    const ob = outboard(0x111214, sz, 0x16171a);
+    ob.group.position.set(-L / 2 - 0.08, h.sheerY(0) - 0.55, zz);
+    const side = [];
+    for (const sd of [1, -1]) {
+      side.push(profile(panel, 0.012, sd * (0.29 * sz + 0.004), redC, 0.003));
+      side.push(profile(slash, 0.012, sd * (0.29 * sz + 0.008), 0x0c0d0f, 0.003));
+      const t = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.15), MX_450);
+      t.position.set(-0.5 * sz, 0.97 * sz, sd * (0.29 * sz + 0.016));
+      if (sd < 0) t.rotation.y = Math.PI;
+      ob.pivot.add(t);
+    }
+    const sm2 = new THREE.Mesh(merge(side), MAT.engine);
+    sm2.castShadow = true;
+    ob.pivot.add(sm2);
+    group.add(ob.group);
+    drives.push(ob);
   }
-  navLights(group, h, 0, ty + 0.35);
-  return { group, drives, L, B, hull: h, helm: { x: lx + 0.02, y: cy, z: 0 }, wheel: { x: cx - 0.8, y: cy + 1.0 }, stand: false, seated: true, deckY: cy };
+  navLights(group, h, 0, ty + 0.4);
+  return { group, drives, L, B, hull: h, helm: { x: lx + 0.02, y: cy, z: 0.31 }, wheel: { x: cx - 0.78, y: cy + 1.0 }, stand: false, seated: true, deckY: cy };
 }
 
 // A top fuel jet boat: a low 24 ft metal-flake blue hull, the driver in a

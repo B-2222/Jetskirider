@@ -322,10 +322,27 @@ class Remote {
       const ly = jd.y * (1 + trimK * 1.25) + (air ? 0 : 0.08 + 0.2 * trimK) * (1 - jo) + (rx - 1) * 0.4 * trimK + trimLift * (1 - jo * 0.5);
       const ll = Math.hypot(jd.x, ly, jd.z) || 1;
       const wy = surf(exit.x, exit.z);
-      this.jet.feed(dt, exit.x, Math.max(exit.y, wy + 0.02), exit.z, this.vel.x, this.vel.y, this.vel.z, jd.x / ll, ly / ll, jd.z / ll, vj * (0.5 + 0.5 * jo / Math.max(power, 0.05)), Math.min(1, jo * 1.3), (0.8 + 0.5 * (1 - clamp(jo / Math.max(power, 0.05), 0, 1)) - trimK * 0.15 + speed / 80) * 1.15);
+      let fdx = jd.x / ll, fdy = ly / ll, fdz = jd.z / ll, fsp = vj * (0.5 + 0.5 * jo / Math.max(power, 0.05));
+      let fam = Math.min(1, jo * 1.3), fsw = (0.8 + 0.5 * (1 - clamp(jo / Math.max(power, 0.05), 0, 1)) - trimK * 0.15 + Math.min(speed, 30) / 80) * 1.15;
+      if (this.spec.boat) {
+        // their jet boat: the stream hangs behind with its fan (as on your own)
+        const R = this.fx ? this.fx.boatR || 0 : 0;
+        const hl = Math.hypot(fdx, fdz) || 1;
+        const hs = Math.max(fsp * hl, speed * 0.93 + 2);
+        const us = Math.max(fsp * fdy, (5 + 16 * R) * ((this.spec.rooster || 3) / 3.2));
+        const sp2 = Math.hypot(hs, us);
+        fdx = ((fdx / hl) * hs) / sp2;
+        fdz = ((fdz / hl) * hs) / sp2;
+        fdy = us / sp2;
+        fsp = sp2;
+        fam = Math.max(fam, Math.min(1, R * 1.2));
+        fsw *= 1.5 + R;
+      }
+      this.jet.feed(dt, exit.x, Math.max(exit.y, wy + 0.02), exit.z, this.vel.x, this.vel.y, this.vel.z, fdx, fdy, fdz, fsp, fam, fsw);
       // the droplets and mist round their stream (as on your own ski, within
       // the shared spray budget): this is what makes a rooster tail a wall
-      if (dist < 220 && jo > 0.03) {
+      // (a jet boat's are its fan, from boatSpray)
+      if (dist < 220 && jo > 0.03 && !this.spec.boat) {
         const e = clamp(jo / Math.max(power, 0.05), 0, 1);
         const rnd = Math.random;
         const rs = () => Math.random() * 2 - 1;

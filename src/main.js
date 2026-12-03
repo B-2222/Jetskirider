@@ -2836,7 +2836,7 @@ class Game {
   }
 
   nextCam() {
-    this.setCam((this.camMode + 1) % 5);
+    this.setCam((this.camMode + 1) % 6);
   }
 
   toggleLookBack() {
@@ -2847,7 +2847,7 @@ class Game {
 
   setCam(mode) {
     this.camMode = mode;
-    this.showHint(['Chase camera', 'Wide camera', 'Low action camera', 'Handlebar camera', 'First person'][mode], 1.6);
+    this.showHint(['Chase camera', 'Wide camera', 'Low action camera', 'Handlebar camera', 'First person', 'Side camera'][mode], 1.6);
   }
 
   showHint(html, secs = 4) {
@@ -3075,12 +3075,15 @@ class Game {
       { dist: 4.4, h: 1.05, look: 1.6, lookH: 0.7, fov: 70 },
       { dist: 0, h: 0, look: 6, lookH: 0, fov: 78 },
       { dist: 0, h: 0, look: 6, lookH: 0, fov: 80 },
+      // side on, a little behind, looking back past the craft so the rooster
+      // tail is in the picture
+      { dist: 8.5, h: 1.6, look: 0, lookH: 0.8, fov: 56, side: 1.32, back: 1.6 },
     ];
     let m = modes[this.camMode];
     // a boat is far bigger than a ski: pull the camera back and up to match
     if (this.spec.boat && m.dist > 0) {
       const k = Math.max(1, this.spec.L / 4.6);
-      m = { dist: m.dist * k, h: m.h * k * 0.8, look: m.look * k, lookH: m.lookH * k * 0.7, fov: m.fov };
+      m = { ...m, dist: m.dist * k, h: m.h * k * 0.8, look: m.look * k, lookH: m.lookH * k * 0.7, back: (m.back || 0) * k };
     }
     const spd = T.speed;
 
@@ -3112,7 +3115,7 @@ class Game {
     }
     // swing out to a rear three-quarter view when the rooster tail is up so you can see it
     c.rooster = damp(c.rooster || 0, clamp(this.effects.rooster * 1.6, 0, 1) * smoothstep(4, 12, spd), 0.9, dt);
-    const yaw = c.yaw + c.userYaw + c.rooster * 0.62 + (look ? Math.PI : 0);
+    const yaw = c.yaw + c.userYaw + (m.side ? m.side : c.rooster * 0.62) + (look ? Math.PI : 0);
     const fx = Math.cos(yaw);
     const fz = -Math.sin(yaw);
 
@@ -3169,8 +3172,9 @@ class Game {
       this._fpWas = false;
     } else {
       this._fpWas = false;
-      const dist = m.dist + spd * 0.055 + c.userPitch * 2 + c.rooster * 3.5;
-      const h = m.h + c.userPitch * 5 + Math.max(0, T.pitch) * 1.2 + c.rooster * 0.6;
+      const rk = m.side ? 0 : c.rooster;
+      const dist = m.dist + spd * 0.055 + c.userPitch * 2 + rk * 3.5;
+      const h = m.h + c.userPitch * 5 + Math.max(0, T.pitch) * 1.2 + rk * 0.6;
       const des = new THREE.Vector3(target.x - fx * dist, target.y + h, target.z - fz * dist);
       if (snap) c.pos.copy(des);
       else {
@@ -3188,7 +3192,7 @@ class Game {
         cam.position.y += (Math.random() - 0.5) * sh;
         cam.position.z += (Math.random() - 0.5) * sh;
       }
-      const la = new THREE.Vector3(target.x + fx * m.look, target.y + m.lookH, target.z + fz * m.look);
+      const la = new THREE.Vector3(target.x + fx * m.look - dx * (m.back || 0), target.y + m.lookH, target.z + fz * m.look - dz * (m.back || 0));
       if (snap) c.look.copy(la);
       else c.look.lerp(la, 1 - Math.exp(-dt * 14));
       cam.up.set(-T.roll * 0.12 * fz * 0, 1, 0);
