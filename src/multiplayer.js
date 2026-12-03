@@ -976,6 +976,46 @@ export class Multiplayer {
     return ok;
   }
 
+  // ---------------------------------------------------------- check rider
+  // The admin asks one rider's game how it got its money (a signed 'check'
+  // like the other commands); the game answers in its presence for a
+  // minute and a half. checkRider() sends the question, checkAnswer() reads
+  // the answer once it is there (null until then).
+  async checkRider(peer) {
+    const q = Math.random().toString(36).slice(2, 10);
+    this.checkQ = { peer, q, t: Date.now(), res: null };
+    const ok = await this.sendCmd(peer, 'check', { q });
+    return ok ? q : null;
+  }
+
+  checkAnswer(q) {
+    const c = this.checkQ;
+    if (!c || c.q !== q || !this.room) return null;
+    if (c.res) return c.res;
+    const p = this.room.peers().find((x) => x.peer === c.peer);
+    const ck = p && p.presence && p.presence.ck;
+    if (!ck || ck.q !== q || typeof ck.r !== 'string' || ck.r.length > 700) return null;
+    try {
+      const r = JSON.parse(ck.r);
+      if (r && typeof r === 'object') c.res = r;
+    } catch {
+      /* not an answer */
+    }
+    return c.res;
+  }
+
+  // my answer to the admin's question
+  async answerCheck(q, report) {
+    if (!this.room) return;
+    const r = JSON.stringify(report);
+    if (r.length > 700) return;
+    let sent = await this.room.presence({ ck: { q, r } }).then(() => true, () => false);
+    // no room left in my presence: drop my last chat lines and try again
+    if (!sent) sent = await this.room.presence({ chat: [], ck: { q, r } }).then(() => true, () => false);
+    clearTimeout(this.ckT);
+    this.ckT = setTimeout(() => this.room && this.room.presence({ ck: null }).catch(() => {}), 90000);
+  }
+
   // The admin renamed me: my name stays as they set it for a week (or until
   // they undo it). Kept as { f: old name, n: new name, u: until, at: when }.
   nameLock() {
@@ -1163,6 +1203,13 @@ export class Multiplayer {
             const n = plainName(o.n);
             if (n) this.takeName(n, this.nick);
           }
+        });
+        continue;
+      }
+      if (o.k === 'check') {
+        if (typeof o.q !== 'string' || o.q.length > 12) continue;
+        verify(gf.j, gf.g).then((ok) => {
+          if (ok && this.onCheck) this.onCheck(o.q);
         });
         continue;
       }

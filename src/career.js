@@ -8,7 +8,7 @@ import { SKIS, TRIMX, trimxBase } from './specs.js';
 import { MAX_LEVEL, MAX_PRESTIGE, xpFor, levelPay, newTitleAt } from './levels.js';
 import { dailyFor, dailyStep, SWEEP_PAY, streakPay } from './daily.js';
 import { itemOf } from './cosmetics.js';
-import { masteryOf, masteryPay, masteryCrate, MASTERY_XP, MASTERY_MAX, rollCrate, DUPE_PAY, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY } from './progress.js';
+import { masteryOf, masteryPay, masteryCrate, MASTERY_XP, MASTERY_MAX, rollCrate, DUPE_PAY, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY } from './progress.js';
 
 const KEY = 'jetski-rider-career';
 export const START_SKI = 'trixx';
@@ -16,11 +16,37 @@ export const GUEST_KEY = KEY;
 export const START_CASH = 500;
 // points from tricks turn into cash at this rate
 export const CASH_PER_POINT = 0.06;
+// money from items taken out of the shop and paid back (not in 'earned')
+export const REFUND_MAX = 65000;
 // a buoy race pays by medal (bronze, silver, gold)
 export const RACE_PAY = [500, 1000, 2000];
 export const SPRAY_PAY = 60;
 // style items no longer sold: what they cost, paid back
 const REFUNDS = { 'jet:rainbow': 40000, 'tag:rainbow': 25000 };
+
+// Where money came from (data.src): t tricks, r races, s soaks, m missions,
+// b trick book, c challenges, d daily and streaks, l level-ups, x mastery,
+// k crates, g gifts from the admin, a the admin's own cash, o anything else,
+// old = earned before this was kept.
+export const SOURCES = ['t', 'r', 's', 'm', 'b', 'c', 'd', 'l', 'x', 'k', 'g', 'a', 'o', 'old'];
+
+// The seal: every save the game writes carries a short check (z) worked out
+// from everything in it. Change the save by hand (browser storage, the
+// account record) and the check no longer fits, so the game notes it in the
+// save itself (tamp, tampAt) for the admin's Check rider to see.
+const PEPPER = 'jr/seal/7f3a9c1e';
+function sealOf(str) {
+  let h1 = 0x9e3779b1 ^ str.length, h2 = 0x41c6ce57;
+  const t = PEPPER + str + PEPPER;
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(36) + '.' + (h1 >>> 0).toString(36);
+}
 
 export class Career {
   constructor() {
@@ -33,13 +59,49 @@ export class Career {
     } catch {
       /* ignore */
     }
-    this.data = this.load();
     this.onChange = null;
     this.sink = null; // signed in: (data) => upload to the account
+    this.data = this.load();
+    this.save(); // sealed (and any note about a changed save kept)
   }
 
   load() {
-    return Career.clean(this.loadKey(this.key));
+    const raw = this.loadKey(this.key);
+    return this.vet(raw, Career.clean(raw));
+  }
+
+  // the save as the game writes it: the data plus its seal
+  static pack(data) {
+    const j = JSON.stringify(data);
+    return j.slice(0, -1) + ',"z":"' + sealOf(j) + '"}';
+  }
+
+  // 'ok' (sealed by the game), 'bad' (changed since) or 'none' (no seal)
+  static sealed(raw) {
+    if (!raw || typeof raw !== 'object') return 'none';
+    if (typeof raw.z !== 'string') return 'none';
+    const rest = { ...raw };
+    delete rest.z;
+    return sealOf(JSON.stringify(rest)) === raw.z ? 'ok' : 'bad';
+  }
+
+  // check a save read from storage or the account, note it if it was
+  // changed by hand, and start the seal on saves from before it existed
+  vet(raw, data) {
+    let st = Career.sealed(raw);
+    // a save that was sealed before, with the seal taken off
+    if (st === 'none' && raw && raw.zs) st = 'bad';
+    if (st === 'bad') {
+      data.tamp++;
+      if (!data.tampAt) data.tampAt = Date.now();
+      this.flagged = true;
+    }
+    if (!data.zs) {
+      data.zs = { t: Date.now(), e: data.earned, r: data.freeN * CRATE_EVERY + data.play };
+      const known = Object.entries(data.src).reduce((a, [k, v]) => a + (k === 'old' ? 0 : v), 0);
+      data.src.old = Math.max(0, data.earned - known);
+    }
+    return data;
   }
 
   loadKey(key) {
@@ -54,7 +116,7 @@ export class Career {
   // save on this device)
   use(d, key = KEY) {
     this.key = key;
-    this.data = Career.clean(d);
+    if (d !== this.data) this.data = this.vet(d, Career.clean(d));
     this.save();
   }
 
@@ -79,6 +141,13 @@ export class Career {
       elite: 0, // Elite crates waiting to be opened
       freeN: 0, // free crates earned by riding (every ELITE_EVERY-th is Elite)
       play: 0, // seconds ridden toward the next free crate
+      src: {}, // money earned by source (SOURCES)
+      rt: 0, // seconds ridden since this was kept
+      spent: 0, // money spent since this was kept
+      took: 0, // money the admin took away since this was kept
+      zs: null, // when the seal started: { t, e: earned then, r: seconds ridden then }
+      tamp: 0, // times the save was found changed outside the game
+      tampAt: 0, // the first time
     };
     if (!d || typeof d !== 'object') return fresh;
     // keep only what we understand
@@ -121,6 +190,14 @@ export class Career {
     out.elite = int(d.elite, 0, 999, 0);
     out.freeN = int(d.freeN, 0, 1e6, 0);
     out.play = Number.isFinite(d.play) ? Math.max(0, Math.min(1e5, d.play)) : 0;
+    const num = (v) => (Number.isFinite(v) && v > 0 ? Math.min(v, 1e13) : 0);
+    if (d.src && typeof d.src === 'object') for (const k of SOURCES) if (num(d.src[k])) out.src[k] = Math.floor(num(d.src[k]));
+    out.rt = num(d.rt);
+    out.spent = Math.floor(num(d.spent));
+    out.took = Math.floor(num(d.took));
+    if (d.zs && typeof d.zs === 'object' && Number.isFinite(d.zs.t)) out.zs = { t: d.zs.t, e: Math.floor(num(d.zs.e)), r: num(d.zs.r) };
+    out.tamp = int(d.tamp, 0, 1e6, 0);
+    out.tampAt = Number.isFinite(d.tampAt) ? d.tampAt : 0;
     if (d.wk && typeof d.wk === 'object') {
       out.wk.w = int(d.wk.w, 0, 1e6, 0);
       out.wk.tricks = Number.isFinite(d.wk.tricks) ? d.wk.tricks : 0;
@@ -131,7 +208,7 @@ export class Career {
 
   save() {
     try {
-      localStorage.setItem(this.key, JSON.stringify(this.data));
+      localStorage.setItem(this.key, Career.pack(this.data));
     } catch {
       /* storage unavailable: progress lasts for this session */
     }
@@ -143,18 +220,26 @@ export class Career {
     return this.data.cash;
   }
 
-  earn(n) {
+  // src: where it came from (SOURCES)
+  earn(n, src = 'o') {
     n = Math.max(0, Math.round(n));
     if (!n) return 0;
     this.data.cash += n;
     this.data.earned += n;
+    this.note(src, n);
     this.save();
     return n;
+  }
+
+  note(src, n) {
+    const k = SOURCES.includes(src) ? src : 'o';
+    this.data.src[k] = (this.data.src[k] || 0) + n;
   }
 
   spend(n) {
     if (n > this.data.cash) return false;
     this.data.cash -= n;
+    this.data.spent += Math.max(0, n);
     this.save();
     return true;
   }
@@ -164,6 +249,7 @@ export class Career {
     const t = Math.min(this.data.cash, Math.max(0, Math.round(n)));
     if (!t) return 0;
     this.data.cash -= t;
+    this.data.took += t;
     this.save();
     return t;
   }
@@ -247,6 +333,7 @@ export class Career {
       const pay = levelPay(d.lv);
       d.cash += pay;
       d.earned += pay;
+      this.note('l', pay);
       ups.push({ lv: d.lv, pay, title: newTitleAt(d.lv) });
     }
     if (d.lv >= MAX_LEVEL) d.xp = Math.min(d.xp, xpFor(d.lv));
@@ -363,6 +450,7 @@ export class Career {
       const pay = masteryPay(lv);
       this.data.cash += pay;
       this.data.earned += pay;
+      this.note('x', pay);
       const crate = masteryCrate(lv);
       if (crate) this.data.crates++;
       if (lv >= MASTERY_MAX) this.data.elite++; // mastering a ski also gives an Elite crate
@@ -424,6 +512,7 @@ export class Career {
     if (r.cash) {
       this.data.cash += r.cash;
       this.data.earned += r.cash;
+      this.note('k', r.cash);
     } else {
       const key = r.kind + ':' + r.it.id;
       if (this.data.cos.includes(key)) {
@@ -431,6 +520,7 @@ export class Career {
         r.cash = DUPE_PAY[r.rarity];
         this.data.cash += r.cash;
         this.data.earned += r.cash;
+        this.note('k', r.cash);
       } else this.data.cos.push(key);
     }
     this.save();
@@ -440,6 +530,7 @@ export class Career {
   // riding time toward the next free crate: returns crates earned
   ridden(dt, every) {
     this.data.play += dt;
+    this.data.rt += dt;
     let n = 0;
     while (this.data.play >= every) {
       this.data.play -= every;
@@ -457,6 +548,34 @@ export class Career {
     if (this.data.wk.w !== w) this.data.wk = { w, tricks: 0, race: {} };
     return this.data.wk;
   }
+}
+
+// What the admin's Check rider gets back: the money story in a few numbers.
+// b is what the skis, boats and kits they own cost (all bought with cash).
+export function checkReport(C, signedIn) {
+  const d = C.data;
+  let b = 0;
+  const own = [];
+  for (const id of d.owned) {
+    const sk = SKIS.find((s) => s.id === id);
+    if (!sk || sk.admin) continue;
+    b += sk.price || 0;
+    if (sk.price > 0) own.push([sk.price, id]);
+  }
+  for (const [id, st] of Object.entries(d.trimx)) {
+    const sk = SKIS.find((s) => s.id === id);
+    for (let i = (sk ? trimxBase(sk) : 0) + 1; i <= st; i++) if (TRIMX[i]) b += TRIMX[i].price || 0;
+  }
+  own.sort((x, y) => y[0] - x[0]);
+  const zs = d.zs || { t: 0, e: 0, r: 0 };
+  return {
+    v: 1,
+    e: d.earned, c: d.cash, b, sp: d.spent, tk: d.took,
+    rs: Math.round(Math.max(zs.r + d.rt, d.freeN * CRATE_EVERY + d.play)),
+    lv: d.lv, pr: d.pr, rc: d.stats.races, gd: d.stats.golds, sy: d.stats.sprays,
+    src: d.src, zt: zs.t, ze: zs.e, tp: d.tamp, ta: d.tampAt,
+    ac: signedIn ? 1 : 0, top: own.slice(0, 3).map((o) => o[1]),
+  };
 }
 
 export const money = (n) => '$' + Math.round(n).toLocaleString('en-US');

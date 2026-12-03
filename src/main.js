@@ -19,7 +19,7 @@ import { FUN } from './world.js';
 import { openAdmin, resumeAdmin, forgetAdmin } from './admin-gate.js';
 import { SURF } from './surf.js';
 import { MAPS, mapById, applyMap } from './maps.js';
-import { Career, START_SKI, CASH_PER_POINT, RACE_PAY, SPRAY_PAY, money } from './career.js';
+import { Career, START_SKI, START_CASH, REFUND_MAX, CASH_PER_POINT, RACE_PAY, SPRAY_PAY, money, checkReport } from './career.js';
 import { Accounts, authError } from './accounts.js';
 import { SHOP, WRAPS, itemOf, skiLook, applyFinish, riderLook, RARITY } from './cosmetics.js';
 import { addFlair } from './flair.js';
@@ -232,7 +232,7 @@ class Game {
     this.wildlife = new Wildlife({ map: MAP, scene: this.scene, world: this.world, waves: this.waves, spray: this.spray, foam: this.foam, traffic: this.traffic });
     this.wildlife.onEscort = () => {
       const pay = Math.round(600 * this.mapMult());
-      this.career.earn(pay);
+      this.career.earn(pay, 'o');
       this.gainXp(150);
       this.toast('DOLPHIN ESCORT', 'A pod rode with you', pay);
     };
@@ -391,9 +391,11 @@ class Game {
         console.warn('jetski: report not stored', e);
       }
     };
+    // the admin's Check rider: answer with how this save got its money
+    this.mp.onCheck = (q) => this.mp.answerCheck(q, checkReport(this.career, this.accounts && this.accounts.state === 'in'));
     this.mp.onGift = (amount) => {
       if (amount > 0) {
-        this.career.earn(amount);
+        this.career.earn(amount, 'g');
         this.toast('GIFT FROM THE ADMIN', 'You got ' + money(amount) + '!', amount);
       } else {
         const took = this.career.take(-amount);
@@ -632,7 +634,7 @@ class Game {
     let mult = 1;
     if ((b === 'ramp' && info.ramp) || (b === 'wave' && info.wave) || (b === 'flat' && (info.water || info.flat)) || (b === 'drop' && info.air) || (b === 'wake' && info.wake)) mult = 2;
     else if (b === 'all') mult = 1.5;
-    const cash = this.career.earn(pts * CASH_PER_POINT * mult * this.starMult() + (info.spray ? SPRAY_PAY * this.mapMult() : 0));
+    const cash = this.career.earn(pts * CASH_PER_POINT * mult * this.starMult() + (info.spray ? SPRAY_PAY * this.mapMult() : 0), 't');
     this.gainXp(trickXp(pts));
     // the daily challenges and this week's best trick
     this.dailyEvent('pts', pts);
@@ -646,7 +648,7 @@ class Game {
   missionEvent(ev, v) {
     const done = checkMissions(this.career, ev, v);
     for (const m of done) {
-      this.career.earn(m.pay);
+      this.career.earn(m.pay, 'm');
       this.toast('MISSION COMPLETE', m.text, m.pay);
       this.gainXp(Math.round(m.pay / 8));
     }
@@ -708,10 +710,10 @@ class Game {
     const hits = bookHits(MAP.id, label, info, ctx, C.data.book);
     if (hits.length && C.bookTick(hits.map((h) => h.id))) {
       const page = hits[0].page;
-      C.earn(BOOK_ENTRY_PAY * hits.length);
+      C.earn(BOOK_ENTRY_PAY * hits.length, 'b');
       this.toast('TRICK BOOK', hits.map((h) => h.text).join(' · ') + ' (' + page.entries.filter((e) => C.data.book.includes(page.map + ':' + e.id)).length + '/' + page.entries.length + ')', BOOK_ENTRY_PAY * hits.length);
       if (pageDone(page, C.data.book)) {
-        C.earn(BOOK_PAGE_PAY);
+        C.earn(BOOK_PAGE_PAY, 'b');
         C.addCrates(1);
         this.toast('PAGE COMPLETE · ' + page.title.toUpperCase(), 'Every trick on this map · +1 mystery crate', BOOK_PAGE_PAY);
       }
@@ -727,7 +729,7 @@ class Game {
   challenge(id) {
     const c = CHALLENGES.find((x) => x.id === id);
     if (!c || !this.career.completeChal(id, c.crates)) return;
-    this.career.earn(c.pay);
+    this.career.earn(c.pay, 'c');
     this.gainXp(2500);
     this.toast('CHALLENGE COMPLETE', c.text + ' · +' + c.crates + ' mystery crate' + (c.crates > 1 ? 's' : ''), c.pay);
     this.audio.cash?.();
@@ -794,12 +796,12 @@ class Game {
   dailyEvent(ev, v) {
     const r = this.career.dailyEvent(dayNow(), ev, v, MAP.id);
     for (const c of r.done) {
-      this.career.earn(c.pay);
+      this.career.earn(c.pay, 'd');
       this.gainXp(500);
       this.toast('DAILY CHALLENGE', c.text, c.pay);
     }
     if (r.sweep) {
-      this.career.earn(SWEEP_PAY);
+      this.career.earn(SWEEP_PAY, 'd');
       this.gainXp(1500);
       this.toast('ALL 3 DAILIES DONE', 'Come back tomorrow for new ones · +1 mystery crate', SWEEP_PAY);
       this.career.addCrates(1);
@@ -831,7 +833,7 @@ class Game {
     const n = this.career.streakTick(dayNow());
     if (!n) return;
     const pay = this.career.streakPay(n);
-    this.career.earn(pay);
+    this.career.earn(pay, 'd');
     this.toast(n > 1 ? 'DAY ' + n + ' STREAK' : 'WELCOME BACK', n > 1 ? 'Ride every day for a bigger bonus (up to day 10)' : 'Ride tomorrow to start a streak', pay);
   }
 
@@ -1022,7 +1024,7 @@ class Game {
       const beaten = rows.slice(place + 1).filter((r) => !r.quit).length;
       const best = this.career.finishRace(MAP.id, d.time, d.medal);
       const pay = Math.round(((d.medal >= 0 ? RACE_PAY[d.medal] : 150) + beaten * 750) * this.mapMult());
-      this.career.earn(pay);
+      this.career.earn(pay, 'r');
       const medal = ['BRONZE', 'SILVER', 'GOLD'][d.medal] || 'FINISHED';
       const ord = (k) => k + (['th', 'st', 'nd', 'rd'][k % 100 > 10 && k % 100 < 14 ? 0 : Math.min(k % 10, 4) % 4] || 'th');
       this.banner(field > 1 ? ord(place + 1).toUpperCase() + ' · ' + clock(d.time) : medal + ' · ' + clock(d.time), 2.6);
@@ -1441,6 +1443,7 @@ class Game {
     const mp = this.mp;
     const deps = () => ({
       $, SKIS, WRAPS, itemOf, FUN, SEA_STATES, SURF, money, clockText, phaseOfHour, hourOf, seg,
+      cash: { START_CASH, REFUND_MAX },
       host: $('codeBox'),
       lock: async () => {
         await forgetAdmin();
@@ -3890,7 +3893,7 @@ class Game {
     this.soakN = 0;
     if (!n) return;
     const pay = Math.round(60 * n * (n >= 5 ? 2 : 1) * this.mapMult());
-    this.career.earn(pay);
+    this.career.earn(pay, 's');
     this.gainXp(20 * n);
     this.toast(n === 1 ? 'SOAKED SOMEONE' : 'SOAKED ' + n + ' PEOPLE', n >= 5 ? 'A whole crowd, double pay' : 'Right off the ' + (this.underBridge ? 'bridge' : 'quay'), pay);
     if (n >= 5) this.tricks.award('SOAKED x' + n, 300 + 60 * n, 'trick', { spray: false });
@@ -4028,7 +4031,10 @@ class Game {
 
 function boot() {
   try {
-    window.game = new Game();
+    const game = new Game();
+    // the browser console cannot reach the game (no free cash from there);
+    // automated tests can
+    if (navigator.webdriver) window.game = game;
   } catch (err) {
     console.error(err);
     const t = document.getElementById('loadText');

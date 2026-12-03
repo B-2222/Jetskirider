@@ -11,7 +11,7 @@
 
 import { firebase } from './fbapp.js';
 import { FIREBASE_CONFIG } from './firebase-config.js';
-import { GUEST_KEY } from './career.js';
+import { GUEST_KEY, Career } from './career.js';
 
 const remember = (uid) => {
   try {
@@ -138,7 +138,7 @@ export class Accounts {
       // the guest save on this device starts again
       const mine = C.key === GUEST_KEY ? C.data : C.loadKey(GUEST_KEY);
       try {
-        localStorage.setItem(GUEST_KEY, JSON.stringify(C.fresh()));
+        localStorage.setItem(GUEST_KEY, Career.pack(C.fresh()));
       } catch {
         /* ignore */
       }
@@ -147,7 +147,9 @@ export class Accounts {
     C.sink = () => this.queue();
     this.state = 'in';
     this.changed();
-    if (!saved) this.flush();
+    // a new account, a save from before the seal, or one changed by hand:
+    // write it back sealed (with the note) straight away
+    if (!saved || C.flagged || typeof saved.z !== 'string') this.flush();
   }
 
   // upload a moment after the last change (lots of tricks = one write)
@@ -163,7 +165,7 @@ export class Accounts {
     this.saving = true;
     this.changed();
     try {
-      const rec = { c: JSON.stringify(this.career.data), t: fb.serverTimestamp() };
+      const rec = { c: Career.pack(this.career.data), t: fb.serverTimestamp() };
       if (this.nick) rec.n = this.nick.slice(0, 16);
       await fb.set(this.ref(this.user.uid), rec);
       this.savedAt = Date.now();
