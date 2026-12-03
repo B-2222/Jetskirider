@@ -28,6 +28,11 @@
           <div class="crate-chip" id="crateChip" title="Mystery crates: open them in the garage" hidden><span class="crate-icon"><i></i></span><b id="crateChipN">0</b></div>
           <div class="trial-chip" id="trialChip" hidden><small>TRIAL</small><b id="trialName"></b><span id="trialTime">2:00</span></div>
         </div>
+        <div class="mp-panel" id="mpPanel" hidden>
+          <button class="mp-title" id="mpTitle" title="Hide or show the board (L)">LOBBY 1</button>
+          <ol class="mp-board" id="mpBoard"></ol>
+          <div class="mp-feed" id="mpFeed"></div>
+        </div>
       </div>
       <div class="score">
         <div class="score-row"><span class="lbl">SCORE</span><span class="val" id="score">0</span></div>
@@ -43,12 +48,6 @@
         <button class="icon-btn" id="btnMute" title="Sound on/off (M)">SND</button>
         <button class="icon-btn" id="btnPause" title="Garage / pause (Esc)">MENU</button>
       </div>
-    </div>
-
-    <div class="mp-panel" id="mpPanel" hidden>
-      <div class="mp-title" id="mpTitle">LOBBY 1</div>
-      <ol class="mp-board" id="mpBoard"></ol>
-      <div class="mp-feed" id="mpFeed"></div>
     </div>
 
     <div class="trick-zone">

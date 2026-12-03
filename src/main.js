@@ -1651,6 +1651,10 @@ class Game {
     $('btnRear').addEventListener('click', () => this.toggleLookBack());
     $('btnAls').addEventListener('click', () => this.toggleAls());
     LOBBIES.forEach((l, i) => $('mpL' + (i + 1)).addEventListener('click', () => this.toggleLobby(l.id)));
+    $('mpTitle').addEventListener('click', (e) => {
+      e.currentTarget.blur(); // so Space keeps steering the game
+      this.toggleBoard();
+    });
     $('ideaText').addEventListener('keydown', (e) => e.stopPropagation());
     $('btnIdea').addEventListener('click', () => {
       const r = this.mp.idea($('ideaText').value);
@@ -3285,6 +3289,7 @@ class Game {
     }
     if (inp.was('KeyH')) $('help').hidden = !$('help').hidden;
     if (inp.was('KeyI')) this.setFps(!this.showFps);
+    if (inp.was('KeyL') && this.mp.lobbyId) this.toggleBoard();
     if (inp.was('KeyJ') && this.minimap) this.minimap.cycle();
     if (this.state === 'ride') {
       if (inp.was('KeyC')) this.nextCam();
@@ -3468,9 +3473,20 @@ class Game {
     this.boardT = (this.boardT || 0) - dt;
     if (this.boardT > 0 || !this.mp.lobbyId) return;
     this.boardT = 0.25;
-    const rows = this.mp.board();
+    const all = this.mp.board().map((r, i) => ({ ...r, rank: i + 1 }));
     const lobby = LOBBIES.find((l) => l.id === this.mp.lobbyId);
-    $('mpTitle').textContent = lobby.name.toUpperCase() + ' · ' + rows.length + (rows.length === 1 ? ' RIDER' : ' RIDERS');
+    const shut = this.boardShut();
+    const me = all.find((r) => r.me);
+    const title = lobby.name.toUpperCase() + ' · ' + (shut && me ? 'YOU #' + me.rank + ' OF ' + all.length : all.length + (all.length === 1 ? ' RIDER' : ' RIDERS'));
+    if ($('mpTitle').textContent !== title) $('mpTitle').textContent = title;
+    $('mpPanel').classList.toggle('shut', shut);
+    if (shut) return;
+    // only the top riders (and you, with your place, if you are further down)
+    const TOP = innerHeight < 640 ? 5 : 8;
+    let rows = all;
+    if (all.length > TOP) rows = me && me.rank > TOP ? [...all.slice(0, TOP - 1), { gap: true }, me] : all.slice(0, TOP);
+    const more = all.length - rows.filter((r) => !r.gap).length;
+    if (more > 0) rows = [...rows, { more }];
     const ol = $('mpBoard');
     while (ol.children.length > rows.length) ol.lastChild.remove();
     rows.forEach((r, i) => {
@@ -3480,11 +3496,52 @@ class Game {
         li.append(document.createElement('span'), document.createElement('b'));
         ol.appendChild(li);
       }
-      li.classList.toggle('me', r.me);
-      if (li.firstChild.textContent !== r.name) li.firstChild.textContent = r.name;
-      const sc = r.score.toLocaleString();
-      if (li.lastChild.textContent !== sc) li.lastChild.textContent = sc;
+      const [sp, b] = li.children;
+      const kind = r.gap ? 'gap' : r.more ? 'more' : 'row';
+      const key = kind === 'gap' ? '…' : kind === 'more' ? '+' + r.more : r.rank + '|' + r.who + '|' + r.where;
+      li.className = kind === 'row' ? (r.me ? 'me' : '') : kind;
+      if (li._key !== key) {
+        li._key = key;
+        sp.textContent = '';
+        if (kind === 'row') {
+          sp.dataset.rank = r.rank;
+          sp.append(r.who);
+          if (r.where) {
+            const s = document.createElement('small');
+            s.textContent = ' · ' + r.where;
+            sp.append(s);
+          }
+        } else {
+          delete sp.dataset.rank;
+          sp.textContent = kind === 'gap' ? '· · ·' : '+' + r.more + ' more ' + (r.more === 1 ? 'rider' : 'riders');
+        }
+      }
+      const sc = kind === 'row' ? r.score.toLocaleString() : '';
+      if (b.textContent !== sc) b.textContent = sc;
     });
+  }
+
+  // the live board can be folded down to one line (tap its title, or L)
+  boardShut() {
+    if (this._boardShut === undefined) {
+      try {
+        this._boardShut = localStorage.getItem('jetski-board-shut') === '1';
+      } catch {
+        this._boardShut = false;
+      }
+    }
+    return this._boardShut;
+  }
+
+  toggleBoard() {
+    this._boardShut = !this.boardShut();
+    try {
+      localStorage.setItem('jetski-board-shut', this._boardShut ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+    this.boardT = 0;
+    this.updateBoard(0);
   }
 
   frame(now) {

@@ -31,6 +31,7 @@ Then go to `http://localhost:8000`.
 | `R` | Reset to open water |
 | `G` | Go to the wave zone (and back) |
 | `I` | Show / hide the FPS counter |
+| `L` | Fold / unfold the lobby board (or tap its title) |
 | `Enter` | Chat with everyone online (or the CHAT button) |
 | `T` / `V` | Admin only: move the clock on / change the water, for everyone |
 | `M` / `Esc` | Sound / garage |

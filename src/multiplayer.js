@@ -1428,10 +1428,11 @@ export class Multiplayer {
 
   // leaderboard rows for the HUD: me plus everyone here, best first
   board() {
-    const rows = [{ name: this.nick, score: this.game.tricks.score | 0, me: true }];
+    const rows = [{ name: this.nick, who: this.nick, where: '', score: this.game.tricks.score | 0, me: true }];
     for (const r of this.remotes.values()) {
       const m = r.state ? r.state.m || 'bay' : this.game.mapId;
-      rows.push({ name: r.name + (m !== this.game.mapId ? ' · ' + mapById(m).name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ') : ''), score: r.score, me: false });
+      const where = m !== this.game.mapId ? mapById(m).name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ') : '';
+      rows.push({ name: r.name + (where ? ' · ' + where : ''), who: r.name, where, score: r.score, me: false });
     }
     rows.sort((a, b) => b.score - a.score);
     return rows;
