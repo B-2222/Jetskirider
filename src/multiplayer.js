@@ -19,6 +19,7 @@ import { makeFakeRoom } from './fakeroom.js';
 import { FIREBASE_CONFIG } from './firebase-config.js';
 import { firebase } from './fbapp.js';
 import { JetStream } from './jetstream.js';
+import { SkiEffects } from './effects.js';
 import { itemOf, skiLook, applyFinish, riderLook } from './cosmetics.js';
 import { addFlair } from './flair.js';
 import { applyPaint } from './paint.js';
@@ -296,7 +297,12 @@ class Remote {
     this.lastVy = this.vel.y;
     const power = clamp(s.pw || 0, 0, 1);
     const surf = g._surfAt;
-    if (dist < 260 && !s.w && power > 0.03 && !(s.f & 1) && this.model && surf) {
+    // a boat: its rooster tail, standing blast and mist come from the same
+    // spray code as your own boat, run on what they send (a prop boat has no
+    // jet stream of its own; a jet boat keeps one at the core of its tail)
+    const propBoat = !!this.spec.boat && this.spec.drive !== 'jet';
+    if (this.spec.boat) this.boatSpray(dt, s, dist, speed, budget, surf);
+    if (!propBoat && dist < 260 && !s.w && power > 0.03 && !(s.f & 1) && this.model && surf) {
       const exit = this._exit || (this._exit = new THREE.Vector3());
       this.model.nozzleExit.getWorldPosition(exit);
       const q = this._q || (this._q = new THREE.Quaternion());
@@ -374,7 +380,65 @@ class Remote {
     }
   }
 
+  // Their boat's spray, through a SkiEffects of its own fed a stand-in for
+  // their physics: the prop (or nozzle) placed from their position and trim,
+  // and the power, prop bite and prop depth they send (older versions: the
+  // depth worked out from where the prop sits). Thinned with distance and
+  // the shared budget, so a lobby full of boats does not drown the frame.
+  boatSpray(dt, s, dist, speed, budget, surf) {
+    const g = this.mp.game;
+    const sp = this.spec;
+    if (!surf || !this.model || dist > 260 || s.w || s.a) {
+      if (this.fx) this.fx.prevPower = 0;
+      return;
+    }
+    if (!this.fx) {
+      this.fx = new SkiEffects(g.spray, g.foam, g.world);
+      this.fx.jets = [];
+      this.fakeT = { nozzle: { x: 0, y: 0, z: 0 }, jetDir: { x: -1, y: 0, z: 0 } };
+      this.fakeP = { spec: sp, tele: this.fakeT, fhx: 1, fhz: 0, vx: 0, vz: 0 };
+    }
+    const fx = this.fx, T = this.fakeT, P = this.fakeP;
+    P.spec = sp;
+    fx.jetOffsets = this.model.offsets || [0];
+    fx.density = budget * (dist < 90 ? 1 : dist < 160 ? 0.7 : 0.45);
+    const q = this.quat;
+    const f = (this._bf || (this._bf = new THREE.Vector3())).set(1, 0, 0).applyQuaternion(q);
+    const u = (this._bu || (this._bu = new THREE.Vector3())).set(0, 1, 0).applyQuaternion(q);
+    const r = (this._br || (this._br = new THREE.Vector3())).set(0, 0, 1).applyQuaternion(q);
+    const fl = Math.hypot(f.x, f.z) || 1;
+    P.fhx = f.x / fl;
+    P.fhz = f.z / fl;
+    P.vx = this.vel.x;
+    P.vz = this.vel.z;
+    // where the prop (or jet nozzle) is
+    const jet = sp.drive === 'jet';
+    const nlx = jet ? -0.5 * sp.L - 0.3 : -0.5 * sp.L - 0.7;
+    const nly = jet ? -0.18 : sp.propY ?? -0.62;
+    T.nozzle.x = this.pos.x + f.x * nlx + u.x * nly;
+    T.nozzle.y = this.pos.y + f.y * nlx + u.y * nly;
+    T.nozzle.z = this.pos.z + f.z * nlx + u.z * nly;
+    T.waterAtNozzle = surf(T.nozzle.x, T.nozzle.z);
+    const bp = Array.isArray(s.bp) && s.bp.length === 3 && s.bp.every((v) => Number.isFinite(v)) ? s.bp : null;
+    const pw = clamp(s.pw || 0, 0, 1);
+    T.power = bp ? clamp(bp[0], 0, 1) : pw;
+    T.pumpLoad = bp ? clamp(bp[1], 0, 1) : pw > 0.02 ? 1 : 0;
+    T.nozzleDepth = bp ? clamp(bp[2], -2, 2) : T.waterAtNozzle - T.nozzle.y;
+    if (s.f & 1) T.power = 0;
+    T.trimAngle = s.tr || 0;
+    T.speed = speed;
+    T.wet = 1;
+    // the way the water leaves: aft, up with trim, swung with the wheel
+    const tr = T.trimAngle, de = (s.st || 0) * (sp.steerMax || 0.4);
+    const jlx = -Math.cos(tr) * Math.cos(de), jly = Math.sin(tr), jlz = Math.cos(tr) * Math.sin(de);
+    T.jetDir.x = jlx * f.x + jly * u.x + jlz * r.x;
+    T.jetDir.y = jlx * f.y + jly * u.y + jlz * r.y;
+    T.jetDir.z = jlx * f.z + jly * u.z + jlz * r.z;
+    fx.updateBoat(dt, P);
+  }
+
   dispose(keepTag) {
+    this.fx = null;
     if (!keepTag && this.jet) {
       this.jet.mesh.removeFromParent();
       this.wash.mesh.removeFromParent();
@@ -1326,6 +1390,9 @@ export class Multiplayer {
       sc: g.tricks.score | 0,
       t: Date.now() + this.clockOffset,
     };
+    // a boat: engine power, how hard the prop bites and how deep it runs
+    // (what everyone else needs to draw its rooster tail and standing blast)
+    if (g.spec.boat) st.bp = [r2(T.power || 0), r2(T.pumpLoad || 0), r2(T.nozzleDepth || 0)];
     if (this.lastTrick) st.tk = this.lastTrick;
     // racing: waiting in the race circle, or how far round the course I am
     if (g.raceQ) st.rq = g.raceQ;

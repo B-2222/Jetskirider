@@ -559,8 +559,11 @@ export function checkReport(C, signedIn) {
   for (const id of d.owned) {
     const sk = SKIS.find((s) => s.id === id);
     if (!sk || sk.admin) continue;
-    b += sk.price || 0;
-    if (sk.price > 0) own.push([sk.price, id]);
+    // (a price that went up counts at the lowest it ever sold for, so an early
+    // buyer is not charged the new price)
+    const pr = Math.min(sk.price || 0, sk.was ?? Infinity);
+    b += pr;
+    if (pr > 0) own.push([pr, id]);
   }
   for (const [id, st] of Object.entries(d.trimx)) {
     const sk = SKIS.find((s) => s.id === id);

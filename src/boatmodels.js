@@ -740,6 +740,212 @@ export function buildCigarette(o = {}) {
   return { group, drives, L, B, hull: h, helm: { x: h.x(0.38), y: h.sheerY(0.38) - 0.5, z: 0.48 }, stand: false, deckY: h.sheerY(0.38) - 0.5, seated: true };
 }
 
+// ------------------------------------------------------------------ the really fast ones
+// a closed bubble canopy: a stretched half-capsule of glass over a cockpit,
+// with a frame round its base and a spine down the middle
+function canopy(group, x, y, z, len, wid, hgt, frameC) {
+  const g = new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2).scale(len / 2, hgt, wid / 2).translate(x, y, z);
+  group.add(new THREE.Mesh(g, MAT.glass));
+  const fr = [];
+  const N = 24;
+  for (let i = 0; i < N; i++) {
+    const a0 = (i / N) * Math.PI * 2, a1 = ((i + 1) / N) * Math.PI * 2;
+    fr.push(tube([x + Math.cos(a0) * len / 2, y + 0.01, z + Math.sin(a0) * wid / 2], [x + Math.cos(a1) * len / 2, y + 0.01, z + Math.sin(a1) * wid / 2], 0.03, frameC, 6));
+  }
+  for (let i = 0; i < 10; i++) {
+    const t0 = -0.92 + (i / 10) * 1.84, t1 = -0.92 + ((i + 1) / 10) * 1.84;
+    fr.push(tube([x + t0 * len / 2, y + hgt * Math.sqrt(1 - t0 * t0), z], [x + t1 * len / 2, y + hgt * Math.sqrt(1 - t1 * t1), z], 0.022, frameC, 6));
+  }
+  group.add(mesh(merge(fr), MAT.metal));
+}
+
+// After the original Midnight Express interceptors: a 37 ft deep-V centre
+// console in midnight black with a silver pinstripe, inboard engines under a
+// vented aft hatch on twin surface drives, three bolster seats behind the
+// console and a black T-top with a radar dome and a light bar.
+export function buildMx37(o = {}) {
+  const L = 11.3, B = 2.85;
+  const hullC = 0x15171b, deckC = 0x2a2d33, trimC = 0xc9ccd0, darkC = 0x101114;
+  const group = new THREE.Group();
+  const h = hullGeo({ L, B, F: 1.2, rise: 0.42, D: 0.6, dead: 24, bs: 0.4, nose: 1.4, keelUp: 0.47, flare: 0.08, top: hullC, bottom: 0x1d2026, stripe: trimC, stripeV: [0.66, 0.71], rail: 0x3a3e45, transom: hullC });
+  const paint = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide });
+  group.add(mesh(h.geo, hullMat(h, paint)));
+  const parts = [];
+  parts.push(deckGeo(h, 0.68, 1.0, 0.1, deckC));
+  parts.push(deckGeo(h, 0.0, 0.16, 0.04, deckC));
+  parts.push(cockpitGeo(h, 0.16, 0.68, 0.6, 0.18, deckC, 0x3a3e45, 0x24272c));
+  // the engine hatch over the inboards: raised, with slatted vents each side
+  {
+    const xa = h.x(0.02), xb = h.x(0.155), xc = (xa + xb) / 2, len = xb - xa, ys = h.sheerY(0.09);
+    parts.push(soft(len, 0.2, 2.0, xc, ys + 0.1, 0, deckC, 0.06));
+    for (const s of [1, -1]) for (let k = 0; k < 6; k++) parts.push(soft(0.07, 0.04, 0.5, xc - len * 0.3 + k * 0.16, ys + 0.215, s * 0.6, darkC, 0.015));
+  }
+  const cx = h.x(0.5), cy = h.sheerY(0.5) - 0.6;
+  // the console: raked front, a black dash, a grab rail along its top
+  parts.push(profile([[cx - 0.62, cy], [cx + 0.62, cy], [cx + 0.42, cy + 1.02], [cx + 0.12, cy + 1.28], [cx - 0.62, cy + 1.28]], 1.25, 0, deckC, 0.07));
+  parts.push(soft(0.5, 0.05, 1.05, cx + 0.1, cy + 1.32, 0, darkC, 0.02));
+  // three bolster seats in a row behind it (the driver in the middle)
+  const lx = cx - 1.37;
+  for (const zz of [-0.64, 0, 0.64]) {
+    parts.push(soft(0.6, 0.38, 0.58, lx, cy + 0.19, zz, darkC, 0.1), soft(0.18, 0.78, 0.56, lx - 0.31, cy + 0.72, zz, darkC, 0.08), soft(0.5, 0.06, 0.06, lx + 0.02, cy + 0.4, zz - 0.25, trimC, 0.02), soft(0.5, 0.06, 0.06, lx + 0.02, cy + 0.4, zz + 0.25, trimC, 0.02));
+  }
+  parts.push(soft(0.7, 0.3, 2.1, lx - 0.05, cy + 0.15, 0, deckC, 0.05)); // the seat base
+  // forward seating in the bow
+  parts.push(soft(1.1, 0.36, 1.5, h.x(0.64), h.sheerY(0.64) - 0.42, 0, deckC, 0.08), soft(1.05, 0.1, 1.45, h.x(0.64), h.sheerY(0.64) - 0.2, 0, darkC, 0.05));
+  group.add(mesh(merge(parts), MAT.hull));
+  const ws = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.46, 1.18).rotateZ(-0.6).translate(cx + 0.28, cy + 1.5, 0), MAT.glass);
+  group.add(ws);
+  // the black T-top: legs from the console and the seat base, the top, a
+  // radar dome, two antennas and a light bar along its front edge
+  const tt = [];
+  const tx = cx - 0.55, ty = cy + 2.42;
+  for (const [sx, y0] of [[-0.95, cy + 0.3], [0.5, cy + 1.0]]) for (const sz of [-0.62, 0.62]) tt.push(tube([tx + sx, y0, sz], [tx + sx * 0.92, ty, sz * 0.95], 0.045, darkC));
+  tt.push(tube([tx - 0.4, ty + 0.06, 0.55], [tx - 0.45, ty + 2.2, 0.6], 0.015, 0xe8ebee, 6), tube([tx - 0.4, ty + 0.06, -0.55], [tx - 0.45, ty + 1.7, -0.6], 0.015, 0xe8ebee, 6));
+  group.add(mesh(merge(tt), MAT.metal));
+  const top = [soft(2.5, 0.1, 1.85, tx, ty + 0.04, 0, darkC, 0.04), soft(2.52, 0.12, 1.87, tx, ty - 0.06, 0, 0x22252a, 0.02), cyl(0.3, 0.34, 0.22, tx - 0.1, ty + 0.2, 0, 0xf2f3f4, 18), soft(0.12, 0.08, 1.4, tx + 1.24, ty - 0.08, 0, 0xe8ebee, 0.02)];
+  group.add(mesh(merge(top), MAT.hull));
+  // a low stainless bow rail
+  const rail = [];
+  for (let i = 0; i < 9; i++) {
+    const u0 = 0.7 + i * 0.03, u1 = u0 + 0.03;
+    for (const s of [1, -1]) rail.push(tube([h.x(u0), h.sheerY(u0) + 0.32, s * h.halfW(u0) * 0.9], [h.x(u1), h.sheerY(u1) + 0.32, s * h.halfW(u1) * 0.9], 0.018, 0xd0d4d8, 6));
+    if (i % 3 === 0) for (const s of [1, -1]) rail.push(tube([h.x(u0), h.sheerY(u0), s * h.halfW(u0) * 0.9], [h.x(u0), h.sheerY(u0) + 0.32, s * h.halfW(u0) * 0.9], 0.016, 0xd0d4d8, 6));
+  }
+  group.add(mesh(merge(rail), MAT.metal));
+  const drives = [];
+  for (const zz of [-0.5, 0.5]) {
+    const sd = sterndrive(0x1b1f24);
+    sd.group.position.set(-L / 2 - 0.02, -0.02, zz);
+    group.add(sd.group);
+    drives.push(sd);
+  }
+  navLights(group, h, 0, ty + 0.35);
+  return { group, drives, L, B, hull: h, helm: { x: lx + 0.02, y: cy, z: 0 }, wheel: { x: cx - 0.8, y: cy + 1.0 }, stand: false, seated: true, deckY: cy };
+}
+
+// A top fuel jet boat: a low 24 ft metal-flake blue hull, the driver in a
+// glass capsule up front, a nitro hemi behind with a huge blower, a
+// bug-catcher scoop and chrome zoomie pipes, and a big jet unit.
+export function buildJetHydro(o = {}) {
+  const L = 7.3, B = 2.3;
+  const blue = 0x1546c8, chromeC = 0xd9dde1, blackC = 0x15171b;
+  const group = new THREE.Group();
+  const h = hullGeo({ L, B, F: 0.62, rise: 0.14, D: 0.34, dead: 16, bs: 0.36, nose: 1.7, keelUp: 0.4, flare: 0.03, top: blue, bottom: 0xcfd4d9, stripe: chromeC, stripeV: [0.8, 0.88], rail: chromeC, transom: blue });
+  const flake = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.04, side: THREE.DoubleSide });
+  group.add(mesh(h.geo, hullMat(h, flake)));
+  const deck = [deckGeo(h, 0.74, 1.0, 0.16, blue), deckGeo(h, 0.0, 0.5, 0.06, blue)];
+  group.add(mesh(merge(deck), flake));
+  const parts = [];
+  parts.push(cockpitGeo(h, 0.5, 0.74, 0.5, 0.12, blackC, blue, blackC));
+  const yd = h.sheerY(0.6) - 0.5;
+  parts.push(soft(0.62, 0.36, 0.62, h.x(0.6), yd + 0.18, 0, blackC, 0.1), soft(0.18, 0.8, 0.6, h.x(0.6) - 0.32, yd + 0.6, 0, blackC, 0.08));
+  // the motor: block, the blower on top with its ribs, the bug-catcher scoop
+  const ex = h.x(0.3), ey = h.sheerY(0.3);
+  parts.push(soft(1.2, 0.42, 0.82, ex, ey + 0.16, 0, blackC, 0.06));
+  group.add(mesh(merge(parts), MAT.hull));
+  const chrome = [soft(1.0, 0.34, 0.52, ex + 0.05, ey + 0.52, 0, chromeC, 0.06)];
+  for (let k = 0; k < 7; k++) chrome.push(soft(0.04, 0.36, 0.56, ex - 0.38 + k * 0.13, ey + 0.52, 0, 0xb9bec4, 0.012));
+  chrome.push(soft(0.56, 0.06, 0.5, ex + 0.08, ey + 0.72, 0, chromeC, 0.02));
+  // zoomie headers: four a side, up and back
+  for (const s of [1, -1]) for (let k = 0; k < 4; k++) {
+    const x0 = ex + 0.36 - k * 0.24;
+    chrome.push(tube([x0, ey + 0.2, s * 0.42], [x0 - 0.12, ey + 0.32, s * 0.56], 0.045, chromeC, 8), tube([x0 - 0.12, ey + 0.32, s * 0.56], [x0 - 0.5, ey + 0.72, s * 0.66], 0.05, chromeC, 8));
+    chrome.push(cyl(0.06, 0.07, 0.05, x0 - 0.52, ey + 0.74, s * 0.665, 0x9aa1a8, 10, 0, 0.9));
+  }
+  group.add(mesh(merge(chrome), MAT.metal));
+  const scoop = [soft(0.5, 0.34, 0.46, ex + 0.12, ey + 0.92, 0, blackC, 0.06), soft(0.04, 0.24, 0.36, ex + 0.38, ey + 0.94, 0, 0x050607, 0.02)];
+  group.add(mesh(merge(scoop), MAT.engine));
+  canopy(group, h.x(0.62), h.sheerY(0.62) - 0.01, 0, 1.9, 1.02, 1.0, chromeC);
+  const jet = jetUnit(0xc9ccd0);
+  jet.group.scale.setScalar(1.2);
+  jet.group.position.set(-L / 2 - 0.14, -0.14, 0);
+  group.add(jet.group);
+  navLights(group, h, 0, ey + 1.2);
+  return { group, drives: [jet], L, B, hull: h, helm: { x: h.x(0.6), y: yd, z: 0 }, stand: false, seated: true, deckY: yd };
+}
+
+// A 50 ft offshore race catamaran with two turbines: white and carbon with a
+// red stripe, a closed fighter canopy over the cockpit, the turbine pods
+// behind it with their intakes, exhaust stacks over the transom and a wing.
+export function buildTurbineCat(o = {}) {
+  const L = 15.2, B = 3.6;
+  const white = 0xf4f5f3, carbon = 0x1b1d22, red = 0xd22a1f;
+  const group = new THREE.Group();
+  const h = hullGeo({ L, B, F: 1.05, rise: 0.28, D: 0.55, dead: 18, bs: 0.3, nose: 1.65, keelUp: 0.45, flare: 0.02, top: white, bottom: carbon, stripe: red, stripeV: [0.32, 0.5], rail: carbon, cat: true, transom: white });
+  group.add(mesh(h.geo, hullMat(h)));
+  const parts = [];
+  parts.push(deckGeo(h, 0.56, 1.0, 0.12, white));
+  parts.push(deckGeo(h, 0.0, 0.36, 0.06, white));
+  parts.push(cockpitGeo(h, 0.36, 0.56, 0.55, 0.62, carbon, white, carbon));
+  const yd = h.sheerY(0.46) - 0.55;
+  for (const zz of [-0.55, 0.55]) parts.push(soft(0.66, 0.4, 0.6, h.x(0.46), yd + 0.2, zz, 0x15171b, 0.1), soft(0.18, 0.85, 0.58, h.x(0.46) - 0.33, yd + 0.64, zz, 0x15171b, 0.08));
+  // the turbine pods with their round intakes
+  const ys = h.sheerY(0.2);
+  for (const zz of [-0.85, 0.85]) {
+    parts.push(soft(3.4, 0.52, 1.0, h.x(0.2), ys + 0.24, zz, white, 0.2), soft(3.4, 0.03, 0.18, h.x(0.2), ys + 0.5, zz, red, 0.01));
+    parts.push(cyl(0.34, 0.36, 0.2, h.x(0.2) + 1.72, ys + 0.3, zz, carbon, 18, 0, Math.PI / 2), cyl(0.26, 0.26, 0.22, h.x(0.2) + 1.74, ys + 0.3, zz, 0x050607, 16, 0, Math.PI / 2));
+  }
+  // the wing: two fins and the aerofoil across the top
+  const xw = h.x(0.03), yw = h.sheerY(0.03);
+  for (const zz of [-1.35, 1.35]) parts.push(profile([[xw - 0.3, yw], [xw + 0.5, yw], [xw + 0.1, yw + 1.0], [xw - 0.35, yw + 1.0]], 0.07, zz, carbon, 0.02));
+  parts.push(soft(0.8, 0.09, 3.0, xw - 0.1, yw + 1.04, 0, red, 0.03));
+  group.add(mesh(merge(parts), MAT.hull));
+  // exhaust stacks
+  const stacks = [];
+  for (const zz of [-0.85, 0.85]) stacks.push(cyl(0.24, 0.28, 0.7, h.x(0.06), ys + 0.6, zz, 0x6f767d, 16, 0, 0.5), cyl(0.2, 0.2, 0.72, h.x(0.06), ys + 0.6, zz, 0x101114, 14, 0, 0.5));
+  group.add(mesh(merge(stacks), MAT.metal));
+  canopy(group, h.x(0.46), h.sheerY(0.46) - 0.01, 0, 3.0, 2.3, 0.95, red);
+  const drives = [];
+  for (const zz of [-1.08, 1.08]) {
+    const sd = sterndrive(0x1b1f24);
+    sd.group.position.set(-L / 2 - 0.02, -0.02, zz);
+    group.add(sd.group);
+    drives.push(sd);
+  }
+  navLights(group, h, 0, yw + 1.2);
+  return { group, drives, L, B, hull: h, helm: { x: h.x(0.46), y: yd, z: 0.55 }, stand: false, seated: true, deckY: yd };
+}
+
+// An unlimited hydroplane: a narrow centre hull with two sponsons out front
+// joined by a flat wing deck, the cockpit canopy up front, the turbine cowl
+// and its intake behind, and a tail wing on two fins over the transom.
+export function buildHydro(o = {}) {
+  const L = 9.4, B = 1.6;
+  const white = 0xf6f7f9, navy = 0x14264d, red = 0xd22a1f;
+  const group = new THREE.Group();
+  const h = hullGeo({ L, B, F: 0.55, rise: 0.06, D: 0.22, dead: 6, bs: 0.4, nose: 1.2, keelUp: 0.55, flare: 0, top: white, bottom: 0xe6e8eb, stripe: navy, stripeV: [0.15, 0.55], rail: red, transom: white });
+  group.add(mesh(h.geo, hullMat(h)));
+  // the sponsons, out each side at the front
+  const sh = hullGeo({ L: 4.2, B: 0.85, F: 0.52, rise: 0.06, D: 0.28, dead: 10, bs: 0.35, nose: 1.4, keelUp: 0.45, flare: 0, top: navy, bottom: 0xe6e8eb, rail: red, transom: navy });
+  const sx = L / 2 - 2.3;
+  const parts = [];
+  for (const zz of [-1.45, 1.45]) {
+    group.add(mesh(sh.geo.clone().translate(sx, 0, zz), MAT.hull));
+    parts.push(deckGeo(sh, 0, 1, 0.05, white).translate(sx, 0, zz));
+  }
+  // the wing deck between them (the air trap under it lifts the boat)
+  parts.push(soft(3.7, 0.08, 2.9, sx - 0.15, 0.5, 0, white, 0.03), soft(3.7, 0.02, 0.14, sx - 0.15, 0.545, 0.6, red, 0.005), soft(3.7, 0.02, 0.14, sx - 0.15, 0.545, -0.6, red, 0.005));
+  parts.push(deckGeo(h, 0.0, 0.62, 0.08, white), deckGeo(h, 0.8, 1.0, 0.1, white));
+  parts.push(cockpitGeo(h, 0.62, 0.8, 0.42, 0.1, 0x15171b, white, 0x15171b));
+  const yd = h.sheerY(0.7) - 0.42;
+  parts.push(soft(0.6, 0.36, 0.6, h.x(0.7), yd + 0.18, 0, 0x15171b, 0.1), soft(0.18, 0.8, 0.58, h.x(0.7) - 0.31, yd + 0.6, 0, 0x15171b, 0.08));
+  // the turbine cowl, a navy stripe down it and the intake on top
+  const ys = h.sheerY(0.45);
+  parts.push(soft(3.1, 0.46, 1.15, h.x(0.45), ys + 0.2, 0, white, 0.18), soft(3.1, 0.03, 0.3, h.x(0.45), ys + 0.43, 0, navy, 0.01));
+  parts.push(soft(0.75, 0.42, 0.56, h.x(0.58), ys + 0.58, 0, navy, 0.08), soft(0.04, 0.3, 0.42, h.x(0.58) + 0.38, ys + 0.6, 0, 0x050607, 0.02));
+  // the tail: two fins and the wing on top
+  const xt = h.x(0.06), yt = h.sheerY(0.06);
+  for (const zz of [-0.62, 0.62]) parts.push(profile([[xt - 0.45, yt], [xt + 0.55, yt], [xt + 0.05, yt + 1.3], [xt - 0.4, yt + 1.3]], 0.06, zz, navy, 0.02));
+  parts.push(soft(0.85, 0.08, 2.5, xt - 0.17, yt + 1.33, 0, red, 0.03), soft(0.2, 0.25, 0.06, xt - 0.3, yt + 1.18, 0, navy, 0.02));
+  group.add(mesh(merge(parts), MAT.hull));
+  canopy(group, h.x(0.71), h.sheerY(0.71) - 0.01, 0, 1.7, 1.06, 0.95, red);
+  const sd = sterndrive(0x1b1f24);
+  sd.group.position.set(-L / 2 - 0.02, 0.02, 0);
+  group.add(sd.group);
+  navLights(group, h, 0, yt + 1.5);
+  return { group, drives: [sd], L, B, hull: h, helm: { x: h.x(0.7), y: yd, z: 0 }, stand: false, seated: true, deckY: yd };
+}
+
 // ------------------------------------------------------------------ traffic boats
 export function buildSpeedboat(o = {}) {
   const L = 7.4, B = 2.5, c = o.color ?? 0x1f5a8a;
@@ -1107,6 +1313,10 @@ export const TRAFFIC_BUILDERS = {
   rib50: buildRib50,
   racer: buildRacer,
   cigarette: buildCigarette,
+  mx37: buildMx37,
+  jethydro: buildJetHydro,
+  turbinecat: buildTurbineCat,
+  hydro: buildHydro,
 };
 
 // ------------------------------------------------------------------ a boat you drive
