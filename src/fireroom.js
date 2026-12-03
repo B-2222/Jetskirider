@@ -15,7 +15,7 @@
 // (database.rules.json in the repo allows exactly this and nothing else).
 
 const ROOT = 'jetski';
-const ROOMS = new Set(['lobby', 'lobby-1', 'lobby-2']);
+const ROOMS = new Set(['lobby', 'lobby-1', 'lobby-2', 'lobby-3', 'lobby-4', 'lobby-5']);
 const MAX_S = 1100; // presence JSON, characters (the rules allow 1200)
 const STALE_MS = 8000; // a joined rider who has said nothing for this long is gone
 const LOBBY_STALE_MS = 45000; // the general lobby: riders check in every 15 s

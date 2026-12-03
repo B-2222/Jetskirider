@@ -51,7 +51,7 @@ import { BoatModel } from './boatmodels.js';
 import { Rider } from './rider.js';
 import { buildTerrainMesh, buildVegetation, buildRampMesh, buildZoneArch, Buoys } from './scenery.js';
 import { Input, PAD } from './input.js';
-import { Multiplayer, LOBBIES, MAX_PER_LOBBY } from './multiplayer.js';
+import { Multiplayer, LOBBIES, lobbyMax } from './multiplayer.js';
 import { Audio } from './audio.js';
 import { Tricks } from './tricks.js';
 import { EffectComposer } from '../vendor/addons/postprocessing/EffectComposer.js';
@@ -2372,13 +2372,13 @@ class Game {
     let best = null;
     for (const l of LOBBIES) {
       const n = counts[l.id] || 0;
-      if (n < MAX_PER_LOBBY && (!best || n > (counts[best.id] || 0))) best = l;
+      if (n < l.max && (!best || n > (counts[best.id] || 0))) best = l;
     }
     for (const l of LOBBIES) {
       const n = counts[l.id] || 0;
       const inIt = mp.lobbyId === l.id;
-      const b = add(l.name.toUpperCase(), inIt ? "You're in it" : n + ' / ' + MAX_PER_LOBBY + ' riding', () => this.pickLobby(l.id), ready && best === l ? 'best' : '');
-      b.disabled = !ready || (!inIt && n >= MAX_PER_LOBBY);
+      const b = add(l.name.toUpperCase(), inIt ? "You're in it" : n + ' / ' + l.max + ' riding', () => this.pickLobby(l.id), ready && best === l ? 'best' : '');
+      b.disabled = !ready || (!inIt && n >= l.max);
     }
     add('RIDE SOLO', 'Just you, no lobby', () => this.pickLobby(null), ready ? '' : 'best');
     $('pickNote').textContent = ready ? 'Riders in a lobby see each other, race and chat. You can change lobby in the ONLINE tab.' : mp.status === 'connecting' ? 'Connecting to the online lobbies…' : 'Online lobbies are not available right now.';
@@ -3418,9 +3418,9 @@ class Game {
       const b = $('mpL' + (i + 1));
       const n = counts[l.id] || 0;
       const inIt = mp.lobbyId === l.id;
-      b.textContent = inIt ? l.name + ' · LEAVE' : l.name + ' · ' + n + '/' + MAX_PER_LOBBY;
+      b.textContent = inIt ? l.name + ' · LEAVE' : l.name + ' · ' + n + '/' + l.max;
       b.setAttribute('aria-pressed', inIt ? 'true' : 'false');
-      b.disabled = mp.status !== 'ready' || mp.joining || (!inIt && n >= MAX_PER_LOBBY);
+      b.disabled = mp.status !== 'ready' || mp.joining || (!inIt && n >= l.max);
     });
     if (mp.status === 'offline') {
       st.textContent =
@@ -3433,7 +3433,7 @@ class Game {
     else if (mp.status === 'connecting') st.textContent = 'Connecting…';
     else if (mp.joining) st.textContent = 'Joining…';
     else if (mp.lobbyId) st.textContent = 'You are in ' + LOBBIES.find((l) => l.id === mp.lobbyId).name + '. Everyone here rides the same waves.';
-    else st.textContent = 'Pick a lobby to ride with friends (up to ' + MAX_PER_LOBBY + ' each).';
+    else st.textContent = 'Pick a lobby to ride with friends: Lobbies 1 and 2 hold ' + lobbyMax('lobby-1') + ', Lobbies 3 to 5 hold ' + lobbyMax('lobby-3') + '.';
     const nameEl = $('mpName');
     if (document.activeElement !== nameEl && nameEl.value !== mp.nick) nameEl.value = mp.nick;
     nameEl.disabled = mp.status !== 'ready';

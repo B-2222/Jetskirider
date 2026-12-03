@@ -27,11 +27,16 @@ import { fingerprint, signAct, verifyAct, HELPER_COOLDOWN, HELPER_BANNER_MAX, AC
 import { cleanWords, setRenames, renamed, sameName } from './filter.js';
 import { SEA_STATES } from './waves.js';
 
+// two big lobbies and three small ones (max: riders it holds)
 export const LOBBIES = [
-  { id: 'lobby-1', name: 'Lobby 1' },
-  { id: 'lobby-2', name: 'Lobby 2' },
+  { id: 'lobby-1', name: 'Lobby 1', max: 32 },
+  { id: 'lobby-2', name: 'Lobby 2', max: 32 },
+  { id: 'lobby-3', name: 'Lobby 3', max: 8 },
+  { id: 'lobby-4', name: 'Lobby 4', max: 8 },
+  { id: 'lobby-5', name: 'Lobby 5', max: 8 },
 ];
-export const MAX_PER_LOBBY = 16;
+export const MAX_PER_LOBBY = 32; // the biggest
+export const lobbyMax = (id) => (LOBBIES.find((l) => l.id === id) || { max: MAX_PER_LOBBY }).max;
 const SEND_HZ = 15;
 const DELAY = 0.12; // seconds behind real time that remote riders are drawn
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -588,8 +593,7 @@ export class Multiplayer {
     this.autoTried = true;
     setTimeout(async () => {
       if (this.lobbyId || this.joining || this.status !== 'ready') return;
-      const r = await this.joinLobby(LOBBIES[0].id);
-      if (r === 'full') await this.joinLobby(LOBBIES[1].id);
+      for (const l of LOBBIES) if ((await this.joinLobby(l.id)) !== 'full') break;
     }, 1200);
   }
 
@@ -627,7 +631,7 @@ export class Multiplayer {
     if (!this.room || this.joining || this.lobbyId === id) return;
     if (this.kickedFor() > 0) return 'kicked';
     const c = this.counts();
-    if (c[id] >= MAX_PER_LOBBY) return 'full';
+    if (c[id] >= lobbyMax(id)) return 'full';
     this.joining = true;
     this.changed();
     try {
@@ -674,7 +678,7 @@ export class Multiplayer {
         if (p.sameTab || p.kind !== 'viewer') continue;
         let r = this.remotes.get(p.peer);
         if (!r) {
-          if (this.remotes.size >= MAX_PER_LOBBY - 1) continue;
+          if (this.remotes.size >= lobbyMax(this.lobbyId) - 1) continue;
           r = new Remote(this, p.peer);
           this.remotes.set(p.peer, r);
         }
@@ -1243,7 +1247,7 @@ export class Multiplayer {
     // a full lobby sends a little less often each, so the total traffic
     // (everyone hears everyone) stays reasonable
     const n = this.remotes.size + 1;
-    const crowd = n > 10 ? 0.6 : n > 5 ? 0.8 : 1;
+    const crowd = n > 24 ? 0.38 : n > 16 ? 0.46 : n > 10 ? 0.6 : n > 5 ? 0.8 : 1;
     this.sendT = idle ? 0.5 : 1 / (this.sendHz * crowd);
     const p = g.phys;
     const T = p.tele;
@@ -1291,7 +1295,7 @@ export class Multiplayer {
     const list = [...this.remotes.values()];
     for (const r of list) r._d = r.state ? Math.hypot(r.state.p[0] - camPos.x, r.state.p[2] - camPos.z) : 1e9;
     list.sort((a, b) => a._d - b._d);
-    const budget = clamp(1.6 / Math.max(1, list.length), 0.25, 0.8) * (this.game.effects.density || 1);
+    const budget = clamp(1.6 / Math.max(1, list.length), list.length > 16 ? 0.12 : 0.25, 0.8) * (this.game.effects.density || 1);
     list.forEach((r, i) => {
       r.setShadow(i < 2 && r._d < 45);
       r.update(dt, now, camPos, budget);
