@@ -211,6 +211,13 @@
           </div>
           <div class="row report"><span class="lbl">REPORT</span><select id="repWho" aria-label="Who"><option value="">Nobody online</option></select><select id="repWhy" aria-label="Why"><option value="chat">Rude chat</option><option value="name">Bad name</option><option value="cheat">Cheating</option><option value="other">Something else</option></select><button id="btnReport">SEND</button></div>
         </section>
+        <!-- shown only to players the admin has made helpers -->
+        <section class="codebox helperbox" id="helperBox" hidden aria-label="Helper">
+          <div class="row"><span class="lbl">HELPER</span><span class="world-val dim">You are a helper. The admin sees everything you do and can undo it.</span></div>
+          <div class="row"><span class="lbl">BANNER</span><input id="helpBannerText" maxlength="80" autocomplete="off" spellcheck="true" placeholder="A message for everyone"><button id="helpBanner">SEND</button></div>
+          <div class="row"><span class="lbl">WAVES</span><button id="helpHuge">CALL A HUGE SET</button></div>
+          <p class="mp-status" id="helpNote"></p>
+        </section>
         <section class="codebox" id="codeBox" aria-label="Codes">
           <div class="row" id="codeRow"><span class="lbl">CODE</span><input id="codeIn" type="password" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Enter a code"><button id="codeGo">ENTER</button></div>
         </section>

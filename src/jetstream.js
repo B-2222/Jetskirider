@@ -100,7 +100,7 @@ function material(uniforms) {
         float streak = texture2D(uNoise, vec2(x * 1.7 + vDat.w * 3.0, vUv.y * 2.2)).r;
         float a = prof * mix(1.0, lace, bk) * vDat.y;
         a *= mix(1.0, 0.55 + 0.45 * n3, bk); // thinning to mist
-        a *= 1.0 + core * (0.45 + 0.4 * (streak - 0.5));
+        a *= 1.0 + core * (0.9 + 0.4 * (streak - 0.5));
         // water right by the lens is a blur you never see as a sheet
         a *= smoothstep(1.0, 4.0, length(cameraPosition - vWorld));
         if (a < 0.01) discard;
@@ -111,9 +111,9 @@ function material(uniforms) {
         float lit = clamp(0.55 + 0.45 * dot(nrm, uSunDir), 0.0, 1.0);
         vec3 col = mix(uShade, uLit, lit);
         // the young rope is glassy and catches the water's colour in its middle
-        col = mix(col, uWater * (0.8 + 0.5 * lit), (1.0 - brk) * 0.35 * (1.0 - abs(x)));
-        // the core rope is brighter white water
-        col = mix(col, uLit * (0.85 + 0.35 * lit), 0.3 * core);
+        col = mix(col, uWater * (0.8 + 0.5 * lit), (1.0 - brk) * 0.14 * (1.0 - abs(x)));
+        // the core rope is bright white water (it has to read against the sea)
+        col = mix(col, uLit * (0.95 + 0.35 * lit), 0.55 * core);
         // sparkle where it catches the sun
         col += uSunColor * smoothstep(0.82, 0.97, n3) * lit * 0.6;
         // backlit by the sun it glows
@@ -133,6 +133,7 @@ export class JetStream {
     this.wide = opts.wide || 1; // how fast it spreads (the pump wash is wider)
     this.sheath = opts.sheath || 1.8; // how much wider the outer spray is than the core
     this.thick = opts.thick || 1; // how fat the water column is out of the nozzle
+    this.bold = opts.bold || 1; // how solid the core and its spray look
     // slowly wandering variation along the stream (per-parcel randomness
     // would make the edges zigzag into spikes)
     this.vary = 0.5;
@@ -418,7 +419,7 @@ export class JetStream {
     for (let layer = 0; layer < 3; layer++) {
       // the core rope is narrower than the spray round it, so it shows
       const wk = layer === 0 ? this.sheath * 1.35 : layer === 1 ? this.sheath : 0.55;
-      const dk = layer === 0 ? 0.025 : layer === 1 ? 0.22 : 1;
+      const dk = (layer === 0 ? 0.025 : layer === 1 ? 0.22 : 1) * (layer ? this.bold : 1);
       let prevV = -1;
       for (let k = 0; k < m; k++) {
         const i = order[k];

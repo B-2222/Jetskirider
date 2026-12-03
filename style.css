@@ -443,6 +443,9 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 #codeIn { width: 150px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; color: var(--foam); font: inherit; padding: 6px 10px; }
 #codeIn:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 #codeGo { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px 5px; font-size: 13px; }
+#helpBannerText { flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; color: var(--foam); font: inherit; padding: 6px 10px; }
+.helperbox button { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px 5px; font-size: 13px; }
+.helperbox button:disabled { opacity: 0.5; }
 .code-bad { animation: codeShake 0.35s; }
 @keyframes codeShake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
 

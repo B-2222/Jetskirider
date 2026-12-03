@@ -29,6 +29,7 @@ import { GorgeScene } from './gorgescene.js';
 import { BeachScene } from './beachscene.js';
 import { HarbourScene } from './harbourscene.js';
 import { HarbourPatrol } from './harbourpatrol.js';
+import { helperKey, HELPER_BANNER_MAX } from './helpers.js';
 import { BOAT_KIND } from './routes.js';
 import { makeSlot, WakeTrail } from './wakes.js';
 import { QUAY as HQUAY, CANAL_W, BRIDGES as HBRIDGES, BRIDGE_W } from './harbour.js';
@@ -285,7 +286,8 @@ class Game {
     this.effects = new SkiEffects(this.spray, this.foam, this.world);
     // the jet as a real stream of water, and the wash it throws up when the
     // pump is under the surface
-    this.effects.jet = new JetStream(this.spray.uniforms, { thick: 1.8 });
+    // (a fat, solid rope of water: easy to see from anywhere)
+    this.effects.jet = new JetStream(this.spray.uniforms, { thick: 2.7, bold: 1.9 });
     this.effects.wash = new JetStream(this.spray.uniforms, { wide: 1.7, sheath: 1.45 });
     this.scene.add(this.effects.jet.mesh, this.effects.wash.mesh);
     if (coarse) this.effects.density = 0.6;
@@ -350,6 +352,7 @@ class Game {
     this.applySea(true);
     this.applyTime(true);
     this.mp.onWorld = (w) => this.applyWorld(w);
+    this.mp.onHelperAct = (a) => this.onHelperAct(a);
     this.mp.onTrial = (id) => this.startTrial(id);
     this.mp.onXpGift = (a) => {
       this.toast('XP FROM THE ADMIN', '+' + a.toLocaleString() + ' XP', 0);
@@ -513,7 +516,7 @@ class Game {
     const n = spec.boat ? Math.max(1, spec.drives || 1) : 1;
     this.extraJets = this.extraJets || [];
     while (this.extraJets.length < n - 1) {
-      const j = new JetStream(this.spray.uniforms, { thick: 1.8 });
+      const j = new JetStream(this.spray.uniforms, { thick: 2.7, bold: 1.9 });
       this.scene.add(j.mesh);
       this.extraJets.push(j);
     }
@@ -1233,7 +1236,13 @@ class Game {
     this.phys.fun.turbo = f.turbo ? 1.45 : 1;
     this.effects.mega = f.mega ? 1.7 : 1;
     this.waves.surf.allHuge = !!f.allHuge;
-    this.waves.surf.forcedSet = w.huge;
+    this.applyHuge();
+    // helper actions the admin has undone, and my own helper status
+    if (this.bannerAct && (w.hx || []).includes(this.bannerAct)) {
+      $('admBannerShow').hidden = true;
+      this.bannerAct = null;
+    }
+    if (this.ui) this.refreshHelper();
     if (w.summon && w.summon !== this.lastSummon) {
       const fresh = this.mp.worldClock() * 1000 - w.summon < 60000;
       if (this.lastSummon !== undefined && fresh && this.state === 'ride' && !this.wipe.on) {
@@ -1247,12 +1256,16 @@ class Game {
     const b = w.banner;
     if (b && b.i !== this.bannerSeen) {
       this.bannerSeen = b.i;
-      if (Date.now() + this.mp.clockOffset - b.t < 60000) this.showAdminBanner(b.m);
+      if (Date.now() + this.mp.clockOffset - b.t < 60000) {
+        this.bannerAct = null;
+        this.showAdminBanner(b.m);
+      }
     }
     this.refreshWorldUi();
   }
 
-  showAdminBanner(m) {
+  showAdminBanner(m, label = 'ADMIN') {
+    $('admBannerShow').querySelector('b').textContent = label;
     $('admBannerMsg').textContent = m;
     const el = $('admBannerShow');
     el.hidden = false;
@@ -1262,6 +1275,97 @@ class Game {
     el.style.animation = '';
     clearTimeout(this.bannerTimer);
     this.bannerTimer = setTimeout(() => (el.hidden = true), 10000);
+  }
+
+  // ------------------------------------------------------------- helpers
+  // (see helpers.js) my account's key on this device, once I am signed in
+  syncHelperKey() {
+    const A = this.accounts;
+    const uid = A && A.state === 'in' && A.user ? A.user.uid : null;
+    if (uid === this.helperUid) return;
+    this.helperUid = uid;
+    if (!uid) {
+      this.hkeyCache = null;
+      if (this.mp) this.mp.setHelperKey(null);
+      if (this.ui) this.refreshHelper();
+      return;
+    }
+    helperKey(uid)
+      .then((k) => {
+        if (this.helperUid !== uid) return;
+        this.hkeyCache = k;
+        if (this.mp) this.mp.setHelperKey(k);
+        if (this.ui) this.refreshHelper();
+      })
+      .catch(() => {});
+  }
+
+  // the huge set: the admin's, or a helper's that has not been undone
+  applyHuge() {
+    const w = this.mp.world;
+    const hh = this.helperHuge;
+    const hs = hh && !(w.hx || []).includes(hh.i) && performance.now() < hh.until ? hh.set : null;
+    if (hh && hs === null) this.helperHuge = null;
+    this.waves.surf.forcedSet = hs !== null && (w.huge == null || hs > w.huge) ? hs : w.huge;
+  }
+
+  // a helper's banner or huge set arrived (it was checked: see multiplayer.js)
+  onHelperAct(a) {
+    if (a.k === 'banner' && a.m) {
+      this.bannerAct = a.i;
+      this.showAdminBanner(a.m, 'HELPER · ' + a.name.toUpperCase());
+    } else if (a.k === 'huge' && a.set !== null) {
+      this.helperHuge = { set: a.set, i: a.i, until: performance.now() + 240000 };
+      this.applyHuge();
+      if (this.state === 'ride') this.showHint(a.name + ' called a huge set!', 3);
+    }
+    if (this.adm) this.refreshMp();
+  }
+
+  setupHelper() {
+    $('helpBannerText').addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') $('helpBanner').click();
+    });
+    $('helpBanner').addEventListener('click', async () => {
+      const r = await this.mp.helperAct('banner', { m: $('helpBannerText').value });
+      if (r === 'ok') $('helpBannerText').value = '';
+      $('helpNote').textContent = { ok: 'Banner sent to everyone online.', off: 'Banners are off for you. The admin can turn them on.', wait: 'One banner every 10 minutes.', empty: 'Type a message first.', fail: 'Could not send it. Are you online?', not: 'You are not a helper right now.' }[r] || '';
+      this.refreshHelper();
+    });
+    $('helpHuge').addEventListener('click', async () => {
+      if (MAP.noZone) return ($('helpNote').textContent = 'No surf on this map.');
+      // the next set that has not got close to breaking yet
+      const t = this.phys.time;
+      const cur = Math.floor(t / SURF.period);
+      const sc = SURF.spawnS + SURF.c * (t - cur * SURF.period);
+      const set = sc < -180 ? cur : cur + 1;
+      const r = await this.mp.helperAct('huge', { set });
+      $('helpNote').textContent = { ok: 'A huge set is on its way for everyone.', wait: 'One huge set every 10 minutes.', fail: 'Could not send it. Are you online?', not: 'You are not a helper right now.' }[r] || '';
+      this.refreshHelper();
+    });
+    setInterval(() => this.refreshHelper(), 1000);
+  }
+
+  // the helper panel (ONLINE tab): only while the admin has me on the list
+  refreshHelper() {
+    const me = this.mp.helperMe();
+    const box = $('helperBox');
+    if (!!me !== !!this.wasHelper && this.wasHelper !== undefined) {
+      if (me) this.toast('YOU ARE A HELPER', 'The admin gave you helper powers: see the ONLINE tab', 0);
+      else this.toast('HELPER POWERS REMOVED', 'The admin took your helper powers away', 0);
+    }
+    this.wasHelper = !!me;
+    box.hidden = !me;
+    if (!me) return;
+    const fmt = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    const bw = this.mp.helperWait('banner'), hw = this.mp.helperWait('huge');
+    $('helpBanner').disabled = !me.banner || bw > 0;
+    $('helpBannerText').disabled = !me.banner;
+    $('helpBannerText').placeholder = me.banner ? 'A message for everyone (' + HELPER_BANNER_MAX + ' max)' : 'Banners are off: the admin can turn them on';
+    $('helpBanner').textContent = bw > 0 && me.banner ? fmt(bw) : 'SEND';
+    $('helpHuge').disabled = hw > 0 || !!MAP.noZone;
+    $('helpHuge').textContent = hw > 0 ? 'HUGE SET IN ' + fmt(hw) : 'CALL A HUGE SET';
   }
 
   // ------------------------------------------------------------- spectate
@@ -1494,6 +1598,9 @@ class Game {
       this.teleport(['lagoon', 'zone', 'circle'][i]);
     });
     this.setupAdmin(seg);
+    this.setupHelper();
+    this.syncHelperKey();
+    if (this.hkeyCache) this.mp.setHelperKey(this.hkeyCache);
     const bars = $('vtsBars');
     for (let i = 0; i < 9; i++) {
       const b = document.createElement('i');
@@ -2168,6 +2275,7 @@ class Game {
 
   onAccount() {
     const A = this.accounts;
+    this.syncHelperKey();
     if (this.ui) this.buildStyleShop();
     const el = $('account');
     el.hidden = A.state === 'off';

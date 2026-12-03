@@ -23,6 +23,7 @@ import { itemOf, skiLook, applyFinish, riderLook } from './cosmetics.js';
 import { addFlair } from './flair.js';
 import { applyPaint } from './paint.js';
 import { DEFAULT_WORLD, cleanWorld, sign, verify } from './world.js';
+import { fingerprint, signAct, verifyAct, HELPER_COOLDOWN, HELPER_BANNER_MAX, ACT_KEEP } from './helpers.js';
 import { cleanWords, setRenames, renamed, sameName } from './filter.js';
 import { SEA_STATES } from './waves.js';
 
@@ -77,7 +78,7 @@ class Remote {
     // their jet and pump wash, the same real streams of water as your own
     const u = mp.game.spray.uniforms;
     // their stream a touch fuller than your own (you see it from further away)
-    this.jet = new JetStream(u, { wide: 1.2, thick: 1.8 });
+    this.jet = new JetStream(u, { wide: 1.2, thick: 2.7, bold: 1.9 });
     this.wash = new JetStream(u, { wide: 1.7, sheath: 1.45 });
     mp.game.scene.add(this.jet.mesh, this.wash.mesh);
   }
@@ -498,6 +499,7 @@ export class Multiplayer {
         this.readWorld();
         this.readChat(ch);
         this.readGifts();
+        this.readHelperActs();
         this.changed();
       },
       () => {
@@ -507,6 +509,8 @@ export class Multiplayer {
       }
     );
     this.room.presence({ lobby: null, n: this.nick }).catch(() => {});
+    this._hpk = null;
+    this.helperPresence();
     if (this.transport === 'firebase') {
       // ready once Firebase has actually connected; say so if it cannot
       // (e.g. a network that blocks it), and recover if it connects later
@@ -792,9 +796,133 @@ export class Multiplayer {
     this.worldPack = pack;
     setRenames(this.world.rn);
     this.applyMyRename();
+    this.helperPresence();
     // pass it on, so it holds after the admin has gone
     if (this.room) this.room.presence({ ws: pack }).catch(() => {});
     if (this.onWorld) this.onWorld(this.world);
+  }
+
+  // ---------------------------------------------------------------- helpers
+  // (see helpers.js) My account's key on this device: show its fingerprint
+  // so the admin can pick me, and the key itself while I am a helper.
+  setHelperKey(k) {
+    this.hkey = k;
+    this.helperPresence();
+  }
+
+  // am I a helper right now? { banner: allowed } or null
+  helperMe() {
+    const k = this.hkey;
+    if (!k) return null;
+    const e = (this.world.hp || []).find((h) => h[0] === k.f);
+    return e ? { banner: e[1] === 1 } : null;
+  }
+
+  helperPresence() {
+    if (!this.room) return;
+    const k = this.hkey;
+    const me = this.helperMe();
+    const key = (k ? k.f : '') + (me ? '+' : '');
+    if (this._hpk === key) return;
+    this._hpk = key;
+    this.room.presence({ hf: k ? k.f : null, hk: me ? { x: k.x, y: k.y } : null }).catch(() => {});
+  }
+
+  // seconds until I can use this power again (0 = now)
+  helperWait(kind) {
+    let at = 0;
+    try {
+      at = parseInt(localStorage.getItem('jetski-help-' + kind) || '0', 10) || 0;
+    } catch {
+      /* ignore */
+    }
+    return Math.max(0, Math.ceil((at + HELPER_COOLDOWN - Date.now()) / 1000));
+  }
+
+  // Use a helper power: 'banner' ({ m }) or 'huge' ({ set }). Signed with my
+  // key and carried in my presence for a minute. 'ok', or why not.
+  async helperAct(kind, data = {}) {
+    const me = this.helperMe();
+    if (!me || !this.room) return 'not';
+    if (kind === 'banner' && !me.banner) return 'off';
+    if (this.helperWait(kind) > 0) return 'wait';
+    const o = { k: kind, t: Date.now() + this.clockOffset, i: Math.random().toString(36).slice(2, 10) };
+    if (kind === 'banner') {
+      o.m = cleanWords(String(data.m || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f]/g, '').trim()).slice(0, HELPER_BANNER_MAX);
+      if (!o.m) return 'empty';
+    } else if (kind === 'huge') {
+      if (!Number.isInteger(data.set)) return 'not';
+      o.set = data.set;
+    } else return 'not';
+    const j = JSON.stringify(o);
+    const g = await signAct(this.hkey.priv, j);
+    const k = this.hkey;
+    let sent = await this.room.presence({ ha: { j, g }, hk: { x: k.x, y: k.y } }).then(() => true, () => false);
+    // (no room left in my presence: drop my last chat lines and try again)
+    if (!sent) sent = await this.room.presence({ chat: [], ha: { j, g }, hk: { x: k.x, y: k.y } }).then(() => true, () => false);
+    if (!sent) return 'fail';
+    try {
+      localStorage.setItem('jetski-help-' + kind, String(Date.now()));
+    } catch {
+      /* ignore */
+    }
+    clearTimeout(this.haT);
+    this.haT = setTimeout(() => this.room && this.room.presence({ ha: null }).catch(() => {}), ACT_KEEP);
+    this.takeHelperAct(o, this.nick, k.f);
+    return 'ok';
+  }
+
+  // everyone else's helper actions: only from a key on the admin's list,
+  // only fresh, only once, and never one the admin has undone
+  readHelperActs() {
+    if (!this.room) return;
+    const seen = this.actsSeen || (this.actsSeen = new Set());
+    for (const p of this.room.peers()) {
+      if (p.sameTab || p.isMe) continue;
+      const pr = p.presence || {};
+      const a = pr.ha, hk = pr.hk;
+      if (!a || !hk || typeof a.j !== 'string' || typeof a.g !== 'string' || a.j.length > 300) continue;
+      if (seen.has(a.g)) continue;
+      seen.add(a.g);
+      if (seen.size > 200) seen.clear();
+      let o;
+      try {
+        o = JSON.parse(a.j);
+      } catch {
+        continue;
+      }
+      if (!o || typeof o.i !== 'string' || !Number.isFinite(o.t) || Math.abs(Date.now() + this.clockOffset - o.t) > 90000) continue;
+      const name = cleanName(pr.n) || 'Helper';
+      fingerprint(hk.x, hk.y).then(async (f) => {
+        const e = (this.world.hp || []).find((h) => h[0] === f);
+        if (!e || (o.k === 'banner' && e[1] !== 1)) return;
+        if (!(await verifyAct(hk.x, hk.y, a.j, a.g))) return;
+        // (and not too often, whatever their game says)
+        const last = this.actLast || (this.actLast = new Map());
+        const lk = f + o.k;
+        if (Date.now() - (last.get(lk) || -1e12) < HELPER_COOLDOWN * 0.9) return;
+        last.set(lk, Date.now());
+        this.takeHelperAct(o, name, f);
+      });
+    }
+  }
+
+  takeHelperAct(o, name, f) {
+    if ((this.world.hx || []).includes(o.i)) return;
+    const act = { k: o.k, m: typeof o.m === 'string' ? cleanWords(o.m).slice(0, HELPER_BANNER_MAX) : '', set: Number.isInteger(o.set) ? o.set : null, i: o.i, name, f, t: Date.now() };
+    const log = this.helperLog || (this.helperLog = []);
+    log.unshift(act);
+    if (log.length > 30) log.pop();
+    if (this.onHelperAct) this.onHelperAct(act);
+  }
+
+  // for the admin: everyone online who is signed in (and so can be a helper)
+  onlineAccounts() {
+    if (!this.room) return [];
+    return this.room
+      .peers()
+      .filter((p) => !p.sameTab && !p.isMe && p.presence && typeof p.presence.hf === 'string' && /^[A-Za-z0-9_-]{8,16}$/.test(p.presence.hf))
+      .map((p) => ({ peer: p.peer, name: cleanName(p.presence.n) || 'Rider', f: p.presence.hf }));
   }
 
   // ---------------------------------------------------------------- gifts
@@ -1066,9 +1194,12 @@ export class Multiplayer {
     const now = Date.now() + this.clockOffset;
     w.mute = (w.mute || []).filter((m) => m.u > now);
     w.rn = (w.rn || []).slice(-12);
+    w.hp = (w.hp || []).slice(0, 6);
+    w.hx = (w.hx || []).slice(-8);
     let j = JSON.stringify(w);
     while (JSON.stringify(j).length > WS_MAX) {
-      if (w.mute.length) w.mute = w.mute.slice(1);
+      if (w.hx.length > 2) w.hx = w.hx.slice(1);
+      else if (w.mute.length) w.mute = w.mute.slice(1);
       else if (w.rn.length > 4) w.rn = w.rn.slice(1);
       else if (w.banner && w.banner.m.length > 40) w.banner = { ...w.banner, m: w.banner.m.slice(0, -20) };
       else break;

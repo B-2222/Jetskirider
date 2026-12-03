@@ -18,11 +18,11 @@ export const FUN = [
   { id: 'allHuge', name: 'Every set huge' },
 ];
 
-export const DEFAULT_WORLD = Object.freeze({ v: 0, sea: 1, day: null, fun: {}, huge: null, summon: 0, banner: null, mute: [] });
+export const DEFAULT_WORLD = Object.freeze({ v: 0, sea: 1, day: null, fun: {}, huge: null, summon: 0, banner: null, mute: [], hp: [], hx: [] });
 
 // Whatever arrives from the network: keep only what we know, in range.
 export function cleanWorld(o, seaCount) {
-  const w = { v: 0, sea: 1, day: null, fun: {}, huge: null, summon: 0, banner: null, mute: [], rn: [] };
+  const w = { v: 0, sea: 1, day: null, fun: {}, huge: null, summon: 0, banner: null, mute: [], rn: [], hp: [], hx: [] };
   if (!o || typeof o !== 'object') return w;
   if (Number.isFinite(o.v)) w.v = o.v;
   if (Number.isInteger(o.sea) && o.sea >= 0 && o.sea < seaCount) w.sea = o.sea;
@@ -53,6 +53,14 @@ export function cleanWorld(o, seaCount) {
       if (f && n) w.rn.push({ f, n });
     }
   }
+  // helpers: [key fingerprint, banners allowed (1) or not (0)], and the ids of
+  // helper actions the admin has undone
+  if (Array.isArray(o.hp)) {
+    for (const h of o.hp.slice(0, 6)) {
+      if (Array.isArray(h) && typeof h[0] === 'string' && /^[A-Za-z0-9_-]{8,16}$/.test(h[0])) w.hp.push([h[0], h[1] === 1 ? 1 : 0]);
+    }
+  }
+  if (Array.isArray(o.hx)) for (const x of o.hx.slice(-8)) if (typeof x === 'string' && /^[a-z0-9]{4,12}$/.test(x)) w.hx.push(x);
   return w;
 }
 
