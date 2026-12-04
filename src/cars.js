@@ -1,0 +1,106 @@
+// The 4WDs. They share the SKIS list (so the garage, the shop, saves and
+// online all work the same) with `car` holding the drivetrain and chassis
+// numbers that src/carphysics.js runs on. Body frame: +X forward, +Y up,
+// +Z right, origin at the centre of mass.
+
+// A 1HZ-style 4.2 litre non-turbo diesel: slow, unkillable, all its pull
+// down low. Nm against rpm.
+const DIESEL_42 = [
+  [600, 150],
+  [1000, 215],
+  [1600, 262],
+  [2200, 285],
+  [3000, 270],
+  [3800, 241],
+  [4200, 190],
+];
+
+// where the body (not the wheels) can touch the ground: bumpers, sills,
+// chassis rails, tow bar, roof (for rollovers)
+function wagonHull(a, b, cgH) {
+  const g = -cgH; // ground level at rest
+  const pts = [];
+  for (const z of [-0.84, 0.84]) {
+    pts.push([a + 0.9, g + 0.52, z]); // front bumper corners
+    pts.push([-b - 1.0, g + 0.56, z]); // rear bumper corners
+    pts.push([0.95, g + 0.46, z * 1.04]); // sills
+    pts.push([-0.7, g + 0.46, z * 1.04]);
+    pts.push([1.9, g + 1.15, z * 1.12]); // shoulders
+    pts.push([-2.35, g + 1.15, z * 1.12]);
+    pts.push([0.1, g + 1.35, z * 1.15]);
+    pts.push([0.9, g + 1.88, z * 0.95]); // roof
+    pts.push([-2.2, g + 1.88, z * 0.95]);
+  }
+  pts.push([a + 0.95, g + 0.48, 0]); // front bumper middle
+  pts.push([-b - 1.1, g + 0.45, 0]); // tow bar
+  pts.push([0.15, g + 0.34, -0.42]); // chassis rails and transfer case
+  pts.push([0.15, g + 0.34, 0.42]);
+  pts.push([-0.9, g + 0.36, 0]); // fuel tank
+  return pts;
+}
+
+const WB = 2.85, FRONT = 0.53, CGH = 0.95;
+
+export const LC80 = {
+  id: 'lc80',
+  car: null, // (set below)
+  style: 'car',
+  price: 0,
+  name: 'LAND CRUISER 80',
+  tagline: '400,000 km and still going',
+  blurb: 'A tired old 80 series on its third diesel pump. Solid axles front and rear, all three diff locks, low range. Slow on the road, unstoppable off it.',
+  L: 4.82,
+  B: 1.93,
+  mass: 2350,
+  thrust: 0,
+  top: 40,
+  stats: { speed: 3, accel: 3, grip: 8, tricks: 2 },
+  colorways: [
+    { name: 'French Vanilla', hull: '#e9e4d4', deck: '#e9e4d4', accent: '#7a7468', seat: '#3a3530', trim: '#2a2a2a' },
+    { name: 'Desert Gold', hull: '#c7a462', deck: '#c7a462', accent: '#5e4a2a', seat: '#3a3026', trim: '#262626' },
+    { name: 'Thunder Blue', hull: '#2f4a6a', deck: '#2f4a6a', accent: '#9aa6b2', seat: '#2a2c30', trim: '#202020' },
+    { name: 'Moss Green', hull: '#4e5a3c', deck: '#4e5a3c', accent: '#a7a58c', seat: '#2e2e28', trim: '#222222' },
+    { name: 'Rust Bucket', hull: '#8a4a2c', deck: '#b8a890', accent: '#4a3a2c', seat: '#30281f', trim: '#252525' },
+  ],
+};
+
+LC80.car = {
+  H: 1.9,
+  R: 0.4, // 285/75R16 muddies
+  cgH: CGH,
+  wb: WB,
+  frontShare: FRONT,
+  track: 1.6,
+  springTrack: 1.475, // coils (and the sway bars) sit inboard, so the axles flex
+  bump: 0.11,
+  droop: 0.16,
+  hz: 1.35, // soft, like an old Cruiser on tired coils
+  zeta: 0.3,
+  brakeF: 2900,
+  brakeR: 2000,
+  Iw: 3.4,
+  Ie: 0.35,
+  steerMax: 0.5,
+  torque: DIESEL_42.map(([r, t]) => [r, t * 0.95]), // (400,000 km takes a bit off)
+  idle: 750,
+  stall: 2000,
+  redline: 4000,
+  conv: 2.0,
+  engineBrake: 110,
+  eff: 0.85,
+  gears: [4.081, 2.294, 1.49, 1.0, 0.881],
+  rev: 4.313,
+  final: 4.1,
+  low: 2.488,
+  shiftUp: 3700,
+  shiftDown: 1300,
+  diffDrop: 0.19,
+  hull: wagonHull(WB * (1 - FRONT), WB * FRONT, CGH),
+  intake: [1.2, 0.0, 0.85], // in the guard, about 0.95 m off the ground
+  snorkel: false,
+  Cd: 0.55,
+  A: 3.0,
+  lockers: 3, // centre, rear and front
+};
+
+export const CARS = [LC80];
