@@ -3777,7 +3777,12 @@ class Game {
     else if (r === 'ok') {
       // spread everyone out at the start line
       const off = (Math.random() - 0.5) * 30;
-      this.resetAt(SPAWN.x + off, SPAWN.z + Math.random() * 10, SPAWN.yaw);
+      const s0 = this.startSpot();
+      // a 4WD stays in the car park (a little apart from the others)
+      if (this.isCar) this.resetAt(s0.x + off * 0.5, s0.z + (Math.random() - 0.5) * 6, s0.yaw);
+      else this.resetAt(SPAWN.x + off, SPAWN.z + Math.random() * 10, SPAWN.yaw);
+      this.safe.x = this.phys.px;
+      this.safe.z = this.phys.pz;
       this.syncSki();
       this.snapCamera();
     } else if (r === 'error') this.showHint('Could not join right now. Try again in a moment.', 2.5);
