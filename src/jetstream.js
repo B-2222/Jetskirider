@@ -14,8 +14,13 @@
 // are also drawn as soft round puffs that take over as the view lines up with
 // the stream: from any angle it reads as a thick body of water.
 //
-// The same class draws everyone's stream (remote riders too), and hits()
+// The same class follows everyone's stream (remote riders too), and hits()
 // says how much water a stream is putting on a given spot (getting sprayed).
+//
+// The game now builds these with draw: false: the water is still followed
+// here (who it sprays, the foam where it lands) but what you see of every
+// jet is a mass of little spray particles thrown along it (see
+// jetParticles in effects.js), the look of a jet boat's rooster tail.
 
 import * as THREE from 'three';
 
@@ -151,6 +156,11 @@ export class JetStream {
     this.sheath = opts.sheath || 1.8; // how much wider the outer spray is than the core
     this.thick = opts.thick || 1; // how fat the water column is out of the nozzle
     this.bold = opts.bold || 1; // how solid the core and its spray look
+    // false: the water is still followed (who it sprays, the foam where it
+    // lands) but the ribbon is not drawn: the game draws the jet as a mass
+    // of spray particles instead (see SkiEffects)
+    this.draw = opts.draw !== false;
+    this.tint = null; // the jet colour (null: white water)
     // slowly wandering variation along the stream (per-parcel randomness
     // would make the edges zigzag into spikes)
     this.vary = 0.5;
@@ -204,6 +214,7 @@ export class JetStream {
 
   // a jet colour: a hex number, or null for white water
   setTint(c) {
+    this.tint = c === undefined ? null : c;
     const u = this.mesh.material.uniforms;
     if (c === null || c === undefined) u.uTintK.value = 0;
     else {
@@ -344,6 +355,10 @@ export class JetStream {
   // Rebuild the ribbon to face the camera: a wide faint sheath of spray and
   // mist round the outside, then the denser core over it.
   build(camPos, camDir) {
+    if (!this.draw) {
+      this.mesh.visible = false;
+      return;
+    }
     const P = this.aPos.array;
     const U = this.aUv.array;
     const D = this.aDat.array;

@@ -22,7 +22,7 @@ import { makeFakeRoom } from './fakeroom.js';
 import { FIREBASE_CONFIG } from './firebase-config.js';
 import { firebase } from './fbapp.js';
 import { JetStream } from './jetstream.js';
-import { SkiEffects } from './effects.js';
+import { SkiEffects, jetParticles, washParticles, streamVel } from './effects.js';
 import { itemOf, skiLook, applyFinish, riderLook } from './cosmetics.js';
 import { addFlair } from './flair.js';
 import { applyPaint } from './paint.js';
@@ -88,8 +88,9 @@ class Remote {
     // their jet and pump wash, the same real streams of water as your own
     const u = mp.game.spray.uniforms;
     // their stream a touch fuller than your own (you see it from further away)
-    this.jet = new JetStream(u, { wide: 1.2, thick: 2.7, bold: 1.9 });
-    this.wash = new JetStream(u, { wide: 1.7, sheath: 1.45 });
+    // (followed but not drawn: it is drawn as spray particles, as your own)
+    this.jet = new JetStream(u, { wide: 1.2, thick: 2.7, bold: 1.9, draw: false });
+    this.wash = new JetStream(u, { wide: 1.7, sheath: 1.45, draw: false });
     mp.game.scene.add(this.jet.mesh, this.wash.mesh);
   }
 
@@ -430,8 +431,8 @@ class Remote {
         fsw *= 1.5 + R;
       }
       this.jet.feed(dt, exit.x, Math.max(exit.y, wy + 0.02), exit.z, this.vel.x, this.vel.y, this.vel.z, fdx, fdy, fdz, fsp, fam, fsw);
-      // the droplets and mist round their stream (as on your own ski, within
-      // the shared spray budget): this is what makes a rooster tail a wall
+      // their jet as a mass of little water particles, the same as your own
+      // (within the shared spray budget), and the mist round it
       // (a jet boat's are its fan, from boatSpray)
       if (dist < 220 && jo > 0.03 && !this.spec.boat) {
         const e = clamp(jo / Math.max(power, 0.05), 0, 1);
@@ -440,24 +441,16 @@ class Remote {
         const vjet = vj * (0.5 + 0.5 * e);
         const spr = 0.045 + 0.1 * (1 - e) + 0.03 * power + trimK * 0.06 * (1 - e * 0.5);
         const boost = 1 + trimK * 1.15 + trimLift;
-        const rate = 5600 * Math.pow(Math.min(1, jo * 1.3), 0.75) * (1 + trimK * 0.9) * (1 + e * 0.6) * budget * 0.24;
         const ex = exit.x, ey = Math.max(exit.y, wy + 0.02), ez = exit.z;
         const vx0 = this.vel.x, vy0 = this.vel.y, vz0 = this.vel.z;
-        this.dropAcc = (this.dropAcc || 0) + rate * dt;
-        let n = Math.min(260, this.dropAcc | 0);
-        this.dropAcc -= this.dropAcc | 0;
-        for (let i = 0; i < n; i++) {
-          const sp = spr * (0.3 + rnd() * rnd() * 2.2);
-          const dx = jd.x + rs() * sp, dy = jd.y * boost + rs() * sp * 0.8 + sp * 0.25, dz = jd.z + rs() * sp;
-          const sv = vjet * (0.62 + rnd() * 0.52);
-          const core = rnd() < 0.68;
-          const grow = 1 + trimK * 0.4;
-          g.spray.emit(ex + rs() * 0.06, ey + rs() * 0.04, ez + rs() * 0.06, vx0 + dx * sv, vy0 + dy * sv, vz0 + dz * sv,
-            (1.5 + rnd() * 1.6) * (1 + trimK * 0.4), core ? 0.09 + rnd() * 0.06 : 0.13 + rnd() * 0.1, (core ? 0.36 + rnd() * 0.38 : 0.55 + rnd() * 0.65) * grow,
-            1, core ? 0.09 : 0.36, core ? 1.0 : 0.72, 0.12);
-        }
+        const outV = Math.max(e, 0.6 * clamp((speed - 3) / 7, 0, 1));
+        this.pAcc = this.pAcc || {};
+        const sv = streamVel(fdx, fdy, fdz, fsp, speed, power, this._sv || (this._sv = {}));
+        jetParticles(g.spray, dt, this.pAcc, ex, ey, ez, vx0, vy0, vz0, sv.x, sv.y, sv.z, sv.s, Math.min(1, power * outV), Math.max(trimK, 0.55),
+          budget * (dist < 90 ? 1 : dist < 160 ? 0.75 : 0.5) * (1 + (rx - 1) * trimN * 0.6), (spr + 0.03) * 1.3, this.jet.tint);
+        const rate = 5600 * Math.pow(Math.min(1, jo * 1.3), 0.75) * (1 + trimK * 0.9) * (1 + e * 0.6) * budget * 0.24;
         this.mistAcc = (this.mistAcc || 0) + rate * (0.035 + e * 0.04) * dt;
-        n = Math.min(40, this.mistAcc | 0);
+        const n = Math.min(40, this.mistAcc | 0);
         this.mistAcc -= this.mistAcc | 0;
         for (let i = 0; i < n; i++) {
           const sv = vjet * (0.35 + rnd() * 0.4);
@@ -472,6 +465,11 @@ class Remote {
       const wl = Math.hypot(wv, up) || 1;
       this.wash.feed(dt, exit.x - (jd.x / hl) * 0.25, wy + 0.04, exit.z - (jd.z / hl) * 0.25, this.vel.x * 0.55, 0, this.vel.z * 0.55,
         ((jd.x / hl) * wv) / wl, up / wl, ((jd.z / hl) * wv) / wl, wl, jw, 1);
+      if (dist < 160) {
+        this.wAcc = this.wAcc || {};
+        washParticles(g.spray, dt, this.wAcc, exit.x - (jd.x / hl) * 0.25, wy + 0.04, exit.z - (jd.z / hl) * 0.25, this.vel.x * 0.55, this.vel.z * 0.55,
+          ((jd.x / hl) * wv) / wl, up / wl, ((jd.z / hl) * wv) / wl, wl, jw, budget * (dist < 90 ? 1 : 0.6));
+      }
     } else {
       this.jet.last = null;
       this.wash.last = null;
@@ -508,6 +506,7 @@ class Remote {
     }
     const fx = this.fx, T = this.fakeT, P = this.fakeP;
     P.spec = sp;
+    fx.jetTint = this.jet.tint; // (their jet colour on their jet boat's fan)
     fx.jetOffsets = this.model.offsets || [0];
     fx.density = budget * (dist < 90 ? 1 : dist < 160 ? 0.7 : 0.45);
     const q = this.quat;

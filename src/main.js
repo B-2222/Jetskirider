@@ -315,9 +315,10 @@ class Game {
     this._hp = new THREE.Vector3();
     // the jet as a real stream of water, and the wash it throws up when the
     // pump is under the surface
-    // (a fat, solid rope of water: easy to see from anywhere)
-    this.effects.jet = new JetStream(this.spray.uniforms, { thick: 2.7, bold: 1.9 });
-    this.effects.wash = new JetStream(this.spray.uniforms, { wide: 1.7, sheath: 1.45 });
+    // (followed but not drawn: what you see is a mass of spray particles
+    // along it, thrown by SkiEffects)
+    this.effects.jet = new JetStream(this.spray.uniforms, { thick: 2.7, bold: 1.9, draw: false });
+    this.effects.wash = new JetStream(this.spray.uniforms, { wide: 1.7, sheath: 1.45, draw: false });
     this.scene.add(this.effects.jet.mesh, this.effects.wash.mesh);
     if (coarse) this.effects.density = 0.6;
     this.skiGroup = new THREE.Group();
@@ -945,7 +946,7 @@ class Game {
     const n = spec.boat ? Math.max(1, spec.drives || 1) : 1;
     this.extraJets = this.extraJets || [];
     while (this.extraJets.length < n - 1) {
-      const j = new JetStream(this.spray.uniforms, { thick: 2.7, bold: 1.9 });
+      const j = new JetStream(this.spray.uniforms, { thick: 2.7, bold: 1.9, draw: false });
       this.scene.add(j.mesh);
       this.extraJets.push(j);
     }
