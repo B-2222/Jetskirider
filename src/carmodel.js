@@ -440,20 +440,51 @@ export function buildLC80(spec, cw) {
   // --- the back: tall corner tail lights, the step bar, the hitch, barn
   // door hardware and the plate
   const xb = xR + 0.03 + rL - 0.11; // the rear face
-  const tails = [];
+  // tall clusters on the corners: tail and stop up top, then the
+  // indicator, the reverse lamp and a reflector, wrapping round the side
+  const tails = [], ambers = [], revs = [];
   for (const s of [-1, 1]) {
-    tails.push(box(0.03, 0.36, 0.13, xb - 0.012, y(0.96), s * (HW - 0.07), 0xb81a1a));
-    tails.push(box(0.12, 0.3, 0.02, xb + 0.05, y(0.97), s * (HW + 0.002), 0xb81a1a)); // the wrap round the corner
+    const zc = s * (HW - 0.075), zs = s * (HW + 0.003);
+    tails.push(box(0.03, 0.24, 0.15, xb - 0.012, y(1.06), zc, 0xb81a1a), box(0.12, 0.24, 0.02, xb + 0.05, y(1.06), zs, 0xb81a1a));
+    ambers.push(box(0.03, 0.1, 0.15, xb - 0.012, y(0.885), zc, 0xffffff), box(0.12, 0.1, 0.02, xb + 0.05, y(0.885), zs, 0xffffff));
+    revs.push(box(0.03, 0.075, 0.15, xb - 0.012, y(0.795), zc, 0xf4f4f0));
+    tails.push(box(0.03, 0.05, 0.15, xb - 0.012, y(0.725), zc, 0x8a1010)); // reflector
+    revs.push(box(0.034, 0.012, 0.16, xb - 0.014, y(0.94), zc, 0x2a2a2a), box(0.034, 0.012, 0.16, xb - 0.014, y(0.835), zc, 0x2a2a2a)); // the bezel bars
   }
   const tailMesh = mesh(merge(tails), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, emissive: 0x330000 }), false);
-  g.add(tailMesh);
-  const rear = [box(0.16, 0.16, HW * 2 + 0.02, xR - 0.0, y(0.58), 0, 0x1e1e1e), box(0.26, 0.06, 0.08, xR - 0.14, y(0.5), 0, 0x2a2a2a), cyl(0.03, 0.03, 0.05, xR - 0.24, y(0.56), 0, 0x8a8a8a, 10)];
+  g.add(tailMesh, mesh(merge(ambers), CAR_MAT.amber, false), mesh(merge(revs), CAR_MAT.trim, false));
+  // the stock bumper: body colour, wrapping round, a black step on top
+  const rb = profile(
+    [
+      [xR + 0.16, y(0.5)],
+      [xR + 0.02, y(0.51)],
+      [xR - 0.01, y(0.58)],
+      [xR + 0.02, y(0.66)],
+      [xR + 0.16, y(0.67)],
+    ],
+    HW * 2 - 0.04,
+    0,
+    paint,
+    0.04,
+    3,
+  );
+  dust(rb, y(0.6), y(0.48), dirt, 0.35);
+  g.add(mesh(rb, paintMat));
+  const rear = [box(0.12, 0.025, 0.8, xR + 0.04, y(0.715), 0, 0x1e1e1e), box(0.26, 0.06, 0.08, xR - 0.14, y(0.5), 0, 0x2a2a2a), cyl(0.03, 0.03, 0.05, xR - 0.24, y(0.56), 0, 0x8a8a8a, 10)];
+  // a wiper on the right-hand door glass, a badge on the left
+  rear.push(tint(new THREE.BoxGeometry(0.015, 0.5, 0.025).rotateX(0.9).translate(xb - 0.03, waist + 0.2, 0.45), 0x151515));
+  rear.push(box(0.01, 0.03, 0.3, xb - 0.012, y(1.03), -0.42, 0xc9cccf), box(0.01, 0.02, 0.18, xb - 0.012, y(0.98), -0.48, 0xc9cccf));
   rear.push(box(0.012, 0.02, HW * 2 - 0.35, xb - 0.01, waist - 0.02, 0, 0x8c8c8c)); // the chrome strip under the glass
   rear.push(box(0.02, 0.03, 0.13, xb - 0.012, y(1.1), 0.2, 0x9a9a9a)); // handle
   rear.push(box(0.012, 0.15, 0.48, xb - 0.01, y(0.8), 0.36, 0xf2f2ee)); // the plate
   rear.push(box(0.014, 0.04, 0.48, xb - 0.012, y(0.86), 0.36, 0x1f3a7a));
   for (const yy of [0.82, 1.5]) for (const zz of [-0.8, 0.8]) rear.push(box(0.04, 0.07, 0.05, xb - 0.01, y(yy), zz, 0x1a1a1a)); // hinges
   g.add(mesh(merge(rear), CAR_MAT.metal));
+
+  // --- the roof's pressed ribs
+  const ribs = [];
+  for (const zz of [-0.45, -0.15, 0.15, 0.45]) ribs.push(box(xR + 0.2 - 0.14, 0.012, 0.05, (0.14 + xR + 0.2) / 2, roof + 0.003, zz, shade(roofC, 0.86)));
+  g.add(mesh(merge(ribs), paintMat));
 
   // --- roof rails along the gutters
   const rails = [];

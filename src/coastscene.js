@@ -47,12 +47,103 @@ function canvasTex(w, h, draw) {
 }
 
 // ------------------------------------------------------------------ the ground
+// The land shader draws the tracks from per-vertex data (coastland.js
+// trackAttr), so they stay sharp however coarse the mesh is: packed sand
+// (or clay up the ridge, or worn limestone in the rock garden) with two
+// darker wheel ruts and tyre tread in them, a grassy crown, loose sand
+// pushed up at the edges, a scruffy edge into the heath, and the ruts and
+// berms shaped in the lighting. The heath gets bare sand showing between
+// the scrub close up.
+const LAND_GLSL = `
+float lh21(vec2 p) { p = mod(p, 289.0); p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float lvn(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(lh21(i), lh21(i + vec2(1.0, 0.0)), f.x), mix(lh21(i + vec2(0.0, 1.0)), lh21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// the track's cross-section (metres) and its slope, by distance from the centre
+float trkH(float a) { return -0.09 * exp(-pow((a - 0.8) / 0.3, 2.0)) + 0.035 * exp(-pow(a / 0.4, 2.0)) + 0.06 * exp(-pow((a - 2.05) / 0.32, 2.0)); }
+`;
+function landMaterial() {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0, map: grainTexture() });
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 trk;\nattribute vec4 tsf;\nvarying vec4 vTrk;\nvarying vec4 vTsf;\nvarying vec2 vWxz;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrk = trk; vTsf = tsf; vWxz = position.xz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 vTrk;\nvarying vec4 vTsf;\nvarying vec2 vWxz;' + LAND_GLSL)
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        {
+          vec2 wp = vWxz;
+          // the heath: pale sand between the scrub
+          float hk = vTrk.w;
+          if (hk > 0.01) {
+            float m = lvn(wp * 1.3) * 0.5 + lvn(wp * 4.1 + 7.0) * 0.5;
+            float gap = smoothstep(0.6, 0.82, m);
+            vec3 scrub = diffuseColor.rgb * (0.78 + 0.4 * lvn(wp * 6.5));
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(scrub, vec3(0.27, 0.235, 0.16), gap * 0.75), hk);
+          }
+          float tw = vTrk.z;
+          float a = abs(vTrk.x);
+          if (tw > 0.01 && a < 3.4) {
+            float s = vTrk.y;
+            float en = lvn(wp * 0.8) - 0.5 + (lvn(wp * 3.1) - 0.5) * 0.4;
+            float clay = clamp(vTsf.z, 0.0, 1.0), rock = clamp(vTsf.w, 0.0, 1.0);
+            vec3 base = mix(vec3(0.46, 0.34, 0.17), vec3(0.4, 0.14, 0.05), clay);
+            vec3 rutC = mix(vec3(0.28, 0.2, 0.1), vec3(0.27, 0.09, 0.03), clay);
+            vec3 loose = mix(vec3(0.56, 0.44, 0.25), vec3(0.48, 0.19, 0.07), clay);
+            base = mix(base, diffuseColor.rgb * 1.05, rock);
+            rutC = mix(rutC, diffuseColor.rgb * 0.55, rock);
+            loose = mix(loose, diffuseColor.rgb, rock);
+            vec3 col = base * (0.92 + 0.16 * lvn(wp * 1.7));
+            // the wheel ruts: packed darker, a tyre's tread pressed in
+            float ra = abs(a - 0.8);
+            float rut = 1.0 - smoothstep(0.12, 0.34, ra + en * 0.06);
+            float tyre = 1.0 - smoothstep(0.1, 0.15, ra);
+            float tf = 1.0 - smoothstep(0.04, 0.12, fwidth(s * 3.0));
+            float tread = step(0.5, fract(s * 3.0 + ra * 2.6)) * tyre * tf;
+            col = mix(col, rutC, rut * 0.85);
+            col *= 1.0 - tread * 0.12;
+            // the crown between the ruts: dry grass in tufts
+            float crown = 1.0 - smoothstep(0.22, 0.42, a);
+            float grass = smoothstep(0.45, 0.7, lvn(wp * 3.3) * 0.7 + lvn(wp * 9.0) * 0.3) * crown * (1.0 - clay * 0.7) * (1.0 - rock);
+            col = mix(col, vec3(0.15, 0.14, 0.06), grass * 0.85);
+            // loose sand thrown up at the edges
+            float berm = exp(-pow((a - 1.95 + en * 0.25) / 0.28, 2.0));
+            col = mix(col, loose, berm * 0.6);
+            // a scruffy edge into the heath
+            float edge = 1.0 - smoothstep(2.0, 2.6, a + en * 0.7);
+            float verge = (1.0 - smoothstep(2.4, 3.3, a + en * 0.9)) * (1.0 - edge);
+            vec3 outC = mix(diffuseColor.rgb, loose * 0.8, verge * 0.45);
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(outC, col, edge), tw);
+          }
+        }`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        {
+          float a = abs(vTrk.x);
+          if (vTrk.z > 0.01 && a < 3.0) {
+            float e = 0.02;
+            float dh = (trkH(a + e) - trkH(a - e)) / (2.0 * e) * sign(vTrk.x);
+            vec3 lv = normalize((viewMatrix * vec4(vTsf.x, 0.0, vTsf.y, 0.0)).xyz);
+            normal = normalize(normal - lv * dh * 1.4 * vTrk.z);
+          }
+        }`,
+      );
+  };
+  return mat;
+}
+
 class Chunks {
   constructor(land, scene) {
     this.land = land;
     this.group = new THREE.Group();
     scene.add(this.group);
-    this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0, map: grainTexture() });
+    this.mat = landMaterial();
     this.nx = Math.ceil((PARK.x1 - PARK.x0) / CH);
     this.nz = Math.ceil((PARK.z1 - PARK.z0) / CH);
     this.chunks = [];
@@ -90,6 +181,11 @@ class Chunks {
     const skirt = 4 * (n - 1);
     const count = n * n + skirt;
     const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3), col = new Float32Array(count * 3), uv = new Float32Array(count * 2);
+    // the track and heath data for the land shader (the far level paints the
+    // tracks into the colours instead)
+    const trk = new Float32Array(count * 4), tsf = new Float32Array(count * 4);
+    const fine = lod < 3;
+    const ta = this.ta || (this.ta = {});
     const c = this.c;
     for (let j = 0; j < n; j++) {
       for (let i = 0; i < n; i++) {
@@ -108,7 +204,18 @@ class Chunks {
         uv[o * 2] = x / 3;
         uv[o * 2 + 1] = z / 3;
         const nn = N.fbm(x / 40, z / 40, 2) * 0.5 + 0.5;
-        L.colorAt(x, z, h, Math.hypot(dx, dz), nn, c);
+        L.colorAt(x, z, h, Math.hypot(dx, dz), nn, c, fine);
+        if (fine) {
+          L.trackAttr(x, z, ta);
+          trk[o * 4] = ta.lat;
+          trk[o * 4 + 1] = ta.s;
+          trk[o * 4 + 2] = ta.w;
+          tsf[o * 4] = ta.rx;
+          tsf[o * 4 + 1] = ta.rz;
+          tsf[o * 4 + 2] = ta.clay;
+          tsf[o * 4 + 3] = ta.rock;
+        } else trk[o * 4] = 12;
+        trk[o * 4 + 3] = fine ? L.heathK : 0;
         const shade = 0.88 + 0.12 * N.noise(x / 5, z / 5);
         col[o * 3] = c.r * shade;
         col[o * 3 + 1] = c.g * shade;
@@ -134,6 +241,10 @@ class Chunks {
       }
       uv[o * 2] = uv[src * 2];
       uv[o * 2 + 1] = uv[src * 2 + 1];
+      for (let a = 0; a < 4; a++) {
+        trk[o * 4 + a] = trk[src * 4 + a];
+        tsf[o * 4 + a] = tsf[src * 4 + a];
+      }
     });
     const idx = new (count > 65535 ? Uint32Array : Uint16Array)((n - 1) * (n - 1) * 6 + skirt * 6);
     let p = 0;
@@ -162,6 +273,8 @@ class Chunks {
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('trk', new THREE.BufferAttribute(trk, 4));
+    g.setAttribute('tsf', new THREE.BufferAttribute(tsf, 4));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.computeBoundingSphere();
     return g;
@@ -223,6 +336,12 @@ class Chunks {
         if (ch.want === lod) this.show(ch, lod);
       } else break;
     }
+  }
+
+  // build the ground right round a spot now (after a teleport), so you
+  // don't land on the coarse level while the fine one builds
+  warmNear(cx, cz, ms = 350) {
+    this.update(cx, cz, ms);
   }
 
   // build everything near a spot now (before the first frame there)
@@ -428,10 +547,13 @@ class Plants {
       g.translate(0, 0.16, 0);
       this.shrub = { geo: g, mat: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }) };
     }
+    if (!this.tuft) this.tuft = { geo: tuftGeo(), mat: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }) };
     for (const [k, b] of near) {
       if (Math.hypot(b.x - cx, b.z - cz) > R2) {
-        this.scene.remove(b.im);
-        b.im.dispose();
+        for (const im of b.ims) {
+          this.scene.remove(im);
+          im.dispose();
+        }
         near.delete(k);
       }
     }
@@ -467,10 +589,24 @@ class Plants {
       const dens = (0.3 + 0.7 * sm(-0.35, 0.2, N.fbm(x / 13, z / 13, 2))) * (1 - land.duneK(x, z)) * (z < RIDGE_TOP + 70 ? 0.2 : 1);
       if (R() > dens) continue;
       const t = land.nearestTrack(x, z, 6, q);
-      if (t && t.d < t.w + 1.2) continue;
-      if (Math.abs(x - CAR_PARK.x) < CAR_PARK.w / 2 + 4 && Math.abs(z - CAR_PARK.z) < CAR_PARK.d / 2 + 4) continue;
-      if (land.pondAt(x, z) > -1e8 || land.rockAt(x, z) > land.heightAt(x, z) - 0.2) continue;
+      if (t && t.d < t.w + 0.5) continue;
+      if (!this.okHere(x, z)) continue;
       list.push([x, z, 0.45 + R() * 0.8, R() * 6.28, R()]);
+    }
+    // the heath crowds the track: a wall of bigger shrubs along its edges,
+    // and dry grass on the crown and the verges
+    const tufts = [];
+    for (let n = 0; n < tries * 3; n++) {
+      const x = x0 + R() * NB, z = z0 + R() * NB;
+      const t = land.nearestTrack(x, z, 6, q);
+      if (!t || t.t.climb) continue;
+      const d = t.d, ins = x > PARK.x0 + 10 && x < PARK.x1 - 10 && z > PARK.z0 + 10 && z < PARK.z1 - 10;
+      if (!ins || land.shoreZ(x) - z < 105) continue;
+      if (d > t.w + 0.5 && d < t.w + 2.6) {
+        if (R() < 0.75 && this.okHere(x, z)) list.push([x, z, 0.7 + R() * 0.75, R() * 6.28, R()]);
+      } else if ((d < 0.3 || (d > 1.9 && d < t.w + 0.4)) && R() < 0.35 && this.okHere(x, z)) {
+        tufts.push([x, z, 0.35 + R() * 0.35, R() * 6.28]);
+      }
     }
     const im = new THREE.InstancedMesh(this.shrub.geo, this.shrub.mat, Math.max(1, list.length));
     im.count = list.length;
@@ -488,8 +624,73 @@ class Plants {
     im.receiveShadow = true;
     im.computeBoundingSphere();
     this.scene.add(im);
-    return { im, x: x0 + NB / 2, z: z0 + NB / 2 };
+    const ims = [im];
+    if (tufts.length) {
+      const it = new THREE.InstancedMesh(this.tuft.geo, this.tuft.mat, tufts.length);
+      tufts.forEach(([x, z, sc, rot], k) => {
+        qq.setFromAxisAngle(up, rot);
+        s.set(sc, sc * 0.8, sc);
+        v.set(x, land.heightAt(x, z) - 0.03, z);
+        m.compose(v, qq, s);
+        it.setMatrixAt(k, m);
+        c.setRGB(0.2 + (k % 5) * 0.015, 0.19 + (k % 3) * 0.01, 0.08);
+        it.setColorAt(k, c);
+      });
+      it.computeBoundingSphere();
+      this.scene.add(it);
+      ims.push(it);
+    }
+    return { ims, x: x0 + NB / 2, z: z0 + NB / 2 };
   }
+
+  // room for a shrub here (not in the car park, the water or on a boulder)
+  okHere(x, z) {
+    const land = this.land;
+    if (Math.abs(x - CAR_PARK.x) < CAR_PARK.w / 2 + 4 && Math.abs(z - CAR_PARK.z) < CAR_PARK.d / 2 + 4) return false;
+    if (land.rampK(x, z, 3) > 0) return false;
+    return !(land.pondAt(x, z) > -1e8 || land.rockAt(x, z) > land.heightAt(x, z) - 0.2);
+  }
+}
+
+// ------------------------------------------------------------------ track posts
+// timber marker posts along the tracks with a reflector band, alternating
+// sides (on the climbs, banded in the climb's grade colour)
+function trackPosts(land) {
+  const parts = [];
+  const post = colorGeo(new THREE.CylinderGeometry(0.06, 0.07, 1.1, 6).translate(0, 0.55, 0), 0x6e5232);
+  const band = colorGeo(new THREE.CylinderGeometry(0.066, 0.066, 0.14, 6).translate(0, 0.92, 0), 0xffffff);
+  const geo = mergeSimple([post, band]);
+  const list = [];
+  for (const t of land.tracks) {
+    const gap = t.climb ? 18 : 42;
+    const col = t.climb ? { green: 0x2f9a48, blue: 0x2f62c8, black: 0x161616 }[t.climb.grade] : 0xf2f2ee;
+    let side = 1;
+    for (let sAt = 10; sAt < t.L - 4; sAt += gap) {
+      const p = land.trackPoint(t, sAt);
+      const x = p.x + p.rx * (t.w + 0.9) * side, z = p.z + p.rz * (t.w + 0.9) * side;
+      side = -side;
+      if (land.padK(x, z, 6) > 0 || land.rampK(x, z, 3) > 0 || land.pondAt(x, z) > -1e8 || land.creekDist(x, z) < 12) continue;
+      const q = land.nearestTrack(x, z, 4);
+      if (q && q.d < q.w + 0.5) continue; // (another track runs here)
+      list.push([x, land.heightAt(x, z) - 0.15, z, col]);
+    }
+  }
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
+  // the band takes the instance colour; the timber stays timber
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\nif (color.g > 0.9) vColor = instanceColor; else vColor = color;\n#endif');
+  };
+  const im = new THREE.InstancedMesh(geo, mat, list.length);
+  const m = new THREE.Matrix4(), c = new THREE.Color();
+  list.forEach(([x, y, z, col], i) => {
+    m.makeTranslation(x, y, z);
+    im.setMatrixAt(i, m);
+    im.setColorAt(i, c.set(col));
+  });
+  im.castShadow = true;
+  im.receiveShadow = true;
+  im.computeBoundingSphere();
+  return im;
 }
 
 // ------------------------------------------------------------------ ponds
@@ -708,6 +909,7 @@ export class CoastScene {
     this.land = land;
     this.chunks = new Chunks(land, scene);
     scene.add(buildRocks(land));
+    scene.add(trackPosts(land));
     this.plants = new Plants(land, scene);
     buildPonds(land, scene);
     carPark(scene, land);
@@ -735,5 +937,9 @@ export class CoastScene {
 
   warm(x, z) {
     this.chunks.warm(x, z);
+  }
+
+  warmNear(x, z) {
+    this.chunks.warmNear(x, z);
   }
 }

@@ -1069,6 +1069,7 @@ class Game {
     }
     this.phys.reset(x, z, yaw);
     this.replaceTrailer();
+    if (this.coastScene) this.coastScene.warmNear(x, z);
   }
 
   selectSki(i) {

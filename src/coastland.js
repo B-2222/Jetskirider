@@ -254,7 +254,7 @@ export class CoastLand {
   nearestTrack(x, z, maxD = 10, out = null) {
     const l = this.grid.get(Math.floor(x / this.cell) * 8192 + Math.floor(z / this.cell));
     if (!l && maxD <= this.cell) return null;
-    let best = maxD * maxD, bt = null, bi = 0, bu = 0, blat = 0;
+    let best = maxD * maxD, bt = null, bi = 0, bu = 0, blat = 0, brx = 0, brz = 0;
     const scan = (list) => {
       for (let k = 0; k < list.length; k += 2) {
         const t = this.tracks[list[k]], i = list[k + 1];
@@ -271,7 +271,10 @@ export class CoastLand {
           bi = i;
           bu = u;
           // right of travel: (vx, vz) turned right is (-vz, vx) in this frame (+z right of +x)
-          blat = ((x - ax) * -vz + (z - az) * vx) / Math.sqrt(L2);
+          const l = Math.sqrt(L2);
+          blat = ((x - ax) * -vz + (z - az) * vx) / l;
+          brx = -vz / l;
+          brz = vx / l;
         }
       }
     };
@@ -293,6 +296,8 @@ export class CoastLand {
     o.lat = blat;
     o.d = Math.sqrt(best);
     o.w = bt.w;
+    o.rx = brx; // the right of travel (lat grows this way)
+    o.rz = brz;
     return o;
   }
 
@@ -551,10 +556,13 @@ export class CoastLand {
   }
 
   // ---- colours for the land mesh
-  colorAt(x, z, h, slope, n, c) {
+  // (noTrack: the land shader draws the tracks, see trackAttr; the heath
+  // cover is left in this.heathK for it too)
+  colorAt(x, z, h, slope, n, c, noTrack = false) {
+    this.heathK = 0;
     const inland = this.shoreZ(x) - z;
     const mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
-    const whiteSand = [0.74, 0.7, 0.6], wetSand = [0.38, 0.35, 0.28], heath = [0.075, 0.095, 0.045], heathDry = [0.19, 0.18, 0.1], lime = [0.52, 0.48, 0.4], clay = [0.56, 0.27, 0.11], track = [0.72, 0.66, 0.54], mud = [0.17, 0.12, 0.08], seal = [0.035, 0.035, 0.038], sea = [0.6, 0.6, 0.52];
+    const whiteSand = [0.74, 0.7, 0.6], wetSand = [0.38, 0.35, 0.28], heath = [0.05, 0.072, 0.03], heathDry = [0.15, 0.135, 0.065], lime = [0.42, 0.4, 0.35], clay = [0.56, 0.27, 0.11], track = [0.72, 0.66, 0.54], mud = [0.17, 0.12, 0.08], seal = [0.035, 0.035, 0.038], sea = [0.6, 0.6, 0.52];
     if (inland < 0) {
       // the sea floor: white sand with dark seagrass meadows
       let col = sea;
@@ -567,8 +575,9 @@ export class CoastLand {
     let col = mix(wetSand, whiteSand, sm(1, 10, inland));
     // the heath: grey-green scrub over pale sand, patchy
     // (pale sand shows between the shrubs, in patches)
-    const scrubK = sm(80, 150, inland + 25 * N.noise(x / 40, z / 40)) * (1 - this.duneK(x, z)) * (0.72 + 0.28 * sm(-0.35, 0.2, N.fbm(x / 13, z / 13, 2)));
-    col = mix(col, mix(heath, heathDry, sm(-0.3, 0.6, N.fbm(x / 35, z / 35, 3))), scrubK * 0.95);
+    const scrubK = sm(80, 150, inland + 25 * N.noise(x / 40, z / 40)) * (1 - this.duneK(x, z)) * (0.9 + 0.1 * sm(-0.35, 0.2, N.fbm(x / 13, z / 13, 2)));
+    col = mix(col, mix(heath, heathDry, sm(-0.2, 0.7, N.fbm(x / 35, z / 35, 3))), scrubK * 0.95);
+    this.heathK = scrubK * (1 - sm(RIDGE_TOP + 95, RIDGE_TOP + 60, z));
     // limestone where it's steep or in the rock garden
     const F = FEATURES.rock;
     const rk = Math.max(sm(F.r, F.r - 25, Math.hypot(x - F.x, z - F.z)), sm(0.55, 0.9, slope) * (z > RIDGE_TOP + 90 ? 1 : 0));
@@ -577,7 +586,7 @@ export class CoastLand {
     const ck = sm(RIDGE_TOP + 90, RIDGE_TOP + 55, z);
     col = mix(col, mix(clay, [0.4, 0.22, 0.1], sm(0.4, 0.9, n)), ck * (0.55 + 0.45 * sm(0.3, 0.7, slope)));
     // tracks
-    const q = this.nearestTrack(x, z, 6, this._q3 || (this._q3 = {}));
+    const q = noTrack ? null : this.nearestTrack(x, z, 6, this._q3 || (this._q3 = {}));
     if (q) {
       const k = 1 - sm(q.w - 0.3, q.w + 1.6, q.d);
       const base = q.t.climb || z < RIDGE_TOP + 85 ? [0.62, 0.31, 0.13] : track;
@@ -601,6 +610,34 @@ export class CoastLand {
       if (Math.abs(Math.abs(x - RAMP.x) - RAMP.hw + 0.25) < 0.12 && z < r.zA - 2) col = [0.8, 0.78, 0.7]; // edge lines
     }
     c.setRGB(col[0], col[1], col[2]);
+  }
+
+  // what the land shader needs to draw the track here: the signed distance
+  // from its centre line (lat), how far along it is (s), which way is right
+  // (rx, rz), how much track to draw (w: 0 in the car park, the bog, the
+  // creek and away from any track) and its surface (clay, rock, else sand)
+  trackAttr(x, z, o) {
+    const q = this.nearestTrack(x, z, 12, this._q4 || (this._q4 = {}));
+    if (!q) {
+      o.lat = 12;
+      o.s = o.rx = o.rz = o.w = o.clay = o.rock = 0;
+      return o;
+    }
+    o.lat = q.lat;
+    o.s = q.s;
+    o.rx = q.rx;
+    o.rz = q.rz;
+    let w = 1 - sm(4, 7, q.d);
+    w *= 1 - this.padK(x, z, 3);
+    if (this.rampK(x, z, 2) > 0) w *= 1 - this.rampK(x, z, 2);
+    const B = FEATURES.bog;
+    w *= sm(B.r * 0.75, B.r * 1.05, Math.hypot((x - B.x) * 0.7, z - B.z));
+    w *= sm(6, 11, this.creekDist(x, z));
+    o.w = w;
+    o.clay = q.t.climb || z < RIDGE_TOP + 85 ? 1 : 0;
+    const F = FEATURES.rock;
+    o.rock = sm(F.r - 5, F.r - 20, Math.hypot(x - F.x, z - F.z));
+    return o;
   }
 
   // a point `s` metres along a track: position, direction and its right side
