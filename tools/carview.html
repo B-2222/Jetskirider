@@ -39,7 +39,9 @@ const C = SPEC.car;
 const bumpOf = (i) => (i < 2 ? C.bumpF : C.bumpR) ?? C.bump;
 const wheels = [0, 1, 2, 3].map((i) => ({ d: bumpOf(i), steer: 0, ang: 0 }));
 if (q.get('flex')) {
-  wheels[0].d = 0.0; wheels[1].d = bumpOf(1) + 0.1; wheels[2].d = bumpOf(2) + 0.12; wheels[3].d = 0.02;
+  // (flex=2: right out to the ends of the travel, as far as the axles go)
+  const full = q.get('flex') === '2', droopOf = (i) => (i < 2 ? C.droopF : C.droopR) ?? C.droop;
+  wheels[0].d = 0.0; wheels[1].d = bumpOf(1) + (full ? droopOf(1) : 0.1); wheels[2].d = bumpOf(2) + (full ? droopOf(2) : 0.12); wheels[3].d = full ? 0 : 0.02;
   wheels[0].steer = wheels[1].steer = 0.35;
 }
 car.update({ wheels, steerAngle: wheels[0].steer, brakeLight: q.get('brake') ? 1 : 0 }, 1);

@@ -887,6 +887,11 @@ class Game {
   // driving onto the rock crawl or Red Gully: say what it wants (once each
   // time you go on, and only if you're not set up for it)
   updateCrawlHint() {
+    // trying for a burnout in 4WD: tell them how
+    if (this.isCar && this.phys.burnTry && !this.burnHinted) {
+      this.burnHinted = true;
+      this.showHint('<b>BURNOUT</b>: switch to 2WD (<kbd>C</kbd>), then hold the gas and the brake together.', 4);
+    }
     const land = this.coastScene && this.isCar ? this.coastScene.land : null;
     if (!land) return;
     const p = this.phys;

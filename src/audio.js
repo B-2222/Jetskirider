@@ -452,7 +452,11 @@ export class Audio {
     this.wind = noise('bandpass', 800, 0.35);
     this.lap = noise('lowpass', 240, 0.4);
     this.surfRoar = noise('lowpass', 500, 0.5); // breaking waves
-    for (const n of [this.rush, this.hiss, this.wind, this.lap, this.surfRoar]) n.g.connect(master);
+    // a tyre squealing on bitumen: narrow bands of noise, a little apart, so
+    // it rings and wavers like rubber does
+    this.squeal = noise('bandpass', 1150, 14);
+    this.squeal2 = noise('bandpass', 1720, 16);
+    for (const n of [this.rush, this.hiss, this.wind, this.lap, this.surfRoar, this.squeal, this.squeal2]) n.g.connect(master);
 
     this.ready = true;
     this.setSpec(spec);
@@ -722,7 +726,17 @@ export class Audio {
       this.rush.g.gain.setTargetAtTime(roll, t, 0.08);
       this.rush.f.frequency.setTargetAtTime(160 + v * 520, t, 0.1);
       this.hiss.g.gain.setTargetAtTime(clamp((tele.wheelSlip || 0) * 0.5, 0, 0.6) * 0.18 + clamp(sprayLevel, 0, 1) * 0.15, t, 0.06);
+      const sq = clamp(tele.squeal || 0, 0, 1);
+      const wob = Math.sin(t * 23) * 40 + Math.sin(t * 9.3) * 60;
+      this.squeal.g.gain.setTargetAtTime(sq * 0.9, t, 0.05);
+      this.squeal.f.frequency.setTargetAtTime(980 + 260 * sq + wob, t, 0.03);
+      this.squeal2.g.gain.setTargetAtTime(sq * 0.45, t, 0.05);
+      this.squeal2.f.frequency.setTargetAtTime(1500 + 300 * sq - wob, t, 0.03);
     } else {
+      if (this.squeal) {
+        this.squeal.g.gain.setTargetAtTime(0, t, 0.05);
+        this.squeal2.g.gain.setTargetAtTime(0, t, 0.05);
+      }
       this.rush.g.gain.setTargetAtTime(tele.wet * (0.03 + v * 0.3), t, 0.08);
       this.rush.f.frequency.setTargetAtTime(260 + v * 900, t, 0.1);
       this.hiss.g.gain.setTargetAtTime(clamp(sprayLevel, 0, 1) * 0.22, t, 0.06);

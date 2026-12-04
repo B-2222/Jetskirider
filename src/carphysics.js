@@ -35,6 +35,15 @@ const RHO_W = 1000;
 
 // default surface (when the world does not say)
 const DIRT = { h: 0, mu: 0.85, rr: 0.03, kind: 'dirt' };
+// How much grip a tyre keeps once it is sliding, as a share of its peak, on
+// each surface (it falls away the faster it slides). Rubber on bitumen drops
+// a long way past the peak (that is what lets a burnout or a powerslide keep
+// going once it breaks loose; rock a little less, soft lugs bite into it);
+// loose sand and mud pile up in front of a sliding tyre, so there it hardly
+// drops at all.
+const SLIDE = { seal: 0.7, ramp: 0.7, rock: 0.86, lime: 0.86, clay: 0.8, dirt: 0.84, track: 0.86, heath: 0.9, beach: 0.88, bank: 0.92, mud: 0.92, sand: 0.97 };
+// surfaces hard enough to smoke and squeal a sliding tyre
+export const HARD = { seal: 1, ramp: 1, rock: 0.6, lime: 0.6, clay: 0.15 };
 
 export const LOCKS = ['OPEN', 'CENTRE', 'CENTRE + REAR', 'ALL LOCKED'];
 // what each setting locks: centre, rear, front
@@ -177,7 +186,8 @@ export class CarPhysics {
       const hz = (ax === 0 ? c.hzF : c.hzR) || c.hz;
       const k = mc * Math.pow(2 * Math.PI * hz, 2);
       const bump = (ax === 0 ? c.bumpF : c.bumpR) ?? c.bump;
-      const droop = (ax === 0 ? c.droopF : c.droopR) ?? c.droop;
+      // (a lift kit comes with longer shocks: more droop)
+      const droop = ((ax === 0 ? c.droopF : c.droopR) ?? c.droop) + Math.max(0, c.liftKit || 0) * 0.8;
       ks.push(k);
       for (const side of [-1, 1]) {
         const i = ax * 2 + (side > 0 ? 1 : 0);
@@ -204,6 +214,10 @@ export class CarPhysics {
     const solidK = Math.pow(c.springTrack / c.track, 2);
     this.rollKA = [c.indepF ? 1 : solidK, c.indepR ? 1 : solidK];
     this.rollK = solidK;
+    // sway bars: they stiffen the axle's twist on the road (less body roll),
+    // and mostly let go in low range so the axles can flex right out (a
+    // little is kept: on a steep side slope the body would lean too far)
+    this.swayK = [c.swayF || 0, c.swayR || 0];
     this.Iw = c.Iw || 3.2;
     this.top = spec.top;
     this.psi = c.psi || 32;
@@ -429,8 +443,12 @@ export class CarPhysics {
     // --- gearbox and engine (torque at the wheels, all four together) -------
     const gears = C.gears;
     const range = this.low && C.low ? C.low : 1;
-    // which way: hold the brake when stopped to back up; the gas takes you forward again
-    if (this.gear > 0 && c.brake > 0.3 && c.throttle < 0.1 && Math.abs(vFwd) < 0.6) {
+    // which way: hold the brake when stopped to back up; the gas takes you
+    // forward again (both at once, stopped: a burnout, in a forward gear)
+    if (c.throttle > 0.5 && c.brake > 0.5 && Math.abs(vFwd) < 0.6 && !this.manual) {
+      if (this.gear < 0) this.gear = 1;
+      this.revHold = 0;
+    } else if (this.gear > 0 && c.brake > 0.3 && c.throttle < 0.1 && Math.abs(vFwd) < 0.6) {
       this.revHold += dt;
       if (this.revHold > 0.25) {
         this.gear = -1;
@@ -448,6 +466,13 @@ export class CarPhysics {
     const brakeFoot = reverse ? c.throttle : c.brake;
     const hb = c.handbrake || 0; // the handbrake: rear wheels only
     const brakeIn = Math.max(brakeFoot, hb);
+    // a burnout: on the gas and the brake together, nearly stopped, in 2WD,
+    // the brake holds the front wheels only (a line lock) and the back ones
+    // spin up. (In 4WD the front axle would just be dragged along by the
+    // back one, so there all four brakes hold it and nothing happens.)
+    const burn = !reverse && !this.awd && gas > 0.5 && brakeFoot > 0.5 && Math.abs(vFwd) < 2.5;
+    this.burning = burn;
+    this.burnTry = !reverse && this.awd && gas > 0.5 && brakeFoot > 0.5 && Math.abs(vFwd) < 0.5;
     const awd = this.awd;
     // the boost bottle: a shot of extra torque while it lasts, then it fills again
     this.boosting = !!(c.boost > 0.5 && gas > 0.1 && this.boostLeft > 0 && !this.drowned);
@@ -532,7 +557,7 @@ export class CarPhysics {
     const R = this.R;
     const H = this._h || (this._h = { x: 0, y: 0, z: 0 });
     const CP = this._cp || (this._cp = { x: 0, y: 0, z: 0 });
-    let contacts = 0, wetWheels = 0, slipSum = 0, scrape = 0;
+    let contacts = 0, wetWheels = 0, slipSum = 0, scrape = 0, squeal = 0;
     const NS = 9, STEP = 0.225; // samples round the tyre, -0.9R..0.9R
     const hs = this._hs || (this._hs = new Float64Array(NS));
     for (const w of ws) {
@@ -647,7 +672,7 @@ export class CarPhysics {
       const L = ws[ax * 2], Rw = ws[ax * 2 + 1];
       const eL = L.d0 - L.d, eR = Rw.d0 - Rw.d; // coil squeeze (more = more force)
       const heave = (eL + eR) / 2, twist = (eL - eR) / 2;
-      const k = L.k, rk = this.rollKA[ax];
+      const k = L.k, rk = this.rollKA[ax] + this.swayK[ax] * (this.low ? 0.15 : 1);
       const fL = k * (heave + rk * twist), fR = k * (heave - rk * twist);
       for (const [w, fs] of [[L, fL], [Rw, fR]]) {
         if (!w.contact) {
@@ -714,6 +739,15 @@ export class CarPhysics {
       // front of a tyre pushes back until the tyre climbs it)
       w.N = w.fz / Math.max(0.3, w.nx * ux + w.ny * uy + w.nz * uz);
       addF(w.hx, w.hy, w.hz, w.nx * w.N, w.ny * w.N, w.nz * w.N);
+      // load sensitivity: a tyre pressed down harder grips more, but not in
+      // proportion (twice the load is less than twice the grip), so weight
+      // thrown onto the outside tyres in a corner, or the front under
+      // brakes, costs grip overall: that is what makes a heavy 4WD push wide
+      mu *= clamp(1 - 0.06 * (w.N / w.W - 1), 0.75, 1.12); // (soft off-road tyres: mild)
+      w.mu = mu;
+      // what it keeps once it slides (less the faster it is sliding)
+      const sb = SLIDE[g.kind] ?? 0.84;
+      w.kS = sb + (1 - sb) * Math.exp(-(w.slideV || 0) / 2.5);
       const sRef = 0.22 + 0.06 * Math.abs(w.vl);
       w.C = (mu * w.N) / sRef;
       const sLat = Math.max(0.3, 0.15 * Math.abs(w.vl));
@@ -733,9 +767,16 @@ export class CarPhysics {
     // the most each brake can hold: the pedal on all four, the handbrake
     // (much harder, it locks them) on the back two
     const tbm = this._tbm || (this._tbm = [0, 0, 0, 0]);
-    for (let i = 0; i < 4; i++) tbm[i] = Math.max(ws[i].Tb * brakeFoot, i >= 2 ? (C.hbT || 4500) * hb : 0);
+    for (let i = 0; i < 4; i++) {
+      let foot = ws[i].Tb * brakeFoot * (burn && i >= 2 ? 0.06 : 1);
+      // ABS: the pedal never asks a tyre for more than it can grip, so the
+      // wheels keep turning and you can still steer (under walking pace it
+      // lets them lock, to hold the car)
+      if (C.abs && ws[i].C > 0 && Math.abs(vFwd) > 2) foot = Math.min(foot, ws[i].mu * ws[i].N * R * 0.92);
+      tbm[i] = Math.max(foot, i >= 2 ? (C.hbT || 4500) * hb : 0);
+    }
     const om1 = [0, 0, 0, 0];
-    for (let it = 0; it < 4; it++) {
+    for (let it = 0; it < 5; it++) {
       const A = this._A, bb = this._b;
       A.fill(0);
       for (let i = 0; i < 4; i++) {
@@ -794,17 +835,22 @@ export class CarPhysics {
       bb[7] = Twheel + kE * omAvg;
       solve(A, bb, 8);
       let again = false;
+      for (let i = 0; i < 4; i++) om1[i] = bb[i];
+      // a brake that would need more than it has: slipping at its max
+      // (settled first: until then the wheel's speed, and so which way its
+      // tyre would slide, is only a guess made with the brake holding it)
+      let brakeNew = false;
       for (let i = 0; i < 4; i++) {
-        const w = ws[i];
-        om1[i] = bb[i];
-        // a brake that would need more than it has: slipping at its max
         if (tbm[i] > 1 && !brk[i]) {
           const cb = tbm[i] / 0.03;
           if (Math.abs(cb * om1[i]) > tbm[i] * 1.001) {
-            brk[i] = Math.sign(om1[i] || w.om) * tbm[i];
-            again = true;
+            brk[i] = Math.sign(om1[i] || ws[i].om) * tbm[i];
+            again = brakeNew = true;
           }
         }
+      }
+      for (let i = 0; i < 4 && !brakeNew; i++) {
+        const w = ws[i];
         // a tyre past its grip: it slides, at what it can hold
         if (!sat[i] && w.C > 0) {
           const fl = w.C * (R * om1[i] - w.vl);
@@ -812,8 +858,7 @@ export class CarPhysics {
           const lim = w.mu * w.N;
           const tot = Math.hypot(fl, ft);
           if (tot > lim) {
-            const slide = 0.88; // a sliding tyre holds a little less than the peak
-            const k = (lim * slide) / tot;
+            const k = (lim * (w.kS || 0.88)) / tot; // (a sliding tyre holds less than the peak)
             sat[i] = true;
             satT[i] = -R * fl * k;
             again = true;
@@ -832,6 +877,8 @@ export class CarPhysics {
       w.om = om1[i];
       if (!w.contact || !(w.C > 0)) {
         w.slip = 0;
+        w.slideV = 0;
+        w.sliding = false;
         continue;
       }
       let fl = w.C * (R * w.om - w.vl);
@@ -844,7 +891,7 @@ export class CarPhysics {
         // wheel has little left for cornering and the tail comes round
         const flS = -satT[i] / R;
         const ftMax = Math.sqrt(Math.max(0, lim * lim - flS * flS));
-        ft = tot > 1e-6 ? Math.max(-ftMax, Math.min(ftMax, (ft * lim * 0.88) / tot)) : 0;
+        ft = tot > 1e-6 ? Math.max(-ftMax, Math.min(ftMax, (ft * lim * (w.kS || 0.88)) / tot)) : 0;
         fl = flS;
       } else if (tot > lim) {
         const k = lim / tot;
@@ -858,6 +905,12 @@ export class CarPhysics {
       w.ft = ft;
       w.slip = Math.abs(R * w.om - w.vl);
       slipSum += w.slip;
+      // how fast the tread is sliding over the ground (0 while it grips):
+      // for the grip it keeps, the smoke and the squeal
+      w.sliding = sat[i];
+      w.slideV = sat[i] ? Math.hypot(R * w.om - w.vl, w.vt) : 0;
+      const hard = HARD[w.g.kind] || 0;
+      if (hard) squeal = Math.max(squeal, hard * clamp((w.slideV - 1.2) / 6, 0, 1));
       // a solid axle passes its tyres' push into the body through its links,
       // near axle height (the roll centre), so apply it there: the body
       // leans a sensible amount in corners instead of falling over
@@ -1075,6 +1128,8 @@ export class CarPhysics {
     T.depth = depth;
     T.drowned = this.drowned;
     T.wheelSlip = slipSum / 4;
+    T.squeal = squeal; // a tyre sliding on bitumen or rock (0..1)
+    T.burnout = this.burning ? 1 : 0;
     T.surface = ws[2].surf;
     T.fx = fx; T.fy = fy; T.fz = fz; T.ux = ux; T.uy = uy; T.uz = uz; T.rx = rx; T.ry = ry; T.rz = rz;
     // the exhaust (under the back, left side) stands in for the jet's nozzle

@@ -1253,6 +1253,14 @@ export class CarModel {
       c.corner.rotation.y = w ? w.steer : 0;
       c.spin.rotation.z = w ? -w.ang : 0;
     }
+    // on a solid axle the wheels lean with it as it twists (the axle housing
+    // runs straight through both hubs): flexed out, one tyre tucks up into
+    // the guard and the other hangs out underneath, both square to the axle
+    for (let a = 0; a < 2; a++) {
+      const L = b.corners[a * 2], R = b.corners[a * 2 + 1];
+      const tilt = (a === 0 ? C.indepF : C.indepR) ? 0 : Math.atan2(L.corner.position.y - R.corner.position.y, C.track);
+      L.corner.rotation.x = R.corner.rotation.x = tilt;
+    }
     // (a race truck aims its own arms, links and shocks)
     if (b.gear) b.gear();
     // the axles sit on their hubs: lift and twist

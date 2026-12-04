@@ -6,6 +6,9 @@
 
 import * as THREE from 'three';
 import { clamp } from './util.js';
+import { HARD } from './carphysics.js';
+
+const SMOKE = [0.84, 0.84, 0.86]; // burnt rubber
 
 const TINT = {
   sand: [0.86, 0.82, 0.72],
@@ -28,11 +31,14 @@ class Cloud {
     this.p = new Float32Array(max * 3);
     this.v = new Float32Array(max * 3);
     this.c = new Float32Array(max * 3);
-    this.d = new Float32Array(max * 4); // age, life, size, gravity
+    this.d = new Float32Array(max * 4); // age, life, size, gravity (below 0: hot smoke, it rises)
+    this.seed = new Float32Array(max); // (smoke: the shape of its billows)
+    this.windX = 1.3; // a light breeze the smoke drifts off on
+    this.windZ = 0.7;
     const g = new THREE.BufferGeometry();
     this.aPos = new THREE.BufferAttribute(new Float32Array(max * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.aCol = new THREE.BufferAttribute(new Float32Array(max * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    this.aDat = new THREE.BufferAttribute(new Float32Array(max * 2), 2).setUsage(THREE.DynamicDrawUsage);
+    this.aDat = new THREE.BufferAttribute(new Float32Array(max * 3), 3).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', this.aPos);
     g.setAttribute('color', this.aCol);
     g.setAttribute('aDat', this.aDat);
@@ -44,26 +50,38 @@ class Cloud {
       depthWrite: false,
       vertexShader: /* glsl */ `
         attribute vec3 color;
-        attribute vec2 aDat; // size, alpha
+        attribute vec3 aDat; // size, alpha, smoke seed (0 for dust)
         uniform float uScale;
         varying vec3 vCol;
         varying float vA;
+        varying float vS;
         void main() {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
           gl_PointSize = clamp(aDat.x * uScale / -mv.z, 1.0, 256.0);
           vCol = color;
           vA = aDat.y;
+          vS = aDat.z;
+          // (smoke right at the lens fades, so a camera sat in the cloud is
+          // in a haze, not a white wall)
+          if (aDat.z > 0.0) vA *= smoothstep(0.8, 4.5, -mv.z);
         }`,
       fragmentShader: /* glsl */ `
         uniform float uLight;
         varying vec3 vCol;
         varying float vA;
+        varying float vS;
         void main() {
           vec2 q = gl_PointCoord * 2.0 - 1.0;
           float r = dot(q, q);
           if (r > 1.0) discard;
           float a = vA * (1.0 - r) * (1.0 - r);
+          if (vS > 0.0) {
+            // smoke: lumpy billows, not a smooth ball
+            vec2 p = q * 2.4 + vS * 17.0;
+            float l = sin(p.x) * sin(p.y * 1.3 + 1.7) + 0.6 * sin(p.x * 2.1 - p.y * 1.7 + vS * 5.0);
+            a *= clamp(0.6 + 0.35 * l, 0.12, 1.0);
+          }
           gl_FragColor = vec4(vCol * uLight, a);
         }`,
     });
@@ -90,6 +108,7 @@ class Cloud {
     this.d[i * 4 + 1] = life;
     this.d[i * 4 + 2] = size;
     this.d[i * 4 + 3] = grav;
+    this.seed[i] = grav < 0 ? 0.05 + Math.random() : 0;
   }
 
   update(dt, groundAt) {
@@ -106,10 +125,23 @@ class Cloud {
           this.c[i * 3 + k] = this.c[n * 3 + k];
         }
         for (let k = 0; k < 4; k++) d[i * 4 + k] = d[n * 4 + k];
+        this.seed[i] = this.seed[n];
         i--;
         continue;
       }
       const g = d[i * 4 + 3];
+      if (g < 0) {
+        // smoke: thrown off the tyre, it slows into the breeze and drifts
+        // off on it, rising while it is still hot
+        const k = Math.exp(-1.1 * dt), t = d[i * 4] / d[i * 4 + 1];
+        v[i * 3] = this.windX + (v[i * 3] - this.windX) * k;
+        v[i * 3 + 2] = this.windZ + (v[i * 3 + 2] - this.windZ) * k;
+        v[i * 3 + 1] = v[i * 3 + 1] * k - g * 9.81 * (1 - t) * dt;
+        p[i * 3] += v[i * 3] * dt;
+        p[i * 3 + 1] += v[i * 3 + 1] * dt;
+        p[i * 3 + 2] += v[i * 3 + 2] * dt;
+        continue;
+      }
       // dust slows fast and drifts up a touch; clods fly and fall
       const drag = g > 0 ? 0.4 : 1.8;
       const k = Math.exp(-drag * dt);
@@ -138,9 +170,12 @@ class Cloud {
       C[i * 3] = this.c[i * 3];
       C[i * 3 + 1] = this.c[i * 3 + 1];
       C[i * 3 + 2] = this.c[i * 3 + 2];
-      const clod = d[i * 4 + 3] > 0;
-      D[i * 2] = d[i * 4 + 2] * (clod ? 1 : 0.6 + 1.6 * Math.sqrt(t));
-      D[i * 2 + 1] = clod ? 0.95 * (1 - t * t) : 0.42 * Math.min(1, t * 8) * (1 - t);
+      const clod = d[i * 4 + 3] > 0, smoke = d[i * 4 + 3] < 0;
+      // (smoke starts as a small puff off the tread and swells as it spreads,
+      // thinning as it goes)
+      D[i * 3] = d[i * 4 + 2] * (clod ? 1 : smoke ? 0.35 + 2.4 * Math.sqrt(t) : 0.6 + 1.6 * Math.sqrt(t));
+      D[i * 3 + 1] = clod ? 0.95 * (1 - t * t) : smoke ? 0.34 * Math.min(1, t * 10) * Math.pow(1 - t, 1.6) : 0.42 * Math.min(1, t * 8) * (1 - t);
+      D[i * 3 + 2] = this.seed[i];
     }
     this.aPos.needsUpdate = this.aCol.needsUpdate = this.aDat.needsUpdate = true;
     this.points.geometry.setDrawRange(0, n);
@@ -160,6 +195,7 @@ export class CarEffects {
     this.foam = foam;
     this.density = density;
     this.acc = [0, 0, 0, 0];
+    this.smokeAcc = [0, 0, 0, 0];
     this.sprayLevel = 0;
     this.impactFlag = 0;
     this.smallImpact = 0;
@@ -182,6 +218,7 @@ export class CarEffects {
       const v = Math.abs(T.u);
       const slip = Math.abs(vs - T.u);
       this.wheel(dt, i, w, w.cx, w.cy, w.cz, car.vx, car.vz, v, slip, vs, car.fhx, car.fhz, w.surf, w.water);
+      this.smoke(dt, i, w, car, vs);
       if (w.water > 0.05) wet = Math.max(wet, w.water);
     }
     // the bow wave and wash off the bull bar when you drive into deep water
@@ -242,6 +279,29 @@ export class CarEffects {
         const s = Math.abs(vs) * (0.3 + Math.random() * 0.4);
         this.spray.emit(x, y + 0.35, z, vx * 0.6 + fx * back * s + (Math.random() - 0.5) * 1.5, 1 + Math.random() * 2.5, vz * 0.6 + fz * back * s + (Math.random() - 0.5) * 1.5, 0.6 + Math.random() * 0.5, 0.05, 0.18, 1, 0.4, 0.8, 0.3);
       }
+    }
+  }
+
+  // tyre smoke: a tyre sliding or spinning on bitumen or rock (a burnout, a
+  // powerslide, locking up) cooks the rubber; the faster it slides the more
+  // it pours off, rolling up and drifting behind
+  smoke(dt, i, w, car, vs) {
+    const hard = (HARD[w.surf] || 0) * (w.water > 0.05 ? 0 : 1);
+    const sv = w.sliding ? w.slideV || 0 : 0;
+    if (!hard || sv < 1.5) {
+      this.smokeAcc[i] = 0;
+      return;
+    }
+    this.smokeAcc[i] += hard * clamp((sv - 1.5) / 5, 0, 1.6) * 45 * this.density * dt;
+    while (this.smokeAcc[i] > 1) {
+      this.smokeAcc[i] -= 1;
+      const r = () => Math.random() - 0.5;
+      // flung back off the tread (a spinning tyre throws it out behind it),
+      // low along the ground, then it billows up and drifts away
+      const back = -Math.sign(vs || 1) * Math.min(6, Math.abs(vs) * 0.4) * (0.6 + Math.random() * 0.6);
+      this.cloud.emit(w.cx + r() * 0.4, w.cy + 0.12 + Math.random() * 0.2, w.cz + r() * 0.4,
+        car.vx * 0.3 + car.fhx * back + r() * 2.2, 0.3 + Math.random() * 0.8, car.vz * 0.3 + car.fhz * back + r() * 2.2,
+        1.0 + Math.random() * 0.8, 2.8 + Math.random() * 2.4, SMOKE, -0.04 - Math.random() * 0.03);
     }
   }
 

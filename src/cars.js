@@ -75,9 +75,15 @@ LC80.car = {
   wb: WB,
   frontShare: FRONT,
   track: 1.6,
-  springTrack: 1.475, // coils (and the sway bars) sit inboard, so the axles flex
+  // The coils sit inboard of the wheels and the links let the axle roll, so
+  // it twists far more easily than it lifts: it flexes. The sway bars
+  // stiffen it back up on the road and mostly let go in low range.
+  springTrack: 1.3,
+  swayF: 0.32,
+  swayR: 0.22,
   bump: 0.11,
-  droop: 0.16,
+  droop: 0.2, // (about 12 inches of travel, a bit more than a tired stock one)
+  abs: true,
   hz: 1.35, // soft, like an old Cruiser on tired coils
   zeta: 0.3,
   brakeF: 2900,
@@ -156,9 +162,12 @@ GQ.car = {
   wb: GQ_WB,
   frontShare: GQ_FRONT,
   track: 1.56,
-  springTrack: 1.44,
-  bump: 0.12,
-  droop: 0.2, // (GQs flex: long coils, long shocks)
+  springTrack: 1.04, // (coils on the axle tubes, a metre apart: the axles flex)
+  swayF: 0.3,
+  swayR: 0.18,
+  bump: 0.13,
+  droop: 0.25, // (GQs flex: long coils, long shocks)
+  abs: true,
   hz: 1.25,
   zeta: 0.32,
   brakeF: 2800,
