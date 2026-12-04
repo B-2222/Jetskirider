@@ -14,8 +14,9 @@ import { BoatModel } from './boatmodels.js';
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
-// what fits on a trailer: skis and boats up to about 9.5 m
-export const canTrailer = (spec) => !!spec && !spec.car && spec.L <= 9.5 && spec.B <= 3.6;
+// what fits on a trailer: skis and boats up to about 13.5 m (the big
+// ones on three axles)
+export const canTrailer = (spec) => !!spec && !spec.car && spec.L <= 13.5 && spec.B <= 3.6;
 
 // the trailer's sizes for this boat
 export function trailerDims(spec) {
@@ -28,6 +29,7 @@ export function trailerDims(spec) {
     Lt: 0.9 + L * 0.58, // the ball to the axle (the middle of a tandem)
     boatX: -0.95 - L / 2, // where the boat's middle sits
     tandem: boat,
+    axles: !boat ? 1 : L > 9.5 ? 3 : 2,
     R,
     track: boat ? 1.95 : 1.55,
     spring: 0.13, // the frame above the axle
@@ -35,7 +37,7 @@ export function trailerDims(spec) {
     bunkY: boat ? 0.26 : 0.2, // bunk tops above the frame
     bunkZ: boat ? 0.52 : 0.3,
     mass: boat ? 500 + L * 45 : 230, // the trailer itself
-    floatAt: boat ? 0.42 : 0.28, // bunks this far under the water and it floats off
+    floatAt: boat ? 0.3 + L * 0.02 : 0.28, // bunks this far under the water and it floats off
   };
 }
 
@@ -103,7 +105,9 @@ export function trailerModel(D) {
   // the bunk brackets
   for (const bx of [x0 - 0.3, (x0 + x1) / 2, x1 + 0.3]) for (const s of [-1, 1]) galv.push(boxG(0.05, D.bunkY, 0.05, bx, D.bunkY / 2, s * D.bunkZ));
   // the axle(s) and leaf springs
-  const axles = D.tandem ? [-D.Lt + 0.45, -D.Lt - 0.45] : [-D.Lt];
+  const nA = D.axles || (D.tandem ? 2 : 1);
+  const axles = [];
+  for (let k = 0; k < nA; k++) axles.push(-D.Lt + (k - (nA - 1) / 2) * -0.9);
   for (const ax of axles) {
     galv.push(bar([ax, -D.spring, -D.track / 2], [ax, -D.spring, D.track / 2], 0.035));
     for (const s of [-1, 1]) galv.push(boxG(0.8, 0.05, 0.06, ax, -D.spring / 2, s * zr));

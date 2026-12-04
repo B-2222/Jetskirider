@@ -49,6 +49,8 @@ const views = [
   [0.01, 1.0, 7.5], // side
   [8, 0.6, 0.01], // front
   [3, -0.2, 3.2], // low, under the arch
+  [4.6, 0.75, 3.6], // close front three quarter, eye height
+  [-0.6, 0.9, 6.2], // side, a little behind
 ];
 const cam = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 200);
 const v = views[+(q.get('view') || 0)];

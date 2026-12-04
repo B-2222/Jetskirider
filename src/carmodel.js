@@ -10,6 +10,8 @@
 
 import * as THREE from 'three';
 
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const clamp01 = (v) => clamp(v, 0, 1);
 const col = (c) => (c instanceof THREE.Color ? c : new THREE.Color(c));
 const sm = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -205,12 +207,45 @@ function coilGeo(r, wire, turns, c) {
 }
 
 // ------------------------------------------------------------------ the 80
+// A 1990s 80 series wagon: a high flat bonnet and a blunt face (grille bars
+// between square headlights, corner lamps wrapping round), soft rounded
+// corners, big glass leaning in toward the roof, wide flat flares, the waist
+// crease and a grey lower moulding, barn doors with tall corner tail lights.
+function outline80(ra, fa, yArch, archR, sill, xR, xF, y, r) {
+  // (the bevel grows the shape by r all round: the outline sits r inside)
+  const R = archR + r, sl = sill + r;
+  const dy = sl - yArch;
+  const dx = Math.sqrt(R * R - dy * dy);
+  const s = Math.atan2(dy, dx);
+  const over = (cx) => arc(cx, yArch, R, Math.PI - s, s, 20);
+  return [
+    [xR + 0.06 + r, sl],
+    [ra - dx, sl],
+    ...over(ra),
+    [ra + dx, sl],
+    [fa - dx, sl],
+    ...over(fa),
+    [fa + dx, sl],
+    [xF - 0.2 - r, sl],
+    [xF - 0.13 - r, y(0.62)], // the face (behind the bar)
+    [xF - 0.12 - r, y(0.96)],
+    [xF - 0.15 - r, y(1.07) - r], // the rounded nose
+    [xF - 0.3, y(1.11) - r],
+    [0.84, y(1.16) - r], // a long, near flat bonnet
+    [0.74, y(1.2) - r], // the cowl
+    [xR + 0.06 + r, y(1.21) - r], // the waist, straight back
+    [xR + 0.03 + r, y(1.13)],
+    [xR + 0.03 + r, y(0.66)],
+    [xR + 0.06 + r, y(0.56)],
+  ];
+}
+
 export function buildLC80(spec, cw) {
   const C = spec.car;
   const g = new THREE.Group();
-  const paint = col(cw.hull), accent = col(cw.accent), trimC = col(cw.trim || '#222222'), seatC = col(cw.seat || '#3a3530');
+  const paint = col(cw.hull), roofC = col(cw.deck ?? cw.hull), accent = col(cw.accent), trimC = col(cw.trim || '#222222'), seatC = col(cw.seat || '#3a3530');
   const rusty = cw.name === 'Rust Bucket';
-  const paintMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: rusty ? 0.7 : 0.4, metalness: 0.05, clearcoat: rusty ? 0 : 0.35, clearcoatRoughness: 0.35 });
+  const paintMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: rusty ? 0.7 : 0.38, metalness: 0.05, clearcoat: rusty ? 0 : 0.4, clearcoatRoughness: 0.3 });
   const G = -C.cgH; // the ground, at rest
   const y = (h) => G + h; // height above the ground -> body frame
   const fa = C.wb * (1 - C.frontShare), ra = -C.wb * C.frontShare; // axle x
@@ -219,179 +254,218 @@ export function buildLC80(spec, cw) {
   const R0 = C.R0 ?? C.R;
   const yArch = y(R0);
   const yHub = -(C.cgH + (C.lift || 0)) + C.R;
-  const archR = 0.57, sill = y(0.47);
+  const archR = 0.56, sill = y(0.47);
   const xF = fa + 0.84, xR = ra - 1.1; // bumper faces
-  const HW = 0.9; // half width of the body (the flares stick out past it)
+  const HW = 0.89; // half width of the body (the flares stick out past it)
   const dirt = 0x8a5a3a;
+  const waist = y(1.21), roof = y(1.86);
+  const shade = (c, k) => col(c).clone().multiplyScalar(k);
 
-  // --- lower body: bonnet, guards, doors, quarters, with the arches cut out
-  const lower = profile(lowerOutline(ra, fa, yArch, archR, sill, xR, xF, y), HW * 2 - 0.02, 0, paint, 0.07, 3);
-  dust(lower, y(0.75), y(0.45), dirt, 0.45);
+  // --- lower body: nose, bonnet, guards, doors, quarters; arches cut out
+  const rL = 0.11;
+  const lower = profile(outline80(ra, fa, yArch, archR, sill, xR, xF, y, rL), HW * 2, 0, paint, rL, 4);
+  dust(lower, y(0.78), y(0.46), dirt, 0.45);
   g.add(mesh(lower, paintMat));
 
-  // --- the cabin: raked windscreen, flat roof, upright tail
-  const cabPts = [
-    [0.6, y(1.2)],
-    [0.08, y(1.8)],
-    [-0.05, y(1.84)],
-    [xR + 0.18, y(1.86)],
-    [xR + 0.1, y(1.8)],
-    [xR + 0.1, y(1.2)],
-  ];
-  g.add(mesh(profile(cabPts, HW * 2 - 0.16, 0, paint, 0.06, 3), paintMat));
-  // roof gutters
-  for (const s of [-1, 1]) g.add(mesh(box(2.55, 0.03, 0.03, -1.2, y(1.86), s * (HW - 0.1), trimC), CAR_MAT.trim));
-
-  // --- glass: windscreen, three windows a side, the barn door glass
-  const glass = [];
-  const wsA = Math.atan2(0.6, -0.52), wsLen = Math.hypot(0.52, 0.6);
-  glass.push(new THREE.BoxGeometry(wsLen - 0.06, 0.012, HW * 2 - 0.3).rotateZ(wsA).translate(0.34 + 0.05, y(1.5) + 0.044, 0));
-  for (const s of [-1, 1]) {
-    const zz = s * (HW - 0.08 + 0.006);
-    // front door (the front edge follows the windscreen pillar)
-    const fd = new THREE.Shape([new THREE.Vector2(0.5, y(1.28)), new THREE.Vector2(0.12, y(1.73)), new THREE.Vector2(-0.51, y(1.73)), new THREE.Vector2(-0.51, y(1.28))]);
-    glass.push(new THREE.ShapeGeometry(fd).translate(0, 0, zz));
-    glass.push(new THREE.PlaneGeometry(0.88, 0.45).translate(-1.04, y(1.505), zz)); // rear door
-    glass.push(new THREE.PlaneGeometry(0.86, 0.45).translate(-2.06, y(1.505), zz)); // quarter
+  // --- the glasshouse: raked screen, flat roof, upright tail; it leans in
+  // toward the roof (tumblehome)
+  const rG = 0.08, gw = HW - 0.035, TH = 0.085;
+  const hwAt = (yy) => gw * (1 - TH * clamp01((yy - waist) / (roof - waist)));
+  const cab = profile(
+    [
+      [0.76 - rG, waist],
+      [0.34, roof - 0.07],
+      [0.2, roof - rG],
+      [xR + 0.16, roof - rG],
+      [xR + 0.04 + rG, roof - 0.1],
+      [xR + 0.04 + rG, waist],
+    ],
+    gw * 2,
+    0,
+    roofC,
+    rG,
+    4,
+  );
+  {
+    const p = cab.getAttribute('position');
+    for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) * (1 - TH * clamp01((p.getY(i) - waist) / (roof - waist))));
+    cab.computeVertexNormals();
   }
-  // barn doors (60/40 split)
-  glass.push(new THREE.PlaneGeometry(0.56, 0.44).rotateY(-Math.PI / 2).translate(xR + 0.035, y(1.52), -0.36));
-  glass.push(new THREE.PlaneGeometry(0.74, 0.44).rotateY(-Math.PI / 2).translate(xR + 0.035, y(1.52), 0.4));
-  const gl = merge(glass.map((x) => tint(x, 0xffffff)));
-  g.add(mesh(gl, CAR_MAT.glass, false));
+  g.add(mesh(cab, paintMat));
+  // the rain gutters along the roof
+  for (const s of [-1, 1]) g.add(mesh(box(xR + 0.12 - 0.22, 0.025, 0.025, (0.22 + xR + 0.12) / 2, roof - 0.04, s * (hwAt(roof) + 0.005), trimC), CAR_MAT.trim));
 
-  // pillars and window frames (black)
+  // --- glass: windscreen, front and rear door, the big quarter, barn doors
+  const glass = [];
+  {
+    const x0 = 0.76, y0 = waist + 0.03, x1 = 0.34, y1 = roof - 0.08;
+    const L = Math.hypot(x0 - x1, y1 - y0);
+    const w = (hwAt((y0 + y1) / 2) - 0.07) * 2;
+    glass.push(new THREE.PlaneGeometry(L, w).rotateX(-Math.PI / 2).rotateZ(Math.atan2(y1 - y0, x1 - x0) - Math.PI).translate((x0 + x1) / 2 + 0.012, (y0 + y1) / 2 + 0.012, 0));
+  }
+  const yb = waist + 0.035, yt = roof - 0.12, ym = (yb + yt) / 2;
+  const ang = Math.atan((gw * TH) / (roof - waist));
+  const win = (pts, s) => {
+    const sh = new THREE.Shape(pts.map(([a, b]) => new THREE.Vector2(a, b)));
+    return new THREE.ShapeGeometry(sh).translate(0, -ym, 0).rotateX(-s * ang).translate(0, ym, s * (hwAt(ym) + 0.006));
+  };
+  for (const s of [-1, 1]) {
+    // (the front door glass follows the screen pillar)
+    glass.push(win([[0.66, yb], [0.31, yt], [-0.5, yt], [-0.5, yb]], s));
+    glass.push(win([[-0.6, yb], [-0.6, yt], [-1.42, yt], [-1.42, yb]], s));
+    glass.push(win([[-1.56, yb], [-1.56, yt], [xR + 0.3, yt], [xR + 0.26, yb]], s));
+  }
+  // barn doors (60/40)
+  for (const [zc, w] of [[-0.42, 0.62], [0.36, 0.74]]) glass.push(new THREE.PlaneGeometry(w, yt - yb - 0.04).rotateY(-Math.PI / 2).translate(xR + 0.04 + rG - 0.08 - 0.004, ym + 0.01, zc));
+  g.add(mesh(merge(glass.map((x) => tint(x, 0xffffff))), CAR_MAT.glass, false));
+
+  // black bits round the glass: the B pillar, belt rubbers, shut lines
   const frame = [];
   for (const s of [-1, 1]) {
-    const zz = s * (HW - 0.075);
-    frame.push(box(0.07, 0.5, 0.02, -0.55, y(1.5), zz, trimC)); // B pillar
-    frame.push(box(0.09, 0.5, 0.02, -1.53, y(1.5), zz, trimC)); // C pillar
-    frame.push(box(3.0, 0.035, 0.02, -1.05, y(1.27), zz, trimC)); // belt moulding
-    frame.push(box(0.03, 0.03, 0.02, 0.0, y(1.0), s * (HW + 0.012), trimC)); // door handles
-    frame.push(box(0.12, 0.03, 0.03, -0.62, y(1.12), s * (HW + 0.01), trimC));
-    frame.push(box(0.12, 0.03, 0.03, -1.45, y(1.12), s * (HW + 0.01), trimC));
-    // door shut lines
-    for (const x of [0.52, -0.56, -1.56]) frame.push(box(0.008, 0.62, 0.006, x, y(0.92), s * (HW + 0.002), 0x111111));
+    const zz = s * (hwAt(ym) + 0.009);
+    frame.push(tint(new THREE.BoxGeometry(0.09, yt - yb + 0.04, 0.012).rotateX(-s * ang).translate(-0.55, ym, zz), trimC)); // B pillar
+    frame.push(box(3.2, 0.028, 0.02, -0.85, waist + 0.02, s * (gw + 0.004), trimC)); // belt rubber
+    // door shut lines (front door, rear door with its cut round the arch)
+    for (const x of [0.71, -0.56]) frame.push(box(0.008, waist - sill - 0.06, 0.006, x, (waist + sill) / 2, s * (HW + 0.003), 0x151515));
+    frame.push(box(0.008, waist - y(0.98), 0.006, -1.5, (waist + y(0.98)) / 2, s * (HW + 0.003), 0x151515));
+    // door handles
+    for (const x of [0.02, -0.98]) frame.push(box(0.15, 0.03, 0.025, x, y(1.08), s * (HW + 0.012), shade(trimC, 1.4)));
+    // the fuel flap (left rear quarter)
+    if (s < 0) frame.push(box(0.16, 0.12, 0.006, -1.95, y(1.06), s * (HW + 0.004), shade(paint, 0.8)));
   }
-  frame.push(box(0.006, 0.95, 0.008, xR - 0.035, y(1.0), -0.04, 0x111111)); // barn door split
+  frame.push(box(0.006, waist - y(0.6), 0.008, xR + 0.03 + rL - 0.12, (waist + y(0.6)) / 2, -0.06, 0x111111)); // barn door split
   g.add(mesh(merge(frame), CAR_MAT.trim));
 
-  // --- flares, side steps, mud flaps (trim colour; the accent is the stripe)
+  // --- the shoulder crease and the grey lower moulding (two-tone)
+  const side = [];
+  for (const s of [-1, 1]) {
+    side.push(box(xF - xR - 0.55, 0.022, 0.012, (xF + xR) / 2 - 0.08, y(1.0), s * (HW + 0.004), shade(paint, 0.82)));
+    const zz = s * (HW + 0.005);
+    side.push(box(fa - ra - 2 * archR - 0.18, 0.11, 0.012, (fa + ra) / 2, y(0.62), zz, accent));
+    side.push(box(xF - fa - archR - 0.35, 0.11, 0.012, (xF - 0.2 + fa + archR) / 2, y(0.62), zz, accent));
+    side.push(box(ra - archR - xR - 0.22, 0.11, 0.012, (xR + 0.12 + ra - archR) / 2, y(0.62), zz, accent));
+  }
+  g.add(mesh(merge(side), CAR_MAT.trim));
+
+  // --- wide flat flares round the arches, steps, mud flaps
   const flares = [];
   for (const ax of [ra, fa]) {
     for (const s of [-1, 1]) {
-      // wide, flat flares (an ellipse section swept round the arch)
-      const t = new THREE.TorusGeometry(archR - 0.02, 0.07, 6, 18, Math.PI * 0.9);
-      t.rotateZ(Math.PI * 0.05);
-      t.scale(1, 1, 0.75);
-      t.translate(ax, yArch, s * (HW + 0.0));
-      flares.push(tint(t, trimC));
+      const yS = sill + 0.02;
+      const Ri = archR + 0.005, Ro = archR + 0.105;
+      const si = Math.asin(clamp((yS - yArch) / Ri, -1, 1)), so = Math.asin(clamp((yS - yArch) / Ro, -1, 1));
+      const pts = [...arc(ax, yArch, Ro, Math.PI - so, so, 20), ...arc(ax, yArch, Ri, si, Math.PI - si, 20)];
+      const f = profile(pts, 0.075, s * (HW + 0.025), trimC, 0.02, 2);
+      flares.push(f);
     }
-    // the wheel well: dark liner so the arch doesn't show body colour inside
+    // the wheel well: a dark liner so the arch doesn't show body colour inside
     // (a cylinder about y turned to lie along z: theta = pi ends up on top)
-    const liner = new THREE.CylinderGeometry(archR - 0.075, archR - 0.075, HW * 2 - 0.04, 20, 1, true, Math.PI - 1.3, 2.6);
+    const liner = new THREE.CylinderGeometry(archR - 0.02, archR - 0.02, HW * 2 - 0.04, 20, 1, true, Math.PI - 1.35, 2.7);
     liner.rotateX(Math.PI / 2);
     liner.translate(ax, yArch, 0);
     g.add(mesh(tint(liner, 0x0f0f0f), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), false));
   }
   for (const s of [-1, 1]) {
-    flares.push(box(fa - ra - 2 * archR - 0.12, 0.05, 0.22, (fa + ra) / 2, y(0.42), s * (HW - 0.02), 0x1c1c1c)); // side steps
-    flares.push(box(0.02, 0.26, 0.3, ra - archR - 0.04, y(0.33), s * (HW - 0.12), 0x161616)); // mud flaps
-    flares.push(box(0.02, 0.22, 0.3, fa - archR + 0.04, y(0.36), s * (HW - 0.12), 0x161616));
-    // the lower-door stripe
-    flares.push(box(fa - ra - 2 * archR - 0.05, 0.05, 0.004, (fa + ra) / 2, y(0.72), s * (HW + 0.004), accent));
-    flares.push(box(xF - fa - archR - 0.15, 0.05, 0.004, (xF - 0.1 + fa + archR) / 2, y(0.72), s * (HW + 0.004), accent));
-    flares.push(box(-(xR - ra + archR) - 0.12, 0.05, 0.004, (xR + 0.06 + ra - archR) / 2, y(0.72), s * (HW + 0.004), accent));
+    flares.push(box(fa - ra - 2 * archR - 0.16, 0.045, 0.2, (fa + ra) / 2, y(0.43), s * (HW - 0.0), 0x1c1c1c)); // side steps
+    flares.push(box(0.02, 0.26, 0.3, ra - archR - 0.08, y(0.33), s * (HW - 0.1), 0x161616)); // mud flaps
+    flares.push(box(0.02, 0.22, 0.3, fa - archR + 0.02, y(0.36), s * (HW - 0.1), 0x161616));
   }
   g.add(mesh(merge(flares), CAR_MAT.trim));
 
-  // mirrors
+  // mirrors on the doors
   const mir = [];
   for (const s of [-1, 1]) {
-    mir.push(box(0.05, 0.03, 0.12, 0.4, y(1.32), s * (HW + 0.05), trimC));
-    mir.push(box(0.06, 0.16, 0.2, 0.38, y(1.4), s * (HW + 0.15), trimC));
+    mir.push(box(0.1, 0.05, 0.08, 0.56, y(1.28), s * (HW + 0.03), trimC));
+    mir.push(box(0.07, 0.17, 0.22, 0.53, y(1.33), s * (HW + 0.15), trimC));
   }
   g.add(mesh(merge(mir), CAR_MAT.trim));
 
-  // --- the front: grille, headlights, indicators
-  const grille = [box(0.04, 0.2, 0.8, xF - 0.005, y(0.95), 0, 0x141414)];
-  for (let i = 0; i < 4; i++) grille.push(box(0.02, 0.016, 0.78, xF + 0.018, y(0.88 + i * 0.045), 0, 0x6b6e70));
+  // --- the face: grille bars between square headlights, corner lamps
+  const xf = xF - 0.12; // the face plane
+  const grille = [box(0.03, 0.17, 0.84, xf - 0.005, y(0.92), 0, 0x111214)];
+  for (let i = 0; i < 4; i++) grille.push(box(0.022, 0.026, 0.82, xf + 0.014, y(0.855 + i * 0.043), 0, 0xd2d5d7));
+  grille.push(box(0.025, 0.2, 0.025, xf + 0.012, y(0.92), -0.43, 0xb4b7b9), box(0.025, 0.2, 0.025, xf + 0.012, y(0.92), 0.43, 0xb4b7b9));
+  grille.push(box(0.025, 0.02, 0.88, xf + 0.012, y(1.02), 0, 0xb4b7b9));
+  // the bumper behind the bar, and the lower valance
+  grille.push(box(0.1, 0.16, HW * 2 - 0.06, xF - 0.08, y(0.72), 0, 0x8d9092));
+  grille.push(box(0.06, 0.12, HW * 2 - 0.3, xF - 0.16, y(0.56), 0, 0x1b1b1b));
   g.add(mesh(merge(grille), CAR_MAT.metal));
   const heads = [];
-  for (const s of [-1, 1]) {
-    heads.push(box(0.03, 0.17, 0.3, xF + 0.0, y(0.95), s * 0.6, 0xffffff));
-  }
+  for (const s of [-1, 1]) heads.push(box(0.03, 0.17, 0.33, xf + 0.012, y(0.93), s * 0.615, 0xffffff));
   g.add(mesh(merge(heads), CAR_MAT.head, false));
+  // headlight bezels
+  const bez = [];
+  for (const s of [-1, 1]) {
+    bez.push(box(0.022, 0.205, 0.365, xf + 0.0, y(0.93), s * 0.615, 0xc3c6c8)); // chrome surround
+    bez.push(box(0.012, 0.004, 0.33, xf + 0.03, y(0.93), s * 0.615, 0x9fa3a6)); // the lens split
+  }
+  g.add(mesh(merge(bez), CAR_MAT.trim));
   const amb = [];
-  for (const s of [-1, 1]) amb.push(box(0.1, 0.08, 0.05, xF - 0.06, y(0.95), s * (HW - 0.02), 0xffffff));
+  for (const s of [-1, 1]) {
+    amb.push(box(0.03, 0.16, 0.09, xf - 0.01, y(0.925), s * 0.83, 0xffffff)); // the corner lamp, wrapping round
+    amb.push(box(0.16, 0.12, 0.02, xf - 0.1, y(0.93), s * (HW + 0.0), 0xffffff));
+  }
   g.add(mesh(merge(amb), CAR_MAT.amber, false));
 
-  // --- bull bar: a heavy steel bar with a centre hoop and wings, two spotties
+  // --- a steel bull bar: a pan, a centre hoop round the grille, wings,
+  // two spotties and a winch
   const bar = [];
   const barC = 0x26282a;
-  bar.push(box(0.18, 0.26, HW * 2 + 0.04, xF + 0.05, y(0.62), 0, barC)); // the pan
-  bar.push(box(0.14, 0.06, HW * 2 + 0.02, xF + 0.07, y(0.47), 0, 0x1a1a1a));
+  bar.push(box(0.14, 0.17, HW * 2 + 0.06, xF + 0.03, y(0.66), 0, barC)); // the pan
+  bar.push(box(0.1, 0.05, HW * 2 - 0.2, xF + 0.02, y(0.54), 0, 0x1a1a1a));
   for (const s of [-1, 1]) {
-    bar.push(tube([xF + 0.06, y(0.75), s * 0.42], [xF + 0.02, y(1.12), s * 0.42], 0.035, barC));
-    bar.push(tube([xF + 0.06, y(0.75), s * 0.8], [xF - 0.02, y(1.0), s * 0.86], 0.03, barC));
-    bar.push(tube([xF - 0.02, y(1.0), s * 0.86], [xF + 0.02, y(1.12), s * 0.42], 0.03, barC));
+    bar.push(tube([xF + 0.05, y(0.76), s * 0.38], [xF + 0.02, y(1.1), s * 0.36], 0.033, barC));
+    bar.push(tube([xF + 0.04, y(0.76), s * 0.88], [xF - 0.04, y(1.0), s * 0.9], 0.028, barC));
+    bar.push(tube([xF - 0.04, y(1.0), s * 0.9], [xF + 0.02, y(1.1), s * 0.36], 0.028, barC));
   }
-  bar.push(tube([xF + 0.02, y(1.12), -0.42], [xF + 0.02, y(1.12), 0.42], 0.035, barC));
-  bar.push(box(0.06, 0.2, 0.05, xF + 0.03, y(0.86), 0, barC)); // the centre upright
-  // winch
-  bar.push(box(0.16, 0.12, 0.5, xF + 0.02, y(0.62), 0, 0x111111));
+  bar.push(tube([xF + 0.02, y(1.1), -0.36], [xF + 0.02, y(1.1), 0.36], 0.033, barC));
+  bar.push(box(0.03, 0.05, 0.26, xF + 0.105, y(0.67), 0, 0x3a3a3a)); // the winch fairlead
   g.add(mesh(merge(bar), CAR_MAT.metal));
-  const spots = [];
-  const spotBody = [];
+  const spots = [], spotBody = [];
   for (const s of [-1, 1]) {
-    spotBody.push(cyl(0.1, 0.085, 0.12, xF + 0.06, y(1.2), s * 0.28, 0x151515, 18, 0, Math.PI / 2));
-    spots.push(cyl(0.09, 0.09, 0.01, xF + 0.125, y(1.2), s * 0.28, 0xffffff, 18, 0, Math.PI / 2));
+    spotBody.push(cyl(0.085, 0.07, 0.1, xF + 0.05, y(1.17), s * 0.27, 0x151515, 18, 0, Math.PI / 2));
+    spots.push(cyl(0.075, 0.075, 0.01, xF + 0.105, y(1.17), s * 0.27, 0xffffff, 18, 0, Math.PI / 2));
   }
   g.add(mesh(merge(spotBody), CAR_MAT.trim));
   g.add(mesh(merge(spots), CAR_MAT.spot, false));
   // UHF aerial on the bar
-  g.add(mesh(merge([tube([xF + 0.02, y(1.12), 0.62], [xF - 0.05, y(2.25), 0.62], 0.008, 0x111111, 5), cyl(0.02, 0.02, 0.06, xF + 0.02, y(1.15), 0.62, 0x222222, 8)]), CAR_MAT.trim, false));
+  g.add(mesh(merge([tube([xF - 0.03, y(1.0), 0.88], [xF - 0.1, y(2.2), 0.86], 0.008, 0x111111, 5), cyl(0.02, 0.02, 0.06, xF - 0.03, y(1.03), 0.88, 0x222222, 8)]), CAR_MAT.trim, false));
 
-  // --- the back: tail lights, rear bar, tow hitch, the spare under the floor
+  // --- the back: tall corner tail lights, the step bar, the hitch, barn
+  // door hardware and the plate
+  const xb = xR + 0.03 + rL - 0.11; // the rear face
   const tails = [];
-  for (const s of [-1, 1]) tails.push(box(0.03, 0.34, 0.14, xR - 0.035, y(1.0), s * (HW - 0.09), 0xb81a1a));
+  for (const s of [-1, 1]) {
+    tails.push(box(0.03, 0.36, 0.13, xb - 0.012, y(0.96), s * (HW - 0.07), 0xb81a1a));
+    tails.push(box(0.12, 0.3, 0.02, xb + 0.05, y(0.97), s * (HW + 0.002), 0xb81a1a)); // the wrap round the corner
+  }
   const tailMesh = mesh(merge(tails), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, emissive: 0x330000 }), false);
   g.add(tailMesh);
-  const rear = [box(0.16, 0.18, HW * 2, xR - 0.02, y(0.58), 0, 0x1e1e1e), box(0.26, 0.06, 0.08, xR - 0.14, y(0.5), 0, 0x2a2a2a), cyl(0.03, 0.03, 0.05, xR - 0.24, y(0.56), 0, 0x8a8a8a, 10)];
-  // the barn doors: the split, the hinges, a crease, the handle and the plate
-  rear.push(box(0.012, 1.0, 0.012, xR + 0.035, y(1.05), 0.04, 0x1a1a1a));
-  rear.push(box(0.01, 0.02, HW * 2 - 0.2, xR + 0.042, y(1.25), 0, 0x8c8c8c));
-  rear.push(box(0.02, 0.03, 0.12, xR + 0.03, y(1.12), 0.14, 0x9a9a9a));
-  rear.push(box(0.012, 0.15, 0.52, xR + 0.03, y(0.82), 0.4, 0xf2f2ee));
-  rear.push(box(0.014, 0.04, 0.52, xR + 0.028, y(0.88), 0.4, 0x1f3a7a));
-  for (const yy of [0.95, 1.55]) for (const zz of [-0.84, 0.84]) rear.push(box(0.04, 0.08, 0.05, xR + 0.03, y(yy), zz, 0x1a1a1a));
-  // a ladder up the right-hand door to the rack
-  for (const zz of [0.62, 0.86]) rear.push(box(0.03, 1.15, 0.03, xR - 0.03, y(1.38), zz, 0x1c1c1c));
-  for (let k = 0; k < 5; k++) rear.push(box(0.03, 0.025, 0.24, xR - 0.03, y(0.92 + k * 0.23), 0.74, 0x1c1c1c));
+  const rear = [box(0.16, 0.16, HW * 2 + 0.02, xR - 0.0, y(0.58), 0, 0x1e1e1e), box(0.26, 0.06, 0.08, xR - 0.14, y(0.5), 0, 0x2a2a2a), cyl(0.03, 0.03, 0.05, xR - 0.24, y(0.56), 0, 0x8a8a8a, 10)];
+  rear.push(box(0.012, 0.02, HW * 2 - 0.35, xb - 0.01, waist - 0.02, 0, 0x8c8c8c)); // the chrome strip under the glass
+  rear.push(box(0.02, 0.03, 0.13, xb - 0.012, y(1.1), 0.2, 0x9a9a9a)); // handle
+  rear.push(box(0.012, 0.15, 0.48, xb - 0.01, y(0.8), 0.36, 0xf2f2ee)); // the plate
+  rear.push(box(0.014, 0.04, 0.48, xb - 0.012, y(0.86), 0.36, 0x1f3a7a));
+  for (const yy of [0.82, 1.5]) for (const zz of [-0.8, 0.8]) rear.push(box(0.04, 0.07, 0.05, xb - 0.01, y(yy), zz, 0x1a1a1a)); // hinges
   g.add(mesh(merge(rear), CAR_MAT.metal));
 
-  // --- a steel roof rack: the frame, its rails and cross bars, on gutter feet,
-  // with a bit of gear strapped down
+  // --- a steel roof rack on gutter feet, with a bit of gear strapped down
   const rack = [];
-  const rC = 0x1c1d1e, rY = y(2.0), rx0 = 0.02, rx1 = xR + 0.22, rz = HW - 0.06;
+  const rC = 0x1c1d1e, rY = roof + 0.11, rx0 = 0.1, rx1 = xR + 0.25, rz = hwAt(roof) - 0.04;
   for (const s2 of [-1, 1]) {
     rack.push(box(rx0 - rx1, 0.04, 0.04, (rx0 + rx1) / 2, rY, s2 * rz, rC));
-    rack.push(box(rx0 - rx1, 0.03, 0.03, (rx0 + rx1) / 2, rY + 0.1, s2 * rz, rC));
-    for (let k = 0; k <= 5; k++) {
-      const xx = rx1 + ((rx0 - rx1) * k) / 5;
-      rack.push(box(0.03, 0.12, 0.03, xx, rY + 0.05, s2 * rz, rC));
-    }
-    for (const xx of [rx0 - 0.15, (rx0 + rx1) / 2, rx1 + 0.15]) rack.push(box(0.06, 0.16, 0.05, xx, y(1.92), s2 * (HW - 0.1), rC));
+    rack.push(box(rx0 - rx1, 0.03, 0.03, (rx0 + rx1) / 2, rY + 0.09, s2 * rz, rC));
+    for (let k = 0; k <= 5; k++) rack.push(box(0.03, 0.1, 0.03, rx1 + ((rx0 - rx1) * k) / 5, rY + 0.045, s2 * rz, rC));
+    for (const xx of [rx0 - 0.15, (rx0 + rx1) / 2, rx1 + 0.15]) rack.push(box(0.06, 0.12, 0.05, xx, roof + 0.03, s2 * (hwAt(roof) - 0.02), rC));
   }
   for (const xx of [rx0, rx1]) rack.push(box(0.04, 0.04, rz * 2, xx, rY + 0.05, 0, rC));
   for (let k = 1; k < 9; k++) rack.push(box(0.025, 0.025, rz * 2, rx1 + ((rx0 - rx1) * k) / 9, rY, 0, rC));
   g.add(mesh(merge(rack), CAR_MAT.trim));
   const gear = [
-    box(0.62, 0.36, 0.42, -0.6, rY + 0.2, -0.28, 0x4a5236), // a canvas bag
-    box(0.42, 0.32, 0.36, -1.2, rY + 0.18, 0.32, 0x2d4a6b), // a camp box
-    cyl(0.12, 0.12, 0.7, -1.9, rY + 0.13, -0.3, 0x2a2a2a, 12, Math.PI / 2), // a jerry can's worth of hose
+    box(0.62, 0.32, 0.42, -0.55, rY + 0.18, -0.26, 0x4a5236), // a canvas bag
+    box(0.42, 0.3, 0.36, -1.2, rY + 0.17, 0.3, 0x2d4a6b), // a camp box
     box(0.36, 0.3, 0.2, -1.9, rY + 0.17, 0.25, 0xb3261e), // a jerry can
-    box(0.9, 0.04, 0.32, -0.4, rY + 0.03, 0.4, 0x7a6a3a), // MAXTRAX-style recovery boards
+    box(0.9, 0.04, 0.32, -0.35, rY + 0.03, 0.4, 0x7a6a3a), // recovery boards
   ];
   g.add(mesh(merge(gear), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })));
 
@@ -404,16 +478,17 @@ export function buildLC80(spec, cw) {
   g.add(mesh(merge(under), CAR_MAT.trim));
 
   // --- inside (seen through the glass): dash, seats, the wheel on the right
-  const inside = [box(0.4, 0.25, HW * 2 - 0.3, 0.42, y(1.15), 0, 0x1c1c1c)];
+  const inside = [box(0.36, 0.22, gw * 2 - 0.2, 0.5, y(1.15), 0, 0x1c1c1c)];
   for (const s of [-1, 1]) {
-    inside.push(box(0.5, 0.12, 0.5, -0.25, y(0.85), s * 0.42, seatC));
-    inside.push(box(0.12, 0.65, 0.5, -0.5, y(1.15), s * 0.42, seatC));
+    inside.push(box(0.5, 0.12, 0.5, -0.2, y(0.85), s * 0.42, seatC));
+    inside.push(box(0.12, 0.62, 0.5, -0.45, y(1.15), s * 0.42, seatC));
+    inside.push(box(0.1, 0.12, 0.24, -0.46, y(1.52), s * 0.42, seatC)); // head rests
   }
-  inside.push(box(0.55, 0.12, 1.5, -1.25, y(0.85), 0, seatC));
-  inside.push(box(0.12, 0.6, 1.5, -1.5, y(1.12), 0, seatC));
+  inside.push(box(0.55, 0.12, 1.5, -1.2, y(0.85), 0, seatC));
+  inside.push(box(0.12, 0.58, 1.5, -1.45, y(1.12), 0, seatC));
   g.add(mesh(merge(inside), CAR_MAT.inside, false));
   const steerWheel = new THREE.Group();
-  steerWheel.position.set(0.18, y(1.3), 0.42);
+  steerWheel.position.set(0.24, y(1.3), 0.42);
   steerWheel.rotation.z = -1.05;
   const swSpin = new THREE.Group();
   swSpin.add(mesh(merge([tint(new THREE.TorusGeometry(0.19, 0.018, 6, 24).rotateY(Math.PI / 2), 0x1a1a1a), box(0.02, 0.3, 0.03, 0, 0, 0, 0x222222)]), CAR_MAT.trim, false));
