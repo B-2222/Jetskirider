@@ -14,11 +14,12 @@ const TINT = {
   heath: [0.62, 0.58, 0.46],
   clay: [0.82, 0.5, 0.3],
   mud: [0.3, 0.22, 0.15],
+  bank: [0.55, 0.48, 0.36],
   dirt: [0.62, 0.54, 0.42],
   rock: [0.7, 0.66, 0.58],
 };
 // how readily each surface lifts
-const LIFT = { sand: 1, beach: 0.45, track: 1.15, heath: 0.6, clay: 0.9, mud: 0, dirt: 0.8, rock: 0.15, seal: 0, ramp: 0, air: 0 };
+const LIFT = { sand: 1, beach: 0.45, track: 1.15, heath: 0.6, clay: 0.9, mud: 0, dirt: 0.8, rock: 0.15, bank: 0.2, seal: 0, ramp: 0, air: 0 };
 
 class Cloud {
   constructor(max) {

@@ -34,6 +34,7 @@ export const SURF = {
   clay: { mu: 0.88, rr: 0.022 }, // the orange ridge
   rock: { mu: 0.95, rr: 0.015 }, // limestone
   mud: { mu: 0.3, rr: 0.15 },
+  bank: { mu: 0.6, rr: 0.06 }, // the creek's wet, sandy banks
   seal: { mu: 1.0, rr: 0.012 }, // the car park
 };
 
@@ -209,9 +210,12 @@ export class CoastLand {
           else if (along > 0) hs[i] = hTop - along * k;
           else hs[i] = hTop;
         }
-        // smooth the two knees a little
-        const tmp = hs.slice();
-        for (let i = 2; i < n - 2; i++) hs[i] = (tmp[i - 2] + tmp[i - 1] + tmp[i] + tmp[i + 1] + tmp[i + 2]) / 5;
+        // round off the foot of the climb (a sudden 32° face catches the bull
+        // bar); the crest stays put so the ridge-top track meets it level
+        for (let pass = 0; pass < 4; pass++) {
+          const tmp = hs.slice();
+          for (let i = 3; i < n - 3; i++) if (zs[i] - zTop > len * 0.5) hs[i] = (tmp[i - 3] + tmp[i - 2] + tmp[i - 1] + tmp[i] + tmp[i + 1] + tmp[i + 2] + tmp[i + 3]) / 7;
+        }
       }
       // tracks through the car park run in level with it
       for (let i = 0; i < n; i++) {
@@ -388,14 +392,18 @@ export class CoastLand {
         ht += 0.04 * Math.exp(-((a / 0.4) ** 2));
         // corrugations and holes (sand tracks get chopped up)
         ht += 0.05 * Math.sin(q.s * 1.9) * sm(0.3, 0.9, N.noise(q.s / 40, 1.3));
-        ht += 0.18 * Math.min(0, N.noise(x / 2.5, z / 2.5) + 0.35) * (q.t.climb ? 2.4 : 1); // washouts (the black climb has ledges)
+        ht += 0.18 * Math.min(0, N.noise(x / 2.5, z / 2.5) + 0.35) * (q.t.climb ? (q.s < 40 ? 1 : 1.6) : 1); // washouts (the black climb has ledges)
         // axle twisters: mounds that swap sides
         if (q.t === this.loop) {
           const T = FEATURES.twist;
           const tk = sm(T.r, T.r - 20, Math.abs(q.s - T.s));
           if (tk > 0) ht += tk * 0.55 * Math.sin((q.s * TAU) / 9) * clamp(q.lat / 1.1, -1, 1) + tk * 0.25;
         }
-        if (q.t.climb && q.t.climb.grade === 'black') ht += 0.35 * Math.floor(N2.noise(q.s / 6, 2) * 2.5) * sm(10, 30, q.s) * (1 - sm(q.t.L - 40, q.t.L - 20, q.s));
+        if (q.t.climb && q.t.climb.grade === 'black') {
+          // rock ledges: steps a tyre can climb in low range, each with a short ramp
+          const v = N2.noise(q.s / 6, 2) * 2.2, f = Math.floor(v);
+          ht += 0.2 * (f + sm(0.5, 1, v - f)) * sm(34, 50, q.s) * (1 - sm(q.t.L - 40, q.t.L - 20, q.s));
+        }
         h = lerp(h, ht, w);
         // banks either side where the track is cut in
       }
@@ -415,9 +423,11 @@ export class CoastLand {
       const C = FEATURES.creek;
       const c = this.creekDist(x, z);
       if (c < 12) {
-        const bed = this.creekLevel() - 0.85 + 0.15 * N.noise(x / 4, z / 4);
-        const k = 1 - sm(4, 11, c);
-        h = lerp(h, Math.min(h, bed + sm(3.5, 11, c) * 3), k);
+        // a flat sandy bed about 0.7 m under the water, and banks that ramp
+        // up at about 13° (steep enough to need some momentum)
+        const bed = this.creekLevel() - 0.7 + 0.12 * N.noise(x / 4, z / 4);
+        const k = 1 - sm(6, 12, c);
+        h = lerp(h, Math.min(h, bed + clamp((c - 2.5) / 9.5, 0, 1) * 2.2), k);
       }
       void C;
     }
@@ -472,7 +482,11 @@ export class CoastLand {
     if (Math.abs(x - cp.x) < cp.w / 2 && Math.abs(z - cp.z) < cp.d / 2) return 'seal';
     const B = FEATURES.bog;
     if (Math.hypot((x - B.x) * 0.7, z - B.z) < B.r * 0.85) return 'mud';
-    if (this.creekDist(x, z) < 7 && Math.abs(z - FEATURES.creek.z) < 80) return 'mud';
+    if (Math.abs(z - FEATURES.creek.z) < 80) {
+      const cd = this.creekDist(x, z);
+      if (cd < 2.6) return 'mud';
+      if (cd < 11) return 'bank';
+    }
     const F = FEATURES.rock;
     if (Math.hypot(x - F.x, z - F.z) < F.r - 5) return 'rock';
     const q = this.nearestTrack(x, z, 5, this._q2 || (this._q2 = {}));
