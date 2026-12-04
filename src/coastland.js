@@ -4,7 +4,10 @@
 // and behind the beach a 4WD park cut through low coastal heath and
 // limestone: sand tracks, a limestone rock garden, axle twisters, a mud bog,
 // a creek crossing, and an orange clay ridge with three graded hill climbs
-// (green, blue, black) up to a lookout.
+// (green, blue, black) up to a lookout. For the hard core: a rock crawl hard
+// line through the rock garden (boulder gates, ledges, a pinch, a staircase,
+// an off-camber lean and a V washout) and Red Gully, a ledged climb up the
+// ridge that needs lockers and low range.
 //
 // Plain maths (no three.js): the terrain grid, the 4WD physics, the minimap
 // and the renderer all read the same land. heightAt() is the full-detail
@@ -53,14 +56,22 @@ const TRACKS = [
   },
   { id: 'beach', name: 'Beach access', w: 3, pts: [[0, 112], [6, 150], [4, 190], [0, 230], [-4, 262]] },
   { id: 'spur', name: 'To the hill climbs', w: 2.6, pts: [[0, -330], [-6, -400], [-4, -460], [0, -500]] },
-  { id: 'base', name: 'Ridge base', w: 3, pts: [[-210, -505], [-100, -500], [0, -500], [100, -500], [210, -505]] },
-  { id: 'top', name: 'Ridge top', w: 3, pts: [[-230, -735], [-120, -728], [0, -730], [120, -728], [230, -735]] },
+  { id: 'base', name: 'Ridge base', w: 3, pts: [[-345, -540], [-300, -512], [-210, -505], [-100, -500], [0, -500], [100, -500], [210, -505]] },
+  { id: 'top', name: 'Ridge top', w: 3, pts: [[-355, -740], [-230, -735], [-120, -728], [0, -730], [120, -728], [230, -735]] },
+  // the rock crawl hard line: off the Coast Track and back, west of it
+  // through the rock garden (the Coast Track itself is the chicken line)
+  { id: 'crawl', name: 'Rock crawl hard line', w: 2.2, crawl: true, pts: [[-546, -24], [-585, -40], [-625, -70], [-640, -120], [-625, -170], [-590, -200], [-566, -206]] },
 ];
+// the hard line's set pieces: metres along it
+export const CRAWL = { gates: [26, 58], ledge: [68, 80], pinch: 94, stairs: [106, 136], camber: [146, 174], vee: [184, 216], step: [226, 233] };
 // the three hill climbs up the ridge face: x, grade (deg), name, colour
 export const CLIMBS = [
   { x: -150, deg: 15, name: 'Green climb', grade: 'green' },
   { x: 0, deg: 24, name: 'Blue climb', grade: 'blue' },
   { x: 150, deg: 32, name: 'Black climb', grade: 'black' },
+  // a climb of rock ledges (see buildCrawl): 20 degrees between them, ten
+  // ledges about 0.42 m high, each skewed so one front wheel hits first
+  { x: -330, deg: 20, name: 'Red Gully', grade: 'extreme', ledges: true },
 ];
 // the park's features along the loop: [from s, to s] filled in at build
 export const FEATURES = {
@@ -243,6 +254,7 @@ export class CoastLand {
       }
     }
     this.loop = this.tracks[0];
+    this.gully = this.tracks.find((t) => t.climb && t.climb.ledges);
     // where along the loop each feature sits
     for (const f of Object.values(FEATURES)) {
       const q = this.nearestTrack(f.x, f.z, 400);
@@ -302,25 +314,79 @@ export class CoastLand {
   }
 
   // ---- boulders: limestone, mostly in the rock garden and on the points
+  // the V washout's centre line (lat) along the hard line
+  veeAt(s) {
+    return 0.42 * Math.sin((s - CRAWL.vee[0]) / 5.5);
+  }
+
+  // put a shape in the rock grid (boulders and ledges share it)
+  bucket(o, x, z, r) {
+    const c = this.rockCell;
+    for (let cx = Math.floor((x - r) / c); cx <= Math.floor((x + r) / c); cx++) {
+      for (let cz = Math.floor((z - r) / c); cz <= Math.floor((z + r) / c); cz++) {
+        const key = cx * 8192 + cz;
+        let l = this.rockMap.get(key);
+        if (!l) this.rockMap.set(key, (l = []));
+        l.push(o);
+      }
+    }
+  }
+
+  // a boulder: an ellipsoid dome hgt above the ground here
+  addRock(x, z, r, hgt, kind = 'lime') {
+    const R = this.rng;
+    const g = this.heightAt(x, z);
+    const rk = { x, z, r, top: g + hgt, rot: R() * TAU, sx: 0.8 + R() * 0.5, kind };
+    this.rocks.push(rk);
+    this.bucket(rk, x, z, r * 1.4);
+    return rk;
+  }
+
+  // a ledge: a slab of limestone across a track from s0 to s1, its top
+  // a plane from top0 (at s0) to top1 (at s1), its front and back faces
+  // skewed by a0 and a1 (radians: one wheel meets the face first), hw
+  // either side of the centre line. Worked out in a straight local frame
+  // through the middle (the tracks are near enough straight over a ledge).
+  addLedge(T, s0, s1, top0, top1, a0, a1, hw) {
+    const sm0 = (s0 + s1) / 2;
+    const p = this.trackPoint(T, sm0);
+    const L = { slab: true, ox: p.x, oz: p.z, fx: p.dx, fz: p.dz, rx: p.rx, rz: p.rz, u0: s0 - sm0, u1: s1 - sm0, t0: Math.tan(a0), t1: Math.tan(a1), top0, top1, hw, lip: 0.06, red: !!(T.climb && T.climb.ledges) };
+    // (a ledge sits on the track's own grade: how far the graded height is
+    // below the top, for the mesh)
+    L.yaw = Math.atan2(-p.dz, p.dx);
+    this.slabs.push(L);
+    this.bucket(L, p.x, p.z, Math.hypot((s1 - s0) / 2 + hw * 0.5, hw) + 1);
+    return L;
+  }
+
+  // the slab's top at (x, z), or -99 off it
+  slabAt(L, x, z) {
+    const dx = x - L.ox, dz = z - L.oz;
+    const u = dx * L.fx + dz * L.fz, v = dx * L.rx + dz * L.rz;
+    const a = L.u0 + v * L.t0, b = L.u1 + v * L.t1;
+    const e = Math.min(u - a, b - u, L.hw - Math.abs(v)); // inside by this much
+    if (e <= 0) return -99;
+    const k = (u - a) / (b - a);
+    let y = L.top0 + (L.top1 - L.top0) * k;
+    if (e < L.lip) y -= L.lip - Math.sqrt(L.lip * L.lip - (L.lip - e) * (L.lip - e)); // a rounded lip
+    return y;
+  }
+
+  // the graded height of a track s metres along
+  trackH(T, s) {
+    let i = 0;
+    while (i < T.n - 2 && T.ss[i + 1] < s) i++;
+    const u = clamp((s - T.ss[i]) / Math.max(1e-6, T.ss[i + 1] - T.ss[i]), 0, 1);
+    return T.hs[i] + (T.hs[i + 1] - T.hs[i]) * u;
+  }
+
   buildRocks() {
     this.rocks = [];
+    this.slabs = [];
     this.rockCell = 16;
     this.rockMap = new Map();
     const R = this.rng;
-    const add = (x, z, r, hgt, kind = 'lime') => {
-      const g = this.heightAt(x, z);
-      const rk = { x, z, r, top: g + hgt, rot: R() * TAU, sx: 0.8 + R() * 0.5, kind };
-      this.rocks.push(rk);
-      const c = this.rockCell;
-      for (let cx = Math.floor((x - r * 1.4) / c); cx <= Math.floor((x + r * 1.4) / c); cx++) {
-        for (let cz = Math.floor((z - r * 1.4) / c); cz <= Math.floor((z + r * 1.4) / c); cz++) {
-          const key = cx * 8192 + cz;
-          let l = this.rockMap.get(key);
-          if (!l) this.rockMap.set(key, (l = []));
-          l.push(rk);
-        }
-      }
-    };
+    const add = (x, z, r, hgt, kind) => this.addRock(x, z, r, hgt, kind);
     // the rock garden: boulders on and beside the track (some you must
     // climb over, the big ones you pick a line round)
     const F = FEATURES.rock;
@@ -329,6 +395,7 @@ export class CoastLand {
       const a = R() * TAU, rr = Math.sqrt(R()) * F.r;
       const x = F.x + Math.cos(a) * rr, z = F.z + Math.sin(a) * rr;
       const t = this.nearestTrack(x, z, 12, q);
+      if (t && t.t.crawl && t.d < t.w + 2.5) continue;
       const onTrack = t && t.d < t.w + 1;
       const r = onTrack ? 0.35 + R() * 0.5 : 0.5 + R() * 1.4;
       add(x, z, r, r * (0.45 + R() * 0.35));
@@ -349,6 +416,72 @@ export class CoastLand {
       const r = 1 + R() * 2.6;
       add(x, z, r, r * (0.4 + R() * 0.5));
     }
+    this.buildCrawl();
+  }
+
+  // the hard lines' rocks and ledges
+  buildCrawl() {
+    const R = this.rng;
+    const T = this.tracks.find((t) => t.crawl);
+    const at = (s, lat) => {
+      const p = this.trackPoint(T, s);
+      return [p.x + p.rx * lat, p.z + p.rz * lat];
+    };
+    const rock = (s, lat, r, hgt) => this.addRock(...at(s, lat), r, hgt);
+    const C = CRAWL;
+    // walls of big boulders down both sides, so you have to take it on
+    for (let s = 14; s < T.L - 12; s += 3.2 + R() * 1.6) {
+      if (s > C.camber[0] - 2 && s < C.vee[1] + 2) continue; // (those have their own edges)
+      for (const side of [-1, 1]) if (R() < 0.85) rock(s + R(), side * (2.9 + R() * 0.7), 0.8 + R() * 0.5, 0.65 + R() * 0.45);
+    }
+    // 1. boulder gates: a rock on one wheel line, then the other, so the
+    // axles twist one way and then the other
+    for (let k = 0, s = C.gates[0]; s < C.gates[1]; s += 4, k++) {
+      const side = k % 2 ? 1 : -1;
+      rock(s, side * (0.8 + (R() - 0.5) * 0.2), 0.55 + R() * 0.12, 0.36 + R() * 0.12);
+      if (k % 3 === 2) rock(s + 2, -side * 1.5, 0.5, 0.3); // and a smaller one to catch the other side
+    }
+    // 2. a ledge up and back down, both faces skewed
+    const ledgeUp = 0.42;
+    this.addLedge(T, C.ledge[0], C.ledge[1], this.trackH(T, C.ledge[0]) + ledgeUp, this.trackH(T, C.ledge[1]) + ledgeUp, 0.38, -0.3, 2.6);
+    // 3. the pinch: two big boulders close in and a rock sits in the gap
+    // (straddle it and the diffs hit it: put a wheel on it)
+    rock(C.pinch, -2.0, 1.0, 0.95);
+    rock(C.pinch + 0.6, 2.0, 1.0, 0.95);
+    rock(C.pinch + 0.3, 0.15, 0.62, 0.42);
+    // 4. the staircase: three ledges up, two back down
+    const st = C.stairs, n = 5, Ls = (st[1] - st[0]) / n, rise = [0.32, 0.66, 1.0, 0.68, 0.34];
+    for (let k = 0; k < n; k++) {
+      const s0 = st[0] + k * Ls, s1 = s0 + Ls;
+      const sk = (j) => (j % 2 ? 0.28 : -0.28);
+      this.addLedge(T, s0, s1, this.trackH(T, s0) + rise[k], this.trackH(T, s1) + rise[k], sk(k), sk(k + 1), 2.8);
+    }
+    // 5. the off-camber lean (in heightAt): a rock on the low side to clip
+    rock((C.camber[0] + C.camber[1]) / 2, -1.25, 0.55, 0.32);
+    for (let s = C.camber[0]; s < C.camber[1]; s += 3) rock(s + R(), 3.0 + R() * 0.5, 0.9, 0.8); // the high side
+    // 6. the V washout (in heightAt): low banks of rock either side
+    for (let s = C.vee[0]; s < C.vee[1]; s += 3.4) for (const side of [-1, 1]) rock(s + R(), this.veeAt(s) + side * (2.7 + R() * 0.4), 0.8, 0.6);
+    // 7. one last big step up out of it
+    this.addLedge(T, C.step[0], C.step[1], this.trackH(T, C.step[0]) + 0.48, this.trackH(T, C.step[1]) + 0.2, -0.25, 0.25, 2.6);
+    // Red Gully: ledges all the way up the middle of the climb. Each slab
+    // runs from one ledge to the next, its top pitched a little shallower
+    // than the climb so its front stands 0.42 m proud and its back meets
+    // the ground under the next one.
+    const G = this.tracks.find((t) => t.climb && t.climb.ledges);
+    if (G) {
+      const s0 = 58, gap = 5.4, n2 = 10;
+      for (let k = 0; k < n2; k++) {
+        const a = s0 + k * gap, b = a + gap;
+        const sk = (j) => (j % 2 ? 0.22 : -0.22);
+        this.addLedge(G, a, b, this.trackH(G, a) + 0.4, this.trackH(G, b), sk(k), sk(k + 1), 3.2);
+      }
+      // boulders crowd the gully below and between the ledges
+      for (let s = 30; s < s0 + n2 * gap + 10; s += 2.6 + R() * 1.4) for (const side of [-1, 1]) if (R() < 0.7) this.addRock(...(() => { const p = this.trackPoint(G, s); const l = side * (3.6 + R() * 0.5); return [p.x + p.rx * l, p.z + p.rz * l]; })(), 0.7 + R() * 0.4, 0.6 + R() * 0.4);
+      for (let k = 0; k < 6; k++) {
+        const p = this.trackPoint(G, 34 + k * 3.6), l = (k % 2 ? 1 : -1) * 0.85;
+        this.addRock(p.x + p.rx * l, p.z + p.rz * l, 0.55, 0.38);
+      }
+    }
   }
 
   // the top of a boulder here, or -99
@@ -358,6 +491,11 @@ export class CoastLand {
     let h = -99;
     for (let i = 0; i < list.length; i++) {
       const r = list[i];
+      if (r.slab) {
+        const y = this.slabAt(r, x, z);
+        if (y > h) h = y;
+        continue;
+      }
       const dx = x - r.x, dz = z - r.z;
       // a squashed ellipse in plan
       const c = Math.cos(r.rot), s = Math.sin(r.rot);
@@ -395,17 +533,29 @@ export class CoastLand {
       if (w > 0) {
         let ht = q.h;
         const a = Math.abs(q.lat);
-        // two wheel ruts and a raised centre
-        ht -= 0.09 * Math.exp(-(((a - 0.8) / 0.32) ** 2));
-        ht += 0.04 * Math.exp(-((a / 0.4) ** 2));
-        // corrugations and holes (sand tracks get chopped up)
-        ht += 0.05 * Math.sin(q.s * 1.9) * sm(0.3, 0.9, N.noise(q.s / 40, 1.3));
-        ht += 0.18 * Math.min(0, N.noise(x / 2.5, z / 2.5) + 0.35) * (q.t.climb ? (q.s < 40 ? 1 : 1.6) : 1); // washouts (the black climb has ledges)
+        const rocky = q.t.crawl || (q.t.climb && q.t.climb.ledges); // (bare rock: the ledges and boulders are the test)
+        if (!rocky) {
+          // two wheel ruts and a raised centre
+          ht -= 0.09 * Math.exp(-(((a - 0.8) / 0.32) ** 2));
+          ht += 0.04 * Math.exp(-((a / 0.4) ** 2));
+          // corrugations and holes (sand tracks get chopped up)
+          ht += 0.05 * Math.sin(q.s * 1.9) * sm(0.3, 0.9, N.noise(q.s / 40, 1.3));
+          ht += 0.18 * Math.min(0, N.noise(x / 2.5, z / 2.5) + 0.35) * (q.t.climb ? (q.s < 40 ? 1 : 1.6) : 1); // washouts (the black climb has ledges)
+        }
         // axle twisters: mounds that swap sides
         if (q.t === this.loop) {
           const T = FEATURES.twist;
           const tk = sm(T.r, T.r - 20, Math.abs(q.s - T.s));
           if (tk > 0) ht += tk * 0.55 * Math.sin((q.s * TAU) / 9) * clamp(q.lat / 1.1, -1, 1) + tk * 0.25;
+        }
+        if (q.t.crawl) {
+          const sq = q.s, lat = q.lat;
+          // the off-camber lean: the left side drops away 16 degrees
+          const ck = sm(CRAWL.camber[0], CRAWL.camber[0] + 6, sq) * (1 - sm(CRAWL.camber[1] - 6, CRAWL.camber[1], sq));
+          if (ck > 0) ht += ck * lat * 0.287;
+          // the V washout: a deep, wandering gutter to straddle
+          const vk = sm(CRAWL.vee[0], CRAWL.vee[0] + 4, sq) * (1 - sm(CRAWL.vee[1] - 4, CRAWL.vee[1], sq));
+          if (vk > 0) ht -= vk * 0.55 * Math.max(0, 1 - Math.abs(lat - this.veeAt(sq)) / 0.55);
         }
         if (q.t.climb && q.t.climb.grade === 'black') {
           // rock ledges: steps a tyre can climb in low range, each with a short ramp
@@ -414,6 +564,18 @@ export class CoastLand {
         }
         h = lerp(h, ht, w);
         // banks either side where the track is cut in
+      }
+    }
+    // Red Gully runs between banks of rock (it climbs in a channel, so a
+    // slip off a ledge ends against the wall, not over the side)
+    const G = this.gully;
+    if (G && Math.abs(x - G.climb.x) < 16 && z < G.zs[0] + 5 && z > G.zs[G.n - 1] - 5) {
+      const lat = Math.abs(x - G.climb.x), sg = G.zs[0] - z;
+      const k = sm(14, 26, sg) * (1 - sm(G.L - 22, G.L - 12, sg));
+      if (k > 0) {
+        const gr = this.trackH(G, sg);
+        const bank = gr + 2.1 * sm(3.3, 5.6, lat) + 0.25 * N2.noise(x / 1.7, z / 1.7) * sm(3.5, 5, lat);
+        h = lerp(h, lerp(bank, h, sm(9, 15, lat)), k);
       }
     }
     // the car park: a flat sealed pad behind the foredune (the tracks run
@@ -532,7 +694,7 @@ export class CoastLand {
     const F = FEATURES.rock;
     if (Math.hypot(x - F.x, z - F.z) < F.r - 5) return 'rock';
     const q = this.nearestTrack(x, z, 5, this._q2 || (this._q2 = {}));
-    if (q && q.d < q.w + 0.6) return q.t.climb || z < RIDGE_TOP + 90 ? 'clay' : 'track';
+    if (q && q.d < q.w + 0.6) return q.t.climb && q.t.climb.ledges ? 'rock' : q.t.climb || z < RIDGE_TOP + 90 ? 'clay' : 'track';
     if (z < RIDGE_TOP + 75) return 'clay';
     if (this.duneK(x, z) > 0.25 || inland < 120) return 'sand';
     return 'heath';
@@ -562,7 +724,7 @@ export class CoastLand {
     this.heathK = 0;
     const inland = this.shoreZ(x) - z;
     const mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
-    const whiteSand = [0.74, 0.7, 0.6], wetSand = [0.38, 0.35, 0.28], heath = [0.05, 0.072, 0.03], heathDry = [0.15, 0.135, 0.065], lime = [0.42, 0.4, 0.35], clay = [0.56, 0.27, 0.11], track = [0.72, 0.66, 0.54], mud = [0.17, 0.12, 0.08], seal = [0.035, 0.035, 0.038], sea = [0.6, 0.6, 0.52];
+    const whiteSand = [0.74, 0.7, 0.6], wetSand = [0.38, 0.35, 0.28], heath = [0.05, 0.072, 0.03], heathDry = [0.15, 0.135, 0.065], lime = [0.25, 0.23, 0.19], clay = [0.56, 0.27, 0.11], track = [0.72, 0.66, 0.54], mud = [0.17, 0.12, 0.08], seal = [0.035, 0.035, 0.038], sea = [0.6, 0.6, 0.52];
     if (inland < 0) {
       // the sea floor: white sand with dark seagrass meadows
       let col = sea;
@@ -581,7 +743,7 @@ export class CoastLand {
     // limestone where it's steep or in the rock garden
     const F = FEATURES.rock;
     const rk = Math.max(sm(F.r, F.r - 25, Math.hypot(x - F.x, z - F.z)), sm(0.55, 0.9, slope) * (z > RIDGE_TOP + 90 ? 1 : 0));
-    col = mix(col, lime, rk * 0.9);
+    col = mix(col, mix(lime, [0.2, 0.12, 0.06], sm(0.1, 0.5, N2.fbm(x / 7, z / 7, 2)) * 0.7), rk * 0.9);
     // the clay ridge
     const ck = sm(RIDGE_TOP + 90, RIDGE_TOP + 55, z);
     col = mix(col, mix(clay, [0.4, 0.22, 0.1], sm(0.4, 0.9, n)), ck * (0.55 + 0.45 * sm(0.3, 0.7, slope)));
@@ -636,7 +798,7 @@ export class CoastLand {
     o.w = w;
     o.clay = q.t.climb || z < RIDGE_TOP + 85 ? 1 : 0;
     const F = FEATURES.rock;
-    o.rock = sm(F.r - 5, F.r - 20, Math.hypot(x - F.x, z - F.z));
+    o.rock = q.t.climb && q.t.climb.ledges ? 1 : sm(F.r - 5, F.r - 20, Math.hypot(x - F.x, z - F.z));
     return o;
   }
 
@@ -660,6 +822,11 @@ export class CoastLand {
       { name: 'Car park', x: CAR_PARK.x + 20, z: CAR_PARK.z - 6, yaw: Math.PI }, // (facing west, along the Coast Track)
       { name: 'Hill climbs', x: blue.x, z: zBase + 60, yaw: Math.PI / 2 },
       { name: 'Rock garden', x: r.x, z: r.z, yaw: r.yaw },
+      ...(() => {
+        const c = this.tracks.find((t) => t.crawl), p = this.trackPoint(c, 6);
+        const gl = this.tracks.find((t) => t.climb && t.climb.ledges), q = gl && this.trackPoint(gl, 6);
+        return [{ name: 'Rock crawl', x: p.x, z: p.z, yaw: p.yaw }, ...(q ? [{ name: 'Red Gully', x: q.x, z: q.z, yaw: q.yaw }] : [])];
+      })(),
     ];
   }
 

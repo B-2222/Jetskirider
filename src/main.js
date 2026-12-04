@@ -883,6 +883,24 @@ class Game {
   }
 
   // the trailer follows the ball (on the 4WD, or the parked one)
+  // driving onto the rock crawl or Red Gully: say what it wants (once each
+  // time you go on, and only if you're not set up for it)
+  updateCrawlHint() {
+    const land = this.coastScene && this.isCar ? this.coastScene.land : null;
+    if (!land) return;
+    const p = this.phys;
+    const q = land.nearestTrack(p.px, p.pz, 4, this._cq || (this._cq = {}));
+    const hard = q && q.d < q.w + 1 && (q.t.crawl || (q.t.climb && q.t.climb.ledges)) ? q.t : null;
+    if (hard && hard !== this.onHard) {
+      const C = this.spec.car, locks = locksOf(C);
+      const ready = (!C.low || p.low) && p.lock === locks.length - 1;
+      const name = hard.crawl ? 'ROCK CRAWL' : 'RED GULLY';
+      if (!ready) this.showHint(`<b>${name}</b>: ${C.low ? 'low range (<kbd>Z</kbd>), ' : ''}every diff locked (<kbd>X</kbd>${p.awd ? '' : ', 4WD on <kbd>C</kbd>'}). Then crawl: a little throttle, one wheel at a time, pick your line over the rocks.`, 5);
+      else this.showHint(`<b>${name}</b>: you're set. Easy on the throttle and pick your line.`, 3);
+    }
+    this.onHard = hard;
+  }
+
   updateTrailer(dt) {
     const tr = this.trailer;
     if (!tr) return;
@@ -2127,9 +2145,11 @@ class Game {
       el._get = get;
     };
     this.spotIndex = 0;
-    seg($('segSpot'), (MAP.spots || ['Lagoon', 'Wave zone', 'Race circle']).map((name) => ({ name })), () => this.spotIndex, (i) => {
+    // (two more buttons for the 4WD spots: the rock crawl and Red Gully)
+    seg($('segSpot'), [...(MAP.spots || ['Lagoon', 'Wave zone', 'Race circle']), '', ''].map((name) => ({ name })), () => this.spotIndex, (i) => {
       this.spotIndex = i;
-      this.teleport(['lagoon', 'zone', 'circle'][i]);
+      if (this.isCar && MAP.carSpots && MAP.carSpots[i]) this.teleport(i);
+      else this.teleport(['lagoon', 'zone', 'circle'][i]);
     });
     this.setupAdmin(seg);
     this.setupHelper();
@@ -3123,6 +3143,7 @@ class Game {
       const names = this.spotNames();
       [...$('segSpot').children].forEach((b, i) => {
         if (names[i] && b.textContent !== names[i]) b.textContent = names[i];
+        b.hidden = !names[i];
       });
     }
     if (this.spotIndex !== undefined && !this.isCar) {
@@ -4420,6 +4441,7 @@ class Game {
     this.syncSki();
     this.model.update(T, dt);
     this.updateTrailer(dt);
+    this.updateCrawlHint();
     if (!this.spec.car) this.rider.update(dt, this.model, this.skiGroup, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: T.superman || 0 });
 
     // --- effects -----------------------------------------------------------
@@ -4875,7 +4897,7 @@ class Game {
 
   teleport(where, gridSpot) {
     let spot = where === 'zone' ? ZONE_IN : where === 'race' ? gridSpot : where === 'circle' ? this.race.startSpot() : SPAWN;
-    if (this.isCar && MAP.carSpots && where !== 'race') spot = MAP.carSpots[where === 'zone' ? 1 : where === 'circle' ? 2 : 0];
+    if (this.isCar && MAP.carSpots && where !== 'race') spot = MAP.carSpots[typeof where === 'number' ? where : where === 'zone' ? 1 : where === 'circle' ? 2 : 0] || MAP.carSpots[0];
     if (where !== 'race') {
       this.race.cancel(true);
       if (this.race.state === 'done') this.endRace();

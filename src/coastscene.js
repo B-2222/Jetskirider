@@ -373,13 +373,88 @@ function buildRocks(land) {
     v.set(r.x, r.top - 1.44 * r.r, r.z);
     m.compose(v, q, s);
     im.setMatrixAt(i, m);
-    const t = 0.85 + 0.25 * N.noise(r.x / 30, r.z / 30);
-    c.setRGB(0.55 * t, 0.51 * t, 0.43 * t);
+    const t = 0.8 + 0.22 * N.noise(r.x / 30, r.z / 30) + 0.12 * N.noise(r.x * 1.7, r.z * 1.7);
+    if ((i * 7919) % 5 === 0) c.setRGB(0.15 * t, 0.145 * t, 0.135 * t); // weathered grey
+    else if ((i * 7919) % 7 === 1) c.setRGB(0.27 * t, 0.2 * t, 0.13 * t); // stained with the red soil
+    else c.setRGB(0.27 * t, 0.245 * t, 0.195 * t);
     im.setColorAt(i, c);
   });
   im.castShadow = true;
   im.receiveShadow = true;
   return im;
+}
+
+// ------------------------------------------------------------------ ledges
+// The limestone ledges of the hard lines (coastland.js addLedge): a slab
+// with a flat top (the plane the tyres climb) and layered faces down into
+// the ground.
+function buildSlabs(land) {
+  const pos = [], col = [];
+  const R = makeRng(515);
+  const tri = (a, b, c, ca, cb, cc) => {
+    pos.push(...a, ...b, ...c);
+    col.push(...ca, ...cb, ...cc);
+  };
+  let base = [0.29, 0.265, 0.21];
+  const shadeAt = (y, side) => {
+    const band = 0.9 + 0.1 * Math.sin(y * 14 + R() * 0.6);
+    const k = side ? 0.68 * band : 0.92 + R() * 0.12;
+    return [base[0] * k, base[1] * k, base[2] * k];
+  };
+  for (const L of land.slabs) {
+    base = L.red ? [0.25, 0.085, 0.035] : [0.29, 0.265, 0.21]; // (Red Gully is red sandstone)
+    const nu = 6, nv = 4;
+    const P = (u, v, y) => [L.ox + L.fx * u + L.rx * v, y, L.oz + L.fz * u + L.rz * v];
+    const uAt = (i, v) => {
+      const a = L.u0 + v * L.t0, b = L.u1 + v * L.t1;
+      return a + ((b - a) * i) / nu;
+    };
+    const topAt = (i) => L.top0 + ((L.top1 - L.top0) * i) / nu;
+    // the top: a grid, a touch uneven
+    const top = [];
+    for (let j = 0; j <= nv; j++) {
+      const v = -L.hw + (2 * L.hw * j) / nv;
+      const row = [];
+      for (let i = 0; i <= nu; i++) {
+        const inner = i > 0 && i < nu && j > 0 && j < nv;
+        row.push(P(uAt(i, v), v, topAt(i) - (inner ? R() * 0.025 : 0)));
+      }
+      top.push(row);
+    }
+    for (let j = 0; j < nv; j++) {
+      for (let i = 0; i < nu; i++) {
+        const a = top[j][i], b = top[j][i + 1], c = top[j + 1][i], d = top[j + 1][i + 1];
+        tri(a, c, b, shadeAt(a[1]), shadeAt(c[1]), shadeAt(b[1]));
+        tri(b, c, d, shadeAt(b[1]), shadeAt(c[1]), shadeAt(d[1]));
+      }
+    }
+    // the faces, down to below the ground
+    let low = 1e9;
+    for (const [i, v] of [[0, -L.hw], [0, L.hw], [nu, -L.hw], [nu, L.hw], [nu / 2, 0]]) {
+      const p = P(uAt(i, v), v, 0);
+      low = Math.min(low, land.heightAt(p[0], p[2]));
+    }
+    const bot = low - 0.5;
+    const edge = [];
+    for (let i = 0; i <= nu; i++) edge.push(top[0][i]); // right side... (v = -hw)
+    for (let j = 1; j <= nv; j++) edge.push(top[j][nu]); // back
+    for (let i = nu - 1; i >= 0; i--) edge.push(top[nv][i]); // the other side
+    for (let j = nv - 1; j >= 1; j--) edge.push(top[j][0]); // front
+    for (let k = 0; k < edge.length; k++) {
+      const a = edge[k], b = edge[(k + 1) % edge.length];
+      const a2 = [a[0], bot, a[2]], b2 = [b[0], bot, b[2]];
+      tri(a, b, a2, shadeAt(a[1], 1), shadeAt(b[1], 1), shadeAt(bot, 1));
+      tri(b, b2, a2, shadeAt(b[1], 1), shadeAt(bot, 1), shadeAt(bot, 1));
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true, side: THREE.DoubleSide }));
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
 }
 
 // ------------------------------------------------------------------ plants
@@ -663,7 +738,7 @@ function trackPosts(land) {
   const list = [];
   for (const t of land.tracks) {
     const gap = t.climb ? 18 : 42;
-    const col = t.climb ? { green: 0x2f9a48, blue: 0x2f62c8, black: 0x161616 }[t.climb.grade] : 0xf2f2ee;
+    const col = t.climb ? { green: 0x2f9a48, blue: 0x2f62c8, black: 0x161616, extreme: 0xb3261e }[t.climb.grade] : t.crawl ? 0xd8a020 : 0xf2f2ee;
     let side = 1;
     for (let sAt = 10; sAt < t.L - 4; sAt += gap) {
       const p = land.trackPoint(t, sAt);
@@ -793,7 +868,16 @@ function gradeMarker(scene, land, x, z, yaw, grade, label) {
     c.beginPath();
     if (grade === 'green') c.arc(W / 2, 110, 80, 0, Math.PI * 2);
     else if (grade === 'blue') c.rect(W / 2 - 75, 35, 150, 150);
-    else {
+    else if (grade === 'extreme') {
+      // a double black diamond
+      for (const cx of [W / 2 - 58, W / 2 + 58]) {
+        c.moveTo(cx, 40);
+        c.lineTo(cx + 56, 110);
+        c.lineTo(cx, 180);
+        c.lineTo(cx - 56, 110);
+        c.closePath();
+      }
+    } else {
       c.moveTo(W / 2, 20);
       c.lineTo(W / 2 + 95, 110);
       c.lineTo(W / 2, 200);
@@ -805,7 +889,8 @@ function gradeMarker(scene, land, x, z, yaw, grade, label) {
     c.font = '800 34px system-ui, sans-serif';
     c.fillText(label.toUpperCase(), W / 2, 252);
     c.font = '600 26px system-ui, sans-serif';
-    c.fillText(grade === 'green' ? 'EASY' : grade === 'blue' ? 'MEDIUM' : 'HARD: LOCKERS ON', W / 2, 292);
+    if (grade === 'extreme') c.fillStyle = '#b3261e';
+    c.fillText(grade === 'green' ? 'EASY' : grade === 'blue' ? 'MEDIUM' : grade === 'extreme' ? 'EXTREME: LOW + LOCKED' : 'HARD: LOCKERS ON', W / 2, 292);
   });
   const board = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.25), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
   board.position.set(0, 2.1, 0);
@@ -909,6 +994,7 @@ export class CoastScene {
     this.land = land;
     this.chunks = new Chunks(land, scene);
     scene.add(buildRocks(land));
+    if (land.slabs.length) scene.add(buildSlabs(land));
     scene.add(trackPosts(land));
     this.plants = new Plants(land, scene);
     buildPonds(land, scene);
@@ -926,6 +1012,12 @@ export class CoastScene {
       sign(scene, land, p.x + p.rx * 6, p.z + p.rz * 6, Math.atan2(-p.dz, p.dx) + Math.PI, f.name.toUpperCase(), key === 'bog' ? 'CHECK DEPTH FIRST' : key === 'creek' ? 'WATCH YOUR AIR INTAKE' : key === 'rock' ? 'LOW RANGE  ·  PICK A LINE' : 'LOCKERS HELP', { w: 2.6, h: 1.0, bg: '#3a3a36' });
     }
     sign(scene, land, 1000, land.shoreZ(1000) - 120, Math.PI / 2, 'THE BIG DUNES', 'SOFT SAND  ·  KEEP THE REVS UP', { w: 2.6, h: 1.0, bg: '#3a3a36' });
+    // the rock crawl hard line: a warning at the way in
+    {
+      const T = land.tracks.find((t) => t.crawl);
+      const p = land.trackPoint(T, 9);
+      sign(scene, land, p.x + p.rx * 3.6, p.z + p.rz * 3.6, Math.atan2(-p.dz, p.dx) + Math.PI, 'ROCK CRAWL  ·  HARD LINE', 'LOW RANGE  ·  ALL LOCKED  ·  PICK YOUR LINE', { w: 2.8, h: 1.0, bg: '#7a1d16' });
+    }
     // a marker at the foot of each climb, beside the track, facing the way up
     for (const c of CLIMBS) gradeMarker(scene, land, c.x + 4.5, RIDGE_TOP - 18 + (RIDGE_H + 2) / Math.tan((c.deg * Math.PI) / 180) + 18, -Math.PI / 2, c.grade, c.name);
   }
