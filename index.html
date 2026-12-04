@@ -57,7 +57,7 @@
     </div>
 
     <div class="banner" id="banner" hidden></div>
-    <div class="race-results" id="raceResults" hidden><b class="rr-title">RESULTS</b><ol id="raceList"></ol></div>
+    <div class="race-results" id="raceResults" hidden><b class="rr-title">RESULTS</b><ol id="raceList"></ol><button class="ad-btn" id="btnDouble" hidden></button></div>
 
     <div class="race-hud" id="race" hidden><span class="race-arrow hud-arrow" id="raceArrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 L22 12.5 H15.5 V22.5 H8.5 V12.5 H2 Z"/></svg></span><div class="race-main"><b id="raceTime">START</b><span id="raceSub"></span></div><span class="race-goal" id="raceGoal"></span></div>
 
@@ -117,6 +117,7 @@
         <p class="tag">Open-water freestyle. Sea-Doo only.</p>
         <div class="head-row">
           <div class="wallet" title="Your cash"><span class="lbl">CASH</span><b id="wallet">$0</b></div>
+          <button class="ad-btn" id="btnFreeCash" hidden></button>
           <div class="account" id="account" hidden><span id="accountText">Guest</span><button id="btnAccount">SIGN UP / LOG IN</button></div>
         </div>
         <div class="level"><b id="mLevel">LV 1 · Grom</b><span class="xpbar"><i id="mXpFill"></i></span><small id="mXpText"></small><button id="btnPrestige" hidden>PRESTIGE</button></div>
@@ -339,7 +340,7 @@
         <li><b>Daily:</b> three new challenges every day (the same for everyone, new at midnight Perth time), a bonus for finishing all three, and a streak bonus for riding on days in a row.</li>
         <li><b>Style:</b> ski wraps, jet colours, outfits and name tags. Tap once to see the price, tap again to buy; tap something you own to wear it. Everyone online sees your style.</li>
         <li><b>Weekly leaderboard:</b> the biggest trick of the week and the fastest lap on each map. You need an account to be on it. The top 3 wear a crown online. It resets every Monday.</li>
-        <li><b>Account:</b> SIGN UP in the garage with your email and a password and your progress saves to your account. Log in on any device to carry on.</li>
+        <li class="web-only"><b>Account:</b> SIGN UP in the garage with your email and a password and your progress saves to your account. Log in on any device to carry on.</li>
       </ul>
       <h3>TRICKS</h3>
       <ul>

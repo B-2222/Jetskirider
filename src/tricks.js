@@ -2,6 +2,7 @@
 // stands, air time, Supermans, flips and spins off ramps and wave faces.
 
 import { wrapAngle } from './util.js';
+import { kv } from './storage.js';
 
 export class Tricks {
   constructor(onEvent) {
@@ -12,7 +13,7 @@ export class Tricks {
     this.reset();
     this.best = 0;
     try {
-      this.best = parseInt(localStorage.getItem('jetski-rider-best') || '0', 10) || 0;
+      this.best = parseInt(kv.getItem('jetski-rider-best') || '0', 10) || 0;
     } catch {
       /* storage unavailable */
     }
@@ -43,7 +44,7 @@ export class Tricks {
     if (this.score > this.best) {
       this.best = this.score;
       try {
-        localStorage.setItem('jetski-rider-best', String(this.best));
+        kv.setItem('jetski-rider-best', String(this.best));
       } catch {
         /* ignore */
       }

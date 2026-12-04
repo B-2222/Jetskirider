@@ -27,6 +27,7 @@ import { DEFAULT_WORLD, cleanWorld, sign, verify } from './world.js';
 import { fingerprint, signAct, verifyAct, HELPER_COOLDOWN, HELPER_BANNER_MAX, ACT_KEEP } from './helpers.js';
 import { cleanWords, setRenames, renamed, sameName } from './filter.js';
 import { SEA_STATES } from './waves.js';
+import { kv } from './storage.js';
 
 // two big lobbies and three small ones (max: riders it holds)
 export const LOBBIES = [
@@ -526,7 +527,7 @@ export class Multiplayer {
     this.feedEl = document.getElementById('mpFeed');
     let nick = '';
     try {
-      nick = localStorage.getItem('jetski-rider-nick') || '';
+      nick = kv.getItem('jetski-rider-nick') || '';
     } catch {
       /* ignore */
     }
@@ -634,7 +635,7 @@ export class Multiplayer {
     if (plain && nn !== plain) return this.takeName(nn, plain);
     this.nick = cleanName(n) || this.nick;
     try {
-      localStorage.setItem('jetski-rider-nick', this.nick);
+      kv.setItem('jetski-rider-nick', this.nick);
     } catch {
       /* ignore */
     }
@@ -701,7 +702,7 @@ export class Multiplayer {
   kickedFor() {
     let until = 0;
     try {
-      until = parseInt(localStorage.getItem('jetski-kick') || '0', 10) || 0;
+      until = parseInt(kv.getItem('jetski-kick') || '0', 10) || 0;
     } catch {
       /* ignore */
     }
@@ -917,7 +918,7 @@ export class Multiplayer {
   helperWait(kind) {
     let at = 0;
     try {
-      at = parseInt(localStorage.getItem('jetski-help-' + kind) || '0', 10) || 0;
+      at = parseInt(kv.getItem('jetski-help-' + kind) || '0', 10) || 0;
     } catch {
       /* ignore */
     }
@@ -947,7 +948,7 @@ export class Multiplayer {
     if (!sent) sent = await this.room.presence({ chat: [], ha: { j, g }, hk: { x: k.x, y: k.y } }).then(() => true, () => false);
     if (!sent) return 'fail';
     try {
-      localStorage.setItem('jetski-help-' + kind, String(Date.now()));
+      kv.setItem('jetski-help-' + kind, String(Date.now()));
     } catch {
       /* ignore */
     }
@@ -1101,7 +1102,7 @@ export class Multiplayer {
   // they undo it). Kept as { f: old name, n: new name, u: until, at: when }.
   nameLock() {
     try {
-      const v = localStorage.getItem('jetski-namelock');
+      const v = kv.getItem('jetski-namelock');
       if (!v) return null;
       if (/^\d+$/.test(v)) return { f: '', n: '', u: parseInt(v, 10), at: 0 }; // older saves
       const o = JSON.parse(v);
@@ -1118,8 +1119,8 @@ export class Multiplayer {
 
   setNameLock(f, n, ms) {
     try {
-      if (!ms) localStorage.removeItem('jetski-namelock');
-      else localStorage.setItem('jetski-namelock', JSON.stringify({ f, n, u: Date.now() + ms, at: Date.now() + this.clockOffset }));
+      if (!ms) kv.removeItem('jetski-namelock');
+      else kv.setItem('jetski-namelock', JSON.stringify({ f, n, u: Date.now() + ms, at: Date.now() + this.clockOffset }));
     } catch {
       /* ignore */
     }
@@ -1130,7 +1131,7 @@ export class Multiplayer {
     this.setNameLock(from || this.nick, n, 7 * 86400000);
     this.nick = n;
     try {
-      localStorage.setItem('jetski-rider-nick', n);
+      kv.setItem('jetski-rider-nick', n);
     } catch {
       /* ignore */
     }
@@ -1174,7 +1175,7 @@ export class Multiplayer {
 
   saveRenames(list) {
     try {
-      localStorage.setItem('jetski-renames', JSON.stringify(list));
+      kv.setItem('jetski-renames', JSON.stringify(list));
     } catch {
       /* ignore */
     }
@@ -1185,7 +1186,7 @@ export class Multiplayer {
     if (!this.adminKey) return;
     let mine = [];
     try {
-      mine = JSON.parse(localStorage.getItem('jetski-renames') || '[]');
+      mine = JSON.parse(kv.getItem('jetski-renames') || '[]');
     } catch {
       mine = [];
     }
@@ -1298,7 +1299,7 @@ export class Multiplayer {
         verify(gf.j, gf.g).then((ok) => {
           if (!ok) return;
           try {
-            localStorage.setItem('jetski-kick', String(Date.now() + 600000));
+            kv.setItem('jetski-kick', String(Date.now() + 600000));
           } catch {
             /* ignore */
           }

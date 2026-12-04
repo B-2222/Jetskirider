@@ -88,6 +88,11 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .race-results li { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
 .race-results li b { font-family: var(--display); font-weight: 800; font-variant-numeric: tabular-nums; }
 .race-results li.me { color: #39ff6a; }
+/* CrazyGames rewarded ads: double race money, free cash in the garage */
+.ad-btn { pointer-events: auto; font-family: var(--display); font-weight: 800; font-size: 13px; letter-spacing: 0.06em; color: #04121a; background: var(--cash); border: 0; border-radius: 4px; padding: 7px 10px 6px; cursor: pointer; }
+.ad-btn:disabled { opacity: 0.55; cursor: default; }
+.head-row .ad-btn { align-self: center; }
+.cg .web-only { display: none; }
 .race-main { display: flex; align-items: baseline; gap: 10px; }
 .race-main b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; }
 .race-main span { font-family: var(--display); font-weight: 700; letter-spacing: 0.1em; font-size: 14px; color: #39ff6a; }

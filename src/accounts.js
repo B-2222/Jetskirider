@@ -12,11 +12,13 @@
 import { firebase } from './fbapp.js';
 import { FIREBASE_CONFIG } from './firebase-config.js';
 import { GUEST_KEY, Career } from './career.js';
+import { kv } from './storage.js';
+import { CG } from './crazy.js';
 
 const remember = (uid) => {
   try {
-    if (uid) localStorage.setItem('jetski-rider-uid', uid);
-    else localStorage.removeItem('jetski-rider-uid');
+    if (uid) kv.setItem('jetski-rider-uid', uid);
+    else kv.removeItem('jetski-rider-uid');
   } catch {
     /* ignore */
   }
@@ -44,7 +46,8 @@ export const authError = (e) => ERRORS[e && e.code] || 'Something went wrong (' 
 export class Accounts {
   constructor(career) {
     this.career = career;
-    // off: no accounts here; loading: checking; guest: not signed in; in: signed in
+    // off: no accounts here; loading: checking; guest: not signed in; in:
+    // signed in; cg: on CrazyGames (no logins, their saves)
     this.state = 'loading';
     this.user = null;
     this.saving = false;
@@ -63,6 +66,15 @@ export class Accounts {
     if ((!FIREBASE_CONFIG && !emu) || (window.claude && !emu)) {
       this.state = 'off';
       return this.changed();
+    }
+    // CrazyGames: no logins of our own (their rules); progress saves through
+    // their Data module instead (crazy.js). Online play and the leaderboards
+    // (to look at) still work.
+    if (CG.on) {
+      this.state = 'cg';
+      this.changed();
+      this.F = await firebase();
+      return;
     }
     const F = await firebase();
     if (!F) {
@@ -138,7 +150,7 @@ export class Accounts {
       // the guest save on this device starts again
       const mine = C.key === GUEST_KEY ? C.data : C.loadKey(GUEST_KEY);
       try {
-        localStorage.setItem(GUEST_KEY, Career.pack(C.fresh()));
+        kv.setItem(GUEST_KEY, Career.pack(C.fresh()));
       } catch {
         /* ignore */
       }
@@ -201,13 +213,13 @@ export class Accounts {
     if (!this.F || this.counted) return;
     this.counted = true;
     try {
-      if (localStorage.getItem('jetski-rider-counted')) return;
+      if (kv.getItem('jetski-rider-counted')) return;
     } catch {
       return; // no storage: we could not avoid counting them again
     }
     try {
       await this.F.fb.set(this.F.fb.ref(this.F.db, 'stats/players'), this.F.fb.increment(1));
-      localStorage.setItem('jetski-rider-counted', '1');
+      kv.setItem('jetski-rider-counted', '1');
     } catch (e) {
       console.warn('jetski: rider count', e);
     }

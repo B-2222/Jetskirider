@@ -212,6 +212,9 @@ export class Audio {
   constructor() {
     this.ctx = null;
     this.muted = false;
+    // silenced from outside (an ad playing, or CrazyGames' sound-off
+    // setting): the in-game sound button cannot turn this back on
+    this.forced = false;
     this.ready = false;
     this.limiter = 0;
     this.boost = 0;
@@ -448,7 +451,7 @@ export class Audio {
 
     this.ready = true;
     this.setSpec(spec);
-    master.gain.linearRampToValueAtTime(this.muted ? 0 : 0.85, ctx.currentTime + 0.8);
+    master.gain.linearRampToValueAtTime(this.silent ? 0 : 0.85, ctx.currentTime + 0.8);
   }
 
   // (Re)build the engine loops for this ski.
@@ -498,9 +501,22 @@ export class Audio {
     }
   }
 
+  get silent() {
+    return this.muted || this.forced;
+  }
+
   setMuted(m) {
     this.muted = m;
-    if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.85, this.ctx.currentTime, 0.05);
+    this.applyGain();
+  }
+
+  setForced(f) {
+    this.forced = !!f;
+    this.applyGain();
+  }
+
+  applyGain() {
+    if (this.master) this.master.gain.setTargetAtTime(this.silent ? 0 : 0.85, this.ctx.currentTime, 0.05);
   }
 
   oneShotNoise(t, cutoff, peak, decay, offset = Math.random() * 2) {
@@ -536,7 +552,7 @@ export class Audio {
 
   // big landing
   splash(strength) {
-    if (!this.ready || this.muted) return;
+    if (!this.ready || this.silent) return;
     const t = this.ctx.currentTime;
     const s = clamp(strength, 0, 1);
     this.oneShotNoise(t, 500 + s * 2000, 0.25 + s * 0.75, 0.5 + s * 0.8);
@@ -546,7 +562,7 @@ export class Audio {
 
   // hull slapping over chop
   slap(strength) {
-    if (!this.ready || this.muted || this.slapCool > 0) return;
+    if (!this.ready || this.silent || this.slapCool > 0) return;
     this.slapCool = 0.09;
     const t = this.ctx.currentTime;
     const s = clamp(strength, 0, 1);

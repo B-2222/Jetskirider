@@ -35,6 +35,7 @@ Then go to `http://localhost:8000`.
 | `Enter` | Chat with everyone online (or the CHAT button) |
 | `T` / `V` | Admin only: move the clock on / change the water, for everyone |
 | `M` / `Esc` | Sound / garage |
+| `Y` | On CrazyGames: watch an ad to double the money from the race you just finished |
 
 On the sit-down skis there is one trick in the air, the Superman: off a wave jump press `X` right after take-off and the rider hangs on to the bars with their legs kicked out behind the ski. Let go before you land or you bail. To spin, throw the ski into a hard turn right at the lip and the rotation carries through the air (a Superman on top makes it a SUPERMAN + 360). Otherwise `Space` / `Shift` only shift the rider's weight to nudge the nose.
 
@@ -148,6 +149,19 @@ Each map has a buoy race: a loop of gates, started from a glowing race circle on
 ## Accounts
 
 SIGN UP in the garage with an email and a password and your progress (cash, skis, kits, missions, race times) saves to your account in the Firebase database; log in on any other device to carry on. Signing up moves what you have done so far into the new account. Without an account progress stays in that browser. Accounts use Firebase Authentication (Email/Password); the rules in `database.rules.json` let each player read and write only their own save.
+
+## CrazyGames
+
+`node tools/build-crazygames.mjs` (with esbuild on `NODE_PATH`) builds `dist/crazygames/` and `dist/crazygames.zip`, the file to upload in the CrazyGames Developer Portal. It is self-contained (three.js, Firebase and the fonts from `vendor/fonts` are inside, about 650 KB zipped); only the CrazyGames SDK loads from their site. `src/crazy.js` is the one place that talks to the SDK, and off CrazyGames it does nothing, so the Vercel and claude.ai versions are unchanged.
+
+On CrazyGames:
+
+- **Ads:** a short break ad when you go back to the garage after a ride of a minute or more, and when a race's results board closes (at most one every 3 minutes). Rewarded ads only when the player chooses: **WATCH AD · DOUBLE IT** on the race results (or `Y`) pays the race money again, and **WATCH AD** next to your cash in the garage pays $1,500 plus $150 a level (once every 5 minutes). Money is only paid when the ad plays to the end. The game holds still and goes silent while an ad is on screen. Ad money is its own source in the save ("watching ads" in the admin's Check rider).
+- **No logins of our own** (their rule for a first launch): the SIGN UP box is hidden and progress saves through their Data module (`src/storage.js` swaps localStorage for it), so it follows a CrazyGames account. Turn on **Progress Save** in the submission, or saves stay in that browser only. Online play works as normal, your CrazyGames username is your online name unless you pick one, and the weekly leaderboards can be looked at (posting a score still needs a Jetski Rider account).
+- **Their settings:** sound off and chat off are obeyed; the in-game sound button cannot turn sound back on over theirs.
+- The SDK tells them when you are riding (gameplay start and stop), when loading is done, and happy moments (a gold medal, winning a race).
+
+Test it locally by serving the folder on `localhost` (the SDK runs in its local mode with fake ads).
 
 ## How it works
 

@@ -9,6 +9,7 @@ import { MAX_LEVEL, MAX_PRESTIGE, xpFor, levelPay, newTitleAt } from './levels.j
 import { dailyFor, dailyStep, SWEEP_PAY, streakPay } from './daily.js';
 import { itemOf } from './cosmetics.js';
 import { masteryOf, masteryPay, masteryCrate, MASTERY_XP, MASTERY_MAX, rollCrate, DUPE_PAY, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY } from './progress.js';
+import { kv } from './storage.js';
 
 const KEY = 'jetski-rider-career';
 export const START_SKI = 'trixx';
@@ -26,9 +27,10 @@ const REFUNDS = { 'jet:rainbow': 40000, 'tag:rainbow': 25000 };
 
 // Where money came from (data.src): t tricks, r races, s soaks, m missions,
 // b trick book, c challenges, d daily and streaks, l level-ups, x mastery,
-// k crates, g gifts from the admin, a the admin's own cash, o anything else,
-// old = earned before this was kept.
-export const SOURCES = ['t', 'r', 's', 'm', 'b', 'c', 'd', 'l', 'x', 'k', 'g', 'a', 'o', 'old'];
+// k crates, g gifts from the admin, a the admin's own cash, v watching ads
+// (CrazyGames rewarded ads), o anything else, old = earned before this was
+// kept.
+export const SOURCES = ['t', 'r', 's', 'm', 'b', 'c', 'd', 'l', 'x', 'k', 'g', 'a', 'v', 'o', 'old'];
 
 // The seal: every save the game writes carries a short check (z) worked out
 // from everything in it. Change the save by hand (browser storage, the
@@ -54,7 +56,7 @@ export class Career {
     // you were last signed in to (until the account itself has loaded)
     this.key = KEY;
     try {
-      const uid = localStorage.getItem('jetski-rider-uid');
+      const uid = kv.getItem('jetski-rider-uid');
       if (uid && /^[A-Za-z0-9]{6,64}$/.test(uid)) this.key = KEY + '-' + uid;
     } catch {
       /* ignore */
@@ -106,7 +108,7 @@ export class Career {
 
   loadKey(key) {
     try {
-      return JSON.parse(localStorage.getItem(key) || 'null');
+      return JSON.parse(kv.getItem(key) || 'null');
     } catch {
       return null;
     }
@@ -208,7 +210,7 @@ export class Career {
 
   save() {
     try {
-      localStorage.setItem(this.key, Career.pack(this.data));
+      kv.setItem(this.key, Career.pack(this.data));
     } catch {
       /* storage unavailable: progress lasts for this session */
     }

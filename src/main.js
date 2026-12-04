@@ -43,6 +43,8 @@ import { Rain } from './rain.js';
 import { Traffic } from './traffic.js';
 import { MiniMap } from './minimap.js';
 import { Wildlife } from './wildlife.js';
+import { kv } from './storage.js';
+import { CG } from './crazy.js';
 
 // names come from other players: keep them out of anything read as HTML
 const plain = (s) => String(s || '').replace(/[<>&"'`]/g, '');
@@ -85,10 +87,12 @@ const GradeShader = {
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
+// how long between free-cash ads in the garage (CrazyGames only)
+const FREE_CASH_GAP = 5 * 60000;
 const store = {
   get(k, d) {
     try {
-      const v = localStorage.getItem('jetski-rider-' + k);
+      const v = kv.getItem('jetski-rider-' + k);
       return v === null ? d : v;
     } catch {
       return d;
@@ -96,7 +100,7 @@ const store = {
   },
   set(k, v) {
     try {
-      localStorage.setItem('jetski-rider-' + k, String(v));
+      kv.setItem('jetski-rider-' + k, String(v));
     } catch {
       /* private mode etc. */
     }
@@ -332,7 +336,7 @@ class Game {
     this.camMode = 0;
     let fpsOn = true;
     try {
-      fpsOn = localStorage.getItem('jetski-rider-fps') !== '0';
+      fpsOn = kv.getItem('jetski-rider-fps') !== '0';
     } catch {
       /* storage unavailable */
     }
@@ -420,6 +424,8 @@ class Game {
     this.last = performance.now();
     $('loading').classList.add('done');
     $('menu').hidden = false;
+    CG.loading(false);
+    this.setupCrazy();
     this.renderer.setAnimationLoop((t) => this.frame(t));
     if (params.get('autostart')) this.ride();
   }
@@ -869,7 +875,7 @@ class Game {
       $('boardList').textContent = '';
       return;
     }
-    note.textContent = this.accounts.state === 'in' ? 'Resets every Monday. Top 3 wear a crown online.' : 'Sign up to get on the leaderboard. Resets every Monday.';
+    note.textContent = this.accounts.state === 'in' ? 'Resets every Monday. Top 3 wear a crown online.' : this.accounts.state === 'cg' ? 'The top riders this week. Resets every Monday.' : 'Sign up to get on the leaderboard. Resets every Monday.';
     const rows = await this.boards.top(board, 8000);
     const fmt = (v) => (kind === 'tricks' ? Math.round(v).toLocaleString() : clock(v));
     const ol = $('boardList');
@@ -988,6 +994,8 @@ class Game {
     this.raceRun = null;
     this.raceField = null;
     this.ui.raceResults.hidden = true;
+    this.adOffer = null;
+    $('btnDouble').hidden = true;
   }
 
   // everyone in my race, in order: finished first (fastest first), then the
@@ -1025,6 +1033,8 @@ class Game {
       const best = this.career.finishRace(MAP.id, d.time, d.medal);
       const pay = Math.round(((d.medal >= 0 ? RACE_PAY[d.medal] : 150) + beaten * 750) * this.mapMult());
       this.career.earn(pay, 'r');
+      this.offerDouble(pay);
+      if (d.medal === 2 || (place === 0 && field > 1)) CG.happy();
       const medal = ['BRONZE', 'SILVER', 'GOLD'][d.medal] || 'FINISHED';
       const ord = (k) => k + (['th', 'st', 'nd', 'rd'][k % 100 > 10 && k % 100 < 14 ? 0 : Math.min(k % 10, 4) % 4] || 'th');
       this.banner(field > 1 ? ord(place + 1).toUpperCase() + ' · ' + clock(d.time) : medal + ' · ' + clock(d.time), 2.6);
@@ -1075,7 +1085,10 @@ class Game {
       const rows = this.standings();
       this.renderResults(rows);
       const waiting = rows.some((x) => !x.f && !x.quit);
-      if (this.resultsT <= 0 || (!waiting && this.resultsT < 24)) this.endRace();
+      if (this.resultsT <= 0 || (!waiting && this.resultsT < (this.adOffer ? 14 : 24))) {
+        this.endRace();
+        this.breakAd();
+      }
     }
     if (!show) return;
     let big, sub, goal;
@@ -2290,7 +2303,7 @@ class Game {
     this.syncHelperKey();
     if (this.ui) this.buildStyleShop();
     const el = $('account');
-    el.hidden = A.state === 'off';
+    el.hidden = A.state === 'off' || A.state === 'cg';
     el.classList.toggle('guest', A.state === 'guest');
     const t = $('accountText');
     t.textContent = '';
@@ -2330,7 +2343,7 @@ class Game {
   setupTabs() {
     let last = 'garage';
     try {
-      last = localStorage.getItem('jetski-rider-tab') || 'garage';
+      last = kv.getItem('jetski-rider-tab') || 'garage';
     } catch {
       /* ignore */
     }
@@ -2344,7 +2357,7 @@ class Game {
     for (const t of document.querySelectorAll('.tab-body .tab')) t.hidden = t.dataset.tab !== name;
     document.querySelector('.tab-body').scrollTop = 0;
     try {
-      localStorage.setItem('jetski-rider-tab', name);
+      kv.setItem('jetski-rider-tab', name);
     } catch {
       /* ignore */
     }
@@ -2588,6 +2601,7 @@ class Game {
     }
     this.state = 'ride';
     this.hasRidden = true;
+    this.rideAt = performance.now();
     this.accounts.countRider();
     this.checkStreak();
     $('menu').hidden = true;
@@ -2707,7 +2721,7 @@ class Game {
 
   // ------------------------------------------------------------- chat
   addChat(name, text, kind) {
-    if (!text) return;
+    if (!text || (this.chatOff && kind !== 'sys')) return;
     const log = $('chatLog');
     const el = document.createElement('div');
     el.className = 'chat-line ' + kind;
@@ -2723,7 +2737,7 @@ class Game {
   }
 
   openChat() {
-    if (this.state !== 'ride' || this.mp.status !== 'ready') return;
+    if (this.state !== 'ride' || this.mp.status !== 'ready' || this.chatOff) return;
     this.input.keys.clear(); // let go of the throttle while typing
     $('chat').classList.add('open');
     const inp = $('chatInput');
@@ -2759,7 +2773,7 @@ class Game {
     $('fps').hidden = !on;
     this.fpsN = this.fpsT = 0;
     try {
-      localStorage.setItem('jetski-rider-fps', on ? '1' : '0');
+      kv.setItem('jetski-rider-fps', on ? '1' : '0');
     } catch {
       /* ignore */
     }
@@ -2821,6 +2835,8 @@ class Game {
 
   openMenu() {
     this.closeChat();
+    // back in the garage after a proper ride: a natural break for an ad
+    if (this.state === 'ride' && performance.now() - (this.rideAt || 0) > 60000) this.breakAd();
     this.state = 'menu';
     $('menu').hidden = false;
     $('hud').hidden = true;
@@ -2833,6 +2849,111 @@ class Game {
   toggleMute() {
     this.audio.setMuted(!this.audio.muted);
     $('btnMute').classList.toggle('off', this.audio.muted);
+  }
+
+  // ------------------------------------------------------------- CrazyGames
+  // (crazy.js; none of this shows anywhere else)
+  setupCrazy() {
+    if (!CG.on) return;
+    document.body.classList.add('cg');
+    CG.onAd = (on) => {
+      this.adHold = on;
+      this.input.keys.clear();
+      this.syncSound();
+    };
+    CG.onSettings = () => this.syncCrazySettings();
+    this.syncCrazySettings();
+    // online you go by your CrazyGames name, unless you picked one here
+    let mine = null;
+    try {
+      mine = kv.getItem('jetski-rider-nick');
+    } catch {
+      /* ignore */
+    }
+    if (CG.name && !mine) {
+      this.mp.setNick(CG.name);
+      $('mpName').value = this.mp.nick;
+    }
+    this.freeCashAt = parseInt(store.get('freecash', '0'), 10) || 0;
+    $('btnFreeCash').hidden = false;
+    $('btnFreeCash').addEventListener('click', () => this.freeCash());
+    $('btnDouble').addEventListener('click', () => this.doubleRace());
+    setInterval(() => {
+      if (this.state === 'menu') this.refreshFreeCash();
+    }, 10000);
+    this.refreshFreeCash();
+  }
+
+  syncSound() {
+    this.audio.setForced(CG.adOn || !!CG.settings.muteAudio);
+  }
+
+  syncCrazySettings() {
+    this.syncSound();
+    this.chatOff = !!CG.settings.disableChat;
+    if (this.chatOff) {
+      this.closeChat();
+      $('chatLog').textContent = '';
+    }
+    this.refreshMp();
+  }
+
+  // a short ad at a natural break (crazy.js spaces them out)
+  breakAd() {
+    if (CG.on && !this.adBusy) CG.midgame();
+  }
+
+  // after a race: watch an ad and get the winnings again
+  offerDouble(pay) {
+    if (!CG.on || !(pay > 0)) return;
+    this.adOffer = { pay };
+    const b = $('btnDouble');
+    b.textContent = '\u25B6 WATCH AD · DOUBLE IT +' + money(pay) + (this.mobile ? '' : ' (Y)');
+    b.disabled = false;
+    b.hidden = false;
+  }
+
+  async doubleRace() {
+    const o = this.adOffer;
+    if (!o || this.adBusy) return;
+    this.adBusy = true;
+    const b = $('btnDouble');
+    b.disabled = true;
+    b.textContent = 'LOADING AD…';
+    const ok = await CG.rewarded();
+    this.adBusy = false;
+    if (this.adOffer === o) this.adOffer = null;
+    b.hidden = true;
+    if (ok) this.toast('WINNINGS DOUBLED', 'Race money paid again', this.career.earn(o.pay, 'v'));
+    else this.toast('NO AD RIGHT NOW', 'Your race money is safe. Try again after your next race.', 0);
+  }
+
+  freeCashAmount() {
+    return Math.round((1500 + 150 * (this.career.data.lv || 1)) / 100) * 100;
+  }
+
+  refreshFreeCash() {
+    const b = $('btnFreeCash');
+    if (!CG.on) return;
+    const left = this.freeCashAt - Date.now();
+    b.disabled = left > 0 || !!this.adBusy;
+    b.textContent = this.adBusy ? 'LOADING AD…' : left > 0 ? 'FREE CASH IN ' + Math.ceil(left / 60000) + ' MIN' : '\u25B6 WATCH AD · +' + money(this.freeCashAmount());
+  }
+
+  async freeCash() {
+    if (this.adBusy || this.freeCashAt > Date.now()) return;
+    this.adBusy = true;
+    this.refreshFreeCash();
+    const n = this.freeCashAmount();
+    const ok = await CG.rewarded();
+    this.adBusy = false;
+    if (ok) {
+      this.freeCashAt = Date.now() + FREE_CASH_GAP;
+      store.set('freecash', this.freeCashAt);
+      this.toast('FREE CASH', 'Thanks for watching', this.career.earn(n, 'v'));
+      this.refreshMenu();
+    } else this.toast('NO AD RIGHT NOW', 'Try again in a little while.', 0);
+    this.refreshFreeCash();
   }
 
   nextCam() {
@@ -3280,8 +3401,9 @@ class Game {
       else if (this.hasRidden) this.ride();
     }
     if (inp.was('Enter') && this.state === 'menu' && $('lobbyPick').hidden) this.rideClick();
-    else if (inp.was('Enter') && this.state === 'ride' && this.mp.status === 'ready') this.openChat();
+    else if (inp.was('Enter') && this.state === 'ride' && this.mp.status === 'ready' && !this.chatOff) this.openChat();
     if (inp.was('KeyM')) this.toggleMute();
+    if (inp.was('KeyY') && this.adOffer) this.doubleRace();
     // time and water belong to the shared world: only the admin moves them
     if (inp.was('KeyT') || inp.was('KeyV')) {
       if (!this.mp.adminKey) this.showHint('The time and the water are the same for everyone. The admin sets them.', 2.2);
@@ -3455,7 +3577,7 @@ class Game {
     if (document.activeElement !== nameEl && nameEl.value !== mp.nick) nameEl.value = mp.nick;
     nameEl.disabled = mp.status !== 'ready';
     $('mpPanel').hidden = !mp.lobbyId;
-    $('btnChat').hidden = mp.status !== 'ready';
+    $('btnChat').hidden = mp.status !== 'ready' || !!this.chatOff;
     this.boardT = 0;
   }
 
@@ -3547,8 +3669,8 @@ class Game {
     if (this._boardMode === undefined) {
       let m = null;
       try {
-        m = localStorage.getItem('jetski-board-mode');
-        if (!m && localStorage.getItem('jetski-board-shut') === '1') m = 'shut';
+        m = kv.getItem('jetski-board-mode');
+        if (!m && kv.getItem('jetski-board-shut') === '1') m = 'shut';
       } catch {
         /* ignore */
       }
@@ -3561,7 +3683,7 @@ class Game {
     this._boardMode = m;
     this.boardScroll = m === 'all';
     try {
-      localStorage.setItem('jetski-board-mode', m);
+      kv.setItem('jetski-board-mode', m);
     } catch {
       /* ignore */
     }
@@ -3575,8 +3697,14 @@ class Game {
   }
 
   frame(now) {
+    // an ad is on screen: everything holds still until it is over
+    if (this.adHold) {
+      this.last = now;
+      return;
+    }
     let dt = (now - this.last) / 1000;
     this.last = now;
+    if (CG.on) CG.gameplay(this.state === 'ride' && !document.hidden);
     if (!(dt > 0)) dt = 1 / 60;
     this.frameMs = lerp(this.frameMs, dt * 1000, 0.05);
     this.countFps(dt);
@@ -4116,7 +4244,9 @@ class Game {
   }
 }
 
-function boot() {
+async function boot() {
+  // on CrazyGames their SDK starts first (it brings the saves with it)
+  if (window.CrazyGames && (await CG.init())) CG.loading(true);
   try {
     const game = new Game();
     // the browser console cannot reach the game (no free cash from there);
