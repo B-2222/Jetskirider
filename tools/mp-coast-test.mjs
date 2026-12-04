@@ -1,7 +1,7 @@
 // Two players on the Turquoise Coast over the local stand-in room
 // (?mpfake=1): Alex in the 4WD, Bo on a jet ski. Checks each sees the
-// other, the 4WD's wheels and brake lights come through, and takes a
-// screenshot from Bo's side of Alex's 4WD.
+// other, the 4WD's wheels, brake lights and tuning (a lift kit and 35s)
+// come through, and takes a screenshot from Bo's side of Alex's 4WD.
 //   node tools/mp-coast-test.mjs <outDir>
 import { serve } from './shot.mjs';
 import { createRequire } from 'node:module';
@@ -13,6 +13,8 @@ const srv = await serve();
 const url = `http://localhost:${srv.address().port}/index.html?pr=0.6&bloom=0&mpfake=1&tod=1&sea=1&nopick=1&map=coast`;
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const ctx = await browser.newContext({ viewport: { width: 960, height: 540 } });
+// Alex's 4WD has a 3 inch lift and 35 inch tyres
+await ctx.addInitScript(() => localStorage.setItem('jetski-rider-tune:lc80', JSON.stringify({ lift: 3, tyre: 35, psi: 20, soft: 0.5 })));
 const open = async (name, ski) => {
   const pg = await ctx.newPage();
   pg.setDefaultTimeout(240000);
@@ -47,6 +49,7 @@ await step(1, ['KeyS'], ['KeyW']);
 const info = async (pg) => pg.evaluate(() => { const g = window.game; const r = [...g.mp.remotes.values()][0];
   return { me: [g.phys.px | 0, g.phys.pz | 0], remotes: g.mp.remotes.size,
     remote: r ? { name: r.name, pos: [r.pos.x | 0, +r.pos.y.toFixed(2), r.pos.z | 0], ski: r.skiId, car: !!(r.spec && r.spec.car), visible: r.group.visible,
+      tune: r.spec && r.spec.car ? { R: +r.spec.car.R.toFixed(3), lift: +r.spec.car.lift.toFixed(3), tu: r.state.tu } : null,
       wheels: r.carW ? r.carW.map((w) => +w.d.toFixed(3)) : null, wd: r.state.wd, sa: r.state.sa, sf: r.state.sf, brake: !!(r.state.f & 2) } : null }; });
 console.log('A sees', JSON.stringify(await info(A)));
 console.log('B sees', JSON.stringify(await info(B)));

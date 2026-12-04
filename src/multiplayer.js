@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { JetskiModel } from './jetski.js';
 import { BoatModel } from './boatmodels.js';
 import { CarModel } from './carmodel.js';
+import { applyTune, lookTune, tuneLook } from './tune.js';
 import { Rider } from './rider.js';
 import { skiById } from './specs.js';
 import { clamp, smoothstep } from './util.js';
@@ -92,8 +93,11 @@ class Remote {
   }
 
   // their ski, colourway and style (wrap, outfit, jet colour)
-  setLook(skiId, cw, cs) {
-    const spec = skiById(skiId);
+  setLook(skiId, cw, cs, tu) {
+    const base = skiById(skiId);
+    // a 4WD: their lift kit and tyres
+    const tune = base.car ? lookTune(base, tu) : null;
+    const spec = tune ? applyTune(base, tune) : base;
     const cwI = clamp(cw | 0, 0, spec.colorways.length - 1);
     const st = cs && typeof cs === 'object' ? cs : {};
     const wrap = typeof st.wrap === 'string' && itemOf('wrap', st.wrap) ? st.wrap : '';
@@ -109,7 +113,7 @@ class Remote {
     this.tagColor = tag ? tag.color : '';
     const dec = typeof st.dec === 'string' && itemOf('dec', st.dec) ? st.dec : '';
     const glow = typeof st.glow === 'string' && itemOf('glow', st.glow) ? st.glow : '';
-    const key = spec.id + '|' + cwI + '|' + wrap + '|' + fit + '|' + dec + '|' + glow;
+    const key = spec.id + '|' + cwI + '|' + wrap + '|' + fit + '|' + dec + '|' + glow + '|' + (tune ? tune.lift + '/' + tune.tyre : '');
     if (key === this.lookKey) return;
     this.lookKey = key;
     this.dispose(true);
@@ -156,7 +160,7 @@ class Remote {
     const ok = (a, n) => a.length === n && a.every((v) => Number.isFinite(v));
     if (!ok(s.p, 3) || !ok(s.q, 4) || (s.u && !ok(s.u, 3))) return;
     if (Math.abs(s.p[0]) > 3000 || Math.abs(s.p[2]) > 3000 || Math.abs(s.p[1]) > 200) return;
-    this.setLook(typeof s.k === 'string' ? s.k : 'trixx', s.c, s.cs);
+    this.setLook(typeof s.k === 'string' ? s.k : 'trixx', s.c, s.cs, s.tu);
     this.lv = Number.isInteger(s.lv) ? clamp(s.lv, 1, 50) : 0;
     this.pr = Number.isInteger(s.pr) ? clamp(s.pr, 0, 10) : 0;
     this.cr = Number.isInteger(s.cr) ? clamp(s.cr, 0, 3) : 0;
@@ -1458,6 +1462,8 @@ export class Multiplayer {
       st.sf = T.surface || 'track';
       if (T.brakeLight) st.f |= 2;
     }
+    // (presence merges: always sent, null clears it)
+    st.tu = g.isCar && g.spec.tune ? tuneLook(g.spec.tune) : null;
     // anchored (and where the anchor is), rafted up (and to whom) or beached
     // (presence merges, so these are always sent: null clears a key)
     const mo = g.mooring ? g.mooring.code() : 0;

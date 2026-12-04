@@ -3,6 +3,7 @@
 // PASS/FAIL. Run: node tools/car-test.mjs [test]
 import { CarPhysics } from '../src/carphysics.js';
 import { LC80 } from '../src/cars.js';
+import { applyTune } from '../src/tune.js';
 
 const DT = 1 / 240;
 const DEG = Math.PI / 180;
@@ -323,6 +324,30 @@ if (want('psi')) {
   const a = run(36), b = run(16);
   const ok = b.px > a.px * 1.15;
   check('psi', ok, `soft sand in 15 s: 36 psi ${fmt(a.px, 0)} m  16 psi ${fmt(b.px, 0)} m`);
+}
+
+// 20. tuning: a lift kit and 37s sit higher, lowered on 29s sits lower,
+// both settle on four wheels; lifted still climbs; bigger tyres gear it taller
+if (want('tune')) {
+  const big = applyTune(LC80, { lift: 4, tyre: 37, psi: 20, soft: 0.7 });
+  const low = applyTune(LC80, { lift: -2, tyre: 29, psi: 40, soft: 0.2 });
+  const h = (spec) => sim(flat, { t: 4, spec }).p;
+  const pb = h(big), pl = h(low);
+  const want1 = LC80.car.cgH + big.car.lift, want2 = LC80.car.cgH + low.car.lift;
+  const okH = Math.abs(pb.py - want1) < 0.04 && Math.abs(pl.py - want2) < 0.04 && pb.wheels.every((w) => w.contact) && pl.wheels.every((w) => w.contact);
+  const xb = sim(world((x) => (x > 5 ? 0.42 : 0)), { t: 15, low: true, lock: 3, spec: big, ctrl: () => ({ throttle: 0.7 }) }).p.px;
+  // engine speed in 3rd at 50 km/h (held there, manual)
+  const rpmAt = (spec) => {
+    let r = 0;
+    sim(road, { t: 30, spec, setup: (p) => (p.manual = true), ctrl: (t, p) => {
+      if (p.gear < 3 && p.tele.u > 4) p.shiftUp();
+      if (!r && p.tele.u > 13.9) r = p.rpm;
+      return { throttle: 0.6 };
+    } });
+    return r;
+  };
+  const r0 = rpmAt(LC80), r37 = rpmAt(applyTune(LC80, { tyre: 37 }));
+  check('tune', okH && xb > 10 && r37 < r0 * 0.92, `cg: 4in + 37s ${fmt(pb.py, 2)} (want ${fmt(want1, 2)})  -2in + 29s ${fmt(pl.py, 2)} (want ${fmt(want2, 2)})  lifted over 0.42 m: x ${fmt(xb, 0)}  rpm at 50 in 3rd: stock ${fmt(r0, 0)}  37s ${fmt(r37, 0)}`);
 }
 
 // 13. performance: steps per millisecond

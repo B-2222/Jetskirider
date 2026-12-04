@@ -8,6 +8,7 @@ import { SKIS, TRIMX, tunedSpec, trimxBase } from './specs.js';
 import { SkiPhysics } from './physics.js';
 import { CarPhysics, LOCKS } from './carphysics.js';
 import { CarModel, setCarNight } from './carmodel.js';
+import { applyTune, cleanTune, stockTune, tuneRange, isStock } from './tune.js';
 import { CarEffects } from './careffects.js';
 import { CoastScene } from './coastscene.js';
 import { Mooring } from './mooring.js';
@@ -559,10 +560,15 @@ class Game {
     // the Barsa Edition throws gold water unless you picked a jet colour
     this.effects.jet.setTint(jet ? jet.color : look.flair === 'barsa' ? 0xffc531 : null);
     if (!this.carPreview) this.phys.setSpec(spec);
+    // (the gearbox the way you left it: automatic or manual)
+    if (spec.car && this.phys instanceof CarPhysics) this.phys.manual = !!(spec.tune && spec.tune.manual);
     this.audio.setSpec(this.carPreview ? SKIS.find((s) => s.id === START_SKI) : spec);
     this.ocean.uniforms.uSkiDim.value.set(spec.L * 0.56, spec.B * 0.62);
-    document.documentElement.style.setProperty('--accent', '#' + new THREE.Color(cw.trim).getHexString());
-    const lum = new THREE.Color(cw.trim).getHSL({}).l;
+    // (a 4WD's trim is black rubber and steel: too dark to read on the
+    // panels, so it gets a warm sand highlight instead)
+    const accC = spec.car && new THREE.Color(cw.trim).getHSL({}).l < 0.35 ? new THREE.Color(0xe9b44c) : new THREE.Color(cw.trim);
+    document.documentElement.style.setProperty('--accent', '#' + accC.getHexString());
+    const lum = accC.getHSL({}).l;
     document.documentElement.style.setProperty('--accent-ink', lum > 0.45 ? '#07131a' : '#f1f7f9');
     if (this.scene.environment) this.applyEnv();
   }
@@ -620,7 +626,13 @@ class Game {
     const ok = dir > 0 ? p.shiftUp() : p.shiftDown();
     if (!ok) return this.showHint(dir > 0 ? (p.gear < 0 ? 'Stop rolling back first.' : 'Top gear.') : p.gear === 1 ? 'Stop first to go into reverse.' : 'Too fast for that gear: it would over-rev.', 1.4);
     this.audio.slap && this.audio.slap(0.08);
-    if (!was) this.showHint('<b>MANUAL</b>: <kbd>E</kbd> up, <kbd>Q</kbd> down. Put it back on auto in the garage under Tuning.', 2.6);
+    if (!was) {
+      // (remembered: it stays manual until you set it back under Tuning)
+      const base = SKIS[this.skiIndex];
+      this.saveTune(base, { ...this.tuneOf(base), manual: true });
+      if (this.spec.tune) this.spec.tune.manual = true;
+      this.showHint('<b>MANUAL</b>: <kbd>E</kbd> up, <kbd>Q</kbd> down. Put it back on auto in the garage under Tuning.', 2.6);
+    }
   }
 
   // X / pad X: the diff locks, one more each press
@@ -664,7 +676,94 @@ class Game {
 
   // a ski with whatever TRIM-X kit you have fitted to it
   tuned(spec) {
-    return tunedSpec(spec, this.career.trimx(spec));
+    const s = tunedSpec(spec, this.career.trimx(spec));
+    return spec.car ? applyTune(s, this.tuneOf(spec)) : s;
+  }
+
+  // ------------------------------------------------ 4WD tuning (per car)
+  tuneOf(spec) {
+    let t = null;
+    try {
+      t = JSON.parse(store.get('tune:' + spec.id, 'null'));
+    } catch {
+      t = null;
+    }
+    return cleanTune(spec, t);
+  }
+
+  saveTune(spec, t) {
+    store.set('tune:' + spec.id, JSON.stringify(cleanTune(spec, t)));
+  }
+
+  tuneText(spec, t) {
+    if (isStock(spec, t)) return 'Stock' + (t.manual ? ' · manual' : '');
+    const r = tuneRange(spec);
+    const bits = [];
+    if (t.lift) bits.push((t.lift > 0 ? '+' : '') + t.lift + ' in');
+    if (t.tyre !== r.stockTyre) bits.push(t.tyre + 's');
+    if (t.psi !== r.stockPsi) bits.push(t.psi + ' psi');
+    if (Math.abs(t.soft - 0.5) > 0.01) bits.push(t.soft > 0.5 ? 'soft' : 'stiff');
+    if (t.manual) bits.push('manual');
+    return bits.join(' · ') || 'Stock';
+  }
+
+  openTune(on) {
+    $('tunePanel').hidden = !on;
+    $('tuneRow').hidden = on;
+    if (on) this.syncTuneUi();
+  }
+
+  // the sliders, read from the saved tune; `what` picks the tip to show
+  syncTuneUi(what) {
+    const base = SKIS[this.skiIndex];
+    if (!base.car) return;
+    const r = tuneRange(base);
+    const t = this.tuneOf(base);
+    const setR = (id, [a, b], v) => {
+      const el = $(id);
+      el.min = a;
+      el.max = b;
+      if (+el.value !== v) el.value = v;
+    };
+    setR('tuLift', r.lift, t.lift);
+    setR('tuTyre', r.tyre, t.tyre);
+    setR('tuPsi', r.psi, t.psi);
+    if (+$('tuSoft').value !== Math.round(t.soft * 100)) $('tuSoft').value = Math.round(t.soft * 100);
+    $('tuLiftV').textContent = t.lift === 0 ? 'Stock' : (t.lift > 0 ? '+' : '') + t.lift + ' in (' + Math.round(t.lift * 25.4) + ' mm)';
+    $('tuSoftV').textContent = Math.abs(t.soft - 0.5) < 0.01 ? 'Stock' : t.soft > 0.5 ? 'Soft ' + Math.round((t.soft - 0.5) * 20) : 'Stiff ' + Math.round((0.5 - t.soft) * 20);
+    $('tuTyreV').textContent = t.tyre + ' in' + (t.tyre === r.stockTyre ? ' (stock)' : '');
+    $('tuPsiV').textContent = t.psi + ' psi' + (t.psi === r.stockPsi ? ' (road)' : '');
+    for (const b of $('tuBox').children) b.setAttribute('aria-pressed', (b.dataset.v === 'manual') === t.manual ? 'true' : 'false');
+    const tips = {
+      lift: t.lift > 0 ? 'Lifted: more clearance over rocks and deeper water before the engine drowns, but it leans more and rolls over sooner.' : t.lift < 0 ? 'Lowered: steadier on the road and in fast corners, but it scrapes on rocks and ledges.' : 'Stock ride height.',
+      soft: t.soft > 0.55 ? 'Soft springs: the axles flex over rough ground and keep the tyres down, but it wallows and leans in corners.' : t.soft < 0.45 ? 'Stiff springs: flat and sharp in corners, but it skips over bumps and lifts wheels on the rocks.' : 'Stock springs.',
+      tyre: t.tyre > r.stockTyre ? 'Bigger tyres: they roll over ledges and ruts and lift the body, but take longer to spin up and make the gearing taller.' : t.tyre < r.stockTyre ? 'Smaller tyres: quicker off the line, but less clearance and they drop into holes.' : 'Stock tyres.',
+      psi: t.psi <= 20 ? 'Aired down: the tyres spread out and float over soft sand and grip rocks, but they drag on hard tracks. Air back up for the road.' : t.psi >= 38 ? 'Pumped up: rolls easily on hard tracks, but digs in and bogs on soft sand.' : 'Road pressure. Let them down to about 16 psi for the soft sand.',
+      box: t.manual ? 'Manual: change gear yourself with E (up) and Q (down).' : 'Automatic: it changes gear for you. Press E or Q while driving to take over.',
+    };
+    $('tuNote').textContent = tips[what] || (isStock(base, t) ? 'Everything stock. Try airing down for the beach, or a lift and bigger tyres for the rocks.' : tips.psi);
+  }
+
+  setTune(patch, what) {
+    const base = SKIS[this.skiIndex];
+    if (!base.car) return;
+    this.saveTune(base, { ...this.tuneOf(base), ...patch });
+    this.syncTuneUi(what);
+    if ('manual' in patch) {
+      if (this.phys instanceof CarPhysics) this.phys.manual = !!patch.manual;
+      if (this.spec.tune) this.spec.tune.manual = !!patch.manual;
+      if (Object.keys(patch).length === 1) return this.refreshMenu();
+    }
+    // rebuild the car with it (a few times a second at most while dragging)
+    if (this.retuneT) return;
+    this.retuneT = setTimeout(() => {
+      this.retuneT = 0;
+      const p = this.phys;
+      this.spec = this.tuned(SKIS[this.skiIndex]);
+      this.buildSki();
+      if (this.isCar) this.resetAt(p.px, p.pz, p.yaw);
+      this.refreshMenu();
+    }, 120);
   }
 
   // put the craft down here, or (a ship too big for these shallows) in the
@@ -695,6 +794,7 @@ class Game {
 
   selectSki(i) {
     this.skiIndex = (i + SKIS.length) % SKIS.length;
+    $('tunePanel').hidden = true;
     const big = this.spec && this.spec.L > 40;
     this.spec = this.tuned(SKIS[this.skiIndex]);
     if (this.career.owns(this.spec.id)) store.set('ski-id', this.spec.id);
@@ -1709,6 +1809,19 @@ class Game {
     }
     $('btnBuy').addEventListener('click', () => this.buySki());
     $('btnTrimx').addEventListener('click', () => this.buyTrimx());
+    // 4WD tuning
+    $('btnTune').addEventListener('click', () => this.openTune(true));
+    $('tuDone').addEventListener('click', () => this.openTune(false));
+    $('tuStock').addEventListener('click', () => {
+      const base = SKIS[this.skiIndex];
+      const st = stockTune(base);
+      this.setTune({ ...st, manual: this.tuneOf(base).manual }, '');
+    });
+    $('tuLift').addEventListener('input', (e) => this.setTune({ lift: +e.target.value }, 'lift'));
+    $('tuSoft').addEventListener('input', (e) => this.setTune({ soft: +e.target.value / 100 }, 'soft'));
+    $('tuTyre').addEventListener('input', (e) => this.setTune({ tyre: +e.target.value }, 'tyre'));
+    $('tuPsi').addEventListener('input', (e) => this.setTune({ psi: +e.target.value }, 'psi'));
+    for (const b of $('tuBox').children) b.addEventListener('click', () => this.setTune({ manual: b.dataset.v === 'manual' }, 'box'));
     // maps (switching rebuilds the world: the page reloads into the new map)
     MAPS.forEach((m) => {
       const b = document.createElement('button');
@@ -2622,6 +2735,11 @@ class Game {
         btn.title = cur === 0 ? 'More trim range for a proper rooster tail' : 'Even more trim for a massive rooster tail';
       }
     }
+    // 4WD tuning
+    const tOn = !!s.car && own;
+    if (!tOn) $('tunePanel').hidden = true;
+    $('tuneRow').hidden = !tOn || !$('tunePanel').hidden;
+    if (tOn) $('tuneVal').textContent = this.tuneText(base, this.tuneOf(base));
     $('btnRide').disabled = !own;
     if (this.adm) this.adm.refreshMenu(s);
     // map

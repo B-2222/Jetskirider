@@ -193,14 +193,18 @@ export function buildLC80(spec, cw) {
   const G = -C.cgH; // the ground, at rest
   const y = (h) => G + h; // height above the ground -> body frame
   const fa = C.wb * (1 - C.frontShare), ra = -C.wb * C.frontShare; // axle x
-  const yHub = y(C.R);
+  // the body is built round the stock wheels (yArch); a lift kit or taller
+  // tyres put the wheels further down from it (yHub)
+  const R0 = C.R0 ?? C.R;
+  const yArch = y(R0);
+  const yHub = -(C.cgH + (C.lift || 0)) + C.R;
   const archR = 0.57, sill = y(0.47);
   const xF = fa + 0.84, xR = ra - 1.1; // bumper faces
   const HW = 0.9; // half width of the body (the flares stick out past it)
   const dirt = 0x8a5a3a;
 
   // --- lower body: bonnet, guards, doors, quarters, with the arches cut out
-  const lower = profile(lowerOutline(ra, fa, yHub, archR, sill, xR, xF, y), HW * 2 - 0.02, 0, paint, 0.07, 3);
+  const lower = profile(lowerOutline(ra, fa, yArch, archR, sill, xR, xF, y), HW * 2 - 0.02, 0, paint, 0.07, 3);
   dust(lower, y(0.75), y(0.45), dirt, 0.45);
   g.add(mesh(lower, paintMat));
 
@@ -259,14 +263,14 @@ export function buildLC80(spec, cw) {
       const t = new THREE.TorusGeometry(archR - 0.02, 0.07, 6, 18, Math.PI * 0.9);
       t.rotateZ(Math.PI * 0.05);
       t.scale(1, 1, 0.75);
-      t.translate(ax, yHub, s * (HW + 0.0));
+      t.translate(ax, yArch, s * (HW + 0.0));
       flares.push(tint(t, trimC));
     }
     // the wheel well: dark liner so the arch doesn't show body colour inside
     // (a cylinder about y turned to lie along z: theta = pi ends up on top)
     const liner = new THREE.CylinderGeometry(archR - 0.075, archR - 0.075, HW * 2 - 0.04, 20, 1, true, Math.PI - 1.3, 2.6);
     liner.rotateX(Math.PI / 2);
-    liner.translate(ax, yHub, 0);
+    liner.translate(ax, yArch, 0);
     g.add(mesh(tint(liner, 0x0f0f0f), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), false));
   }
   for (const s of [-1, 1]) {
@@ -396,7 +400,7 @@ export function buildLC80(spec, cw) {
   g.add(steerWheel);
 
   // --- wheels, axles, coils, shocks (moving parts)
-  const wg = wheelGeo(C.R, 0.205, 0.285, rusty ? 0xb7b1a6 : 0xe9e9e6);
+  const wg = wheelGeo(C.R, 0.205, C.tyreW || 0.285, rusty ? 0xb7b1a6 : 0xe9e9e6);
   // the spare on a swing-away carrier off the rear bar (left-hand side)
   {
     const sp = new THREE.Group();
@@ -440,7 +444,7 @@ export function buildLC80(spec, cw) {
   const coilG = coilGeo(0.075, 0.012, 7, 0x8a1c1c);
   const shockG = merge([cyl(0.028, 0.028, 1, 0, -0.5, 0, 0xc9a227, 8)]);
   const springs = [];
-  const springTopY = yHub + 0.32;
+  const springTopY = yArch + 0.32;
   for (const [i, ax] of [[0, fa], [1, fa], [2, ra], [3, ra]]) {
     const s = i % 2 ? 1 : -1;
     const zc = (s * C.springTrack) / 2;
@@ -451,7 +455,7 @@ export function buildLC80(spec, cw) {
     g.add(coil, shock);
     springs.push({ coil, shock, zc });
   }
-  return { group: g, corners, axles, springs, steerWheel: swSpin, tail: tailMesh, yHub, springTopY };
+  return { group: g, corners, axles, springs, steerWheel: swSpin, tail: tailMesh, yHub, yArch, springTopY };
 }
 
 // (lower body outline with the arches cut out of the bottom edge, front to back)
@@ -489,7 +493,7 @@ export class CarModel {
       if (o.isMesh && o.castShadow !== false) o.receiveShadow = true;
     });
     // where a driver would sit (right-hand drive), for the camera and others
-    this.anchors = { car: true, seat: new THREE.Vector3(-0.2, b.yHub + 0.9, 0.42) };
+    this.anchors = { car: true, seat: new THREE.Vector3(-0.2, b.yArch + 0.9, 0.42) };
     this.brake = 0;
   }
 
@@ -501,8 +505,9 @@ export class CarModel {
     for (let i = 0; i < 4; i++) {
       const c = b.corners[i];
       const w = ws && ws[i];
-      const d = w ? w.d : C.bump;
-      c.corner.position.y = b.yHub + (C.bump - d);
+      const bump = (i < 2 ? C.bumpF : C.bumpR) ?? C.bump;
+      const d = w ? w.d : bump;
+      c.corner.position.y = b.yHub + (bump - d);
       c.corner.rotation.y = w ? w.steer : 0;
       c.spin.rotation.z = w ? -w.ang : 0;
     }

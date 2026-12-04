@@ -149,6 +149,17 @@
             </div>
             <div class="row"><span class="lbl">COLOUR</span><div class="swatches" id="mColors"></div><span class="cw-name" id="mColorName"></span></div>
             <div class="row trimx" id="trimxRow"><span class="lbl">TRIM-X</span><span class="world-val" id="trimxVal">Stock trim</span><button id="btnTrimx">STAGE 1</button></div>
+            <div class="row tune-row" id="tuneRow" hidden><span class="lbl">TUNING</span><span class="world-val" id="tuneVal">Stock</span><button id="btnTune">TUNE</button></div>
+            <div class="tune-panel" id="tunePanel" hidden>
+              <div class="tune-head"><b>SUSPENSION AND TYRES</b><small>Free, saved for this 4WD. Others online see your lift and tyres.</small></div>
+              <label class="tune-sl"><span>RIDE HEIGHT</span><input type="range" id="tuLift" min="-2" max="6" step="0.5"><output id="tuLiftV"></output></label>
+              <label class="tune-sl"><span>SOFTNESS</span><input type="range" id="tuSoft" min="0" max="100" step="5"><output id="tuSoftV"></output></label>
+              <label class="tune-sl"><span>TYRE SIZE</span><input type="range" id="tuTyre" min="29" max="37" step="1"><output id="tuTyreV"></output></label>
+              <label class="tune-sl"><span>PRESSURE</span><input type="range" id="tuPsi" min="10" max="45" step="1"><output id="tuPsiV"></output></label>
+              <div class="tune-sl"><span>GEARBOX</span><div class="seg" id="tuBox"><button type="button" data-v="auto">AUTO</button><button type="button" data-v="manual">MANUAL</button></div><output></output></div>
+              <p class="tune-note" id="tuNote"></p>
+              <div class="tune-actions"><button type="button" id="tuStock">BACK TO STOCK</button><button type="button" class="go small" id="tuDone">DONE</button></div>
+            </div>
             <div class="buy-row" id="buyRow" hidden><button class="buy" id="btnBuy">BUY</button><span id="buyNote"></span></div>
           </div>
         </section>
