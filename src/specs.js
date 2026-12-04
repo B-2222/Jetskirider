@@ -4,6 +4,7 @@
 // through turns on its deep-V hull.
 
 import { DEG } from './util.js';
+import { debrandSpecs } from './brand.js';
 
 export const SKIS = [
   {
@@ -746,6 +747,9 @@ SKIS.push(
     colorways: [{ name: 'Ocean White', hull: 0xf6f7f9, deck: 0xd9cdb5, accent: 0x1d2a44, seat: 0x1d2a44, trim: 0x1d2a44 }],
   }
 );
+
+// made-up names in the CrazyGames build (brand.js; nothing changes elsewhere)
+debrandSpecs(SKIS);
 
 // TRIM-X kits (bought per ski): more trim range for a taller rooster tail.
 // The Trixx has stage 1 built in. Stand-ups have no trim to extend.

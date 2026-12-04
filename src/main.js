@@ -45,6 +45,7 @@ import { MiniMap } from './minimap.js';
 import { Wildlife } from './wildlife.js';
 import { kv } from './storage.js';
 import { CG } from './crazy.js';
+import { BRANDFREE, MAKER } from './brand.js';
 
 // names come from other players: keep them out of anything read as HTML
 const plain = (s) => String(s || '').replace(/[<>&"'`]/g, '');
@@ -2538,7 +2539,7 @@ class Game {
     $('mTag').textContent = s.tagline;
     $('mBlurb').textContent = s.blurb;
     $('skiName').textContent = s.name;
-    document.querySelector('#skiChip .chip-brand').textContent = s.boat ? 'BOAT' : 'SEA-DOO';
+    document.querySelector('#skiChip .chip-brand').textContent = s.boat ? 'BOAT' : MAKER;
     const st = $('mStats');
     const rows = [
       ['TOP SPEED', s.stats.speed, Math.round(s.top * 3.6) + ' km/h'],
@@ -3369,7 +3370,7 @@ class Game {
       u.pumpVal.textContent = pump;
       u.pumpVal.classList.toggle('warn', pump === 'AIR' || pump === 'VENTING');
     }
-    set('mode', u.modeVal, T.lcArmed ? 'LAUNCH' : T.lcLaunch > 0 ? 'GO' : lim > 0.5 ? 'LIMIT' : T.reverse > 0.05 ? (T.u < 0.5 ? 'R' : 'iBR') : T.power > 0.02 ? 'F' : 'N');
+    set('mode', u.modeVal, T.lcArmed ? 'LAUNCH' : T.lcLaunch > 0 ? 'GO' : lim > 0.5 ? 'LIMIT' : T.reverse > 0.05 ? (T.u < 0.5 ? 'R' : BRANDFREE ? 'BRK' : 'iBR') : T.power > 0.02 ? 'F' : 'N');
     if (this.spec.turbo) set('boost', u.boostVal, Math.round((T.boost || 0) * 32) + ' psi');
     set('score', u.score, this.tricks.score.toLocaleString());
     set('best', u.best, this.tricks.best.toLocaleString());

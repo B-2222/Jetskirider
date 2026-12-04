@@ -3,6 +3,8 @@
 // star and a permanent cash bonus. XP is worked out per trick (not straight
 // from the points, which combos multiply), so the climb takes real riding.
 
+import { debrand } from './brand.js';
+
 export const MAX_LEVEL = 50;
 export const MAX_PRESTIGE = 10;
 export const PRESTIGE_BONUS = 0.1; // extra cash per prestige star
@@ -24,7 +26,7 @@ const TITLES = [
   [35, 'Reef Legend'],
   [40, 'Storm Chaser'],
   [45, 'Jet Lord'],
-  [50, 'Sea-Doo God'],
+  [50, debrand('Sea-Doo God')],
 ];
 export function titleFor(lv) {
   let t = TITLES[0][1];

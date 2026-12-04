@@ -9,6 +9,7 @@
 // `prop` (spins about x), so the drivable boats show them working.
 
 import * as THREE from 'three';
+import { BRANDFREE } from './brand.js';
 
 const col = (c) => (c instanceof THREE.Color ? c : new THREE.Color(c));
 const DEG = Math.PI / 180;
@@ -771,7 +772,7 @@ function mxDecals() {
     g.font = 'italic 600 62px Arial, sans-serif';
     g.textBaseline = 'middle';
     g.fillStyle = '#c9ccd0';
-    g.fillText('MIDNIGHT EXPRESS', 150, hh / 2 + 4);
+    g.fillText(BRANDFREE ? 'NIGHT RUNNER' : 'MIDNIGHT EXPRESS', 150, hh / 2 + 4);
     // the swept double chevron
     g.strokeStyle = '#d71920';
     g.lineWidth = 9;
@@ -788,7 +789,7 @@ function mxDecals() {
     g.textBaseline = 'middle';
     g.textAlign = 'center';
     g.fillStyle = '#0c0d0f';
-    g.fillText('450R', w / 2, hh / 2 + 4);
+    g.fillText(BRANDFREE ? '450' : '450R', w / 2, hh / 2 + 4);
   }));
 }
 export function buildMx37(o = {}) {

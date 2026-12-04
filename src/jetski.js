@@ -6,6 +6,7 @@
 // centre of mass on the bond line. Transom is at x = -0.385 L.
 
 import * as THREE from 'three';
+import { MAKER } from './brand.js';
 import { clamp, lerp, smoothstep } from './util.js';
 import { canvasTexture } from './textures.js';
 
@@ -306,7 +307,7 @@ function hullSideTexture(spec, cw, mirror) {
       g.fillStyle = hex(cw.hull);
       g.fillRect(0, 0, w, h);
       barsaFlames(g, w, h, mirror, true);
-      barsaWord(g, w, h, mirror, 150, 0.16, 'SEA-DOO');
+      barsaWord(g, w, h, mirror, 150, 0.16, MAKER);
     });
   }
   return canvasTexture(2048, 256, (g, w, h) => {
@@ -333,7 +334,7 @@ function hullSideTexture(spec, cw, mirror) {
     g.textBaseline = 'middle';
     g.fillStyle = dark ? '#f4f6f8' : '#14161a';
     g.transform(1, 0, -0.18, 1, 0, 0);
-    g.fillText('SEA-DOO', tx + 30, h * 0.5);
+    g.fillText(MAKER, tx + 30, h * 0.5);
     g.restore();
   });
 }

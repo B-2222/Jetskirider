@@ -5,6 +5,7 @@
 // wheelies, flips and landings.
 
 import * as THREE from 'three';
+import { MAKER } from './brand.js';
 import { clamp, lerp, damp, smoothstep } from './util.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -221,10 +222,10 @@ function vestTexture(k) {
     g.font = 'italic 900 44px "Arial Black", Arial, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText('SEA-DOO', w * 0.5, Y(0.45));
+    g.fillText(MAKER, w * 0.5, Y(0.45));
     g.fillStyle = k.chest || k.text;
     g.font = 'italic 800 20px "Arial Black", Arial, sans-serif';
-    g.fillText('SEA-DOO', w * 0.9, Y(0.82));
+    g.fillText(MAKER, w * 0.9, Y(0.82));
     g.restore();
   });
 }
