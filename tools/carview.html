@@ -1,0 +1,58 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Car viewer</title>
+<style>html,body{margin:0;height:100%;background:#9fb3c2;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{ "imports": { "three": "../vendor/three.module.min.js" } }</script>
+</head><body>
+<script type="module">
+// Dev viewer for the 4WD models: tools/carview.html?view=0..4&cw=0&flex=1
+import * as THREE from 'three';
+import { CarModel } from '../src/carmodel.js';
+import { LC80 } from '../src/cars.js';
+const q = new URLSearchParams(location.search);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(1);
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xb8c8d4);
+const hemi = new THREE.HemisphereLight(0xdfeeff, 0x8a6a4a, 1.1);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff2dd, 2.6);
+sun.position.set(6, 9, 4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6 });
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xd9c9a6, roughness: 0.95 }));
+ground.position.y = -LC80.car.cgH;
+ground.receiveShadow = true;
+scene.add(ground);
+const cw = LC80.colorways[+(q.get('cw') || 0)];
+const car = new CarModel(LC80, cw);
+car.group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+scene.add(car.group);
+// flex: front left up, rear right down, like a rock under one corner
+const C = LC80.car;
+const wheels = [0, 1, 2, 3].map((i) => ({ d: C.bump, steer: 0, ang: 0 }));
+if (q.get('flex')) {
+  wheels[0].d = 0.0; wheels[1].d = C.bump + 0.1; wheels[2].d = C.bump + 0.12; wheels[3].d = 0.02;
+  wheels[0].steer = wheels[1].steer = 0.35;
+}
+car.update({ wheels, steerAngle: wheels[0].steer, brakeLight: q.get('brake') ? 1 : 0 }, 1);
+const views = [
+  [6.5, 1.6, 5.2], // front three quarter
+  [-6.5, 1.8, 5.0], // rear three quarter
+  [0.01, 1.0, 7.5], // side
+  [8, 0.6, 0.01], // front
+  [3, -0.2, 3.2], // low, under the arch
+];
+const cam = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 200);
+const v = views[+(q.get('view') || 0)];
+cam.position.set(v[0], v[1], v[2]);
+cam.lookAt(0, -0.1, 0);
+renderer.render(scene, cam);
+window.done = true;
+</script>
+</body></html>

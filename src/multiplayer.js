@@ -12,6 +12,7 @@ import { mapById } from './maps.js';
 import * as THREE from 'three';
 import { JetskiModel } from './jetski.js';
 import { BoatModel } from './boatmodels.js';
+import { CarModel } from './carmodel.js';
 import { Rider } from './rider.js';
 import { skiById } from './specs.js';
 import { clamp, smoothstep } from './util.js';
@@ -115,10 +116,13 @@ class Remote {
     this.skiId = spec.id;
     this.cw = cwI;
     this.spec = spec;
-    const look = skiLook(spec, cwI, wrap);
+    const look = skiLook(spec, cwI, spec.car ? '' : wrap);
     if (this.flair) this.flair.dispose();
     this.flair = null;
-    if (spec.boat) {
+    if (spec.car) {
+      this.model = new CarModel(spec, look.cw);
+      this.carW = [0, 1, 2, 3].map(() => ({ d: spec.car.bump, steer: 0, ang: 0 }));
+    } else if (spec.boat) {
       this.model = new BoatModel(spec);
     } else {
       this.model = new JetskiModel(spec, look.cw);
@@ -251,7 +255,8 @@ class Remote {
     this.frame++;
     if (far) return;
     const wiped = !!s.w;
-    this.rider.group.visible = !wiped && dist < 420;
+    this.rider.group.visible = !wiped && dist < 420 && !this.spec.car;
+    if (this.spec.car) return this.carUpdate(dt, s, dist, budget);
     // telemetry-shaped state for the model and rider poses
     const fx = new THREE.Vector3(1, 0, 0).applyQuaternion(this.quat);
     const ux = new THREE.Vector3(0, 1, 0).applyQuaternion(this.quat);
@@ -278,6 +283,26 @@ class Remote {
       this.rider.update(dist < 90 ? dt : dt * 4, this.model, this.group, { steer: s.st || 0, lean: s.ln || 0, tele, sea: 0.5, superman: clamp(s.sm || 0, 0, 1) });
     }
     this.effects(dt, s, tele, dist, speed, budget);
+  }
+
+  // someone's 4WD: its wheels where they say they are (travel, steering),
+  // spinning at road speed, and dust behind it
+  carUpdate(dt, s, dist, budget) {
+    const C = this.spec.car;
+    const fx = new THREE.Vector3(1, 0, 0).applyQuaternion(this.quat);
+    const u = this.vel.x * fx.x + this.vel.z * fx.z;
+    const wd = Array.isArray(s.wd) && s.wd.length === 4 ? s.wd : null;
+    const sa = Number.isFinite(s.sa) ? clamp(s.sa, -0.7, 0.7) : 0;
+    for (let i = 0; i < 4; i++) {
+      const w = this.carW[i];
+      const d = wd && Number.isFinite(wd[i]) ? clamp(wd[i], -0.1, C.bump + C.droop + 0.1) : C.bump;
+      w.d += (d - w.d) * Math.min(1, dt * 12);
+      w.steer = i < 2 ? sa : 0;
+      w.ang += (u / C.R) * dt;
+    }
+    this.model.update({ wheels: this.carW, steerAngle: sa, brakeLight: s.f & 2 ? 1 : 0 }, dt);
+    const g = this.mp.game;
+    if (dist < 260 && g.carFx) g.carFx.remote(dt, this, this.pos.x, this.pos.y, this.pos.z, this.vel.x, this.vel.z, typeof s.sf === 'string' ? s.sf : 'track', budget);
   }
 
   // a light version of the local spray: their jet / rooster tail, wake foam
@@ -1425,6 +1450,14 @@ export class Multiplayer {
     // a boat: engine power, how hard the prop bites and how deep it runs
     // (what everyone else needs to draw its rooster tail and standing blast)
     if (g.spec.boat) st.bp = [r2(T.power || 0), r2(T.pumpLoad || 0), r2(T.nozzleDepth || 0)];
+    // a 4WD: how far each wheel is up or down, the steering, the brake lights
+    // and what it's driving on (for the dust)
+    if (g.isCar && T.wheels) {
+      st.wd = T.wheels.map((w) => r2(w.d));
+      st.sa = r2(T.steerAngle || 0);
+      st.sf = T.surface || 'track';
+      if (T.brakeLight) st.f |= 2;
+    }
     if (this.lastTrick) st.tk = this.lastTrick;
     // racing: waiting in the race circle, or how far round the course I am
     if (g.raceQ) st.rq = g.raceQ;

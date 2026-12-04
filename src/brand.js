@@ -30,6 +30,11 @@ const WORDS = [
   ['RXP-X 1500 APEX', 'VIPER 1500 APEX'],
   ['RXP-X 2000 HYPER', 'VIPER 2000 HYPER'],
   ['CIGARETTE 46', 'GO-FAST 46'],
+  ['LAND CRUISER 80', 'TRAILMASTER 80'],
+  ['LAND CRUISER', 'TRAILMASTER'],
+  ['Land Cruiser', 'Trailmaster'],
+  ['80 series', '4WD wagon'],
+  ['80-series', '4WD wagon'],
   ['MIDNIGHT EXPRESS 43', 'NIGHT RUNNER 43'],
   // the two boats whose write-ups name their builder
   ['A 46 ft cigarette go-fast (think Cigarette or Fountain): ', 'A 46 ft offshore go-fast: '],
@@ -84,4 +89,4 @@ export function debrandSpecs(list) {
 
 // What must not be left anywhere a player could read it (the build checks
 // the page and the code against this).
-export const BRANDS = /SEA-DOO|Sea-Doo|Rotax|RXP-X|RXT-X|SPARK|Spark Trixx|Trixx|TRIXX|GTI SE|GTX LIMITED|GTR 230|EXPLORER PRO|WAKE PRO|Cigarette|CIGARETTE|MIDNIGHT EXPRESS|Midnight Express|Fountain|\biBR\b|>VTS<|450R|\d ACE\b|Manta Green|Gulfstream|Millenium/;
+export const BRANDS = /SEA-DOO|Sea-Doo|Rotax|RXP-X|RXT-X|SPARK|Spark Trixx|Trixx|TRIXX|GTI SE|GTX LIMITED|GTR 230|EXPLORER PRO|WAKE PRO|Cigarette|CIGARETTE|MIDNIGHT EXPRESS|Midnight Express|Fountain|\biBR\b|>VTS<|450R|\d ACE\b|Manta Green|Gulfstream|Millenium|LAND CRUISER|Land Cruiser/;

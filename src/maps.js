@@ -14,6 +14,7 @@ import { ISLANDS, SANDBARS, TERRAIN } from './terrain.js';
 import { Gorge } from './gorge.js';
 import { Beach } from './beach.js';
 import { Harbour, KICKERS, HARBOUR_RACE } from './harbour.js';
+import { CoastLand } from './coastland.js';
 
 const PI = Math.PI;
 
@@ -193,6 +194,29 @@ export const MAPS = [
     mood: { grey: 0.05, dark: 1, sun: 1, cloud: 0.5, fog: 6500, exposure: 1, water: [0.62, 0.8, 0.74] },
     race: { ...HARBOUR_RACE },
   },
+  {
+    id: 'coast',
+    name: 'TURQUOISE COAST',
+    blurb: 'A stretch of the WA coast: white sand tracks through the heath, a limestone rock garden, axle twisters, a mud bog and a creek, orange clay hill climbs, big dunes, and a calm sheltered bay for the skis and boats.',
+    waves: 'Calm and sheltered: glassy most days',
+    bonus: { id: 'land', text: '4WDs welcome: bring the 80 series' },
+    load: 'Letting the tyres down…',
+    land: 'coast', // its own land, tracks and bay (see coastland.js)
+    noZone: true,
+    noArch: true,
+    sea: 0,
+    zone: { x: 99999, z: 99999, rIn: 1, rOut: 2, dir: 0 },
+    spots: ['Start', 'Second spot', 'Race circle'], // (named per craft: see main.js spotNames)
+    // (a ski's second spot: the shallows off the beach)
+    zoneSpot: { x: -120, z: 300, yaw: Math.PI / 2 },
+    spawn: { x: 40, z: 340, yaw: -Math.PI / 2 }, // out in the bay, facing the open water
+    // (the 4WDs' spots, carSpots, come from the land: see applyMap)
+    ramps: [],
+    veg: { palms: 0, canopy: 0, rocks: 0 },
+    // WA light: hard, bright sun and clear air
+    mood: { grey: 0.0, dark: 1, sun: 1.05, cloud: 0.3, fog: 9000, exposure: 1, water: [0.82, 1.08, 1.04] },
+    race: { name: 'Bay Loop', circle: [140, 360], gates: [[-260, 420], [0, 470], [280, 430], [460, 560], [220, 690], [-200, 690], [-460, 560]], medals: [118, 104, 82] },
+  },
 ];
 
 export const mapById = (id) => MAPS.find((m) => m.id === id) || MAPS[0];
@@ -234,6 +258,14 @@ export function applyMap(map) {
     TERRAIN.size = h.size;
     TERRAIN.res = h.res;
     map.harbour = h;
+  }
+  if (map.land === 'coast') {
+    const c = new CoastLand();
+    TERRAIN.land = c;
+    TERRAIN.size = c.size;
+    TERRAIN.res = c.res;
+    map.coast = c;
+    map.carSpots = c.carSpots();
   }
   if (map.seed) TERRAIN.seed = map.seed;
   if (map.islands) ISLANDS.splice(0, ISLANDS.length, ...map.islands.map((o) => ({ ...o })));

@@ -54,13 +54,16 @@ export const LC80 = {
   mass: 2350,
   thrust: 0,
   top: 40,
+  idleRpm: 750, // (for the engine sound and the rev counter)
+  maxRpm: 4000,
+  cyl: 6,
   stats: { speed: 3, accel: 3, grip: 8, tricks: 2 },
   colorways: [
-    { name: 'French Vanilla', hull: '#e9e4d4', deck: '#e9e4d4', accent: '#7a7468', seat: '#3a3530', trim: '#2a2a2a' },
-    { name: 'Desert Gold', hull: '#c7a462', deck: '#c7a462', accent: '#5e4a2a', seat: '#3a3026', trim: '#262626' },
-    { name: 'Thunder Blue', hull: '#2f4a6a', deck: '#2f4a6a', accent: '#9aa6b2', seat: '#2a2c30', trim: '#202020' },
-    { name: 'Moss Green', hull: '#4e5a3c', deck: '#4e5a3c', accent: '#a7a58c', seat: '#2e2e28', trim: '#222222' },
-    { name: 'Rust Bucket', hull: '#8a4a2c', deck: '#b8a890', accent: '#4a3a2c', seat: '#30281f', trim: '#252525' },
+    { name: 'French Vanilla', hull: 0xe9e4d4, deck: 0xe9e4d4, accent: 0x7a7468, seat: 0x3a3530, trim: 0x2a2a2a },
+    { name: 'Desert Gold', hull: 0xc7a462, deck: 0xc7a462, accent: 0x5e4a2a, seat: 0x3a3026, trim: 0x262626 },
+    { name: 'Thunder Blue', hull: 0x2f4a6a, deck: 0x2f4a6a, accent: 0x9aa6b2, seat: 0x2a2c30, trim: 0x202020 },
+    { name: 'Moss Green', hull: 0x4e5a3c, deck: 0x4e5a3c, accent: 0xa7a58c, seat: 0x2e2e28, trim: 0x222222 },
+    { name: 'Rust Bucket', hull: 0x8a4a2c, deck: 0xb8a890, accent: 0x4a3a2c, seat: 0x30281f, trim: 0x252525 },
   ],
 };
 

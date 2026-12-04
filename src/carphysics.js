@@ -900,7 +900,10 @@ export class CarPhysics {
     T.airTime = air ? T.airTime + dt : 0;
     T.ground = contacts / 4;
     T.wet = wetWheels / 4;
-    T.rpmN = clamp(this.rpmShown / C.redline, 0, 1.05);
+    // (on the same scale as a ski's: 0.11 at idle, 1 at the redline, so the
+    // engine sound and the gauge read it the same way)
+    T.rpmN = clamp(0.11 + (0.89 * (this.rpmShown - C.idle)) / (C.redline - C.idle), 0.05, 1.05);
+    T.brakeLight = brakeIn > 0.05 ? 1 : 0;
     T.rpm = this.rpmShown;
     T.power = this.drowned ? 0 : clamp(gas, 0, 1);
     T.thrustN = T.power;

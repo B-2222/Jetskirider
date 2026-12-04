@@ -266,6 +266,8 @@ export class Career {
     // the admin's own skis come with the admin code, never from a save
     const sk = SKIS.find((s) => s.id === id);
     if (sk && sk.admin) return !!this.isAdmin;
+    // (the old 80 series is free: everyone has one)
+    if (sk && sk.car && !sk.price) return true;
     return this.data.owned.includes(id);
   }
 
