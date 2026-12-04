@@ -22,6 +22,9 @@ const TAU = Math.PI * 2;
 
 export const SHORE = 260; // the waterline at the middle of the bay
 export const CAR_PARK = { x: 0, z: 118, w: 70, d: 34 };
+// the boat ramp: a sealed road from the car park down through the dunes,
+// then a concrete ramp into a dredged channel in the bay
+export const RAMP = { x: 24, hw: 3.5 };
 export const RIDGE_TOP = -705; // the crest line of the clay ridge
 export const RIDGE_H = 44;
 
@@ -412,6 +415,12 @@ export class CoastLand {
     // in level with it: see buildTracks)
     const kp = this.padK(x, z, 10);
     if (kp > 0) h = lerp(h, this.padH(), kp);
+    // the boat ramp (and its channel, which only ever cuts deeper)
+    const rk = this.rampK(x, z, 6);
+    if (rk > 0) {
+      const hr = this.rampH(z);
+      h = z > this.rampGeom().zE ? lerp(h, Math.min(h, hr), rk) : lerp(h, hr, rk);
+    }
     // the mud bog: a long hollow with a flat muddy floor
     {
       const B = FEATURES.bog;
@@ -446,6 +455,33 @@ export class CoastLand {
     return sm(cp.w / 2 + m, cp.w / 2, Math.abs(x - cp.x)) * sm(cp.d / 2 + m, cp.d / 2, Math.abs(z - cp.z));
   }
 
+  // the ramp's line: the road starts in the car park (z0), the concrete
+  // starts at zA (above the beach) and ends at zE in about 2 m of water,
+  // then a channel runs out to zC
+  rampGeom() {
+    if (!this._ramp) {
+      const zs = this.shoreZ(RAMP.x);
+      this._ramp = { z0: CAR_PARK.z + CAR_PARK.d / 2 - 4, zA: zs - 12, zE: zs + 20, zC: zs + 60, hT: 1.2, hE: -2.0, shore: zs };
+    }
+    return this._ramp;
+  }
+  rampH(z) {
+    const r = this.rampGeom();
+    if (z < r.zA) return lerp(this.padH(), r.hT, sm(r.z0, r.zA, z));
+    if (z < r.zE) return r.hT + ((r.hE - r.hT) * (z - r.zA)) / (r.zE - r.zA);
+    return r.hE - (z - r.zE) * 0.02;
+  }
+  // how much (x, z) is the ramp road, with a margin either side
+  rampK(x, z, m) {
+    const r = this.rampGeom();
+    if (z < r.z0 - 1 || z > r.zC) return 0;
+    return sm(RAMP.hw + m, RAMP.hw, Math.abs(x - RAMP.x)) * sm(r.z0 - 1, r.z0 + 3, z) * (1 - sm(r.zE + 20, r.zC, z));
+  }
+  onRamp(x, z) {
+    const r = this.rampGeom();
+    return Math.abs(x - RAMP.x) < RAMP.hw + 0.3 && z > r.z0 && z < r.zE + 2;
+  }
+
   bogFloor() {
     if (this._bog === undefined) this._bog = this.base(FEATURES.bog.x, FEATURES.bog.z, false) - 1.1;
     return this._bog;
@@ -476,6 +512,7 @@ export class CoastLand {
 
   // what's under a tyre here
   surfaceAt(x, z, h) {
+    if (this.onRamp(x, z)) return 'seal';
     const inland = this.shoreZ(x) - z;
     if (inland < 4) return 'beach';
     const cp = CAR_PARK;
@@ -555,6 +592,14 @@ export class CoastLand {
     // the car park
     const cp = CAR_PARK;
     if (Math.abs(x - cp.x) < cp.w / 2 && Math.abs(z - cp.z) < cp.d / 2) col = seal;
+    // the ramp road (sealed) and the concrete ramp, grooved across for grip
+    if (this.onRamp(x, z)) {
+      const r = this.rampGeom();
+      const conc = [0.46, 0.45, 0.41];
+      const k = sm(r.zA - 8, r.zA - 2, z);
+      col = mix(seal, mix(conc, [0.36, 0.35, 0.32], 0.5 + 0.5 * Math.sin(z * 7)), k);
+      if (Math.abs(Math.abs(x - RAMP.x) - RAMP.hw + 0.25) < 0.12 && z < r.zA - 2) col = [0.8, 0.78, 0.7]; // edge lines
+    }
     c.setRGB(col[0], col[1], col[2]);
   }
 

@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { JetskiModel } from './jetski.js';
 import { BoatModel } from './boatmodels.js';
 import { CarModel } from './carmodel.js';
+import { Trailer, canTrailer } from './trailer.js';
 import { applyTune, lookTune, tuneLook } from './tune.js';
 import { Rider } from './rider.js';
 import { skiById } from './specs.js';
@@ -139,6 +140,62 @@ class Remote {
     this.applyEnv();
   }
 
+  // their trailer, tw: [x, y, z, yaw, pitch, roll, boat on it, boat it's
+  // for, colourway], and the 4WD they left on it at the ramp, pk: [car,
+  // colourway, x, y, z, qx, qy, qz, qw, lift, tyre]
+  setRig(tw, pk) {
+    const scene = this.mp.game.scene;
+    const okT = Array.isArray(tw) && tw.length === 9 && tw.slice(0, 6).every((v) => Number.isFinite(v) && Math.abs(v) < 4000) && typeof tw[6] === 'string' && typeof tw[7] === 'string';
+    const fitIn = (id) => (id && canTrailer(skiById(id)) && skiById(id).id === id ? skiById(id) : null);
+    const forS = okT ? fitIn(tw[7]) : null, onS = okT ? fitIn(tw[6]) : null;
+    const cwI = okT ? clamp(tw[8] | 0, 0, 7) : 0;
+    const tKey = okT ? (forS ? forS.id : '') + '|' + (onS ? onS.id : '') + '|' + cwI : '';
+    if (tKey !== this.twKey) {
+      this.twKey = tKey;
+      this.dropRig(true, false);
+      if (okT) {
+        const cw = onS && !onS.boat ? onS.colorways[Math.min(cwI, onS.colorways.length - 1)] : null;
+        this.trailer = new Trailer(forS || onS, cw);
+        if (onS !== (forS || onS)) this.trailer.setBoat(onS, cw);
+        scene.add(this.trailer.group);
+      }
+    }
+    if (this.trailer && okT) this.trailer.pose(tw[0], tw[1], tw[2], tw[3], tw[4], tw[5]);
+    const okP = Array.isArray(pk) && pk.length === 11 && typeof pk[0] === 'string' && pk.slice(1).every((v) => Number.isFinite(v)) && Math.abs(pk[2]) < 4000 && Math.abs(pk[4]) < 4000;
+    const base = okP ? skiById(pk[0]) : null;
+    const car = base && base.car && base.id === pk[0] ? base : null;
+    const pKey = car ? car.id + '|' + (pk[1] | 0) + '|' + pk[9] + '|' + pk[10] : '';
+    if (pKey !== this.pkKey) {
+      this.pkKey = pKey;
+      this.dropRig(false, true);
+      if (car) {
+        const tune = lookTune(car, [pk[9], pk[10]]);
+        const spec = tune ? applyTune(car, tune) : car;
+        const cw = spec.colorways[clamp(pk[1] | 0, 0, spec.colorways.length - 1)];
+        this.parked = new CarModel(spec, cw);
+        this.parked.update({ wheels: null }, 1);
+        scene.add(this.parked.group);
+      }
+    }
+    if (this.parked && car) {
+      this.parked.group.position.set(pk[2], pk[3], pk[4]);
+      this.parked.group.quaternion.set(pk[5], pk[6], pk[7], pk[8]).normalize();
+    }
+  }
+
+  dropRig(tr = true, pk = true) {
+    if (tr && this.trailer) {
+      this.trailer.group.removeFromParent();
+      this.trailer.dispose();
+      this.trailer = null;
+    }
+    if (pk && this.parked) {
+      this.parked.group.removeFromParent();
+      this.parked.dispose();
+      this.parked = null;
+    }
+  }
+
   applyEnv() {
     const k = this.mp.game.sky.time.ambient * 1.05;
     this.group.traverse((o) => {
@@ -160,7 +217,8 @@ class Remote {
     const ok = (a, n) => a.length === n && a.every((v) => Number.isFinite(v));
     if (!ok(s.p, 3) || !ok(s.q, 4) || (s.u && !ok(s.u, 3))) return;
     if (Math.abs(s.p[0]) > 3000 || Math.abs(s.p[2]) > 3000 || Math.abs(s.p[1]) > 200) return;
-    this.setLook(typeof s.k === 'string' ? s.k : 'trixx', s.c, s.cs, s.tu);
+    this.setLook(typeof s.k === 'string' ? s.k : 'trixx', s.c, s.cs, s.tn);
+    this.setRig(s.tw, s.pk);
     this.lv = Number.isInteger(s.lv) ? clamp(s.lv, 1, 50) : 0;
     this.pr = Number.isInteger(s.pr) ? clamp(s.pr, 0, 10) : 0;
     this.cr = Number.isInteger(s.cr) ? clamp(s.cr, 0, 3) : 0;
@@ -229,6 +287,9 @@ class Remote {
 
   update(dt, now, camPos, budget) {
     // riders on another map are in another world: not drawn here
+    const here = !!this.state && (this.state.m || 'bay') === this.mp.game.mapId;
+    if (this.trailer) this.trailer.group.visible = here;
+    if (this.parked) this.parked.group.visible = here;
     if (!this.model || !this.sample(now) || (this.state.m || 'bay') !== this.mp.game.mapId) {
       this.group.visible = false;
       this.tag.hidden = true;
@@ -510,6 +571,7 @@ class Remote {
     if (!keepTag) {
       this.tag.remove();
       this.group.removeFromParent();
+      this.dropRig();
     }
   }
 }
@@ -1463,7 +1525,10 @@ export class Multiplayer {
       if (T.brakeLight) st.f |= 2;
     }
     // (presence merges: always sent, null clears it)
-    st.tu = g.isCar && g.spec.tune ? tuneLook(g.spec.tune) : null;
+    st.tn = g.isCar && g.spec.tune ? tuneLook(g.spec.tune) : null;
+    // a trailer (on the car, or left at the ramp) and the 4WD parked on it
+    st.tw = g.trailer ? g.trailer.look(g.trailerFor, g.trailerCwI) : null;
+    st.pk = g.parked ? g.parkedLook() : null;
     // anchored (and where the anchor is), rafted up (and to whom) or beached
     // (presence merges, so these are always sent: null clears a key)
     const mo = g.mooring ? g.mooring.code() : 0;

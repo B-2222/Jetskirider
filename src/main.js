@@ -11,6 +11,7 @@ import { CarModel, setCarNight } from './carmodel.js';
 import { applyTune, cleanTune, stockTune, tuneRange, isStock } from './tune.js';
 import { CarEffects } from './careffects.js';
 import { CoastScene } from './coastscene.js';
+import { Trailer, canTrailer } from './trailer.js';
 import { Mooring } from './mooring.js';
 import { makeNoiseTexture, makeWaterNormalTexture, makeHeightTexture } from './textures.js';
 import { Sky, TIMES } from './sky.js';
@@ -304,6 +305,14 @@ class Game {
     // a 4WD's dust, mud and splashes
     this.carFx = new CarEffects(this.scene, this.spray, this.foam, coarse ? 0.6 : 1);
     this.mooring = new Mooring(this);
+    // a boat trailer on the 4WD (or left at the ramp), and the 4WD parked
+    // while its boat is in the water
+    this.trailer = null;
+    this.parked = null;
+    this.groundFn = (x, z) => this.world.groundAt(x, z);
+    this._hv = new THREE.Vector3();
+    this._hq = new THREE.Quaternion();
+    this._hp = new THREE.Vector3();
     // the jet as a real stream of water, and the wash it throws up when the
     // pump is under the surface
     // (a fat, solid rope of water: easy to see from anywhere)
@@ -655,6 +664,264 @@ class Game {
     this.showHint(say[name] || name, 2.6);
   }
 
+  // ------------------------------------------- boat trailers (on the coast)
+  // the boats and skis you could tow: what you own that fits on a trailer
+  towChoices() {
+    return SKIS.filter((s) => canTrailer(s) && (!s.admin || this.career.isAdmin) && this.career.owns(s.id)).sort((a, b) => (a.price || 0) - (b.price || 0));
+  }
+
+  // the one picked under TOW in the garage ('none' for none; at first the
+  // dearest one you own)
+  towSpec() {
+    const id = store.get('tow-id', '');
+    if (id === 'none') return null;
+    const own = this.towChoices();
+    return own.find((s) => s.id === id) || own[own.length - 1] || null;
+  }
+
+  // the TOW button: none, then each boat in price order
+  stepTow() {
+    const list = [null, ...this.towChoices()];
+    const cur = this.towSpec();
+    const k = list.indexOf(cur);
+    const next = list[(k + 1) % list.length];
+    store.set('tow-id', next ? next.id : 'none');
+    // (a trailer already out keeps its boat until you unhitch and drop it)
+    this.refreshMenu();
+  }
+
+  // the tow ball in the world
+  hitchPoint(out) {
+    const p = this.phys;
+    const h = (this.spec.car && this.spec.car.hitch) || [-2.8, -0.35];
+    return out.set(h[0], h[1], 0).applyQuaternion(this._hq.set(p.qx, p.qy, p.qz, p.qw)).add(this._hp.set(p.px, p.py, p.pz));
+  }
+
+  // the water's height at the trailer
+  trailerWater() {
+    const tr = this.trailer;
+    return tr ? this.world.waterHeight(tr.ax, tr.az, this.phys.time) : 0;
+  }
+
+  // U: hook a trailer up, unhitch it, or hitch back on to it
+  carHitch() {
+    if (!this.isCar || !MAP.coast) return;
+    const p = this.phys, tr = this.trailer;
+    const H = this.hitchPoint(this._hv);
+    this._tow = null;
+    if (tr && tr.hitched) {
+      if (p.tele.speed > 1) return this.showHint('Stop first to unhitch the trailer.', 1.6);
+      tr.hitched = false;
+      p.tow = null;
+      this.audio.slap && this.audio.slap(0.2);
+      return this.showHint('<b>UNHITCHED</b>. Back the tow ball up to the drawbar and press <kbd>U</kbd> to hitch on again.', 3);
+    }
+    if (tr) {
+      const d = Math.hypot(tr.H.x - H.x, tr.H.z - H.z);
+      if (d < 1.6) {
+        if (p.tele.speed > 1.5) return this.showHint('Stop first.', 1.4);
+        tr.hitched = true;
+        this.audio.slap && this.audio.slap(0.25);
+        return this.showHint('<b>HITCHED</b>. Watch it on the corners, and steer the other way to back it up.', 3);
+      }
+      if (d < 40) return this.showHint('Back the tow ball up to the trailer (' + d.toFixed(1) + ' m away) and press <kbd>U</kbd>.', 2.4);
+      // a long way off: fetch it here
+    }
+    const boat = tr ? tr.spec || this.towSpec() : this.towSpec();
+    if (!boat) return this.showHint('Pick a boat to tow under <b>TOW</b> in the garage.', 2.4);
+    if (p.tele.speed > 1) return this.showHint('Stop first to hook up a trailer.', 1.6);
+    this.makeTrailer(boat);
+    this.showHint('<b>' + boat.name + '</b> on the trailer. Head for the boat ramp by the car park, back it down into the water and press <kbd>Tab</kbd> to launch.', 4.5);
+  }
+
+  makeTrailer(boat) {
+    this.dropTrailer();
+    const cwI = this.cwIndex[boat.id] ?? clamp(parseInt(store.get('cw-' + boat.id, '0'), 10) || 0, 0, boat.colorways.length - 1);
+    const tr = new Trailer(boat, boat.colorways[cwI]);
+    this.trailer = tr;
+    this.trailerFor = boat;
+    this.trailerCwI = cwI;
+    this.scene.add(tr.group);
+    tr.hitched = true;
+    tr.place(this.hitchPoint(this._hv), this.phys.yaw, this.groundFn);
+  }
+
+  // the trailer and the parked 4WD go (a new craft from the garage)
+  dropTrailer() {
+    if (this.trailer) {
+      this.trailer.group.removeFromParent();
+      this.trailer.dispose();
+      this.trailer = null;
+    }
+    if (this.parked) {
+      this.parked.group.removeFromParent();
+      this.parked.model.dispose();
+      this.parked = null;
+    }
+    if (this.phys) this.phys.tow = null;
+    this._tow = null;
+  }
+
+  // what Tab would do now: 'launch', 'load' or nothing
+  trailerAction() {
+    const tr = this.trailer, p = this.phys;
+    if (!tr || !MAP.coast || this.state !== 'ride') return '';
+    if (this.isCar) return tr.hitched && tr.spec && tr.floats(this.trailerWater()) && p.tele.speed < 1.5 ? 'launch' : '';
+    if (this.parked && !tr.spec && this.leftTrailer && tr.canLoad(SKIS[this.skiIndex], p.px, p.pz, p.yaw, p.tele.speed, this.trailerWater())) return 'load';
+    return '';
+  }
+
+  // Tab: launch the boat off the trailer, or drive it back on
+  trailerTab() {
+    if (!MAP.coast || this.wipe.on) return;
+    const tr = this.trailer, p = this.phys;
+    const act = this.trailerAction();
+    if (act === 'launch') return this.launchBoat();
+    if (act === 'load') return this.loadBoat();
+    if (this.isCar) {
+      if (!tr) return this.showHint('No trailer: press <kbd>U</kbd> to hook one up with your boat.', 2.4);
+      if (!tr.hitched) return this.showHint('Hitch up first: back up to it and press <kbd>U</kbd>.', 2.4);
+      if (!tr.spec) return this.showHint('The trailer is empty.', 1.8);
+      if (p.tele.speed >= 1.5) return this.showHint('Stop first: hold <kbd>Space</kbd> for the handbrake.', 1.8);
+      return this.showHint('Not deep enough yet: keep backing down the ramp until the boat floats.', 2.4);
+    }
+    if (this.parked && tr && !tr.spec) {
+      const at = tr.toWorld(tr.D.boatX, 0, 0, this._hv);
+      const d = Math.hypot(p.px - at.x, p.pz - at.z);
+      return this.showHint(d > 15 ? 'Your trailer is waiting at the ramp (' + d.toFixed(0) + ' m away).' : 'Come in slowly, bow first, lined up with the trailer, then press <kbd>Tab</kbd>.', 2.6);
+    }
+  }
+
+  // off the trailer: the 4WD stays parked on the ramp, you are in the boat
+  launchBoat() {
+    const tr = this.trailer, p = this.phys, boat = tr.spec;
+    const carSpec = SKIS[this.skiIndex];
+    const H = this.hitchPoint(new THREE.Vector3());
+    const grp = new THREE.Group();
+    grp.position.copy(this.skiGroup.position);
+    grp.quaternion.copy(this.skiGroup.quaternion);
+    this.skiGroup.remove(this.model.group);
+    grp.add(this.model.group);
+    this.scene.add(grp);
+    const tune = this.spec.tune || {};
+    this.parked = { spec: carSpec, model: this.model, group: grp, x: p.px, z: p.pz, yaw: p.yaw, H, cwI: this.cwIndex[carSpec.id] || 0, lift: tune.lift || 0, tyre: tune.tyre || 0 };
+    this.model = null;
+    p.tow = null;
+    const at = tr.boatSpot(new THREE.Vector3());
+    const yaw = tr.yaw;
+    tr.setBoat(null);
+    this.skiIndex = SKIS.indexOf(boat);
+    this.spec = this.tuned(boat);
+    this.buildSki();
+    this.craftSwapped = false;
+    this.mooring.clear(true);
+    const q = this.phys;
+    q.reset(at.x, at.z, yaw);
+    // she slides back off the bunks
+    q.vx = -Math.cos(yaw) * 1.3;
+    q.vz = Math.sin(yaw) * 1.3;
+    // (a wipeout puts you back out in the water past the ramp, not on it)
+    const fx = Math.cos(yaw), fz = -Math.sin(yaw);
+    this.safe.x = at.x - fx * 40;
+    this.safe.z = at.z - fz * 40;
+    this.safe.yaw = yaw + Math.PI;
+    // (it loads again once you have been away and come back)
+    this.leftTrailer = false;
+    this.loadHint = true;
+    this.syncSki();
+    this.syncSkiHud();
+    this.refreshMenu();
+    this.snapCamera();
+    this.audio.splash && this.audio.splash(0.25);
+    this.showHint('<b>LAUNCHED</b>. Back off the trailer and away you go. Come back to it, nose first and slow, and press <kbd>Tab</kbd> to load up.', 4.5);
+  }
+
+  // back on the trailer: you are in the 4WD again, where you left it
+  loadBoat() {
+    const tr = this.trailer, pk = this.parked;
+    const boat = SKIS[this.skiIndex];
+    tr.setBoat(boat, boat.colorways[this.cwIndex[boat.id] || 0]);
+    pk.group.removeFromParent();
+    pk.model.dispose();
+    this.parked = null;
+    this.skiIndex = SKIS.indexOf(pk.spec);
+    this.spec = this.tuned(pk.spec);
+    this.buildSki();
+    this.craftSwapped = false;
+    this.mooring.clear(true);
+    this.phys.reset(pk.x, pk.z, pk.yaw);
+    this.safe.x = pk.x;
+    this.safe.z = pk.z;
+    this.safe.yaw = pk.yaw;
+    tr.hitched = true;
+    this._tow = null;
+    for (let i = 0; i < 60; i++) this.phys.step(FIXED);
+    this.syncSki();
+    this.syncSkiHud();
+    this.refreshMenu();
+    this.snapCamera();
+    this.audio.slap && this.audio.slap(0.3);
+    this.showHint('<b>LOADED</b>. Ease it up the ramp: a boat full of water is heavy.', 3);
+  }
+
+  // the trailer pulling on the tow ball (CarPhysics reads it every step)
+  towLoad() {
+    const tr = this.trailer;
+    if (!tr || !tr.hitched || !this.isCar) return null;
+    const t = this._tow || (this._tow = {});
+    const h = this.spec.car.hitch || [-2.8, -0.35];
+    // in the water the boat floats and the trailer weighs less
+    const wet = clamp(tr.bunkDepth(this.trailerWater()) / (tr.D.floatAt + 0.3), 0, 1);
+    t.m = tr.D.mass * (1 - 0.4 * wet) + (tr.spec ? tr.spec.mass * (1 - wet) : 0);
+    t.x = h[0];
+    t.y = h[1];
+    t.tfx = Math.cos(tr.yaw);
+    t.tfz = -Math.sin(tr.yaw);
+    t.slope = clamp((this.world.groundAt(tr.H.x, tr.H.z) - this.world.groundAt(tr.ax, tr.az)) / tr.D.Lt, -0.6, 0.6);
+    t.rr = 0.02 + 0.1 * wet;
+    return t;
+  }
+
+  // the trailer follows the ball (on the 4WD, or the parked one)
+  updateTrailer(dt) {
+    const tr = this.trailer;
+    if (!tr) return;
+    const pk = this.parked;
+    const H = tr.hitched ? (this.isCar ? this.hitchPoint(this._hv) : pk ? pk.H : null) : null;
+    tr.update(dt, H, this.isCar ? this.phys.yaw : pk ? pk.yaw : tr.yaw, this.groundFn);
+    if (this.state !== 'ride') return;
+    // a word when the boat floats, or when you come back to the trailer
+    const fl = this.isCar && tr.hitched && !!tr.spec && tr.floats(this.trailerWater());
+    if (fl && !this.floatHint) this.showHint('<b>FLOATING</b>: stop (<kbd>Space</kbd> holds it) and press <kbd>Tab</kbd> to launch the ' + tr.spec.name + '.', 3);
+    this.floatHint = fl;
+    let near = false;
+    if (!this.isCar && pk && !tr.spec) {
+      const p = this.phys;
+      const at = tr.toWorld(tr.D.boatX, 0, 0, this._hv);
+      const d = Math.hypot(p.px - at.x, p.pz - at.z);
+      near = d < 14;
+      if (d > 9) this.leftTrailer = true;
+    }
+    if (near && !this.loadHint) this.showHint('Your trailer. Line up with it, nose first and slow, and press <kbd>Tab</kbd> to load.', 3);
+    this.loadHint = near;
+  }
+
+  // a hitched trailer goes back on the ball after the 4WD is moved
+  replaceTrailer() {
+    const tr = this.trailer;
+    if (!tr || !tr.hitched || !this.isCar) return;
+    this._tow = null;
+    tr.place(this.hitchPoint(this._hv), this.phys.yaw, this.groundFn);
+  }
+
+  // what others online see of your 4WD parked at the ramp
+  parkedLook() {
+    const pk = this.parked;
+    const g = pk.group;
+    const r = (v, n = 2) => +v.toFixed(n);
+    return [pk.spec.id, pk.cwI, r(g.position.x), r(g.position.y), r(g.position.z), r(g.quaternion.x, 4), r(g.quaternion.y, 4), r(g.quaternion.z, 4), r(g.quaternion.w, 4), pk.lift, pk.tyre];
+  }
+
   // a boat with two or three engines throws a rooster tail off each one
   setJets(spec) {
     const n = spec.boat ? Math.max(1, spec.drives || 1) : 1;
@@ -720,6 +987,7 @@ class Game {
   openTune(on) {
     $('tunePanel').hidden = !on;
     $('tuneRow').hidden = on;
+    if (MAP.coast) $('towRow').hidden = on;
     if (on) this.syncTuneUi();
   }
 
@@ -800,9 +1068,12 @@ class Game {
       }
     }
     this.phys.reset(x, z, yaw);
+    this.replaceTrailer();
   }
 
   selectSki(i) {
+    // (a new craft: the trailer and anything parked go)
+    this.dropTrailer();
     this.skiIndex = (i + SKIS.length) % SKIS.length;
     $('tunePanel').hidden = true;
     const big = this.spec && this.spec.L > 40;
@@ -1821,6 +2092,7 @@ class Game {
     $('btnTrimx').addEventListener('click', () => this.buyTrimx());
     // 4WD tuning
     $('btnTune').addEventListener('click', () => this.openTune(true));
+    $('btnTow').addEventListener('click', () => this.stepTow());
     $('tuDone').addEventListener('click', () => this.openTune(false));
     $('tuStock').addEventListener('click', () => {
       const base = SKIS[this.skiIndex];
@@ -2750,6 +3022,13 @@ class Game {
     if (!tOn) $('tunePanel').hidden = true;
     $('tuneRow').hidden = !tOn || !$('tunePanel').hidden;
     if (tOn) $('tuneVal').textContent = this.tuneText(base, this.tuneOf(base));
+    // the boat it tows (on the coast)
+    const towOn = tOn && !!MAP.coast;
+    $('towRow').hidden = !towOn || !$('tunePanel').hidden;
+    if (towOn) {
+      const t = this.towSpec();
+      $('towVal').textContent = t ? t.name : 'Nothing';
+    }
     $('btnRide').disabled = !own;
     if (this.adm) this.adm.refreshMenu(s);
     // map
@@ -3377,6 +3656,7 @@ class Game {
       yaw = this.safe.yaw;
     }
     p.reset(x, z, yaw);
+    this.replaceTrailer();
     this.race.jumped();
     w.on = false;
     w.splashed = false;
@@ -3601,8 +3881,10 @@ class Game {
     } else {
       this._fpWas = false;
       const rk = m.side ? 0 : c.rooster;
-      const dist = m.dist + spd * 0.055 + c.userPitch * 2 + rk * 3.5;
-      const h = m.h + c.userPitch * 5 + Math.max(0, T.pitch) * 1.2 + rk * 0.6;
+      // (towing: back and up far enough to see over the boat on the trailer)
+      const tw = this.isCar && this.trailer && this.trailer.hitched && !m.side ? this.trailer.D.Lt * 0.8 + 1.5 : 0;
+      const dist = m.dist + spd * 0.055 + c.userPitch * 2 + rk * 3.5 + tw;
+      const h = m.h + c.userPitch * 5 + Math.max(0, T.pitch) * 1.2 + rk * 0.6 + tw * 0.3;
       const des = new THREE.Vector3(target.x - fx * dist, target.y + h, target.z - fz * dist);
       if (snap) c.pos.copy(des);
       else {
@@ -3732,6 +4014,8 @@ class Game {
   // ----------------------------------------------------------------- loop
   handleKeys() {
     const inp = this.input;
+    // (Tab launches and loads boats at the ramp, not the browser's focus)
+    inp.grabTab = this.state === 'ride' && !!MAP.coast;
     if ((inp.was('Escape') || inp.was('KeyP')) && this.showcaseOn) this.closeShowcase(false);
     else if ((inp.was('Escape') || inp.was('KeyP')) && this.watching) this.stopSpectate();
     else if (inp.was('Escape') || inp.was('KeyP')) {
@@ -3772,11 +4056,13 @@ class Game {
         if (inp.was('KeyQ')) this.carShift(-1);
         if (inp.was('KeyZ')) this.carLow();
         if (inp.was('KeyX')) this.carLock();
+        if (inp.was('KeyU')) this.carHitch();
       } else {
         if (inp.was('KeyC')) this.nextCam();
         if (inp.was('KeyF')) this.setCam(this.camMode === 4 ? 0 : 4);
         if (inp.was('KeyK') && !this.wipe.on) this.mooring.toggle();
       }
+      if (inp.was('Tab')) this.trailerTab();
       if (inp.was('KeyB')) this.toggleLookBack();
       if (inp.was('KeyN')) this.toggleAls();
       if (inp.was('KeyR') && !this.wipe.on) this.respawn(true);
@@ -3797,7 +4083,11 @@ class Game {
       if (inp.padWas(PAD.MENU)) return this.openMenu();
       if (inp.padWas(PAD.Y)) this.nextCam();
       if (inp.padWas(PAD.VIEW)) this.isCar ? this.carLow() : this.toggleAls();
-      if (inp.padWas(PAD.RS) || inp.padPressed.has(PAD.RIGHT)) this.setCam(this.camMode === 4 ? 0 : 4);
+      // (D-pad right: launch or load at the ramp, hitch in a 4WD on the
+      // coast, else first person)
+      if (inp.padPressed.has(PAD.RIGHT) && this.trailerAction()) this.trailerTab();
+      else if (inp.padPressed.has(PAD.RIGHT) && this.isCar && MAP.coast) this.carHitch();
+      else if (inp.padWas(PAD.RS) || inp.padPressed.has(PAD.RIGHT)) this.setCam(this.camMode === 4 ? 0 : 4);
       if (inp.padPressed.has(PAD.LEFT)) this.toggleLookBack();
       if (inp.padPressed.has(PAD.DOWN) && !this.wipe.on) this.respawn(true);
       if (inp.padPressed.has(PAD.UP) && !this.wipe.on) this.jumpSpot();
@@ -4070,10 +4360,11 @@ class Game {
     this.frameMs = lerp(this.frameMs, dt * 1000, 0.05);
     this.countFps(dt);
     if (dt > 0.05) dt = 0.05;
+    // (keys first: launching or loading a boat swaps the craft over)
+    this.handleKeys();
     const p = this.phys;
     const T = p.tele;
 
-    this.handleKeys();
     const riding = this.state === 'ride' && !this.wipe.on && $('help').hidden && !this.watching && !this.showcaseOn;
     const ctl = this.input.update(dt, T.speed / this.spec.top);
     if (riding) {
@@ -4115,6 +4406,7 @@ class Game {
     this.wakeClock = (this.wakeClock || 0) + dt; // (steady: the game clock is nudged to match the world's)
     this.traffic.extra = this.driverWakes(riding);
     this.traffic.update(p.time + dt, dt, this.camera.position, this.state === 'ride' ? { x: p.px, z: p.pz } : null);
+    if (this.isCar) p.tow = this.towLoad();
     for (let i = 0; i < steps; i++) {
       p.step(h);
       if (this.harbourScene && riding) this.wallHit(i === steps - 1);
@@ -4126,6 +4418,7 @@ class Game {
 
     this.syncSki();
     this.model.update(T, dt);
+    this.updateTrailer(dt);
     if (!this.spec.car) this.rider.update(dt, this.model, this.skiGroup, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: T.superman || 0 });
 
     // --- effects -----------------------------------------------------------

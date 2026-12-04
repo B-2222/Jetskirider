@@ -49,7 +49,7 @@ await step(1, ['KeyS'], ['KeyW']);
 const info = async (pg) => pg.evaluate(() => { const g = window.game; const r = [...g.mp.remotes.values()][0];
   return { me: [g.phys.px | 0, g.phys.pz | 0], remotes: g.mp.remotes.size,
     remote: r ? { name: r.name, pos: [r.pos.x | 0, +r.pos.y.toFixed(2), r.pos.z | 0], ski: r.skiId, car: !!(r.spec && r.spec.car), visible: r.group.visible,
-      tune: r.spec && r.spec.car ? { R: +r.spec.car.R.toFixed(3), lift: +r.spec.car.lift.toFixed(3), tu: r.state.tu } : null,
+      tune: r.spec && r.spec.car ? { R: +r.spec.car.R.toFixed(3), lift: +r.spec.car.lift.toFixed(3), tn: r.state.tn } : null,
       wheels: r.carW ? r.carW.map((w) => +w.d.toFixed(3)) : null, wd: r.state.wd, sa: r.state.sa, sf: r.state.sf, brake: !!(r.state.f & 2) } : null }; });
 console.log('A sees', JSON.stringify(await info(A)));
 console.log('B sees', JSON.stringify(await info(B)));

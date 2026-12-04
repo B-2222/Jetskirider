@@ -8,7 +8,7 @@
 
 import * as THREE from 'three';
 import { makeNoise2D, makeRng, smoothstep } from './util.js';
-import { PARK, CAR_PARK, FEATURES, CLIMBS, RIDGE_TOP, RIDGE_H } from './coastland.js';
+import { PARK, CAR_PARK, FEATURES, CLIMBS, RIDGE_TOP, RIDGE_H, RAMP } from './coastland.js';
 
 const N = makeNoise2D(5150);
 const sm = smoothstep;
@@ -679,6 +679,7 @@ function carPark(scene, land) {
   sign(scene, land, cp.x - 14, cp.z - cp.d / 2 - 3, -Math.PI / 2, 'TURQUOISE COAST', '4WD AREA  ·  STAY ON TRACKS', { w: 3.2, h: 1.4, up: 1.0 });
   sign(scene, land, cp.x + 14, cp.z - cp.d / 2 - 3, -Math.PI / 2, 'TYRES DOWN', 'DEFLATE TO 18 PSI FOR SAND', { w: 2.6, h: 1.1, bg: '#c8a21e', fg: '#141414' });
   sign(scene, land, cp.x + 12, cp.z + cp.d / 2 + 4, Math.PI / 2, 'BEACH', 'ACCESS  ·  GIVE WAY TO SWIMMERS', { w: 2.2, h: 1.0, bg: '#1d4f8a' });
+  sign(scene, land, RAMP.x + RAMP.hw + 3, cp.z + cp.d / 2 + 5, Math.PI / 2, 'BOAT RAMP', 'U HITCH  ·  BACK DOWN  ·  TAB LAUNCH', { w: 2.8, h: 1.1, bg: '#1d4f8a' });
 }
 
 function lookout(scene, land) {

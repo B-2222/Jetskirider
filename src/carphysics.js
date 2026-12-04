@@ -983,6 +983,23 @@ export class CarPhysics {
 
     if (contacts === 0 && this.fun.lowGrav) Fy += m * G * this.fun.lowGrav; // moon jumps
 
+    // --- a trailer on the tow ball: its weight up and down hills, its rolling
+    // drag, a bit of tongue weight and (smoothed, so it can't feed back on
+    // itself) its inertia. tow = { m, x, y (the ball, body frame), tfx, tfz
+    // (the trailer's heading), slope (its nose-up sine), rr }
+    const tw = this.tow;
+    if (tw && tw.m > 0) {
+      const hb = toW(tw.x, tw.y, 0, this._hb || (this._hb = { x: 0, y: 0, z: 0 }));
+      velAt(hb.x, hb.y, hb.z, V);
+      const vT = V.x * tw.tfx + V.z * tw.tfz;
+      const aT = tw.vWas === undefined ? 0 : (vT - tw.vWas) / dt;
+      tw.vWas = vT;
+      tw.aF = (tw.aF || 0) + (clamp(aT, -15, 15) - (tw.aF || 0)) * Math.min(1, dt * 3);
+      const Mi = Math.min(tw.m, 0.7 * m);
+      const pull = -tw.m * G * (tw.slope || 0) - tw.m * G * (tw.rr ?? 0.02) * Math.tanh(vT / 0.4) - Mi * tw.aF;
+      addF(hb.x, hb.y, hb.z, tw.tfx * pull, -tw.m * G * 0.07, tw.tfz * pull);
+    }
+
     // --- integrate --------------------------------------------------------------
     const ax_ = Fx / m, ay_ = Fy / m, az_ = Fz / m;
     this.vx += ax_ * dt;

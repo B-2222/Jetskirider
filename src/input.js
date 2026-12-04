@@ -29,6 +29,7 @@ export class Input {
     });
 
     addEventListener('keydown', (e) => {
+      if (e.code === 'Tab' && this.grabTab) e.preventDefault();
       if (e.repeat) return;
       if (this.usingGamepad) {
         this.usingGamepad = false;

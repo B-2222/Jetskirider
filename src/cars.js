@@ -101,6 +101,7 @@ LC80.car = {
   diffDrop: 0.19,
   hull: wagonHull(WB * (1 - FRONT), WB * FRONT, CGH),
   intake: [1.2, 0.0, 0.85], // in the guard, about 0.95 m off the ground
+  hitch: [-2.85, -0.37], // the tow ball (body frame: back, up)
   snorkel: false,
   Cd: 0.55,
   A: 3.0,
@@ -181,6 +182,7 @@ GQ.car = {
   diffDrop: 0.19,
   hull: wagonHull(GQ_WB * (1 - GQ_FRONT), GQ_WB * GQ_FRONT, GQ_CGH),
   intake: [1.2, 0.0, -0.85], // (the snorkel takes it up to the roof)
+  hitch: [-2.89, -0.39],
   snorkel: true,
   Cd: 0.6,
   A: 3.1,
@@ -297,6 +299,7 @@ TROPHY.car = {
   diffDrop: 0.2,
   hull: trophyHull(TT_WB * (1 - TT_FRONT), TT_WB * TT_FRONT, TT_CGH),
   intake: [-0.35, 0.95, 0], // the roof scoop
+  hitch: [-2.98, -0.28], // (a receiver under the rear bumper)
   snorkel: false,
   psi: 26,
   grip: 1.15, // desert race tyres: soft compound, big blocks

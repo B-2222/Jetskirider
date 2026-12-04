@@ -894,6 +894,9 @@ export function buildTrophy(spec, cw) {
     const rb = [tube([xR - 0.02, y(0.8), -0.78], [xR - 0.02, y(0.8), 0.78], 0.035, accent)];
     for (const s of [-1, 1]) rb.push(tube([xR - 0.02, y(0.8), s * 0.78], [xR + 0.18, y(0.92), s * 0.74], 0.03, accent));
     g.add(mesh(merge(rb), CAR_MAT.metal));
+    // a receiver and tow ball for the boat trailer
+    const [hx, hy] = C.hitch || [xR - 0.2, y(0.74)];
+    g.add(mesh(merge([box(xR + 0.25 - hx, 0.07, 0.07, (xR + 0.25 + hx) / 2 + 0.03, hy - 0.06, 0, 0x1e1e1e), box(0.03, 0.12, 0.2, xR + 0.25, hy - 0.04, 0, 0x1e1e1e), cyl(0.028, 0.028, 0.05, hx, hy - 0.01, 0, 0x8a8a8a, 10), tint(new THREE.SphereGeometry(0.03, 10, 8).translate(hx, hy + 0.03, 0), 0x8a8a8a)]), CAR_MAT.metal));
   }
 
   // --- under it: rails, engine and box, exhausts, the fuel cell
