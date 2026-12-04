@@ -37,6 +37,10 @@ const RHO_W = 1000;
 const DIRT = { h: 0, mu: 0.85, rr: 0.03, kind: 'dirt' };
 
 export const LOCKS = ['OPEN', 'CENTRE', 'CENTRE + REAR', 'ALL LOCKED'];
+// what each setting locks: centre, rear, front
+const LOCK_PARTS = { OPEN: [0, 0, 0], CENTRE: [1, 0, 0], 'CENTRE + REAR': [1, 1, 0], 'ALL LOCKED': [1, 1, 1], REAR: [0, 1, 0], 'REAR + FRONT': [0, 1, 1] };
+// the settings a car has (C.locks), or the full set
+export const locksOf = (C) => C.locks || LOCKS;
 
 // solve A x = b (n x n, row-major, in place); returns x in b
 function solve(A, b, n) {
@@ -204,8 +208,13 @@ export class CarPhysics {
     this.top = spec.top;
     this.psi = c.psi || 32;
     if (this.spec !== this._specWas) {
+      // a new car: its own drive (a part-time 4WD starts in 2H) and locks
+      if (!this._specWas || this._specWas.id !== this.spec.id) {
+        this.awd = !(c.drive === 'rwd' || c.drive === 'part');
+        this.lock = c.lockStart || 0;
+      }
       this._specWas = this.spec;
-      this.awd = c.drive !== 'rwd';
+      if (this.lock >= locksOf(c).length) this.lock = 0;
     }
   }
 
@@ -296,7 +305,7 @@ export class CarPhysics {
 
   cycleLock() {
     if (this.tele.speed > 4) return false;
-    this.lock = (this.lock + 1) % LOCKS.length;
+    this.lock = (this.lock + 1) % locksOf(this.spec.car).length;
     return true;
   }
 
@@ -704,7 +713,9 @@ export class CarPhysics {
     // --- the drivetrain solve: four wheel speeds and four drive torques ------
     // wheel: Iw (om' - om)/dt = tau - brake + R*C*(v - R*om')  (tyre linear)
     // diffs: open = equal torque either side; locked = equal speed.
-    const lockC = this.lock >= 1, lockR = this.lock >= 2, lockF = this.lock >= 3;
+    // (a part-time 4WD has no centre diff: in 4WD the axles are locked together)
+    const lp = LOCK_PARTS[locksOf(C)[this.lock]] || LOCK_PARTS.OPEN;
+    const lockC = !!lp[0] || (C.drive === 'part' && awd), lockR = !!lp[1], lockF = !!lp[2];
     const Iw = this.Iw;
     const sat = [false, false, false, false];
     const satT = [0, 0, 0, 0]; // tyre torque on the wheel when saturated
@@ -1031,6 +1042,7 @@ export class CarPhysics {
     T.gear = this.gear;
     T.low = this.low;
     T.lock = this.lock;
+    T.lockName = locksOf(C)[this.lock] || 'OPEN';
     T.wheels = ws;
     T.scrape = scrape;
     T.depth = depth;

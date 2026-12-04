@@ -4,11 +4,12 @@
 <script type="importmap">{ "imports": { "three": "../vendor/three.module.min.js" } }</script>
 </head><body>
 <script type="module">
-// Dev viewer for the 4WD models: tools/carview.html?view=0..4&cw=0&flex=1
+// Dev viewer for the 4WD models: tools/carview.html?car=lc80&view=0..4&cw=0&flex=1
 import * as THREE from 'three';
 import { CarModel } from '../src/carmodel.js';
-import { LC80 } from '../src/cars.js';
+import { CARS } from '../src/cars.js';
 const q = new URLSearchParams(location.search);
+const SPEC = CARS.find((c) => c.id === (q.get('car') || 'lc80')) || CARS[0];
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(1);
 renderer.setSize(innerWidth, innerHeight);
@@ -26,15 +27,15 @@ sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6 });
 scene.add(sun);
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xd9c9a6, roughness: 0.95 }));
-ground.position.y = -LC80.car.cgH;
+ground.position.y = -SPEC.car.cgH;
 ground.receiveShadow = true;
 scene.add(ground);
-const cw = LC80.colorways[+(q.get('cw') || 0)];
-const car = new CarModel(LC80, cw);
+const cw = SPEC.colorways[+(q.get('cw') || 0)];
+const car = new CarModel(SPEC, cw);
 car.group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
 scene.add(car.group);
 // flex: front left up, rear right down, like a rock under one corner
-const C = LC80.car;
+const C = SPEC.car;
 const wheels = [0, 1, 2, 3].map((i) => ({ d: C.bump, steer: 0, ang: 0 }));
 if (q.get('flex')) {
   wheels[0].d = 0.0; wheels[1].d = C.bump + 0.1; wheels[2].d = C.bump + 0.12; wheels[3].d = 0.02;

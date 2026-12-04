@@ -2,7 +2,7 @@
 // articulation, diff locks, braking, water. Prints a line per test and a
 // PASS/FAIL. Run: node tools/car-test.mjs [test]
 import { CarPhysics } from '../src/carphysics.js';
-import { LC80 } from '../src/cars.js';
+import { LC80, GQ } from '../src/cars.js';
 import { applyTune } from '../src/tune.js';
 
 const DT = 1 / 240;
@@ -348,6 +348,26 @@ if (want('tune')) {
   };
   const r0 = rpmAt(LC80), r37 = rpmAt(applyTune(LC80, { tyre: 37 }));
   check('tune', okH && xb > 10 && r37 < r0 * 0.92, `cg: 4in + 37s ${fmt(pb.py, 2)} (want ${fmt(want1, 2)})  -2in + 29s ${fmt(pl.py, 2)} (want ${fmt(want2, 2)})  lifted over 0.42 m: x ${fmt(xb, 0)}  rpm at 50 in 3rd: stock ${fmt(r0, 0)}  37s ${fmt(r37, 0)}`);
+}
+
+// 21. the GQ: settles, starts in 2H, cruises, and in 4L (axles locked
+// together, part-time) climbs what it can't in 2H; its locks are OPEN/REAR
+if (want('gq')) {
+  const st = sim(flat, { t: 4, spec: GQ }).p;
+  const okS = Math.abs(st.py - GQ.car.cgH) < 0.03 && st.wheels.every((w) => w.contact) && st.awd === false;
+  const top = sim(road, { t: 60, spec: GQ, ctrl: () => ({ throttle: 1 }) }).p.tele.speed * 3.6;
+  const hill = ramp(30);
+  const up2 = sim(hill, { t: 20, spec: GQ, low: false, ctrl: () => ({ throttle: 1 }) }).p;
+  const up4 = sim(hill, { t: 20, spec: GQ, low: true, setup: (p) => (p.awd = true), ctrl: () => ({ throttle: 1 }) }).p;
+  const lk = new CarPhysics(GQ, flat);
+  const names = [];
+  for (let i = 0; i < 3; i++) {
+    names.push(lk.tele.lockName || 'OPEN');
+    lk.cycleLock();
+    lk.step(DT);
+  }
+  const ok = okS && top > 110 && top < 150 && up4.py > up2.py + 10 && names.join(',') === 'OPEN,REAR,OPEN';
+  check('gq', ok, `cg ${fmt(st.py, 3)} starts ${st.awd ? '4WD' : '2H'}  top ${fmt(top, 0)} km/h  30 deg: 2H rose ${fmt(up2.py - GQ.car.cgH, 1)} m, 4L rose ${fmt(up4.py - GQ.car.cgH, 1)} m  locks ${names.join(',')}`);
 }
 
 // 13. performance: steps per millisecond

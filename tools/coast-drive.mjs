@@ -1,9 +1,10 @@
 // Drive the 80 series round the Turquoise Coast with a simple autopilot
 // (follows the track a few metres ahead) and report where it struggles.
-//   node tools/coast-drive.mjs [loop|climb-green|climb-blue|climb-black] [lock] [low]
+//   node tools/coast-drive.mjs [loop|climb-green|climb-blue|climb-black] [lock] [low] [startS]
+// (CAR=gq to drive another 4WD; a part-time one goes into 4WD for the climbs)
 import { CoastLand, FEATURES, CLIMBS, RIDGE_TOP, RIDGE_H } from '../src/coastland.js';
 import { CarPhysics } from '../src/carphysics.js';
-import { LC80 } from '../src/cars.js';
+import { CARS } from '../src/cars.js';
 
 const which = process.argv[2] || 'loop';
 const lock = +(process.argv[3] || 0);
@@ -14,12 +15,14 @@ const world = {
   carWater: (x, z) => Math.max(0, land.pondAt(x, z)),
   groundAt: (x, z) => land.heightAt(x, z),
 };
-const car = new CarPhysics(LC80, world);
+const SPEC = CARS.find((c) => c.id === (process.env.CAR || 'lc80')) || CARS[0];
+const car = new CarPhysics(SPEC, world);
 const t = which === 'loop' ? land.loop : land.tracks.find((k) => k.id === which);
 const s0 = +(process.argv[5] || 2);
 const start = land.trackPoint(t, s0);
 car.reset(start.x, start.z, start.yaw);
-car.lock = lock;
+car.awd = true; // (4WD engaged, for a part-time one)
+car.lock = Math.min(lock, (SPEC.car.locks || [0, 0, 0, 0]).length - 1);
 if (low) car.low = true;
 const dt = 1 / 240;
 let s = s0, time = 0, stuck = 0, worst = { roll: 0, at: '' }, log = [];

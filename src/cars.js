@@ -68,6 +68,7 @@ export const LC80 = {
 };
 
 LC80.car = {
+  model: 'lc80',
   H: 1.9,
   R: 0.4, // 285/75R16 muddies
   cgH: CGH,
@@ -106,4 +107,86 @@ LC80.car = {
   lockers: 3, // centre, rear and front
 };
 
-export const CARS = [LC80];
+// A TD42-style 4.2 litre non-turbo diesel: the one that never dies
+const DIESEL_TD42 = [
+  [600, 140],
+  [1000, 198],
+  [1600, 236],
+  [2200, 255],
+  [2800, 264],
+  [3400, 250],
+  [4000, 205],
+  [4400, 150],
+];
+
+const GQ_WB = 2.97, GQ_FRONT = 0.52, GQ_CGH = 0.97;
+
+export const GQ = {
+  id: 'gq',
+  car: null, // (set below)
+  style: 'car',
+  price: 18000,
+  name: 'PATROL GQ',
+  tagline: 'TD42 · part-time 4WD · snorkel',
+  blurb: 'A square old GQ wagon with the TD42: no turbo, all torque, and it will not die. Part-time 4WD (2H, 4H, 4L), a rear locker and coils that flex forever. The snorkel is on, so it wades deep.',
+  L: 4.87,
+  B: 1.93,
+  mass: 2250,
+  thrust: 0,
+  top: 40,
+  idleRpm: 700,
+  maxRpm: 4400,
+  cyl: 6,
+  stats: { speed: 3, accel: 3, grip: 8, tricks: 3 },
+  colorways: [
+    { name: 'Glacier White', hull: 0xeceee9, deck: 0xeceee9, accent: 0x8c7d63, seat: 0x3b3833, trim: 0x2a2a2a },
+    { name: 'Sandstone Two-Tone', hull: 0xd8c8a6, deck: 0xd8c8a6, accent: 0x6b5237, seat: 0x3d332a, trim: 0x262626 },
+    { name: 'Cobalt Blue', hull: 0x2b3e66, deck: 0x2b3e66, accent: 0xb9c0c8, seat: 0x2a2c30, trim: 0x202020 },
+    { name: 'Bush Green', hull: 0x3d4a37, deck: 0x3d4a37, accent: 0xb0aa8c, seat: 0x2e2e28, trim: 0x222222 },
+    { name: 'Outback Red', hull: 0x7c2a22, deck: 0x7c2a22, accent: 0xd6d0c4, seat: 0x30281f, trim: 0x232323 },
+  ],
+};
+
+GQ.car = {
+  model: 'gq',
+  H: 1.85,
+  R: 0.394, // 31x10.5R15 all terrains
+  cgH: GQ_CGH,
+  wb: GQ_WB,
+  frontShare: GQ_FRONT,
+  track: 1.56,
+  springTrack: 1.44,
+  bump: 0.12,
+  droop: 0.2, // (GQs flex: long coils, long shocks)
+  hz: 1.25,
+  zeta: 0.32,
+  brakeF: 2800,
+  brakeR: 1800,
+  Iw: 3.3,
+  Ie: 0.33,
+  steerMax: 0.52,
+  torque: DIESEL_TD42,
+  idle: 700,
+  stall: 2000,
+  redline: 4300,
+  conv: 1.9,
+  engineBrake: 105,
+  eff: 0.85,
+  gears: [4.556, 2.465, 1.488, 1.0, 0.849],
+  rev: 4.505,
+  final: 4.111,
+  low: 2.02,
+  shiftUp: 3900,
+  shiftDown: 1300,
+  diffDrop: 0.19,
+  hull: wagonHull(GQ_WB * (1 - GQ_FRONT), GQ_WB * GQ_FRONT, GQ_CGH),
+  intake: [1.2, 0.0, -0.85], // (the snorkel takes it up to the roof)
+  snorkel: true,
+  Cd: 0.6,
+  A: 3.1,
+  drive: 'part', // 2H, or 4H/4L with the axles locked together
+  locks: ['OPEN', 'REAR'],
+  lockers: 1,
+};
+
+export const CARS = [LC80, GQ];
