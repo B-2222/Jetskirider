@@ -111,6 +111,10 @@ export class CarPhysics {
     this.gear = 1; // 1..n forward, -1 reverse
     this.low = false;
     this.lock = 0; // index into LOCKS
+    this.awd = true; // false: rear wheels only (2WD)
+    this.manual = false; // true: E/Q change gear, the gearbox leaves it alone
+    this.boostLeft = 1; // the boost bottle, 0..1
+    this.boosting = false;
     this.shiftT = 0;
     this.rpm = 800;
     this.rpmShown = 800;
@@ -132,7 +136,7 @@ export class CarPhysics {
       subT: 0, leanIn: 0, unhooked: false,
       // 4WD
       car: true, gear: 1, low: false, lock: 0, rpm: 800, wheels: null, scrape: 0, depth: 0, drowned: false,
-      surface: 'dirt', wheelSlip: 0, bump: 0,
+      surface: 'dirt', wheelSlip: 0, bump: 0, awd: true, manual: false, boostLeft: 1, boosting: false, handbrake: 0,
     };
     this.setSpec(spec);
   }
@@ -166,7 +170,10 @@ export class CarPhysics {
     for (const [ax, x, share] of [[0, a, c.frontShare], [1, -b, 1 - c.frontShare]]) {
       const W = (this.m * G * share) / 2; // static load per wheel
       const mc = W / G;
-      const k = mc * Math.pow(2 * Math.PI * c.hz, 2);
+      const hz = (ax === 0 ? c.hzF : c.hzR) || c.hz;
+      const k = mc * Math.pow(2 * Math.PI * hz, 2);
+      const bump = (ax === 0 ? c.bumpF : c.bumpR) ?? c.bump;
+      const droop = (ax === 0 ? c.droopF : c.droopR) ?? c.droop;
       ks.push(k);
       for (const side of [-1, 1]) {
         const i = ax * 2 + (side > 0 ? 1 : 0);
@@ -176,9 +183,10 @@ export class CarPhysics {
         w.side = side;
         w.x = x;
         w.z = (side * c.track) / 2;
-        w.yTop = yRest + c.bump;
-        w.dMax = c.bump + c.droop;
-        w.d0 = c.bump + W / k; // spring free position (preload holds the static load at rest)
+        w.yTop = yRest + bump;
+        w.bump = bump;
+        w.dMax = bump + droop;
+        w.d0 = bump + W / k; // spring free position (preload holds the static load at rest)
         w.k = k;
         w.c = 2 * c.zeta * Math.sqrt(k * mc);
         w.W = W;
@@ -186,10 +194,40 @@ export class CarPhysics {
         w.steers = ax === 0;
       }
     }
-    // coils sit inboard: the axle twists more easily than it lifts
-    this.rollK = Math.pow(c.springTrack / c.track, 2);
+    // coils sit inboard: a solid axle twists more easily than it lifts. An
+    // independent end (each wheel on its own arms) twists as stiffly as it
+    // lifts: each corner just has its own coil.
+    const solidK = Math.pow(c.springTrack / c.track, 2);
+    this.rollKA = [c.indepF ? 1 : solidK, c.indepR ? 1 : solidK];
+    this.rollK = solidK;
     this.Iw = c.Iw || 3.2;
     this.top = spec.top;
+    this.psi = c.psi || 32;
+    if (this.spec !== this._specWas) {
+      this._specWas = this.spec;
+      this.awd = c.drive !== 'rwd';
+    }
+  }
+
+  // ---------------------------------------------------------------- tyres
+  // what the tyre pressure does on this surface: let them down and the tyre
+  // spreads out (floats on sand, wraps round rocks, but drags on the road);
+  // pump them up and it rolls easy on hard ground and digs in on soft
+  static tyreFactor(kind, psi, o) {
+    const low = (32 - psi) / 20; // +1 at 12 psi, -0.65 at 45 psi
+    const soft = kind === 'sand' || kind === 'beach' || kind === 'heath' || kind === 'mud' || kind === 'bank';
+    const rock = kind === 'rock' || kind === 'lime';
+    if (soft) {
+      o.mu = 1 + 0.3 * low;
+      o.rr = clamp(1 - 0.55 * low, 0.35, 1.6);
+    } else if (rock) {
+      o.mu = 1 + 0.18 * low;
+      o.rr = 1 + 0.25 * Math.max(0, low);
+    } else {
+      o.mu = 1 + 0.04 * low;
+      o.rr = 1 + 0.8 * Math.max(0, low) - 0.15 * Math.max(0, -low);
+    }
+    return o;
   }
 
   // put it down on its wheels, sat on the slope of the ground under them
@@ -222,7 +260,7 @@ export class CarPhysics {
     const rl = Math.hypot(fx, fz) || 1;
     let py = -1e9;
     for (const w of this.wheels) {
-      const by = w.yTop - C.bump; // the hub at rest
+      const by = w.yTop - w.bump; // the hub at rest
       const wx = x + fx * w.x + ux * by + rx * w.z, wz = z + fz * w.x + uz * by + rz * w.z;
       const off = fy * w.x + uy * by + ry * w.z;
       for (let k = -4; k <= 4; k++) {
@@ -235,7 +273,7 @@ export class CarPhysics {
     this.vx = this.vy = this.vz = 0;
     this.wx = this.wy = this.wz = 0;
     for (const w of this.wheels) {
-      w.d = this.spec.car.bump;
+      w.d = w.bump;
       w.dv = 0;
       w.om = 0;
       w.contact = false;
@@ -260,6 +298,49 @@ export class CarPhysics {
     if (this.tele.speed > 4) return false;
     this.lock = (this.lock + 1) % LOCKS.length;
     return true;
+  }
+
+  // 2WD (rear wheels only) or 4WD; the hubs and transfer case want it slow
+  toggleDrive() {
+    if (this.tele.speed > 8) return false;
+    this.awd = !this.awd;
+    if (!this.awd && this.low) this.low = false; // (low range is a 4WD thing)
+    return true;
+  }
+
+  // E/Q: up or down a gear (and the gearbox stops changing on its own).
+  // Returns false if it won't go: a downshift that would over-rev, or
+  // reverse while still rolling forward.
+  shiftUp() {
+    this.manual = true;
+    const n = this.spec.car.gears.length;
+    if (this.gear < 0) {
+      if (this.tele.u < -1) return false;
+      this.gear = 1;
+    } else if (this.gear < n) this.gear++;
+    else return false;
+    this.shiftT = 0.28;
+    return true;
+  }
+
+  shiftDown() {
+    this.manual = true;
+    const C = this.spec.car;
+    if (this.gear > 1) {
+      const range = this.low ? C.low : 1;
+      const rpmLower = (Math.max(0, this.tele.u) / this.R) * C.gears[this.gear - 2] * C.final * range * RPM;
+      if (rpmLower > C.redline * 1.04) return false;
+      this.gear--;
+    } else if (this.gear === 1) {
+      if (this.tele.u > 1) return false;
+      this.gear = -1;
+    } else return false;
+    this.shiftT = 0.28;
+    return true;
+  }
+
+  setAuto() {
+    this.manual = false;
   }
 
   // ---------------------------------------------------------------- world
@@ -354,19 +435,30 @@ export class CarPhysics {
     } else this.revHold = 0;
     const reverse = this.gear < 0;
     const gas = reverse ? c.brake : c.throttle;
-    const brakeIn = Math.max(reverse ? c.throttle : c.brake, c.handbrake || 0);
+    const brakeFoot = reverse ? c.throttle : c.brake;
+    const hb = c.handbrake || 0; // the handbrake: rear wheels only
+    const brakeIn = Math.max(brakeFoot, hb);
+    const awd = this.awd;
+    // the boost bottle: a shot of extra torque while it lasts, then it fills again
+    this.boosting = !!(c.boost > 0.5 && gas > 0.1 && this.boostLeft > 0 && !this.drowned);
+    if (this.boosting) this.boostLeft = Math.max(0, this.boostLeft - dt / (C.boostTime || 5));
+    else this.boostLeft = Math.min(1, this.boostLeft + dt / (C.boostFill || 16));
+    const boostK = this.boosting ? 1 + (C.boostK ?? 0.8) : 1;
     const gr = reverse ? -C.rev : gears[this.gear - 1];
     const ratio = gr * C.final * range; // engine turns per wheel turn (signed)
     // the wheels' average speed (what the gearbox sees through the centre diff)
+    // (in 2WD the front wheels just roll: the gearbox sees the back ones)
     let omAvg = 0;
-    for (const w of this.wheels) omAvg += w.om;
-    omAvg /= 4;
+    if (awd) {
+      for (const w of this.wheels) omAvg += w.om;
+      omAvg /= 4;
+    } else omAvg = (this.wheels[2].om + this.wheels[3].om) / 2;
     const omT = omAvg * ratio; // gearbox input, rad/s (positive when driving the way the gear wants)
     const rpmT = omT * RPM;
     // automatic: up and down through the gears. It goes by the wheels'
     // speed, but won't change up while they spin in mud (you want the
     // torque) or while you coast down a hill (you want the engine braking).
-    if (!reverse && this.shiftT <= 0) {
+    if (!reverse && this.shiftT <= 0 && !this.manual) {
       const up = c.throttle > 0.6 ? C.shiftUp : C.shiftUp * 0.72;
       const down = c.throttle > 0.85 ? C.shiftDown * 1.35 : C.shiftDown;
       const rpmGround = (Math.max(0, vFwd) / this.R) * ratio * RPM;
@@ -401,7 +493,7 @@ export class CarPhysics {
       const conv = 1 + (C.conv - 1) * slipFrac;
       let Te;
       if (gas > 0.02) {
-        Te = torqueAt(C.torque, rE) * gas * conv * this.fun.turbo;
+        Te = torqueAt(C.torque, rE) * gas * conv * this.fun.turbo * boostK;
         Te *= clamp((C.redline * 1.02 - rT) / (C.redline * 0.05), 0, 1); // the limiter
       } else {
         // off the gas: the engine holds the wheels back, all the way to its
@@ -545,8 +637,8 @@ export class CarPhysics {
       const L = ws[ax * 2], Rw = ws[ax * 2 + 1];
       const eL = L.d0 - L.d, eR = Rw.d0 - Rw.d; // coil squeeze (more = more force)
       const heave = (eL + eR) / 2, twist = (eL - eR) / 2;
-      const k = L.k;
-      const fL = k * (heave + this.rollK * twist), fR = k * (heave - this.rollK * twist);
+      const k = L.k, rk = this.rollKA[ax];
+      const fL = k * (heave + rk * twist), fR = k * (heave - rk * twist);
       for (const [w, fs] of [[L, fL], [Rw, fR]]) {
         if (!w.contact) {
           w.fz = 0;
@@ -593,8 +685,10 @@ export class CarPhysics {
       w.vt = -(V.x * ttx + V.y * tty + V.z * ttz);
       const g = w.g;
       // mud and water take grip away; sand and mud drag
-      let mu = g.mu * (1 - 0.35 * Math.min(1, w.water));
+      const tf = CarPhysics.tyreFactor(g.kind, this.psi, this._tf || (this._tf = { mu: 1, rr: 1 }));
+      let mu = g.mu * tf.mu * (1 - 0.35 * Math.min(1, w.water));
       w.mu = mu;
+      w.rrK = tf.rr;
       // the ground pushes along its normal; the coil takes the part along
       // the body's up and the axle's links take the rest (so a car sat on a
       // slope, or nose down, doesn't push itself along, and a ledge in
@@ -615,14 +709,18 @@ export class CarPhysics {
     const sat = [false, false, false, false];
     const satT = [0, 0, 0, 0]; // tyre torque on the wheel when saturated
     const brk = [0, 0, 0, 0]; // 0 = brake as a hold (implicit), else constant brake torque
-    const hold = brakeIn > 0.02;
+    // the most each brake can hold: the pedal on all four, the handbrake
+    // (much harder, it locks them) on the back two
+    const tbm = this._tbm || (this._tbm = [0, 0, 0, 0]);
+    for (let i = 0; i < 4; i++) tbm[i] = Math.max(ws[i].Tb * brakeFoot, i >= 2 ? (C.hbT || 4500) * hb : 0);
     const om1 = [0, 0, 0, 0];
     for (let it = 0; it < 4; it++) {
       const A = this._A, bb = this._b;
       A.fill(0);
       for (let i = 0; i < 4; i++) {
         const w = ws[i];
-        const cb = hold && !brk[i] ? (w.Tb * brakeIn) / 0.03 : 0; // brake: holds the wheel, up to its max
+        const hold = tbm[i] > 1;
+        const cb = hold && !brk[i] ? tbm[i] / 0.03 : 0; // brake: holds the wheel, up to its max
         const drag = 0.15 + w.water * 6;
         let diag = Iw / dt + cb + drag, rhs = (Iw * w.om) / dt;
         if (sat[i]) rhs += satT[i];
@@ -635,8 +733,9 @@ export class CarPhysics {
         A[i * 8 + 4 + i] = -1;
         bb[i] = rhs;
       }
-      // front diff
-      if (lockF) {
+      // front diff (in 2WD: no drive to the front at all)
+      if (!awd) A[4 * 8 + 4] = 1;
+      else if (lockF) {
         A[4 * 8 + 0] = 1;
         A[4 * 8 + 1] = -1;
       } else {
@@ -653,8 +752,9 @@ export class CarPhysics {
         A[5 * 8 + 7] = -1;
       }
       bb[5] = 0;
-      // centre diff (50:50 open, or locked)
-      if (lockC) {
+      // centre diff (50:50 open, or locked; in 2WD the other front wheel is free too)
+      if (!awd) A[6 * 8 + 5] = 1;
+      else if (lockC) {
         A[6 * 8 + 0] = 1;
         A[6 * 8 + 1] = 1;
         A[6 * 8 + 2] = -1;
@@ -668,7 +768,8 @@ export class CarPhysics {
       bb[6] = 0;
       // the engine's torque, shared out (and falling off as the wheels speed up)
       A[7 * 8 + 4] = A[7 * 8 + 5] = A[7 * 8 + 6] = A[7 * 8 + 7] = 1;
-      A[7 * 8 + 0] = A[7 * 8 + 1] = A[7 * 8 + 2] = A[7 * 8 + 3] = kE / 4;
+      if (awd) A[7 * 8 + 0] = A[7 * 8 + 1] = A[7 * 8 + 2] = A[7 * 8 + 3] = kE / 4;
+      else A[7 * 8 + 2] = A[7 * 8 + 3] = kE / 2;
       bb[7] = Twheel + kE * omAvg;
       solve(A, bb, 8);
       let again = false;
@@ -676,10 +777,10 @@ export class CarPhysics {
         const w = ws[i];
         om1[i] = bb[i];
         // a brake that would need more than it has: slipping at its max
-        if (hold && !brk[i]) {
-          const cb = (w.Tb * brakeIn) / 0.03;
-          if (Math.abs(cb * om1[i]) > w.Tb * brakeIn * 1.001) {
-            brk[i] = Math.sign(om1[i] || w.om) * w.Tb * brakeIn;
+        if (tbm[i] > 1 && !brk[i]) {
+          const cb = tbm[i] / 0.03;
+          if (Math.abs(cb * om1[i]) > tbm[i] * 1.001) {
+            brk[i] = Math.sign(om1[i] || w.om) * tbm[i];
             again = true;
           }
         }
@@ -700,6 +801,9 @@ export class CarPhysics {
       }
       if (!again) break;
     }
+    // a slipping brake that would carry the wheel past a stop this step
+    // holds it there instead (it doesn't drive it backwards)
+    for (let i = 0; i < 4; i++) if (brk[i] && om1[i] * brk[i] < 0) om1[i] = 0;
 
     // --- tyre forces on the body ---------------------------------------------
     for (let i = 0; i < 4; i++) {
@@ -709,17 +813,25 @@ export class CarPhysics {
         w.slip = 0;
         continue;
       }
-      let fl = sat[i] ? -satT[i] / R : w.C * (R * w.om - w.vl);
+      let fl = w.C * (R * w.om - w.vl);
       let ft = -w.Cy * w.vt;
       const lim = w.mu * w.N;
       const tot = Math.hypot(fl, ft);
-      if (tot > lim) {
-        const k = (lim * (sat[i] ? 0.88 : 1)) / tot;
+      if (sat[i]) {
+        // sliding (locked by the handbrake, or spinning under power): the
+        // grip goes along the way the tyre slides, so a locked or spinning
+        // wheel has little left for cornering and the tail comes round
+        const flS = -satT[i] / R;
+        const ftMax = Math.sqrt(Math.max(0, lim * lim - flS * flS));
+        ft = tot > 1e-6 ? Math.max(-ftMax, Math.min(ftMax, (ft * lim * 0.88) / tot)) : 0;
+        fl = flS;
+      } else if (tot > lim) {
+        const k = lim / tot;
         ft *= k;
-        if (!sat[i]) fl *= k;
+        fl *= k;
       }
       // rolling drag (soft sand and mud)
-      const rr = w.g.rr * w.N * Math.tanh(w.vl / 0.4);
+      const rr = w.g.rr * (w.rrK || 1) * w.N * Math.tanh(w.vl / 0.4);
       fl -= rr;
       w.fl = fl;
       w.ft = ft;
@@ -796,6 +908,7 @@ export class CarPhysics {
     }
     // the diff housings hang under each axle's middle
     for (let ax = 0; ax < 2; ax++) {
+      if (ax === 0 ? C.indepF : C.indepR) continue;
       const L = ws[ax * 2], Rw = ws[ax * 2 + 1];
       const x = (L.hx + Rw.hx) / 2 - ux * C.diffDrop, y = (L.hy + Rw.hy) / 2 - uy * C.diffDrop, z = (L.hz + Rw.hz) / 2 - uz * C.diffDrop;
       const g = this.ground(x, z);
@@ -903,7 +1016,13 @@ export class CarPhysics {
     // (on the same scale as a ski's: 0.11 at idle, 1 at the redline, so the
     // engine sound and the gauge read it the same way)
     T.rpmN = clamp(0.11 + (0.89 * (this.rpmShown - C.idle)) / (C.redline - C.idle), 0.05, 1.05);
-    T.brakeLight = brakeIn > 0.05 ? 1 : 0;
+    T.brakeLight = brakeFoot > 0.05 ? 1 : 0;
+    T.handbrake = hb;
+    T.awd = awd;
+    T.manual = this.manual;
+    T.boostLeft = this.boostLeft;
+    T.boosting = this.boosting;
+    T.boost = this.boosting ? 1 : 0;
     T.rpm = this.rpmShown;
     T.power = this.drowned ? 0 : clamp(gas, 0, 1);
     T.thrustN = T.power;

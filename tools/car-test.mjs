@@ -7,30 +7,31 @@ import { LC80 } from '../src/cars.js';
 const DT = 1 / 240;
 const DEG = Math.PI / 180;
 
-function world(h, mu = () => 0.85, water = () => -1e9, rr = 0.02) {
+function world(h, mu = () => 0.85, water = () => -1e9, rr = 0.02, kind = 'dirt') {
   return {
     groundAt: (x, z) => h(x, z),
     carGround(x, z, o) {
       o.h = h(x, z);
       o.mu = mu(x, z);
       o.rr = rr;
-      o.kind = 'dirt';
+      o.kind = kind;
       return o;
     },
     carWater: (x, z) => water(x, z),
   };
 }
 
-function sim(W, { x = 0, z = 0, yaw = 0, t = 10, ctrl = () => ({}), low = false, lock = 0, every = 0, log = null, spec = LC80 } = {}) {
+function sim(W, { x = 0, z = 0, yaw = 0, t = 10, ctrl = () => ({}), low = false, lock = 0, every = 0, log = null, spec = LC80, setup = null } = {}) {
   const p = new CarPhysics(spec, W);
   p.reset(x, z, yaw);
   p.low = low;
   p.lock = lock;
+  if (setup) setup(p);
   const n = Math.round(t / DT);
   let maxRoll = 0, maxPitch = 0, minUy = 1;
   for (let i = 0; i < n; i++) {
     const time = i * DT;
-    Object.assign(p.ctrl, { throttle: 0, brake: 0, steer: 0, handbrake: 0 }, ctrl(time, p));
+    Object.assign(p.ctrl, { throttle: 0, brake: 0, steer: 0, handbrake: 0, boost: 0 }, ctrl(time, p));
     p.step(DT);
     const T = p.tele;
     maxRoll = Math.max(maxRoll, Math.abs(T.roll));
@@ -203,6 +204,125 @@ if (want('jump')) {
     },
   });
   check('jump', minUy > 0.6 && p.wheels.every((w) => w.contact), `air ${fmt(air, 2)} s  landed upright ${fmt(minUy, 2)}  ${wheelsLine(p)}`);
+}
+
+// 14. 2WD: only the back wheels drive (the fronts just roll), and it's slower off the line in the dirt
+if (want('2wd')) {
+  const dirt = world(() => 0, () => 0.55);
+  const run = (awd) => {
+    let t60 = 0;
+    const { p } = sim(dirt, { t: 14, setup: (p) => (p.awd = awd), ctrl: (t, p) => {
+      if (!t60 && p.tele.speed * 3.6 >= 50) t60 = t;
+      return { throttle: 1 };
+    } });
+    return { p, t60 };
+  };
+  const a = run(true), b = run(false);
+  // the front wheels in 2WD carry no drive: their slip is ~0
+  let maxFrontSlip = 0;
+  sim(dirt, { t: 3, setup: (p) => (p.awd = false), ctrl: () => ({ throttle: 1 }), every: 0.05, log: (t, p) => {
+    if (t > 0.3) for (const i of [0, 1]) maxFrontSlip = Math.max(maxFrontSlip, Math.abs(p.wheels[i].om * p.R - p.tele.u));
+  } });
+  const ok = b.t60 > a.t60 && maxFrontSlip < 0.25 && b.p.tele.awd === false;
+  check('2wd', ok, `0-50 on loose dirt: 4WD ${fmt(a.t60, 1)} s  2WD ${fmt(b.t60, 1)} s  front slip in 2WD ${fmt(maxFrontSlip, 2)} m/s`);
+}
+
+// 15. handbrake: from 45 km/h in 2WD, steer and pull it: the back wheels
+// lock, the tail slides out and it turns much further than steering alone
+if (want('handbrake')) {
+  const dirt = world(() => 0, () => 0.6);
+  const run = (hb) => {
+    let t0 = null, last = 0, turned = 0, maxBeta = 0, locked = false;
+    const { p } = sim(dirt, { t: 12, setup: (p) => (p.awd = false), ctrl: (t, p) => {
+      const yaw = Math.atan2(p.fhz, p.fhx);
+      if (t0 === null && p.tele.u > 12.5) {
+        t0 = t;
+        last = yaw;
+      }
+      if (t0 === null) return { throttle: 1 };
+      const tt = t - t0;
+      if (tt > 2) return {};
+      let d = yaw - last;
+      if (d > Math.PI) d -= 2 * Math.PI;
+      if (d < -Math.PI) d += 2 * Math.PI;
+      turned += d;
+      last = yaw;
+      let beta = yaw - Math.atan2(p.vz, p.vx);
+      beta = Math.atan2(Math.sin(beta), Math.cos(beta));
+      if (Math.hypot(p.vx, p.vz) > 2) maxBeta = Math.max(maxBeta, Math.abs(beta));
+      if (hb && tt > 0.3 && tt < 0.7) locked = locked || (Math.abs(p.wheels[2].om) < 0.05 && Math.abs(p.wheels[3].om) < 0.05);
+      return { throttle: 0.3, steer: 1, handbrake: hb && tt < 0.8 ? 1 : 0 };
+    } });
+    return { p, turned: Math.abs(turned), maxBeta, locked };
+  };
+  const a = run(false), b = run(true);
+  const ok = b.locked && b.maxBeta > 20 * DEG && b.turned > a.turned * 1.4 && b.p.tele.uy > 0.6;
+  check('handbrake', ok, `from 45 km/h in 2 s: turned ${fmt(a.turned / DEG, 0)}° steering, ${fmt(b.turned / DEG, 0)}° with handbrake  slide ${fmt(a.maxBeta / DEG, 0)}° / ${fmt(b.maxBeta / DEG, 0)}°  rears locked ${b.locked}`);
+}
+
+// 16. cyclone skid: 2WD, rear locker in, full lock and gas: it spins round
+// on the spot (with the rear open it just peels the inside wheel)
+if (want('donut')) {
+  const dirt = world(() => 0, () => 0.55);
+  const run = (lock) => {
+    let turns = 0, last = null, maxR = 0;
+    const { p } = sim(dirt, { t: 12, lock, setup: (p) => (p.awd = false), ctrl: (t, p) => {
+      const yaw = Math.atan2(p.fhz, p.fhx);
+      if (t > 3 && last !== null) {
+        let d = yaw - last;
+        if (d > Math.PI) d -= 2 * Math.PI;
+        if (d < -Math.PI) d += 2 * Math.PI;
+        turns += d / (2 * Math.PI);
+        maxR = Math.max(maxR, Math.hypot(p.px, p.pz));
+      }
+      last = yaw;
+      return { throttle: t < 1.5 ? 0.7 : 1, steer: t < 1.5 ? 0 : 1, handbrake: t > 1.5 && t < 2 ? 1 : 0 };
+    } });
+    return { p, turns: Math.abs(turns), maxR, spin: Math.abs(p.wheels[2].om - p.wheels[3].om) * p.R };
+  };
+  const o = run(0), l = run(2);
+  const ok = l.turns > 1.1 && l.p.tele.uy > 0.6 && o.spin > 5;
+  check('donut', ok, `rear locked: ${fmt(l.turns, 1)} turns in 9 s  furthest ${fmt(l.maxR, 1)} m  (open rear: inside wheel peels ${fmt(o.spin, 1)} m/s faster)`);
+}
+
+// 17. manual: E holds a gear (no auto upshift), Q changes down unless it would over-rev
+if (want('manual')) {
+  let gearAt8 = 0, refused = null;
+  const { p } = sim(road, { t: 14, ctrl: (t, p) => {
+    if (Math.abs(t - 0.5) < DT / 2) p.shiftUp(); // into 2nd and manual
+    if (Math.abs(t - 8) < DT / 2) gearAt8 = p.gear;
+    if (Math.abs(t - 8.5) < DT / 2) {
+      p.shiftUp(); p.shiftUp(); p.shiftUp(); // 5th
+    }
+    if (Math.abs(t - 12) < DT / 2) refused = !p.shiftDown() || !p.shiftDown() || !p.shiftDown() || !p.shiftDown(); // to 1st at speed: refuses on the way
+    return { throttle: 1 };
+  } });
+  const ok = gearAt8 === 2 && p.manual && refused && p.gear >= 2 && p.rpm <= LC80.car.redline * 1.06;
+  check('manual', ok, `held gear ${gearAt8} at 8 s (auto would be higher)  downshift refused ${refused}  now gear ${p.gear}  rpm ${fmt(p.rpm, 0)}`);
+}
+
+// 18. boost: a quicker 0-80 while the bottle lasts, then it fills back up
+if (want('boost')) {
+  const run = (b) => {
+    let t80 = 0;
+    const { p } = sim(road, { t: 30, ctrl: (t, p) => {
+      if (!t80 && p.tele.speed * 3.6 >= 80) t80 = t;
+      return { throttle: t80 ? 0 : 1, boost: b && !t80 ? 1 : 0 };
+    } });
+    return { p, t80 };
+  };
+  const a = run(false), b = run(true);
+  const ok = b.t80 < a.t80 * 0.9 && b.p.boostLeft > 0.95;
+  check('boost', ok, `0-80: ${fmt(a.t80, 1)} s  boosted ${fmt(b.t80, 1)} s  bottle after ${fmt(b.p.boostLeft, 2)}`);
+}
+
+// 19. tyre pressure: aired down, it gets through soft sand that bogs it at road pressure
+if (want('psi')) {
+  const sand = world(() => 0, () => 0.5, () => -1e9, 0.16, 'sand');
+  const run = (psi) => sim(sand, { t: 15, lock: 1, setup: (p) => (p.psi = psi), ctrl: () => ({ throttle: 1 }) }).p;
+  const a = run(36), b = run(16);
+  const ok = b.px > a.px * 1.15;
+  check('psi', ok, `soft sand in 15 s: 36 psi ${fmt(a.px, 0)} m  16 psi ${fmt(b.px, 0)} m`);
 }
 
 // 13. performance: steps per millisecond

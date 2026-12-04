@@ -582,25 +582,48 @@ class Game {
     const rows = document.querySelectorAll('.cluster.left .mini-row .lbl');
     const car = !!spec.car;
     if (rows.length >= 3) {
-      rows[0].textContent = car ? 'RANGE' : 'TRIM';
+      rows[0].textContent = car ? 'DRIVE' : 'TRIM';
       rows[1].textContent = car ? 'LOCKS' : spec.boat && spec.drive !== 'jet' ? 'PROP' : 'PUMP';
       rows[2].textContent = car ? 'GEAR' : 'MODE';
     }
     const vts = document.querySelector('.cluster.left .vts');
     if (vts) vts.style.display = car ? 'none' : '';
+    $('boostVal').classList.remove('hot');
     this.uiCache = {};
   }
 
-  // Q / LB: low range (only when nearly stopped, like the real thing)
+  // Z / View: low range (only when nearly stopped, like the real thing)
   carLow() {
     const p = this.phys;
     if (!this.isCar) return;
+    if (!p.awd && !p.low) return this.showHint('Low range needs 4WD: press <kbd>C</kbd> first.', 2);
     if (!p.toggleLow()) return this.showHint('Stop first: low range only goes in below 10 km/h.', 2);
     this.audio.slap && this.audio.slap(0.15);
     this.showHint(p.low ? '<b>LOW RANGE</b>: slow and strong. For climbs, rocks, the bog and soft sand.' : '<b>HIGH RANGE</b>: normal gearing for the tracks and the beach.', 2.4);
   }
 
-  // E / RB: the diff locks, one more each press
+  // C / LS click: 2WD (rear wheels) or 4WD
+  carDrive() {
+    const p = this.phys;
+    if (!this.isCar || !p.toggleDrive) return;
+    if (!p.toggleDrive()) return this.showHint('Slow down first: change between 2WD and 4WD below 30 km/h.', 2);
+    this.audio.slap && this.audio.slap(0.12);
+    this.showHint(p.awd ? '<b>4WD</b>: all four wheels drive. Grip for sand, mud and climbs.' : '<b>2WD</b>: rear wheels only. <kbd>Space</kbd> for handbrake slides; lock the rear diff (<kbd>X</kbd> twice) for cyclone skids.', 2.6);
+  }
+
+  // E / Q (RB / LB): up and down a gear. The first press takes the box
+  // off automatic; the Tuning page puts it back.
+  carShift(dir) {
+    const p = this.phys;
+    if (!this.isCar || !p.shiftUp) return;
+    const was = p.manual;
+    const ok = dir > 0 ? p.shiftUp() : p.shiftDown();
+    if (!ok) return this.showHint(dir > 0 ? (p.gear < 0 ? 'Stop rolling back first.' : 'Top gear.') : p.gear === 1 ? 'Stop first to go into reverse.' : 'Too fast for that gear: it would over-rev.', 1.4);
+    this.audio.slap && this.audio.slap(0.08);
+    if (!was) this.showHint('<b>MANUAL</b>: <kbd>E</kbd> up, <kbd>Q</kbd> down. Put it back on auto in the garage under Tuning.', 2.6);
+  }
+
+  // X / pad X: the diff locks, one more each press
   carLock() {
     const p = this.phys;
     if (!this.isCar) return;
@@ -2928,7 +2951,7 @@ class Game {
   // show the turbo / launch-control bits of the HUD for the current ski
   syncSkiHud() {
     const turbo = !!this.spec.turbo;
-    $('boostRow').hidden = !turbo;
+    $('boostRow').hidden = !turbo && !this.isCar; // (a 4WD's row is its boost bottle)
     $('btnAls').hidden = !turbo;
     $('btnAls').classList.toggle('on', turbo && this.phys.als);
     $('tTrick').hidden = !!this.spec.standup; // Superman on sit-downs
@@ -3297,7 +3320,7 @@ class Game {
     // already held when the ski took off.
     if (!T.airborne) this.lookHeldAir = true;
     else if (!this.input.padLook) this.lookHeldAir = false;
-    const look = this.lookBack || (this.input.padLook && !this.spec.standup && this.lookHeldAir);
+    const look = this.lookBack || (this.input.padLook && !this.spec.standup && !this.isCar && this.lookHeldAir);
     const target = this._v.set(p.px, p.py, p.pz);
     if (this.wipe.on) target.lerp(this.rider.group.position, 0.5);
 
@@ -3553,14 +3576,23 @@ class Game {
     u.rpmFill.style.transform = `scaleX(${clamp(0.08 + rn * 0.92, 0, 1).toFixed(3)})`;
     u.rpmFill.classList.toggle('lim', T.rpm > C.redline - 60);
     set('rpm', u.rpmVal, String(Math.round(T.rpm / 50) * 50));
-    set('trimC', u.trimVal, T.low ? 'LOW' : 'HIGH');
+    // 2H / 4H / 4L, like the dial in a real one
+    set('trimC', u.trimVal, (T.awd === false ? '2' : '4') + (T.low ? 'L' : 'H'));
     const lk = ['OPEN', 'CENTRE', 'C + REAR', 'ALL'][T.lock] || 'OPEN';
     if (this.uiCache.pump !== lk) {
       this.uiCache.pump = lk;
       u.pumpVal.textContent = lk;
       u.pumpVal.classList.toggle('warn', T.lock === 3);
     }
-    set('mode', u.modeVal, T.drowned ? 'DEAD' : T.gear < 0 ? 'R' : T.speed < 0.3 && this.phys.ctrl.throttle < 0.05 ? 'N' : String(T.gear));
+    // D3 on the automatic, M3 once you change gear yourself
+    set('mode', u.modeVal, T.drowned ? 'DEAD' : T.gear < 0 ? 'R' : !T.manual && T.speed < 0.3 && this.phys.ctrl.throttle < 0.05 ? 'N' : (T.manual ? 'M' : 'D') + T.gear);
+    // the boost bottle: how full, and lit while it fires
+    const bl = Math.round((T.boostLeft ?? 1) * 100);
+    set('boost', u.boostVal, T.boosting ? 'FIRING' : bl >= 100 ? 'READY' : bl + '%');
+    if (this.uiCache.boostHot !== !!T.boosting) {
+      this.uiCache.boostHot = !!T.boosting;
+      u.boostVal.classList.toggle('hot', !!T.boosting);
+    }
     u.live.hidden = true;
     u.combo.hidden = true;
     if (this.hintTimer > 0) {
@@ -3604,16 +3636,22 @@ class Game {
     if (inp.was('KeyL') && this.mp.lobbyId) this.toggleBoard();
     if (inp.was('KeyJ') && this.minimap) this.minimap.cycle();
     if (this.state === 'ride') {
-      if (inp.was('KeyC')) this.nextCam();
-      if (inp.was('KeyF')) this.setCam(this.camMode === 4 ? 0 : 4);
+      // (in a 4WD, C is 2WD/4WD and F works the cameras)
+      if (this.isCar) {
+        if (inp.was('KeyF')) this.nextCam();
+        if (inp.was('KeyC')) this.carDrive();
+        if (inp.was('KeyE')) this.carShift(1);
+        if (inp.was('KeyQ')) this.carShift(-1);
+        if (inp.was('KeyZ')) this.carLow();
+        if (inp.was('KeyX')) this.carLock();
+      } else {
+        if (inp.was('KeyC')) this.nextCam();
+        if (inp.was('KeyF')) this.setCam(this.camMode === 4 ? 0 : 4);
+        if (inp.was('KeyK') && !this.wipe.on) this.mooring.toggle();
+      }
       if (inp.was('KeyB')) this.toggleLookBack();
       if (inp.was('KeyN')) this.toggleAls();
       if (inp.was('KeyR') && !this.wipe.on) this.respawn(true);
-      if (this.isCar) {
-        if (inp.was('KeyQ')) this.carLow();
-        if (inp.was('KeyE')) this.carLock();
-      }
-      else if (inp.was('KeyK') && !this.wipe.on) this.mooring.toggle();
       if (inp.was('KeyG') && !this.wipe.on) this.jumpSpot();
     } else if (this.state === 'menu') {
       if (inp.was('ArrowRight') && !this.padFocusEl) this.stepSki(1);
@@ -3630,14 +3668,16 @@ class Game {
     if (this.state === 'ride' && !helpOpen) {
       if (inp.padWas(PAD.MENU)) return this.openMenu();
       if (inp.padWas(PAD.Y)) this.nextCam();
-      if (inp.padWas(PAD.VIEW)) this.toggleAls();
+      if (inp.padWas(PAD.VIEW)) this.isCar ? this.carLow() : this.toggleAls();
       if (inp.padWas(PAD.RS) || inp.padPressed.has(PAD.RIGHT)) this.setCam(this.camMode === 4 ? 0 : 4);
       if (inp.padPressed.has(PAD.LEFT)) this.toggleLookBack();
       if (inp.padPressed.has(PAD.DOWN) && !this.wipe.on) this.respawn(true);
       if (inp.padPressed.has(PAD.UP) && !this.wipe.on) this.jumpSpot();
       if (this.isCar) {
-        if (inp.padWas(PAD.LB)) this.carLow();
-        if (inp.padWas(PAD.RB)) this.carLock();
+        if (inp.padWas(PAD.LB)) this.carShift(-1);
+        if (inp.padWas(PAD.RB)) this.carShift(1);
+        if (inp.padWas(PAD.X)) this.carLock();
+        if (inp.padWas(PAD.LS)) this.carDrive();
       }
       return;
     }
@@ -3711,8 +3751,8 @@ class Game {
 
   ctlHint() {
     if (this.isCar) {
-      if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LT') + ' brake (hold when stopped to reverse) · ' + pb('LS') + ' steer · ' + pb('LB') + ' low range · ' + pb('RB') + ' diff locks · ' + pb('DOWN') + ' recover';
-      return this.mobile ? 'GAS to go, BRAKE to stop (hold it when stopped to reverse).' : '<kbd>W</kbd> gas · <kbd>S</kbd> brake (hold when stopped to reverse) · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>Q</kbd> low range · <kbd>E</kbd> diff locks · <kbd>R</kbd> recover';
+      if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LT') + ' brake (hold when stopped to reverse) · ' + pb('LS') + ' steer · ' + pb('RB') + pb('LB') + ' gears · ' + pb('A') + ' boost · ' + pb('B') + ' handbrake · ' + pb('X') + ' diff locks · ' + pb('VIEW') + ' low range · ' + pb('DOWN') + ' recover';
+      return this.mobile ? 'GAS to go, BRAKE to stop (hold it when stopped to reverse).' : '<kbd>W</kbd> gas · <kbd>S</kbd> brake (hold when stopped to reverse) · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>E</kbd><kbd>Q</kbd> gears · <kbd>Shift</kbd> boost · <kbd>Space</kbd> handbrake · <kbd>C</kbd> 2WD/4WD · <kbd>Z</kbd> low range · <kbd>X</kbd> diff locks · <kbd>R</kbd> recover';
     }
     if (this.spec.standup) {
       if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LS') + ' steer · hold ' + pb('A') + ' to slide · ' + pb('B') + ' backflip';
@@ -3919,7 +3959,11 @@ class Game {
       // boats have no rider to throw about: no leaning, no tricks (and a
       // 4WD's Q and E are low range and the diff locks, not trim)
       if (this.spec.boat || this.isCar) p.ctrl.lean = p.ctrl.trick = 0;
-      if (this.isCar) p.ctrl.trimCmd = 0;
+      if (this.isCar) {
+        p.ctrl.trimCmd = 0;
+        p.ctrl.boost = held ? 0 : ctl.boost;
+        p.ctrl.handbrake = ctl.handbrake;
+      }
     } else {
       p.ctrl.throttle = 0;
       p.ctrl.brake = 0;
@@ -3927,6 +3971,7 @@ class Game {
       p.ctrl.lean = 0;
       p.ctrl.trimCmd = 0;
       p.ctrl.trick = 0;
+      if (this.isCar) p.ctrl.boost = p.ctrl.handbrake = 0;
     }
     this.input.endFrame();
     // anchored, rafted up or beached (skis and boats)

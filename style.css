@@ -153,6 +153,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .mini-row .lbl { width: 44px; font-size: 12px; }
 .mini-row .val { font-family: var(--display); font-weight: 800; font-size: 19px; line-height: 1; font-variant-numeric: tabular-nums; }
 .mini-row .val.warn { color: var(--danger); }
+.mini-row .val.hot { color: var(--accent); }
 .hint { position: absolute; left: 50%; bottom: max(16px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: min(92vw, 560px); text-align: center; color: var(--foam); background: var(--panel); border: 1px solid var(--line); padding: 7px 14px; border-radius: 4px; font-size: 13px; opacity: 0; transition: opacity 0.4s; }
 .hint.show { opacity: 1; }
 .hint kbd, .help-grid kbd { font-family: var(--text); font-weight: 600; font-size: 12px; background: rgba(241, 247, 249, 0.12); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 1px 6px; }
