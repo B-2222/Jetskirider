@@ -332,6 +332,8 @@ function mergeSimple(list) {
 
 class Plants {
   constructor(land, scene) {
+    this.land = land;
+    this.scene = scene;
     this.blocks = [];
     const B = 256;
     const R = makeRng(2024);
@@ -363,8 +365,8 @@ class Plants {
       const dens = (0.35 + 0.65 * sm(-0.3, 0.4, N.fbm(x / 60, z / 60, 2))) * (1 - dune * 0.95) * (z < RIDGE_TOP + 70 && z > RIDGE_TOP - 10 ? 0.25 : 1);
       if (R() > dens) continue;
       if (!clearOf(x, z, 1.6)) continue;
-      const c = new THREE.Color().setRGB(0.2 + R() * 0.08, 0.24 + R() * 0.08, 0.14 + R() * 0.05);
-      if (R() < 0.12) c.setRGB(0.38, 0.36, 0.2); // dry, yellowing ones
+      const c = new THREE.Color().setRGB(0.06 + R() * 0.04, 0.08 + R() * 0.04, 0.035 + R() * 0.02);
+      if (R() < 0.12) c.setRGB(0.17, 0.16, 0.08); // dry, yellowing ones
       put('bush', x, z, 0.5 + R() * 0.9, R() * 6.28, c);
     }
     // peppermint and tuart trees in loose groves
@@ -374,7 +376,7 @@ class Plants {
       for (let k = 0; k < 2 + Math.floor(R() * 6); k++) {
         const x = gx + (R() - 0.5) * 60, z = gz + (R() - 0.5) * 60;
         if (!clearOf(x, z, 4)) continue;
-        const c = new THREE.Color().setRGB(0.12 + R() * 0.05, 0.18 + R() * 0.06, 0.08);
+        const c = new THREE.Color().setRGB(0.06 + R() * 0.03, 0.1 + R() * 0.04, 0.04);
         put('tree', x, z, 0.8 + R() * 0.7, R() * 6.28, c);
       }
     }
@@ -384,7 +386,7 @@ class Plants {
       const inland = 40 + R() * 90;
       const z = land.shoreZ(x) - inland;
       if (!clearOf(x, z, 1)) continue;
-      put('tuft', x, z, 0.7 + R() * 0.8, R() * 6.28, new THREE.Color().setRGB(0.42, 0.42, 0.24));
+      put('tuft', x, z, 0.7 + R() * 0.8, R() * 6.28, new THREE.Color().setRGB(0.3, 0.3, 0.15));
     }
     const m = new THREE.Matrix4(), qq = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     for (const [name, T] of Object.entries(types)) {
@@ -405,13 +407,88 @@ class Plants {
         im.receiveShadow = true;
         im.computeBoundingSphere();
         scene.add(im);
-        this.blocks.push({ im, x: cx / list.length, z: cz / list.length, far: name === 'tree' ? 1400 : name === 'bush' ? 650 : 420 });
+        this.blocks.push({ im, x: cx / list.length, z: cz / list.length, far: name === 'tree' ? 1400 : name === 'bush' ? 520 : 380 });
       }
     }
   }
 
   update(cx, cz) {
     for (const b of this.blocks) b.im.visible = Math.hypot(b.x - cx, b.z - cz) < b.far + 180;
+    this.updateNear(cx, cz);
+  }
+
+  // close up, the heath is thick: small shrubs packed in blocks round the
+  // camera, built as you come and dropped as you go (one block a frame)
+  updateNear(cx, cz) {
+    const NB = 96, R1 = 190, R2 = 260;
+    const near = this.near || (this.near = new Map());
+    if (!this.shrub) {
+      const g = new THREE.IcosahedronGeometry(0.5, 0);
+      g.scale(1, 0.55, 1);
+      g.translate(0, 0.16, 0);
+      this.shrub = { geo: g, mat: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }) };
+    }
+    for (const [k, b] of near) {
+      if (Math.hypot(b.x - cx, b.z - cz) > R2) {
+        this.scene.remove(b.im);
+        b.im.dispose();
+        near.delete(k);
+      }
+    }
+    const i0 = Math.floor((cx - R1) / NB), i1 = Math.floor((cx + R1) / NB);
+    const j0 = Math.floor((cz - R1) / NB), j1 = Math.floor((cz + R1) / NB);
+    let best = null, bd = 1e9;
+    for (let i = i0; i <= i1; i++) {
+      for (let j = j0; j <= j1; j++) {
+        const k = i * 4096 + j;
+        if (near.has(k)) continue;
+        const d = Math.hypot((i + 0.5) * NB - cx, (j + 0.5) * NB - cz);
+        if (d < R1 && d < bd) {
+          bd = d;
+          best = [i, j, k];
+        }
+      }
+    }
+    if (best) near.set(best[2], this.nearBlock(best[0], best[1], NB));
+  }
+
+  nearBlock(i, j, NB) {
+    const land = this.land;
+    const R = makeRng(((i * 73856093) ^ (j * 19349663)) >>> 0);
+    const x0 = i * NB, z0 = j * NB;
+    const list = [];
+    const q = {};
+    const tries = Math.round((NB * NB) / 9);
+    for (let n = 0; n < tries; n++) {
+      const x = x0 + R() * NB, z = z0 + R() * NB;
+      if (x < PARK.x0 + 10 || x > PARK.x1 - 10 || z < PARK.z0 + 10 || z > PARK.z1 - 10) continue;
+      const inland = land.shoreZ(x) - z;
+      if (inland < 110) continue;
+      const dens = (0.3 + 0.7 * sm(-0.35, 0.2, N.fbm(x / 13, z / 13, 2))) * (1 - land.duneK(x, z)) * (z < RIDGE_TOP + 70 ? 0.2 : 1);
+      if (R() > dens) continue;
+      const t = land.nearestTrack(x, z, 6, q);
+      if (t && t.d < t.w + 1.2) continue;
+      if (Math.abs(x - CAR_PARK.x) < CAR_PARK.w / 2 + 4 && Math.abs(z - CAR_PARK.z) < CAR_PARK.d / 2 + 4) continue;
+      if (land.pondAt(x, z) > -1e8 || land.rockAt(x, z) > land.heightAt(x, z) - 0.2) continue;
+      list.push([x, z, 0.45 + R() * 0.8, R() * 6.28, R()]);
+    }
+    const im = new THREE.InstancedMesh(this.shrub.geo, this.shrub.mat, Math.max(1, list.length));
+    im.count = list.length;
+    const m = new THREE.Matrix4(), qq = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+    list.forEach(([x, z, sc, rot, r], k) => {
+      qq.setFromAxisAngle(up, rot);
+      s.set(sc * (0.8 + r * 0.5), sc, sc);
+      v.set(x, land.heightAt(x, z) - 0.04, z);
+      m.compose(v, qq, s);
+      im.setMatrixAt(k, m);
+      if (r < 0.1) c.setRGB(0.18, 0.17, 0.09);
+      else c.setRGB(0.05 + r * 0.05, 0.075 + r * 0.04, 0.03 + r * 0.02);
+      im.setColorAt(k, c);
+    });
+    im.receiveShadow = true;
+    im.computeBoundingSphere();
+    this.scene.add(im);
+    return { im, x: x0 + NB / 2, z: z0 + NB / 2 };
   }
 }
 
@@ -555,7 +632,9 @@ function carPark(scene, land) {
   g.add(lines);
   // the toilet block
   const tb = new THREE.Group();
-  tb.position.set(cp.x - cp.w / 2 - 7, land.heightAt(cp.x - cp.w / 2 - 7, cp.z - 4), cp.z - 4);
+  // (on the beach side, clear of the tracks in and out)
+  const tbx = cp.x + 24, tbz = cp.z + cp.d / 2 + 8;
+  tb.position.set(tbx, land.heightAt(tbx, tbz), tbz);
   const walls = new THREE.Mesh(new THREE.BoxGeometry(4.5, 2.6, 3.2), PROP.white);
   walls.position.y = 1.3;
   const roof = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.12, 4), PROP.roof);
@@ -570,7 +649,8 @@ function carPark(scene, land) {
   g.add(tb);
   // a shade shelter with a picnic table
   const sh = new THREE.Group();
-  sh.position.set(cp.x + cp.w / 2 + 8, land.heightAt(cp.x + cp.w / 2 + 8, cp.z), cp.z);
+  const shx = cp.x - 22, shz = cp.z + cp.d / 2 + 8;
+  sh.position.set(shx, land.heightAt(shx, shz), shz);
   for (const [px, pz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) {
     const p = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.6, 0.14), PROP.timber);
     p.position.set(px, 1.3, pz);
@@ -598,7 +678,7 @@ function carPark(scene, land) {
   // signs: the park board, tyres down, beach access
   sign(scene, land, cp.x - 14, cp.z - cp.d / 2 - 3, -Math.PI / 2, 'TURQUOISE COAST', '4WD AREA  ·  STAY ON TRACKS', { w: 3.2, h: 1.4, up: 1.0 });
   sign(scene, land, cp.x + 14, cp.z - cp.d / 2 - 3, -Math.PI / 2, 'TYRES DOWN', 'DEFLATE TO 18 PSI FOR SAND', { w: 2.6, h: 1.1, bg: '#c8a21e', fg: '#141414' });
-  sign(scene, land, cp.x + 5, cp.z + cp.d / 2 + 6, Math.PI / 2, 'BEACH', 'ACCESS  ·  GIVE WAY TO SWIMMERS', { w: 2.2, h: 1.0, bg: '#1d4f8a' });
+  sign(scene, land, cp.x + 12, cp.z + cp.d / 2 + 4, Math.PI / 2, 'BEACH', 'ACCESS  ·  GIVE WAY TO SWIMMERS', { w: 2.2, h: 1.0, bg: '#1d4f8a' });
 }
 
 function lookout(scene, land) {

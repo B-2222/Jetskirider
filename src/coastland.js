@@ -213,6 +213,11 @@ export class CoastLand {
         const tmp = hs.slice();
         for (let i = 2; i < n - 2; i++) hs[i] = (tmp[i - 2] + tmp[i - 1] + tmp[i] + tmp[i + 1] + tmp[i + 2]) / 5;
       }
+      // tracks through the car park run in level with it
+      for (let i = 0; i < n; i++) {
+        const kp = this.padK(xs[i], zs[i], 28);
+        if (kp > 0) hs[i] = lerp(hs[i], this.padH(), kp);
+      }
       const tr = { ...t, xs, zs, ss, hs, n, L: s };
       const ti = this.tracks.length;
       this.tracks.push(tr);
@@ -358,10 +363,6 @@ export class CoastLand {
     let h = this.base(x, z);
     const zs = this.shoreZ(x);
     const inland = zs - z;
-    // the car park: a flat sealed pad behind the foredune
-    const cp = CAR_PARK;
-    const kp = sm(cp.w / 2 + 8, cp.w / 2, Math.abs(x - cp.x)) * sm(cp.d / 2 + 8, cp.d / 2, Math.abs(z - cp.z));
-    if (kp > 0) h = lerp(h, this.base(cp.x, cp.z, false) - 0.6, kp);
     // the rock garden: stepped limestone shelves
     {
       const F = FEATURES.rock;
@@ -399,6 +400,10 @@ export class CoastLand {
         // banks either side where the track is cut in
       }
     }
+    // the car park: a flat sealed pad behind the foredune (the tracks run
+    // in level with it: see buildTracks)
+    const kp = this.padK(x, z, 10);
+    if (kp > 0) h = lerp(h, this.padH(), kp);
     // the mud bog: a long hollow with a flat muddy floor
     {
       const B = FEATURES.bog;
@@ -419,6 +424,16 @@ export class CoastLand {
     // wet sand at the waterline is flat and firm
     if (inland > -2 && inland < 4) h += 0;
     return h;
+  }
+
+  // the car park's level, and how far into it (x, z) is, with a margin
+  padH() {
+    if (this._pad === undefined) this._pad = this.base(CAR_PARK.x, CAR_PARK.z, false);
+    return this._pad;
+  }
+  padK(x, z, m) {
+    const cp = CAR_PARK;
+    return sm(cp.w / 2 + m, cp.w / 2, Math.abs(x - cp.x)) * sm(cp.d / 2 + m, cp.d / 2, Math.abs(z - cp.z));
   }
 
   bogFloor() {
@@ -488,7 +503,7 @@ export class CoastLand {
   colorAt(x, z, h, slope, n, c) {
     const inland = this.shoreZ(x) - z;
     const mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
-    const whiteSand = [0.66, 0.62, 0.53], wetSand = [0.36, 0.33, 0.27], heath = [0.2, 0.22, 0.13], heathDry = [0.36, 0.34, 0.24], lime = [0.52, 0.48, 0.4], clay = [0.56, 0.27, 0.11], track = [0.6, 0.55, 0.45], mud = [0.17, 0.12, 0.08], seal = [0.035, 0.035, 0.038], sea = [0.6, 0.6, 0.52];
+    const whiteSand = [0.74, 0.7, 0.6], wetSand = [0.38, 0.35, 0.28], heath = [0.075, 0.095, 0.045], heathDry = [0.19, 0.18, 0.1], lime = [0.52, 0.48, 0.4], clay = [0.56, 0.27, 0.11], track = [0.72, 0.66, 0.54], mud = [0.17, 0.12, 0.08], seal = [0.035, 0.035, 0.038], sea = [0.6, 0.6, 0.52];
     if (inland < 0) {
       // the sea floor: white sand with dark seagrass meadows
       let col = sea;
@@ -500,8 +515,9 @@ export class CoastLand {
     }
     let col = mix(wetSand, whiteSand, sm(1, 10, inland));
     // the heath: grey-green scrub over pale sand, patchy
-    const scrubK = sm(80, 150, inland + 25 * N.noise(x / 40, z / 40)) * (1 - this.duneK(x, z));
-    col = mix(col, mix(heath, heathDry, sm(-0.3, 0.5, N.fbm(x / 35, z / 35, 3))), scrubK * 0.9);
+    // (pale sand shows between the shrubs, in patches)
+    const scrubK = sm(80, 150, inland + 25 * N.noise(x / 40, z / 40)) * (1 - this.duneK(x, z)) * (0.72 + 0.28 * sm(-0.35, 0.2, N.fbm(x / 13, z / 13, 2)));
+    col = mix(col, mix(heath, heathDry, sm(-0.3, 0.6, N.fbm(x / 35, z / 35, 3))), scrubK * 0.95);
     // limestone where it's steep or in the rock garden
     const F = FEATURES.rock;
     const rk = Math.max(sm(F.r, F.r - 25, Math.hypot(x - F.x, z - F.z)), sm(0.55, 0.9, slope) * (z > RIDGE_TOP + 90 ? 1 : 0));
@@ -545,7 +561,7 @@ export class CoastLand {
     const blue = CLIMBS[1];
     const zBase = RIDGE_TOP - 18 + (RIDGE_H + 2) / Math.tan((blue.deg * Math.PI) / 180);
     return [
-      { name: 'Car park', x: CAR_PARK.x - 14, z: CAR_PARK.z, yaw: Math.PI / 2 },
+      { name: 'Car park', x: CAR_PARK.x + 20, z: CAR_PARK.z - 6, yaw: Math.PI }, // (facing west, along the Coast Track)
       { name: 'Hill climbs', x: blue.x, z: zBase + 60, yaw: Math.PI / 2 },
       { name: 'Rock garden', x: r.x, z: r.z, yaw: r.yaw },
     ];

@@ -214,7 +214,7 @@ export function buildLC80(spec, cw) {
     [xR + 0.1, y(1.2)],
   ];
   g.add(mesh(profile(cabPts, HW * 2 - 0.16, 0, paint, 0.06, 3), paintMat));
-  // roof gutters and a slim rack
+  // roof gutters
   for (const s of [-1, 1]) g.add(mesh(box(2.55, 0.03, 0.03, -1.2, y(1.86), s * (HW - 0.1), trimC), CAR_MAT.trim));
 
   // --- glass: windscreen, three windows a side, the barn door glass
@@ -333,7 +333,42 @@ export function buildLC80(spec, cw) {
   const tailMesh = mesh(merge(tails), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, emissive: 0x330000 }), false);
   g.add(tailMesh);
   const rear = [box(0.16, 0.18, HW * 2, xR - 0.02, y(0.58), 0, 0x1e1e1e), box(0.26, 0.06, 0.08, xR - 0.14, y(0.5), 0, 0x2a2a2a), cyl(0.03, 0.03, 0.05, xR - 0.24, y(0.56), 0, 0x8a8a8a, 10)];
+  // the barn doors: the split, the hinges, a crease, the handle and the plate
+  rear.push(box(0.012, 1.0, 0.012, xR + 0.035, y(1.05), 0.04, 0x1a1a1a));
+  rear.push(box(0.01, 0.02, HW * 2 - 0.2, xR + 0.042, y(1.25), 0, 0x8c8c8c));
+  rear.push(box(0.02, 0.03, 0.12, xR + 0.03, y(1.12), 0.14, 0x9a9a9a));
+  rear.push(box(0.012, 0.15, 0.52, xR + 0.03, y(0.82), 0.4, 0xf2f2ee));
+  rear.push(box(0.014, 0.04, 0.52, xR + 0.028, y(0.88), 0.4, 0x1f3a7a));
+  for (const yy of [0.95, 1.55]) for (const zz of [-0.84, 0.84]) rear.push(box(0.04, 0.08, 0.05, xR + 0.03, y(yy), zz, 0x1a1a1a));
+  // a ladder up the right-hand door to the rack
+  for (const zz of [0.62, 0.86]) rear.push(box(0.03, 1.15, 0.03, xR - 0.03, y(1.38), zz, 0x1c1c1c));
+  for (let k = 0; k < 5; k++) rear.push(box(0.03, 0.025, 0.24, xR - 0.03, y(0.92 + k * 0.23), 0.74, 0x1c1c1c));
   g.add(mesh(merge(rear), CAR_MAT.metal));
+
+  // --- a steel roof rack: the frame, its rails and cross bars, on gutter feet,
+  // with a bit of gear strapped down
+  const rack = [];
+  const rC = 0x1c1d1e, rY = y(2.0), rx0 = 0.02, rx1 = xR + 0.22, rz = HW - 0.06;
+  for (const s2 of [-1, 1]) {
+    rack.push(box(rx0 - rx1, 0.04, 0.04, (rx0 + rx1) / 2, rY, s2 * rz, rC));
+    rack.push(box(rx0 - rx1, 0.03, 0.03, (rx0 + rx1) / 2, rY + 0.1, s2 * rz, rC));
+    for (let k = 0; k <= 5; k++) {
+      const xx = rx1 + ((rx0 - rx1) * k) / 5;
+      rack.push(box(0.03, 0.12, 0.03, xx, rY + 0.05, s2 * rz, rC));
+    }
+    for (const xx of [rx0 - 0.15, (rx0 + rx1) / 2, rx1 + 0.15]) rack.push(box(0.06, 0.16, 0.05, xx, y(1.92), s2 * (HW - 0.1), rC));
+  }
+  for (const xx of [rx0, rx1]) rack.push(box(0.04, 0.04, rz * 2, xx, rY + 0.05, 0, rC));
+  for (let k = 1; k < 9; k++) rack.push(box(0.025, 0.025, rz * 2, rx1 + ((rx0 - rx1) * k) / 9, rY, 0, rC));
+  g.add(mesh(merge(rack), CAR_MAT.trim));
+  const gear = [
+    box(0.62, 0.36, 0.42, -0.6, rY + 0.2, -0.28, 0x4a5236), // a canvas bag
+    box(0.42, 0.32, 0.36, -1.2, rY + 0.18, 0.32, 0x2d4a6b), // a camp box
+    cyl(0.12, 0.12, 0.7, -1.9, rY + 0.13, -0.3, 0x2a2a2a, 12, Math.PI / 2), // a jerry can's worth of hose
+    box(0.36, 0.3, 0.2, -1.9, rY + 0.17, 0.25, 0xb3261e), // a jerry can
+    box(0.9, 0.04, 0.32, -0.4, rY + 0.03, 0.4, 0x7a6a3a), // MAXTRAX-style recovery boards
+  ];
+  g.add(mesh(merge(gear), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })));
 
   // --- under it: chassis rails, fuel tank, exhaust
   const under = [];
@@ -362,6 +397,17 @@ export function buildLC80(spec, cw) {
 
   // --- wheels, axles, coils, shocks (moving parts)
   const wg = wheelGeo(C.R, 0.205, 0.285, rusty ? 0xb7b1a6 : 0xe9e9e6);
+  // the spare on a swing-away carrier off the rear bar (left-hand side)
+  {
+    const sp = new THREE.Group();
+    sp.position.set(xR - 0.24, y(1.02), -0.42);
+    const f = new THREE.Group();
+    f.rotation.y = -Math.PI / 2; // rim facing back
+    f.add(mesh(wg.rubber, CAR_MAT.rubber), mesh(wg.rim, CAR_MAT.metal));
+    sp.add(f);
+    g.add(sp);
+    g.add(mesh(merge([box(0.05, 0.62, 0.05, xR - 0.14, y(0.85), -0.42, 0x1c1c1c), box(0.12, 0.05, 0.05, xR - 0.12, y(1.15), -0.42, 0x1c1c1c), box(0.06, 0.05, 0.9, xR - 0.12, y(0.62), -0.2, 0x1c1c1c)]), CAR_MAT.metal));
+  }
   const corners = [];
   for (const w of [
     [fa, -1],

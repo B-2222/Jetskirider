@@ -285,7 +285,7 @@ class Game {
     this.careerKey = this.career.key;
     // the garage in price order
     // skis by price, then the boats, then the admin's own
-    const rank = (s) => (s.admin ? 2e9 : s.car ? 1.5e9 : s.boat ? 1e9 : 0) + (s.price || 0);
+    const rank = (s) => (s.admin ? 2e9 : s.boat ? 1e9 : s.car ? 0.9e9 : 0) + (s.price || 0); // (skis, then the 4WDs, then the boats)
     this.order = SKIS.map((s, i) => i).filter((i) => !SKIS[i].wip || params.get('wip')).sort((a, b) => rank(SKIS[a]) - rank(SKIS[b]));
     // the last ski you rode, if you own it (?ski= picks any, for testing)
     const oldIdx = parseInt(store.get('ski', '-1'), 10);
@@ -1671,10 +1671,12 @@ class Game {
     // (the admin's own skis are only added once the admin unlocks)
     for (const i of this.order) {
       if (SKIS[i].admin) continue;
-      if (SKIS[i].boat && !$('skiList').querySelector('.list-head')) {
+      // (headings above the boats and the 4WDs)
+      const head = SKIS[i].car ? '4WDS' : SKIS[i].boat ? 'BOATS' : '';
+      if (head && ![...$('skiList').querySelectorAll('.list-head')].some((h) => h.textContent === head)) {
         const h = document.createElement('div');
         h.className = 'list-head';
-        h.textContent = 'BOATS';
+        h.textContent = head;
         $('skiList').appendChild(h);
       }
       this.addSkiButton(i);
@@ -3300,7 +3302,7 @@ class Game {
     if (this.state === 'menu') {
       c.orbit += dt * 0.22;
       // boats are three or four times longer than a ski: stand back to match
-      const big = this.spec.boat ? 1 + Math.max(0, (this.spec.L || 3.4) / 3.6 - 1) * 0.75 : 1;
+      const big = this.spec.boat ? 1 + Math.max(0, (this.spec.L || 3.4) / 3.6 - 1) * 0.75 : this.spec.car ? 1.5 : 1;
       const r = (this.mobile || innerWidth < 760 ? 7.2 : 6.4) * big;
       // (a boat sits out in the open water, clear of the panel)
       const side = (innerWidth >= 760 ? 1.15 : 0) * big * (this.spec.boat ? -1 : 1);
@@ -3939,7 +3941,7 @@ class Game {
 
     this.syncSki();
     this.model.update(T, dt);
-    if (!this.isCar) this.rider.update(dt, this.model, this.skiGroup, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: T.superman || 0 });
+    if (!this.spec.car) this.rider.update(dt, this.model, this.skiGroup, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: T.superman || 0 });
 
     // --- effects -----------------------------------------------------------
     this.effects.impactFlag = 0;
@@ -4413,7 +4415,7 @@ class Game {
     this.snapCamera();
     this.cam.orbit = this.cam.yaw + 0.5;
     this.race.jumped();
-    if (where === 'circle' && this.state === 'ride') this.showHint('<b>Race circle</b>: stay in it for ' + QUEUE_S + ' seconds and you go to the start line. Anyone in it with you races you.', 5);
+    if (where === 'circle' && this.state === 'ride' && !this.isCar) this.showHint('<b>Race circle</b>: stay in it for ' + QUEUE_S + ' seconds and you go to the start line. Anyone in it with you races you.', 5);
   }
 
   // G / pad up: hop between the first two spots
