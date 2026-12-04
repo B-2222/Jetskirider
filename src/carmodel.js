@@ -1,6 +1,7 @@
 // The 4WDs, built in code. The first is a Land Cruiser 80 series style
-// wagon: boxy body with soft edges, flared arches, a steel bull bar with
-// spotties and a UHF aerial, white steel rims on muddies, right-hand drive.
+// wagon, stock: boxy body with soft edges, a chrome grille between square
+// headlights, a body-colour bumper with amber corners, dark flares, a
+// two-tone lower body with pinstripes, roof rails, right-hand drive.
 //
 // Same frame as the physics (src/carphysics.js): +X forward, +Y up, +Z
 // right, origin at the centre of mass, the ground 0.95 m below at rest. The
@@ -298,10 +299,14 @@ export function buildLC80(spec, cw) {
   // --- glass: windscreen, front and rear door, the big quarter, barn doors
   const glass = [];
   {
-    const x0 = 0.76, y0 = waist + 0.03, x1 = 0.34, y1 = roof - 0.08;
-    const L = Math.hypot(x0 - x1, y1 - y0);
-    const w = (hwAt((y0 + y1) / 2) - 0.07) * 2;
-    glass.push(new THREE.PlaneGeometry(L, w).rotateX(-Math.PI / 2).rotateZ(Math.atan2(y1 - y0, x1 - x0) - Math.PI).translate((x0 + x1) / 2 + 0.012, (y0 + y1) / 2 + 0.012, 0));
+    // laid on the bevelled screen face: the cab's raked edge pushed out by rG
+    const ax = 0.76 - rG, ay = waist, bx = 0.34, by = roof - 0.07;
+    const len = Math.hypot(bx - ax, by - ay), dx = (bx - ax) / len, dy = (by - ay) / len;
+    const nx = dy, ny = -dx; // outward (forward and up)
+    const o = rG + 0.006, t0 = 0.05, t1 = len - 0.07;
+    const x0 = ax + dx * t0 + nx * o, y0 = ay + dy * t0 + ny * o, x1 = ax + dx * t1 + nx * o, y1 = ay + dy * t1 + ny * o;
+    const w = (hwAt((y0 + y1) / 2) - 0.06) * 2;
+    glass.push(new THREE.PlaneGeometry(t1 - t0, w).rotateX(-Math.PI / 2).rotateZ(Math.atan2(y1 - y0, x1 - x0) - Math.PI).translate((x0 + x1) / 2, (y0 + y1) / 2, 0));
   }
   const yb = waist + 0.035, yt = roof - 0.12, ym = (yb + yt) / 2;
   const ang = Math.atan((gw * TH) / (roof - waist));
@@ -336,14 +341,17 @@ export function buildLC80(spec, cw) {
   frame.push(box(0.006, waist - y(0.6), 0.008, xR + 0.03 + rL - 0.12, (waist + y(0.6)) / 2, -0.06, 0x111111)); // barn door split
   g.add(mesh(merge(frame), CAR_MAT.trim));
 
-  // --- the shoulder crease and the grey lower moulding (two-tone)
+  // --- the shoulder crease, the two-tone lower body and the pinstripes
   const side = [];
+  const stripes = rusty ? [] : [[0.745, 0xb8862e], [0.77, 0x7a4a22], [0.79, 0xd8a443]];
   for (const s of [-1, 1]) {
     side.push(box(xF - xR - 0.55, 0.022, 0.012, (xF + xR) / 2 - 0.08, y(1.0), s * (HW + 0.004), shade(paint, 0.82)));
     const zz = s * (HW + 0.005);
-    side.push(box(fa - ra - 2 * archR - 0.18, 0.11, 0.012, (fa + ra) / 2, y(0.62), zz, accent));
-    side.push(box(xF - fa - archR - 0.35, 0.11, 0.012, (xF - 0.2 + fa + archR) / 2, y(0.62), zz, accent));
-    side.push(box(ra - archR - xR - 0.22, 0.11, 0.012, (xR + 0.12 + ra - archR) / 2, y(0.62), zz, accent));
+    // [x0, x1] runs between the arches, ahead of the front one, behind the rear
+    for (const [x0, x1] of [[ra + archR + 0.1, fa - archR - 0.1], [fa + archR + 0.12, xF - 0.24], [xR + 0.12, ra - archR - 0.1]]) {
+      side.push(box(x1 - x0, 0.2, 0.012, (x0 + x1) / 2, y(0.62), zz, accent));
+      for (const [h, c] of stripes) side.push(box(x1 - x0, 0.012, 0.012, (x0 + x1) / 2, y(h), zz, c));
+    }
   }
   g.add(mesh(merge(side), CAR_MAT.trim));
 
@@ -380,56 +388,54 @@ export function buildLC80(spec, cw) {
   }
   g.add(mesh(merge(mir), CAR_MAT.trim));
 
-  // --- the face: grille bars between square headlights, corner lamps
+  // --- the face: a wide chrome grille between square headlights, clear
+  // park lamps at the corners
   const xf = xF - 0.12; // the face plane
-  const grille = [box(0.03, 0.17, 0.84, xf - 0.005, y(0.92), 0, 0x111214)];
-  for (let i = 0; i < 4; i++) grille.push(box(0.022, 0.026, 0.82, xf + 0.014, y(0.855 + i * 0.043), 0, 0xd2d5d7));
-  grille.push(box(0.025, 0.2, 0.025, xf + 0.012, y(0.92), -0.43, 0xb4b7b9), box(0.025, 0.2, 0.025, xf + 0.012, y(0.92), 0.43, 0xb4b7b9));
-  grille.push(box(0.025, 0.02, 0.88, xf + 0.012, y(1.02), 0, 0xb4b7b9));
-  // the bumper behind the bar, and the lower valance
-  grille.push(box(0.1, 0.16, HW * 2 - 0.06, xF - 0.08, y(0.72), 0, 0x8d9092));
-  grille.push(box(0.06, 0.12, HW * 2 - 0.3, xF - 0.16, y(0.56), 0, 0x1b1b1b));
+  const chrome = 0xd2d5d7;
+  const grille = [box(0.03, 0.19, 0.84, xf - 0.005, y(0.925), 0, 0x111214)];
+  for (let i = 0; i < 5; i++) grille.push(box(0.022, 0.02, 0.8, xf + 0.014, y(0.85 + i * 0.038), 0, chrome));
+  grille.push(box(0.026, 0.215, 0.026, xf + 0.014, y(0.925), -0.425, chrome), box(0.026, 0.215, 0.026, xf + 0.014, y(0.925), 0.425, chrome));
+  grille.push(box(0.026, 0.024, 0.876, xf + 0.014, y(1.03), 0, chrome), box(0.026, 0.02, 0.876, xf + 0.014, y(0.82), 0, chrome));
   g.add(mesh(merge(grille), CAR_MAT.metal));
   const heads = [];
-  for (const s of [-1, 1]) heads.push(box(0.03, 0.17, 0.33, xf + 0.012, y(0.93), s * 0.615, 0xffffff));
+  for (const s of [-1, 1]) heads.push(box(0.03, 0.17, 0.3, xf + 0.012, y(0.93), s * 0.6, 0xffffff));
+  for (const s of [-1, 1]) heads.push(box(0.03, 0.17, 0.085, xf + 0.008, y(0.93), s * 0.81, 0xffffff), box(0.1, 0.15, 0.02, xf - 0.06, y(0.93), s * (HW - 0.005), 0xffffff)); // park lamps, wrapping round
   g.add(mesh(merge(heads), CAR_MAT.head, false));
-  // headlight bezels
   const bez = [];
   for (const s of [-1, 1]) {
-    bez.push(box(0.022, 0.205, 0.365, xf + 0.0, y(0.93), s * 0.615, 0xc3c6c8)); // chrome surround
-    bez.push(box(0.012, 0.004, 0.33, xf + 0.03, y(0.93), s * 0.615, 0x9fa3a6)); // the lens split
+    bez.push(box(0.022, 0.2, 0.45, xf + 0.0, y(0.93), s * 0.655, 0xc3c6c8)); // chrome surround
+    bez.push(box(0.03, 0.18, 0.012, xf + 0.014, y(0.93), s * 0.763, 0xa9adb0)); // the split
   }
-  g.add(mesh(merge(bez), CAR_MAT.trim));
+  g.add(mesh(merge(bez), CAR_MAT.metal));
+
+  // --- the bumper: body colour, wrapping round the corners, amber
+  // indicators in its ends, a black lip, the plate and two tow hooks
+  const bmp = profile(
+    [
+      [xF - 0.2, y(0.59)],
+      [xF - 0.08, y(0.6)],
+      [xF - 0.065, y(0.69)],
+      [xF - 0.08, y(0.775)],
+      [xF - 0.2, y(0.78)],
+    ],
+    HW * 2 - 0.04,
+    0,
+    paint,
+    0.04,
+    3,
+  );
+  dust(bmp, y(0.66), y(0.55), dirt, 0.3);
+  g.add(mesh(bmp, paintMat));
+  const bmpT = [box(0.08, 0.05, HW * 2 - 0.12, xF - 0.08, y(0.555), 0, 0x1b1b1c)]; // the lip
+  bmpT.push(box(0.012, 0.11, 0.38, xF - 0.016, y(0.685), 0, 0xf2f2ee), box(0.014, 0.03, 0.38, xF - 0.014, y(0.71), 0, 0x1f3a7a)); // the plate
+  for (const s of [-1, 1]) bmpT.push(box(0.12, 0.05, 0.04, xF - 0.04, y(0.5), s * 0.5, 0x2a2a2a)); // tow hooks
+  g.add(mesh(merge(bmpT), CAR_MAT.trim));
   const amb = [];
   for (const s of [-1, 1]) {
-    amb.push(box(0.03, 0.16, 0.09, xf - 0.01, y(0.925), s * 0.83, 0xffffff)); // the corner lamp, wrapping round
-    amb.push(box(0.16, 0.12, 0.02, xf - 0.1, y(0.93), s * (HW + 0.0), 0xffffff));
+    amb.push(box(0.02, 0.055, 0.22, xF - 0.03, y(0.72), s * (HW - 0.15), 0xffffff));
+    amb.push(box(0.12, 0.055, 0.02, xF - 0.11, y(0.72), s * (HW + 0.005), 0xffffff)); // round the corner
   }
   g.add(mesh(merge(amb), CAR_MAT.amber, false));
-
-  // --- a steel bull bar: a pan, a centre hoop round the grille, wings,
-  // two spotties and a winch
-  const bar = [];
-  const barC = 0x26282a;
-  bar.push(box(0.14, 0.17, HW * 2 + 0.06, xF + 0.03, y(0.66), 0, barC)); // the pan
-  bar.push(box(0.1, 0.05, HW * 2 - 0.2, xF + 0.02, y(0.54), 0, 0x1a1a1a));
-  for (const s of [-1, 1]) {
-    bar.push(tube([xF + 0.05, y(0.76), s * 0.38], [xF + 0.02, y(1.1), s * 0.36], 0.033, barC));
-    bar.push(tube([xF + 0.04, y(0.76), s * 0.88], [xF - 0.04, y(1.0), s * 0.9], 0.028, barC));
-    bar.push(tube([xF - 0.04, y(1.0), s * 0.9], [xF + 0.02, y(1.1), s * 0.36], 0.028, barC));
-  }
-  bar.push(tube([xF + 0.02, y(1.1), -0.36], [xF + 0.02, y(1.1), 0.36], 0.033, barC));
-  bar.push(box(0.03, 0.05, 0.26, xF + 0.105, y(0.67), 0, 0x3a3a3a)); // the winch fairlead
-  g.add(mesh(merge(bar), CAR_MAT.metal));
-  const spots = [], spotBody = [];
-  for (const s of [-1, 1]) {
-    spotBody.push(cyl(0.085, 0.07, 0.1, xF + 0.05, y(1.17), s * 0.27, 0x151515, 18, 0, Math.PI / 2));
-    spots.push(cyl(0.075, 0.075, 0.01, xF + 0.105, y(1.17), s * 0.27, 0xffffff, 18, 0, Math.PI / 2));
-  }
-  g.add(mesh(merge(spotBody), CAR_MAT.trim));
-  g.add(mesh(merge(spots), CAR_MAT.spot, false));
-  // UHF aerial on the bar
-  g.add(mesh(merge([tube([xF - 0.03, y(1.0), 0.88], [xF - 0.1, y(2.2), 0.86], 0.008, 0x111111, 5), cyl(0.02, 0.02, 0.06, xF - 0.03, y(1.03), 0.88, 0x222222, 8)]), CAR_MAT.trim, false));
 
   // --- the back: tall corner tail lights, the step bar, the hitch, barn
   // door hardware and the plate
@@ -449,25 +455,14 @@ export function buildLC80(spec, cw) {
   for (const yy of [0.82, 1.5]) for (const zz of [-0.8, 0.8]) rear.push(box(0.04, 0.07, 0.05, xb - 0.01, y(yy), zz, 0x1a1a1a)); // hinges
   g.add(mesh(merge(rear), CAR_MAT.metal));
 
-  // --- a steel roof rack on gutter feet, with a bit of gear strapped down
-  const rack = [];
-  const rC = 0x1c1d1e, rY = roof + 0.11, rx0 = 0.1, rx1 = xR + 0.25, rz = hwAt(roof) - 0.04;
+  // --- roof rails along the gutters
+  const rails = [];
+  const rx0 = 0.05, rx1 = xR + 0.3, rz = hwAt(roof) - 0.08;
   for (const s2 of [-1, 1]) {
-    rack.push(box(rx0 - rx1, 0.04, 0.04, (rx0 + rx1) / 2, rY, s2 * rz, rC));
-    rack.push(box(rx0 - rx1, 0.03, 0.03, (rx0 + rx1) / 2, rY + 0.09, s2 * rz, rC));
-    for (let k = 0; k <= 5; k++) rack.push(box(0.03, 0.1, 0.03, rx1 + ((rx0 - rx1) * k) / 5, rY + 0.045, s2 * rz, rC));
-    for (const xx of [rx0 - 0.15, (rx0 + rx1) / 2, rx1 + 0.15]) rack.push(box(0.06, 0.12, 0.05, xx, roof + 0.03, s2 * (hwAt(roof) - 0.02), rC));
+    rails.push(box(rx0 - rx1, 0.035, 0.035, (rx0 + rx1) / 2, roof + 0.07, s2 * rz, 0x1c1d1e));
+    for (const xx of [rx0 - 0.04, (rx0 + rx1) / 2, rx1 + 0.04]) rails.push(box(0.1, 0.07, 0.05, xx, roof + 0.03, s2 * rz, 0x1c1d1e));
   }
-  for (const xx of [rx0, rx1]) rack.push(box(0.04, 0.04, rz * 2, xx, rY + 0.05, 0, rC));
-  for (let k = 1; k < 9; k++) rack.push(box(0.025, 0.025, rz * 2, rx1 + ((rx0 - rx1) * k) / 9, rY, 0, rC));
-  g.add(mesh(merge(rack), CAR_MAT.trim));
-  const gear = [
-    box(0.62, 0.32, 0.42, -0.55, rY + 0.18, -0.26, 0x4a5236), // a canvas bag
-    box(0.42, 0.3, 0.36, -1.2, rY + 0.17, 0.3, 0x2d4a6b), // a camp box
-    box(0.36, 0.3, 0.2, -1.9, rY + 0.17, 0.25, 0xb3261e), // a jerry can
-    box(0.9, 0.04, 0.32, -0.35, rY + 0.03, 0.4, 0x7a6a3a), // recovery boards
-  ];
-  g.add(mesh(merge(gear), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })));
+  g.add(mesh(merge(rails), CAR_MAT.trim));
 
   // --- under it: chassis rails, fuel tank, exhaust
   const under = [];
@@ -496,17 +491,16 @@ export function buildLC80(spec, cw) {
   g.add(steerWheel);
 
   // --- wheels, axles, coils, shocks (moving parts)
-  const wg = wheelGeo(C.R, 0.205, C.tyreW || 0.285, rusty ? 0xb7b1a6 : 0xe9e9e6);
-  // the spare on a swing-away carrier off the rear bar (left-hand side)
+  const wg = wheelGeo(C.R, 0.205, C.tyreW || 0.285, cw.rim ?? (rusty ? 0xb7b1a6 : 0xe9e9e6));
+  // the spare slung under the floor at the back (stock)
   {
     const sp = new THREE.Group();
-    sp.position.set(xR - 0.24, y(1.02), -0.42);
+    sp.position.set(xR + 0.5, y(0.5), 0);
     const f = new THREE.Group();
-    f.rotation.y = -Math.PI / 2; // rim facing back
+    f.rotation.x = Math.PI / 2; // lying flat
     f.add(mesh(wg.rubber, CAR_MAT.rubber), mesh(wg.rim, CAR_MAT.metal));
     sp.add(f);
     g.add(sp);
-    g.add(mesh(merge([box(0.05, 0.62, 0.05, xR - 0.14, y(0.85), -0.42, 0x1c1c1c), box(0.12, 0.05, 0.05, xR - 0.12, y(1.15), -0.42, 0x1c1c1c), box(0.06, 0.05, 0.9, xR - 0.12, y(0.62), -0.2, 0x1c1c1c)]), CAR_MAT.metal));
   }
   const { corners, axles, springs, springTopY } = runningGear(g, C, fa, ra, yHub, yArch, wg);
   return { group: g, corners, axles, springs, steerWheel: swSpin, tail: tailMesh, yHub, yArch, springTopY };
