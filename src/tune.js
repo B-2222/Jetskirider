@@ -55,9 +55,11 @@ export function applyTune(spec, t) {
   const R = t2.tyre === tuneRange(spec).stockTyre ? R0 : (t2.tyre * IN) / 2;
   const liftM = t2.lift * IN;
   // softness 0..1 (0.5 stock): the spring rate goes from 1.6x stiffer to
-  // 1.6x softer; stiffer springs get a bit more damping to match
+  // 1.6x softer; stiffer springs get a bit more damping to match. Softer
+  // springs keep most of the shocks' grip (fitting soft coils doesn't make
+  // the shocks weaker), so a soft rig soaks bumps up instead of pogoing
   const hzK = Math.pow(1.6, (0.5 - t2.soft) * 2);
-  const zK = 1 + (0.5 - t2.soft) * 0.5;
+  const zK = t2.soft > 0.5 ? Math.pow(hzK, -0.8) : 1 + (0.5 - t2.soft) * 0.5;
   const car = {
     ...C,
     R,

@@ -45,6 +45,17 @@ const SLIDE = { seal: 0.7, ramp: 0.7, rock: 0.86, lime: 0.86, clay: 0.8, dirt: 0
 // surfaces hard enough to smoke and squeal a sliding tyre
 export const HARD = { seal: 1, ramp: 1, rock: 0.6, lime: 0.6, clay: 0.15 };
 
+// A stop (a bump stop, the chassis on a rock): its spring force, given how
+// fast it is being pushed in (pv, m/s). It soaks up a hit (damped going in)
+// and gives back much less than it took (the spring is weaker while it is
+// springing back out fast), else it is a trampoline that fires the car up.
+// At rest it holds the full spring force.
+function stopForce(spring, pv, c, cMax) {
+  if (pv >= 0) return spring + Math.min(cMax, c * pv);
+  const back = spring * (1 - 0.6 * Math.min(1, -pv / 0.5));
+  return Math.max(0, back + Math.max(-0.5 * back, c * pv));
+}
+
 export const LOCKS = ['OPEN', 'CENTRE', 'CENTRE + REAR', 'ALL LOCKED'];
 // what each setting locks: centre, rear, front
 const LOCK_PARTS = { OPEN: [0, 0, 0], CENTRE: [1, 0, 0], 'CENTRE + REAR': [1, 1, 0], 'ALL LOCKED': [1, 1, 1], REAR: [0, 1, 0], 'REAR + FRONT': [0, 1, 1] };
@@ -618,6 +629,9 @@ export class CarPhysics {
       }
       w.d = w.contact ? dC : Math.min(w.dMax, dPrev + (w.dMax - dPrev) * Math.min(1, dt * 30));
       w.dv = (w.d - dPrev) / dt;
+      // how fast it is being shoved into the bump stop (the travel itself
+      // stops moving once it is up against it)
+      w.penV = (pen - (w.pen || 0)) / dt;
       // hub and contact point
       H.x = P.x - ux * w.d;
       H.y = P.y - uy * w.d;
@@ -630,6 +644,7 @@ export class CarPhysics {
         w.fz = 0;
         w.C = 0;
         w.Cy = 0;
+        w.pen = 0;
         continue;
       }
       contacts++;
@@ -680,9 +695,22 @@ export class CarPhysics {
           continue;
         }
         const dv = -w.dv; // compressing = positive
-        let damper = w.c * (dv > 0 ? 0.75 : 1.35) * dv;
-        // the bump stop: a stiff rubber block, harder the more it squashes
-        let bump = w.pen > 0 ? Math.max(0, 260000 * w.pen + 4e6 * w.pen * w.pen + 13000 * dv) : 0; // (rubber: it soaks up the bounce both ways)
+        // the shocks are valved like real ones: firm for the slow movements
+        // of the body, then they blow off and go much softer for a sharp hit
+        // (a rock edge) instead of slamming it straight into the body
+        const av = Math.abs(dv), KNEE = 0.35;
+        const dvS = av < KNEE ? dv : Math.sign(dv) * (KNEE + (av - KNEE) * 0.3);
+        let damper = w.c * (dv > 0 ? 0.75 : 1.35) * dvS;
+        // the bump stop (and the tyre squashing), harder the more it squashes.
+        // It soaks up a hit and gives back much less than it took (else it
+        // is a trampoline and fires the car into the air)
+        let bump = 0;
+        if (w.pen > 0) {
+          // (a urethane stop: it starts soft, a cushion for the first few
+          // centimetres, then firms up fast)
+          const x = w.pen;
+          bump = stopForce(90000 * x + 2.5e6 * x * x + 3e7 * x * x * x, w.penV, 20000, 60000);
+        }
         if (C.bypass) {
           // race shocks: bypass tubes keep the middle of the travel soft and
           // stiffen the last part of it, then a hydraulic bump stop catches
@@ -965,19 +993,41 @@ export class CarPhysics {
 
     // --- the body and diff housings against the ground -----------------------
     const pts = C.hull;
+    const hp = this._hullPen && this._hullPen.length === pts.length ? this._hullPen : (this._hullPen = new Float64Array(pts.length));
     for (let k = 0; k < pts.length; k++) {
       const [bx, by, bz] = pts[k];
       toW(bx, by, bz, P);
       const g = this.ground(P.x, P.z);
       const pen = g.h - P.y;
-      if (pen <= 0) continue;
+      if (pen <= 0) {
+        hp[k] = 0;
+        continue;
+      }
+      // the rock's face here: it pushes back out along it (a sill or a
+      // bumper against the side of a boulder is shoved back, not only up)
+      const e = 0.15;
+      let nx = -(this.ground(P.x + e, P.z).h - this.ground(P.x - e, P.z).h) / (2 * e);
+      let nz = -(this.ground(P.x, P.z + e).h - this.ground(P.x, P.z - e).h) / (2 * e);
+      const sl = Math.hypot(nx, nz);
+      if (sl > 1.33) {
+        nx *= 1.33 / sl; // (no steeper than about 53 degrees: a sharp lip reads
+        nz *= 1.33 / sl; // as a slope, not a wall)
+      }
+      const nl = 1 / Math.hypot(nx, 1, nz);
+      nx *= nl;
+      nz *= nl;
+      const ny = nl;
+      const pn = pen * ny; // (how deep, across the face)
+      const pv = (pn - hp[k]) / dt;
+      hp[k] = pn;
       velAt(P.x, P.y, P.z, V);
-      const kN = 180000 * pen - 14000 * Math.min(0, V.y) + 2000 * Math.max(0, -V.y);
-      const N = Math.max(0, kN);
-      // scraping: steel on dirt
-      const vh = Math.hypot(V.x, V.z);
-      const fr = vh > 1e-3 ? (Math.min(0.55 * N, vh * 6000) / vh) : 0;
-      addF(P.x, P.y, P.z, -V.x * fr, N, -V.z * fr);
+      const N = stopForce(180000 * pn, pv, 14000, 40000);
+      // scraping: steel on rock and dirt, along the face
+      const vn = V.x * nx + V.y * ny + V.z * nz;
+      const tx = V.x - nx * vn, ty = V.y - ny * vn, tz = V.z - nz * vn;
+      const vt = Math.hypot(tx, ty, tz);
+      const fr = vt > 1e-3 ? Math.min(0.55 * N, vt * 6000) / vt : 0;
+      addF(P.x, P.y, P.z, nx * N - tx * fr, ny * N - ty * fr, nz * N - tz * fr);
       scrape += N;
     }
     // the diff housings hang under each axle's middle
@@ -987,9 +1037,15 @@ export class CarPhysics {
       const x = (L.hx + Rw.hx) / 2 - ux * C.diffDrop, y = (L.hy + Rw.hy) / 2 - uy * C.diffDrop, z = (L.hz + Rw.hz) / 2 - uz * C.diffDrop;
       const g = this.ground(x, z);
       const pen = g.h - y;
-      if (pen <= 0) continue;
+      const dp = this._diffPen || (this._diffPen = [0, 0]);
+      if (pen <= 0) {
+        dp[ax] = 0;
+        continue;
+      }
+      const pv = (pen - dp[ax]) / dt;
+      dp[ax] = pen;
       velAt(x, y, z, V);
-      const N = Math.max(0, 200000 * pen - 15000 * Math.min(0, V.y));
+      const N = stopForce(200000 * pen, pv, 15000, 40000);
       const vh = Math.hypot(V.x, V.z);
       const fr = vh > 1e-3 ? Math.min(0.5 * N, vh * 6000) / vh : 0;
       addF(x, y, z, -V.x * fr, N, -V.z * fr);
