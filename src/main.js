@@ -602,6 +602,7 @@ class Game {
   carLow() {
     const p = this.phys;
     if (!this.isCar) return;
+    if (!this.spec.car.low) return this.showHint('No low range on this one: it is built to go fast, not crawl.', 2);
     if (!p.awd && !p.low) return this.showHint('Low range needs 4WD: press <kbd>C</kbd> first.', 2);
     if (!p.toggleLow()) return this.showHint('Stop first: low range only goes in below 10 km/h.', 2);
     this.audio.slap && this.audio.slap(0.15);
@@ -615,7 +616,7 @@ class Game {
     if (!p.toggleDrive()) return this.showHint('Slow down first: change between 2WD and 4WD below 30 km/h.', 2);
     this.audio.slap && this.audio.slap(0.12);
     const part = this.spec.car.drive === 'part';
-    this.showHint(p.awd ? (part ? '<b>4WD</b>: front and rear locked together (part-time, no centre diff). Grip for sand, mud and climbs; it binds turning on hard ground.' : '<b>4WD</b>: all four wheels drive. Grip for sand, mud and climbs.') : '<b>2WD</b>: rear wheels only. <kbd>Space</kbd> for handbrake slides; lock the rear diff with <kbd>X</kbd> for cyclone skids.', 2.6);
+    this.showHint(p.awd ? (part ? '<b>4WD</b>: front and rear locked together (part-time, no centre diff). Grip for sand, mud and climbs; it binds turning on hard ground.' : '<b>4WD</b>: all four wheels drive. Grip for sand, mud and climbs.') : (/REAR/.test(p.tele.lockName || '') ? '<b>2WD</b>: rear wheels only, rear diff locked. <kbd>Space</kbd> for handbrake slides; floor it and steer for a cyclone skid.' : '<b>2WD</b>: rear wheels only. <kbd>Space</kbd> for handbrake slides; lock the rear diff with <kbd>X</kbd> for cyclone skids.'), 2.6);
   }
 
   // E / Q (RB / LB): up and down a gear. The first press takes the box
@@ -3704,7 +3705,7 @@ class Game {
     u.rpmFill.classList.toggle('lim', T.rpm > C.redline - 60);
     set('rpm', u.rpmVal, String(Math.round(T.rpm / 50) * 50));
     // 2H / 4H / 4L, like the dial in a real one
-    set('trimC', u.trimVal, (T.awd === false ? '2' : '4') + (T.low ? 'L' : 'H'));
+    set('trimC', u.trimVal, this.spec.car.low ? (T.awd === false ? '2' : '4') + (T.low ? 'L' : 'H') : T.awd === false ? '2WD' : '4WD');
     const lk = { 'CENTRE + REAR': 'C + REAR', 'ALL LOCKED': 'ALL', 'REAR + FRONT': 'R + F' }[T.lockName] || T.lockName || 'OPEN';
     if (this.uiCache.pump !== lk) {
       this.uiCache.pump = lk;
@@ -4264,7 +4265,10 @@ class Game {
         if (this.isCar) {
           if (p.ctrl.throttle + p.ctrl.brake > 0.5 && T.speed < 0.6) {
             this.stuckT += dt;
-            if (this.stuckT > 4 && this.hintTimer <= 0) this.showHint(this.input.usingGamepad ? 'Stuck? ' + pb('VIEW') + ' low range and ' + pb('X') + ' lockers, rock it back and forth, or ' + pb('DOWN') + ' to recover.' : 'Stuck? 4WD on (<kbd>C</kbd>), <kbd>Z</kbd> low range and <kbd>X</kbd> lockers, rock it back and forth, or <kbd>R</kbd> to recover.', 4);
+            if (this.stuckT > 4 && this.hintTimer <= 0) {
+              const lo = !!this.spec.car.low;
+              this.showHint(this.input.usingGamepad ? 'Stuck? ' + (lo ? pb('VIEW') + ' low range and ' : '') + pb('X') + ' lockers, rock it back and forth, or ' + pb('DOWN') + ' to recover.' : 'Stuck? 4WD on (<kbd>C</kbd>), ' + (lo ? '<kbd>Z</kbd> low range and ' : '') + '<kbd>X</kbd> lockers, rock it back and forth, or <kbd>R</kbd> to recover.', 4);
+            }
           } else this.stuckT = 0;
         }
         // beached at the water's edge: that's fine, it sits there till you

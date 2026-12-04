@@ -2,7 +2,7 @@
 // articulation, diff locks, braking, water. Prints a line per test and a
 // PASS/FAIL. Run: node tools/car-test.mjs [test]
 import { CarPhysics } from '../src/carphysics.js';
-import { LC80, GQ } from '../src/cars.js';
+import { LC80, GQ, TROPHY } from '../src/cars.js';
 import { applyTune } from '../src/tune.js';
 
 const DT = 1 / 240;
@@ -22,11 +22,11 @@ function world(h, mu = () => 0.85, water = () => -1e9, rr = 0.02, kind = 'dirt')
   };
 }
 
-function sim(W, { x = 0, z = 0, yaw = 0, t = 10, ctrl = () => ({}), low = false, lock = 0, every = 0, log = null, spec = LC80, setup = null } = {}) {
+function sim(W, { x = 0, z = 0, yaw = 0, t = 10, ctrl = () => ({}), low = false, lock = null, every = 0, log = null, spec = LC80, setup = null } = {}) {
   const p = new CarPhysics(spec, W);
   p.reset(x, z, yaw);
   p.low = low;
-  p.lock = lock;
+  if (lock !== null) p.lock = lock;
   if (setup) setup(p);
   const n = Math.round(t / DT);
   let maxRoll = 0, maxPitch = 0, minUy = 1;
@@ -368,6 +368,58 @@ if (want('gq')) {
   }
   const ok = okS && top > 110 && top < 150 && up4.py > up2.py + 10 && names.join(',') === 'OPEN,REAR,OPEN';
   check('gq', ok, `cg ${fmt(st.py, 3)} starts ${st.awd ? '4WD' : '2H'}  top ${fmt(top, 0)} km/h  30 deg: 2H rose ${fmt(up2.py - GQ.car.cgH, 1)} m, 4L rose ${fmt(up4.py - GQ.car.cgH, 1)} m  locks ${names.join(',')}`);
+}
+
+// 22. the trophy truck: rides high, goes fast, and lands a big jump that
+// bottoms out the 80 (long travel, bypass shocks), and spins donuts
+if (want('trophy')) {
+  const C = TROPHY.car;
+  const st = sim(flat, { t: 4, spec: TROPHY }).p;
+  const okS = Math.abs(st.py - C.cgH) < 0.03 && st.wheels.every((w) => w.contact) && st.awd === false && st.tele.lockName === 'REAR';
+  let t100 = 0;
+  const top = sim(road, { t: 60, spec: TROPHY, ctrl: (t, p) => {
+    if (!t100 && p.tele.speed * 3.6 >= 100) t100 = t;
+    return { throttle: 1 };
+  } }).p.tele.speed * 3.6;
+  // an 11 degree kicker 2.4 m high, hit at 90 km/h
+  const W = world((x) => (x > 60 && x < 72 ? (x - 60) * 0.2 : x >= 72 && x < 73 ? 2.4 * (73 - x) : 0));
+  const jump = (spec) => {
+    let air = 0, scrape = 0, pen = 0, dMin = 9, landed = false;
+    const r = sim(W, { t: 12, spec, ctrl: (t, p) => {
+      const T = p.tele;
+      if (T.airborne) air = Math.max(air, T.airTime);
+      if (p.px > 74) {
+        scrape = Math.max(scrape, T.scrape || 0);
+        for (const w of p.wheels) {
+          pen = Math.max(pen, w.pen || 0);
+          if (w.contact) dMin = Math.min(dMin, w.d / w.bump);
+        }
+      }
+      if (p.px > 74 && !T.airborne) landed = true;
+      return { throttle: p.px < 72 ? (T.speed < 25 ? 1 : 0.25) : 0 };
+    } });
+    return { air, scrape, pen, dMin, minUy: r.minUy, end: r.p, landed };
+  };
+  const jt = jump(TROPHY), jl = jump(LC80);
+  const okJ = jt.minUy > 0.7 && jt.end.wheels.every((w) => w.contact) && jt.air > 0.8 && jt.scrape <= jl.scrape && jt.pen < jl.pen && jt.dMin < 0.5;
+  // donuts: 2WD, rear locked, full lock on dirt
+  let yaw = 0, last = null;
+  sim(world(() => 0, () => 0.6), { t: 8, spec: TROPHY, ctrl: (t, p) => {
+    const h = Math.atan2(p.tele.fx ? 0 : 0, 1);
+    const fwd = 2 * (p.qx * p.qz - p.qy * p.qw), fx = 1 - 2 * (p.qy * p.qy + p.qz * p.qz);
+    const a = Math.atan2(fwd, fx);
+    if (last !== null) {
+      let d = a - last;
+      if (d > Math.PI) d -= 2 * Math.PI;
+      if (d < -Math.PI) d += 2 * Math.PI;
+      yaw += d;
+    }
+    last = a + h * 0;
+    return { throttle: 1, steer: 1 };
+  } });
+  const turns = Math.abs(yaw) / (2 * Math.PI);
+  const ok = okS && top > 150 && t100 < 9 && okJ && turns > 1.2;
+  check('trophy', ok, `cg ${fmt(st.py, 3)} ${st.awd ? '4WD' : '2WD'} ${st.tele.lockName}  0-100 ${fmt(t100, 1)} s  top ${fmt(top, 0)} km/h  jump: air ${fmt(jt.air, 2)} s  travel used ${fmt((1 - jt.dMin) * 100, 0)}%  bump stop ${fmt(jt.pen * 100, 1)} cm (80: ${fmt(jl.pen * 100, 1)} cm)  scrape ${fmt(jt.scrape / 1000, 1)}k (80: ${fmt(jl.scrape / 1000, 1)}k)  upright ${fmt(jt.minUy, 2)}  donuts ${fmt(turns, 1)} turns in 8 s`);
 }
 
 // 13. performance: steps per millisecond

@@ -696,6 +696,356 @@ export function buildGQ(spec, cw) {
   return { group: g, corners, axles, springs, steerWheel: swSpin, tail: tailMesh, yHub, yArch, springTopY };
 }
 
+// ------------------------------------------------------------------ the trophy truck
+// A desert race truck: fibreglass nose and fenders, a cab with a roof scoop
+// and a light bar, two spares in the bed under the cage. Long travel: A-arms
+// and coilovers up front, a four-link rear axle on big bypass shocks. The
+// arms, links and shocks are aimed at the wheels every frame (gear()).
+const _down = new THREE.Vector3(0, -1, 0), _dir = new THREE.Vector3();
+// point a part built along -Y (unit length) from `top` to `bot`
+function aim(o, top, bot) {
+  o.position.copy(top);
+  _dir.subVectors(bot, top);
+  const L = _dir.length() || 1e-3;
+  o.quaternion.setFromUnitVectors(_down, _dir.multiplyScalar(1 / L));
+  o.scale.set(1, L, 1);
+}
+// a seven-segment race number, drawn in boxes on the x-y plane
+function raceNumber(text, x0, y0, z, h, dir, c) {
+  const SEG = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abfgcd' };
+  const w = h * 0.55, t = h * 0.14, out = [];
+  [...text].forEach((ch, k) => {
+    const cx = x0 + dir * k * (w + h * 0.22);
+    const segs = SEG[ch] || '';
+    const put = (s, sx, sy, ww, hh) => segs.includes(s) && out.push(box(ww, hh, 0.006, cx + dir * sx, y0 + sy, z, c));
+    put('a', 0, h / 2 - t / 2, w, t);
+    put('g', 0, 0, w, t);
+    put('d', 0, -h / 2 + t / 2, w, t);
+    put('f', -w / 2 + t / 2, h / 4, t, h / 2);
+    put('b', w / 2 - t / 2, h / 4, t, h / 2);
+    put('e', -w / 2 + t / 2, -h / 4, t, h / 2);
+    put('c', w / 2 - t / 2, -h / 4, t, h / 2);
+  });
+  return out;
+}
+
+export function buildTrophy(spec, cw) {
+  const C = spec.car;
+  const g = new THREE.Group();
+  const paint = col(cw.hull), roofC = col(cw.deck ?? cw.hull), accent = col(cw.accent), trimC = col(cw.trim || '#1a1a1a'), seatC = col(cw.seat || '#222222');
+  const paintMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.05, clearcoat: 0.7, clearcoatRoughness: 0.2 });
+  const G = -C.cgH;
+  const y = (h) => G + h;
+  const fa = C.wb * (1 - C.frontShare), ra = -C.wb * C.frontShare;
+  const R0 = C.R0 ?? C.R;
+  const yArch = y(R0);
+  const yHub = -(C.cgH + (C.lift || 0)) + C.R;
+  const xF = fa + 1.05, xR = ra - 1.25;
+  const tubeC = 0x2a2c2f;
+  const dirt = 0x9a7350;
+
+  // --- the nose: a long low bonnet between two tall fenders
+  {
+    const hood = profile(
+      [
+        [0.5, y(0.78)],
+        [xF - 0.22, y(0.78)],
+        [xF - 0.02, y(0.9)],
+        [xF - 0.04, y(1.04)],
+        [xF - 0.3, y(1.12)],
+        [0.62, y(1.24)],
+        [0.5, y(1.25)],
+      ],
+      1.36, 0, paint, 0.05, 2,
+    );
+    g.add(mesh(hood, paintMat));
+    const archF = 0.7, archY = y(0.6);
+    for (const s of [-1, 1]) {
+      const pts = [[0.45, y(0.6)], ...arc(fa, archY, archF, Math.PI, 0, 18), [xF - 0.16, y(0.6)], [xF - 0.1, y(0.72)], [xF - 0.14, y(0.98)], [fa + 0.62, y(1.18)], [fa + 0.3, y(1.32)], [fa - 0.05, y(1.37)], [fa - 0.4, y(1.36)], [fa - 0.7, y(1.31)], [0.45, y(1.27)]];
+      const f = profile(pts, 0.44, s * 0.89, paint, 0.05, 2);
+      dust(f, y(0.9), y(0.62), dirt, 0.35);
+      g.add(mesh(f, paintMat));
+    }
+  }
+
+  // --- doors and the cab
+  {
+    const doors = profile([[-0.76, y(0.64)], [0.5, y(0.64)], [0.56, y(0.8)], [0.56, y(1.24)], [-0.76, y(1.24)]], 1.72, 0, paint, 0.04, 2);
+    dust(doors, y(0.85), y(0.62), dirt, 0.35);
+    g.add(mesh(doors, paintMat));
+    g.add(mesh(profile([[0.56, y(1.22)], [0.06, y(1.84)], [-0.04, y(1.89)], [-0.62, y(1.89)], [-0.7, y(1.84)], [-0.72, y(1.22)]], 1.5, 0, roofC, 0.04, 2), paintMat));
+  }
+
+  // --- the bed sides: high cut-outs over the rear wheels for all that travel
+  {
+    const archR = 0.74, aY = y(0.72), bot = y(0.86);
+    const dy = bot - aY, dx = Math.sqrt(archR * archR - dy * dy), sA = Math.atan2(dy, dx);
+    const pts = [[xR + 0.02, bot], [ra - dx, bot], ...arc(ra, aY, archR, Math.PI - sA, sA, 16), [ra + dx, bot], [-0.74, bot], [-0.74, y(1.32)], [ra + 0.25, y(1.52)], [ra - 0.45, y(1.52)], [xR + 0.12, y(1.36)], [xR + 0.02, y(1.3)]];
+    for (const s of [-1, 1]) {
+      const p = profile(pts, 0.14, s * 0.92, paint, 0.04, 2);
+      dust(p, y(1.05), y(0.86), dirt, 0.3);
+      g.add(mesh(p, paintMat));
+    }
+    g.add(mesh(merge([box(-0.76 - xR, 0.04, 1.56, (xR - 0.76) / 2, y(1.1), 0, 0x232426)]), CAR_MAT.trim));
+  }
+
+  // --- glass: the screen, side windows and the back window
+  {
+    const gl = [];
+    const wsA = Math.atan2(0.62, -0.5), wsLen = Math.hypot(0.5, 0.62);
+    gl.push(new THREE.BoxGeometry(wsLen - 0.08, 0.012, 1.3).rotateZ(wsA).translate(0.31 + 0.035, y(1.53) + 0.03, 0));
+    for (const s of [-1, 1]) {
+      const sh = new THREE.Shape([new THREE.Vector2(0.48, y(1.3)), new THREE.Vector2(0.08, y(1.8)), new THREE.Vector2(-0.6, y(1.8)), new THREE.Vector2(-0.6, y(1.3))]);
+      gl.push(new THREE.ShapeGeometry(sh).translate(0, 0, s * 0.756));
+    }
+    gl.push(new THREE.PlaneGeometry(1.1, 0.4).rotateY(-Math.PI / 2).translate(-0.765, y(1.58), 0));
+    g.add(mesh(merge(gl.map((x) => tint(x, 0xffffff))), CAR_MAT.glass, false));
+    // window nets and the pillar
+    const net = [];
+    for (const s of [-1, 1]) {
+      const zz = s * 0.762;
+      for (let k = 0; k < 6; k++) net.push(box(0.008, 0.46, 0.006, -0.55 + k * 0.1, y(1.53), zz, 0x111111));
+      for (let k = 0; k < 4; k++) net.push(box(0.6, 0.008, 0.006, -0.27, y(1.36 + k * 0.12), zz, 0x111111));
+      net.push(box(0.06, 0.6, 0.02, -0.66, y(1.53), zz, roofC.clone().multiplyScalar(0.6)));
+    }
+    g.add(mesh(merge(net), CAR_MAT.trim, false));
+  }
+
+  // --- livery: a sweep down the doors, hood stripes, number boards
+  {
+    const liv = [];
+    for (const s of [-1, 1]) {
+      const zz = s * 0.863;
+      const sw = new THREE.BoxGeometry(1.28, 0.09, 0.006).rotateZ(0.07).translate(-0.12, y(1.15), zz);
+      liv.push(tint(sw, accent));
+      liv.push(tint(new THREE.BoxGeometry(1.28, 0.025, 0.006).rotateZ(0.07).translate(-0.12, y(1.065), zz), accent));
+      // number board on the door
+      liv.push(box(0.56, 0.34, 0.006, -0.18, y(0.84), zz, 0xf2f2ee));
+      liv.push(box(0.6, 0.38, 0.004, -0.18, y(0.84), s * 0.861, accent));
+      liv.push(...raceNumber('27', -0.18 - s * 0.11, y(0.84), s * 0.867, 0.24, s, 0x121212));
+      // bed side: an accent line along the top edge, over the wheel
+      const edge = [[-0.74, y(1.285)], [ra + 0.25, y(1.485)], [ra - 0.45, y(1.485)], [xR + 0.12, y(1.325)]];
+      for (let k = 0; k < 3; k++) {
+        const [x0, y0] = edge[k], [x1, y1] = edge[k + 1];
+        liv.push(tint(new THREE.BoxGeometry(Math.hypot(x1 - x0, y1 - y0) + 0.02, 0.05, 0.006).rotateZ(Math.atan2(y1 - y0, x1 - x0)).translate((x0 + x1) / 2, (y0 + y1) / 2, s * 0.993), accent));
+      }
+    }
+    for (const zz of [-0.14, 0.14]) {
+      const st = new THREE.BoxGeometry(1.85, 0.006, 0.1).rotateZ(-0.065).translate(1.545, y(1.18) + 0.053, zz);
+      liv.push(tint(st, accent));
+    }
+    g.add(mesh(merge(liv), paintMat));
+  }
+
+  // --- front: race lights in the nose, a tube bumper, a skid plate
+  {
+    const heads = [];
+    for (const s of [-1, 1]) heads.push(box(0.02, 0.05, 0.36, xF + 0.035, y(0.97), s * 0.36, 0xffffff));
+    for (const s of [-1, 1]) heads.push(box(0.02, 0.1, 0.16, xF + 0.13, y(0.83), s * 0.44, 0xffffff)); // bumper pods
+    g.add(mesh(merge(heads), CAR_MAT.head, false));
+    const nose = [box(0.03, 0.1, 0.5, xF - 0.02, y(0.86), 0, 0x111111)];
+    for (let k = 0; k < 3; k++) nose.push(box(0.02, 0.012, 0.46, xF - 0.005, y(0.83 + k * 0.03), 0, 0x3a3a3a));
+    for (const s of [-1, 1]) nose.push(box(0.1, 0.14, 0.2, xF + 0.06, y(0.83), s * 0.44, 0x161616));
+    g.add(mesh(merge(nose), CAR_MAT.trim));
+    const bump = [];
+    bump.push(tube([xF + 0.1, y(0.72), -0.72], [xF + 0.1, y(0.72), 0.72], 0.035, accent));
+    for (const s of [-1, 1]) {
+      bump.push(tube([xF + 0.1, y(0.72), s * 0.72], [fa + 0.55, y(0.62), s * 0.5], 0.03, accent));
+      bump.push(tube([xF + 0.1, y(0.72), s * 0.3], [xF - 0.12, y(1.0), s * 0.3], 0.03, accent));
+    }
+    g.add(mesh(merge(bump), CAR_MAT.metal));
+    g.add(mesh(merge([box(1.1, 0.03, 0.8, fa + 0.3, y(0.52), 0, 0x3a3c3f), tint(new THREE.BoxGeometry(0.5, 0.03, 0.8).rotateZ(0.3).translate(xF - 0.04, y(0.6), 0), 0x3a3c3f)]), CAR_MAT.metal));
+  }
+
+  // --- roof: light bar, scoop, mirrors
+  {
+    const lb = [box(0.12, 0.1, 1.34, 0.02, y(2.0), 0, 0x161616)];
+    for (const s of [-1, 1]) lb.push(box(0.05, 0.12, 0.05, -0.02, y(1.94), s * 0.55, 0x161616));
+    lb.push(box(0.36, 0.13, 0.44, -0.34, y(1.95), 0, roofC.clone().multiplyScalar(0.85)));
+    lb.push(box(0.02, 0.09, 0.38, -0.155, y(1.95), 0, 0x0c0c0c));
+    for (const s of [-1, 1]) {
+      lb.push(box(0.04, 0.03, 0.12, 0.42, y(1.34), s * 0.82, 0x161616));
+      lb.push(box(0.04, 0.1, 0.14, 0.41, y(1.4), s * 0.9, 0x161616));
+    }
+    g.add(mesh(merge(lb), CAR_MAT.trim));
+    g.add(mesh(merge([box(0.012, 0.07, 1.26, 0.085, y(2.0), 0, 0xffffff)]), CAR_MAT.spot, false));
+  }
+
+  // --- the cage over the bed, the tail light bar, the rear bumper
+  const tl = [box(0.03, 0.05, 1.2, xR + 0.13, y(1.42), 0, 0xd01818)];
+  for (const s of [-1, 1]) tl.push(box(0.03, 0.12, 0.12, xR + 0.14, y(1.0), s * 0.62, 0xd01818));
+  const tailMesh = mesh(merge(tl), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, emissive: 0x330000 }), false);
+  g.add(tailMesh);
+  {
+    const cg = [];
+    const stay = (s) => [[-0.66, y(1.88), s * 0.66], [xR + 0.18, y(1.36), s * 0.74]];
+    for (const s of [-1, 1]) {
+      const [a, b2] = stay(s);
+      cg.push(tube(a, b2, 0.032, tubeC));
+      cg.push(tube([xR + 0.18, y(1.36), s * 0.74], [xR + 0.18, y(0.9), s * 0.74], 0.03, tubeC));
+      cg.push(tube([-0.8, y(1.12), s * 0.74], [-1.08, y(1.76), s * 0.67], 0.03, tubeC)); // shock tower legs
+      cg.push(tube([-1.75, y(1.12), s * 0.74], [-1.27, y(1.716), s * 0.685], 0.03, tubeC));
+    }
+    for (const [xx, yy, zz] of [[-1.62, 1.6, 0.7], [xR + 0.18, 1.36, 0.74], [xR + 0.18, 0.92, 0.74]]) cg.push(tube([xx, y(yy), -zz], [xx, y(yy), zz], 0.03, tubeC));
+    // inside the cab: the A pillars and the halo
+    for (const s of [-1, 1]) cg.push(tube([0.5, y(1.26), s * 0.68], [0.04, y(1.82), s * 0.66], 0.025, tubeC));
+    g.add(mesh(merge(cg), CAR_MAT.metal));
+    g.add(mesh(merge([box(0.03, 0.08, 0.08, xR + 0.13, y(1.5), -0.2, 0xffffff), box(0.03, 0.08, 0.08, xR + 0.13, y(1.5), 0.2, 0xffffff)]), CAR_MAT.amber, false));
+    const rb = [tube([xR - 0.02, y(0.8), -0.78], [xR - 0.02, y(0.8), 0.78], 0.035, accent)];
+    for (const s of [-1, 1]) rb.push(tube([xR - 0.02, y(0.8), s * 0.78], [xR + 0.18, y(0.92), s * 0.74], 0.03, accent));
+    g.add(mesh(merge(rb), CAR_MAT.metal));
+  }
+
+  // --- under it: rails, engine and box, exhausts, the fuel cell
+  {
+    const u = [];
+    for (const s of [-1, 1]) {
+      u.push(tube([fa + 0.7, y(0.62), s * 0.42], [ra + 0.9, y(0.62), s * 0.44], 0.04, tubeC));
+      u.push(tube([ra + 0.9, y(0.62), s * 0.44], [ra + 0.45, y(1.06), s * 0.46], 0.04, tubeC));
+      u.push(tube([ra + 0.45, y(1.06), s * 0.46], [xR + 0.2, y(1.06), s * 0.46], 0.04, tubeC));
+    }
+    u.push(box(1.0, 0.42, 0.62, fa - 0.25, y(0.9), 0, 0x1c1c1c)); // the V8
+    u.push(box(0.7, 0.26, 0.36, 0.25, y(0.74), 0, 0x252525)); // the race box
+    u.push(box(0.5, 0.3, 1.0, -0.98, y(1.26), 0, 0x1b1b1b)); // the fuel cell behind the cab
+    u.push(box(1.2, 0.03, 0.9, 0.0, y(0.6), 0, 0x3a3c3f)); // belly skid
+    g.add(mesh(merge(u), CAR_MAT.trim));
+    const ex = [];
+    for (const s of [-1, 1]) ex.push(tube([fa - 0.4, y(0.72), s * 0.32], [xR + 0.05, y(0.98), s * 0.28], 0.04, 0xa8a8a8));
+    for (const s of [-1, 1]) ex.push(cyl(0.05, 0.05, 0.1, xR + 0.02, y(0.98), s * 0.28, 0x707070, 12, 0, Math.PI / 2));
+    g.add(mesh(merge(ex), CAR_MAT.metal));
+  }
+
+  // --- inside: two race seats, the dash, a wheel on the left
+  {
+    const ins = [box(0.3, 0.22, 1.36, 0.42, y(1.2), 0, 0x161616)];
+    for (const s of [-1, 1]) {
+      ins.push(box(0.46, 0.1, 0.42, -0.3, y(0.92), s * 0.36, seatC));
+      ins.push(box(0.12, 0.72, 0.44, -0.53, y(1.26), s * 0.36, seatC));
+      ins.push(box(0.14, 0.2, 0.08, -0.5, y(1.5), s * 0.36 + 0.18, seatC));
+      ins.push(box(0.14, 0.2, 0.08, -0.5, y(1.5), s * 0.36 - 0.18, seatC));
+    }
+    g.add(mesh(merge(ins), CAR_MAT.inside, false));
+  }
+  const steerWheel = new THREE.Group();
+  steerWheel.position.set(0.18, y(1.36), -0.36);
+  steerWheel.rotation.z = -1.1;
+  const swSpin = new THREE.Group();
+  swSpin.add(mesh(merge([tint(new THREE.TorusGeometry(0.17, 0.018, 6, 24).rotateY(Math.PI / 2), 0x1a1a1a), box(0.02, 0.26, 0.03, 0, 0, 0, 0x222222), box(0.02, 0.03, 0.26, 0, 0.02, 0, 0x222222)]), CAR_MAT.trim, false));
+  steerWheel.add(swSpin);
+  g.add(steerWheel);
+
+  // --- wheels: 40s on beadlocks; two spares leaning in the bed
+  const wg = wheelGeo(C.R, 0.216, C.tyreW || 0.34, 0xb9bcbf, 'beadlock');
+  for (const xs of [-1.35, -2.2]) {
+    const sp = new THREE.Group();
+    sp.position.set(xs, y(1.12) + 0.42 * (C.R / 0.51), 0);
+    const tilt = new THREE.Group();
+    tilt.rotation.z = (Math.PI * 2) / 3;
+    const f = new THREE.Group();
+    f.rotation.y = Math.PI / 2;
+    f.add(mesh(wg.rubber, CAR_MAT.rubber), mesh(wg.rim, CAR_MAT.metal));
+    tilt.add(f);
+    sp.add(tilt);
+    g.add(sp);
+  }
+  
+  // the wheels themselves (each on its own corner: up/down, steer, spin)
+  const corners = [];
+  for (const [x, s] of [[fa, -1], [fa, 1], [ra, -1], [ra, 1]]) {
+    const corner = new THREE.Group();
+    corner.position.set(x, yHub, (s * C.track) / 2);
+    const spin = new THREE.Group();
+    const flip = new THREE.Group();
+    if (s < 0) flip.rotation.y = Math.PI;
+    flip.add(mesh(wg.rubber, CAR_MAT.rubber), mesh(wg.rim, CAR_MAT.metal));
+    spin.add(flip);
+    corner.add(spin);
+    // the brake disc and (up front) the upright that steers
+    const hubParts = [cyl(0.17, 0.17, 0.025, 0, 0, -s * 0.12, 0x6a6c6e, 20, Math.PI / 2), box(0.12, 0.08, 0.06, 0.12, 0.08, -s * 0.13, 0xb02020)];
+    if (x > 0) hubParts.push(box(0.08, 0.38, 0.08, 0, 0.02, -s * 0.2, 0x2a2c2f));
+    corner.add(mesh(merge(hubParts), CAR_MAT.metal));
+    g.add(corner);
+    corners.push({ corner, spin, x, z: (s * C.track) / 2 });
+  }
+
+  // --- front: upper and lower A-arms on each side (pivot inboard, swing in y-z)
+  const armGeo = (s, spread, r) => merge([tube([spread, 0, 0], [0, 0, s], r, tubeC), tube([-spread, 0, 0], [0, 0, s], r, tubeC), box(0.08, 0.05, 0.06, 0, 0, s, 0x3a3c3f)]);
+  const arms = [];
+  for (const s of [-1, 1]) {
+    for (const [yy, zIn, zOut, off, spread] of [[0.56, 0.38, 0.8, -0.14, 0.22], [0.88, 0.45, 0.83, 0.18, 0.17]]) {
+      const o = mesh(armGeo(s, spread, 0.026), CAR_MAT.metal);
+      o.position.set(fa, y(yy), s * zIn);
+      g.add(o);
+      arms.push({ o, s, zIn, zOut, off, corner: corners[s < 0 ? 0 : 1].corner });
+    }
+  }
+  // links and shafts (unit length along -Y, aimed between two points)
+  const rodG = (r, c) => merge([cyl(r, r, 1, 0, -0.5, 0, c, 8)]);
+  const coilover = (c) => merge([cyl(0.045, 0.045, 0.55, 0, -0.275, 0, 0x2a2c2f, 10), cyl(0.018, 0.018, 0.5, 0, -0.75, 0, 0xc9ccd0, 8), coilGeo(0.08, 0.014, 7, c)]);
+  const bypassG = merge([cyl(0.052, 0.052, 0.6, 0, -0.3, 0, 0xb8bcc0, 12), cyl(0.012, 0.012, 0.44, 0.065, -0.3, 0, 0xc9a227, 6), cyl(0.012, 0.012, 0.44, -0.035, -0.3, 0.056, 0xc9a227, 6), cyl(0.012, 0.012, 0.44, -0.035, -0.3, -0.056, 0xc9a227, 6), cyl(0.02, 0.02, 0.4, 0, -0.8, 0, 0xd8dbde, 8)]);
+  const coilG = coilover(accent);
+  const shocks = [];
+  const add = (geo, top, bot) => {
+    const o = mesh(geo, CAR_MAT.metal);
+    g.add(o);
+    shocks.push({ o, top, bot });
+    return o;
+  };
+  const V = (a, b2, c) => new THREE.Vector3(a, b2, c);
+  // front: a coilover and a bypass per side, down to the lower arm
+  for (const s of [-1, 1]) {
+    add(coilG, V(fa - 0.06, y(1.18), s * 0.5), { arm: arms[s < 0 ? 0 : 2], t: 0.74, dx: -0.06 });
+    add(bypassG, V(fa + 0.12, y(1.16), s * 0.52), { arm: arms[s < 0 ? 0 : 2], t: 0.7, dx: 0.12 });
+    // the CV shaft from the front diff out to the hub
+    add(rodG(0.03, 0x2a2a2a), V(fa, y(0.6), s * 0.24), { corner: corners[s < 0 ? 0 : 1].corner, dy: 0, dz: -s * 0.16 });
+  }
+  // rear: the axle on four links, two shocks a side
+  const axle = new THREE.Group();
+  axle.position.set(ra, yHub, 0);
+  axle.add(mesh(merge([cyl(0.065, 0.065, C.track - 0.2, 0, 0, 0, 0x1b1b1b, 10, Math.PI / 2), tint(new THREE.SphereGeometry(0.19, 14, 10).scale(1, 0.95, 1.05), 0x2a2c2f), cyl(0.11, 0.07, 0.2, 0.18, 0, 0, 0x2a2c2f, 10, 0, Math.PI / 2)]), CAR_MAT.metal));
+  g.add(axle);
+  const axleAt = (z, dy) => ({ axle: true, z, dy });
+  for (const s of [-1, 1]) {
+    add(rodG(0.032, tubeC), V(ra + 1.25, y(0.62), s * 0.5), Object.assign(axleAt(s * 0.56, -0.13), { dx: 0.02 }));
+    add(rodG(0.028, tubeC), V(ra + 0.9, y(0.98), s * 0.26), Object.assign(axleAt(s * 0.22, 0.17), { dx: 0.02 }));
+    add(coilG, V(-1.08, y(1.76), s * 0.67), Object.assign(axleAt(s * 0.7, 0.06), { dx: 0.1 }));
+    add(bypassG, V(-1.27, y(1.716), s * 0.685), Object.assign(axleAt(s * 0.64, 0.05), { dx: -0.07 }));
+  }
+  add(rodG(0.04, 0x2a2a2a), V(0.0, y(0.72), 0), Object.assign(axleAt(0, 0), { dx: 0.26 })); // the driveshaft
+  g.add(mesh(merge([box(0.3, 0.24, 0.34, fa, y(0.6), 0, 0x2a2c2f)]), CAR_MAT.trim));
+
+  const P = new THREE.Vector3(), Q = new THREE.Vector3();
+  function gear() {
+    // the axle sits on its hubs: lift and twist
+    const L = corners[2].corner.position, Rr = corners[3].corner.position;
+    axle.position.y = (L.y + Rr.y) / 2;
+    axle.rotation.x = Math.atan2(L.y - Rr.y, C.track);
+    for (const a of arms) {
+      const dy = a.corner.position.y + a.off - a.o.position.y;
+      const dz = a.zOut - a.zIn;
+      a.o.rotation.x = Math.atan2(-a.s * dy, dz);
+      a.o.scale.z = Math.hypot(dy, dz);
+      a.len = a.o.scale.z;
+      a.dy = dy;
+    }
+    for (const sh of shocks) {
+      const b2 = sh.bot;
+      if (b2.arm) {
+        const a = b2.arm;
+        Q.set(fa + b2.dx, a.o.position.y + a.dy * b2.t, a.s * (a.zIn + (a.zOut - a.zIn) * b2.t));
+      } else if (b2.corner) Q.set(b2.corner.position.x, b2.corner.position.y + b2.dy, b2.corner.position.z + b2.dz);
+      else {
+        const t = (b2.z + C.track / 2) / C.track;
+        Q.set(ra + (b2.dx || 0), L.y + (Rr.y - L.y) * t + b2.dy, b2.z);
+      }
+      P.copy(sh.top);
+      aim(sh.o, P, Q);
+    }
+  }
+  gear();
+  return { group: g, corners, axles: [axle], springs: [], steerWheel: swSpin, tail: tailMesh, yHub, yArch, gear, seat: new THREE.Vector3(-0.3, y(1.35), -0.36) };
+}
+
 // ------------------------------------------------------------------ running gear
 // the moving parts every 4WD shares: four wheels on two solid axles, each
 // on a coil and a shock (the coils hang from the body over the axle)
@@ -774,7 +1124,7 @@ function lowerOutline(ra, fa, yHub, R, sill, xR, xF, y) {
 export class CarModel {
   constructor(spec, cw) {
     this.spec = spec;
-    const build = { gq: buildGQ }[spec.car.model] || buildLC80;
+    const build = { gq: buildGQ, trophy: buildTrophy }[spec.car.model] || buildLC80;
     const b = build(spec, cw);
     this.b = b;
     this.group = b.group;
@@ -782,7 +1132,7 @@ export class CarModel {
       if (o.isMesh && o.castShadow !== false) o.receiveShadow = true;
     });
     // where a driver would sit (right-hand drive), for the camera and others
-    this.anchors = { car: true, seat: new THREE.Vector3(-0.2, b.yArch + 0.9, 0.42) };
+    this.anchors = { car: true, seat: b.seat || new THREE.Vector3(-0.2, b.yArch + 0.9, 0.42) };
     this.brake = 0;
   }
 
@@ -800,14 +1150,16 @@ export class CarModel {
       c.corner.rotation.y = w ? w.steer : 0;
       c.spin.rotation.z = w ? -w.ang : 0;
     }
+    // (a race truck aims its own arms, links and shocks)
+    if (b.gear) b.gear();
     // the axles sit on their hubs: lift and twist
-    for (let a = 0; a < 2; a++) {
+    else for (let a = 0; a < 2; a++) {
       const L = b.corners[a * 2].corner.position, R = b.corners[a * 2 + 1].corner.position;
       const ax = b.axles[a];
       ax.position.y = (L.y + R.y) / 2;
       ax.rotation.x = Math.atan2(L.y - R.y, C.track);
     }
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < b.springs.length; i++) {
       const s = b.springs[i];
       const a = i < 2 ? 0 : 1;
       const L = b.corners[a * 2].corner.position, R = b.corners[a * 2 + 1].corner.position;

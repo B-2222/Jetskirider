@@ -297,6 +297,7 @@ export class CarPhysics {
 
   // ---------------------------------------------------------------- controls
   toggleLow() {
+    if (!this.spec.car.low) return false; // (a race truck has no low range)
     if (this.tele.speed > 3) return false; // (only when nearly stopped, like the real thing)
     this.low = !this.low;
     this.gear = Math.min(this.gear, 1) || 1;
@@ -336,7 +337,7 @@ export class CarPhysics {
     this.manual = true;
     const C = this.spec.car;
     if (this.gear > 1) {
-      const range = this.low ? C.low : 1;
+      const range = this.low && C.low ? C.low : 1;
       const rpmLower = (Math.max(0, this.tele.u) / this.R) * C.gears[this.gear - 2] * C.final * range * RPM;
       if (rpmLower > C.redline * 1.04) return false;
       this.gear--;
@@ -427,7 +428,7 @@ export class CarPhysics {
 
     // --- gearbox and engine (torque at the wheels, all four together) -------
     const gears = C.gears;
-    const range = this.low ? C.low : 1;
+    const range = this.low && C.low ? C.low : 1;
     // which way: hold the brake when stopped to back up; the gas takes you forward again
     if (this.gear > 0 && c.brake > 0.3 && c.throttle < 0.1 && Math.abs(vFwd) < 0.6) {
       this.revHold += dt;
@@ -654,9 +655,18 @@ export class CarPhysics {
           continue;
         }
         const dv = -w.dv; // compressing = positive
-        const damper = w.c * (dv > 0 ? 0.75 : 1.35) * dv;
+        let damper = w.c * (dv > 0 ? 0.75 : 1.35) * dv;
         // the bump stop: a stiff rubber block, harder the more it squashes
-        const bump = w.pen > 0 ? Math.max(0, 260000 * w.pen + 4e6 * w.pen * w.pen + 13000 * dv) : 0; // (rubber: it soaks up the bounce both ways)
+        let bump = w.pen > 0 ? Math.max(0, 260000 * w.pen + 4e6 * w.pen * w.pen + 13000 * dv) : 0; // (rubber: it soaks up the bounce both ways)
+        if (C.bypass) {
+          // race shocks: bypass tubes keep the middle of the travel soft and
+          // stiffen the last part of it, then a hydraulic bump stop catches
+          // the landing before the rubber does
+          const zB = clamp(1 - w.d / (0.4 * w.bump), 0, 1);
+          if (dv > 0) damper *= 1 + 5 * zB * zB;
+          const xs = Math.max(0, C.bypass - w.d);
+          if (xs > 0) bump += Math.max(0, 160000 * xs + 9000 * dv);
+        }
         let F = Math.max(0, fs + damper + bump);
         if (F > 140000) F = 140000;
         w.fz = F; // (along the body's up: what the coil and the bump stop hold)
@@ -695,7 +705,7 @@ export class CarPhysics {
       const g = w.g;
       // mud and water take grip away; sand and mud drag
       const tf = CarPhysics.tyreFactor(g.kind, this.psi, this._tf || (this._tf = { mu: 1, rr: 1 }));
-      let mu = g.mu * tf.mu * (1 - 0.35 * Math.min(1, w.water));
+      let mu = g.mu * tf.mu * (C.grip || 1) * (1 - 0.35 * Math.min(1, w.water)); // (race tyres grip harder)
       w.mu = mu;
       w.rrK = tf.rr;
       // the ground pushes along its normal; the coil takes the part along

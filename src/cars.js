@@ -189,4 +189,127 @@ GQ.car = {
   lockers: 1,
 };
 
-export const CARS = [LC80, GQ];
+// A desert race V8: about 850 hp, pulls hard all the way to 7000
+const RACE_V8 = [
+  [900, 520],
+  [2000, 700],
+  [3000, 830],
+  [4000, 920],
+  [5000, 960],
+  [6000, 940],
+  [6800, 880],
+  [7300, 760],
+];
+
+// a race truck's body: high nose, wide fenders, cage over the bed
+function trophyHull(a, b, cgH) {
+  const g = -cgH;
+  const pts = [];
+  for (const z of [-0.9, 0.9]) {
+    pts.push([a + 1.02, g + 0.74, z * 0.8]); // front bumper corners
+    pts.push([a + 0.95, g + 1.02, z * 0.75]); // nose
+    pts.push([-b - 1.22, g + 0.78, z * 0.92]); // rear bumper corners
+    pts.push([0.9, g + 0.62, z * 1.02]); // sills
+    pts.push([-0.6, g + 0.62, z * 1.02]);
+    pts.push([1.7, g + 1.3, z * 1.12]); // fender tops
+    pts.push([-2.3, g + 1.3, z * 1.08]);
+    pts.push([0.0, g + 1.9, z * 0.85]); // roof
+    pts.push([-0.95, g + 1.9, z * 0.85]);
+    pts.push([-1.9, g + 1.72, z * 0.65]); // the cage over the bed
+  }
+  pts.push([a + 1.05, g + 0.7, 0]); // front bumper middle
+  pts.push([-b - 1.26, g + 0.72, 0]); // rear bumper middle
+  pts.push([0.3, g + 0.5, -0.4]); // belly skid plate
+  pts.push([0.3, g + 0.5, 0.4]);
+  pts.push([a - 0.1, g + 0.55, 0]); // front skid
+  return pts;
+}
+
+const TT_WB = 3.25, TT_FRONT = 0.47, TT_CGH = 1.02;
+
+export const TROPHY = {
+  id: 'trophy',
+  car: null, // (set below)
+  style: 'car',
+  price: 350000,
+  name: 'TROPHY TRUCK',
+  tagline: '850 hp V8 · long travel · 40s on beadlocks',
+  blurb: 'A desert race truck: tube chassis, 850 hp V8, a three-speed race box and 40 inch tyres on beadlocks. Long-travel arms up front and a four-link out back with bypass shocks: it flies over jumps that would fold a stock 4WD. Rear-wheel drive with a locked rear, so it slides; 4WD if you need it. No low range.',
+  L: 5.6,
+  B: 2.2,
+  mass: 2900,
+  thrust: 0,
+  top: 62,
+  idleRpm: 950,
+  maxRpm: 7300,
+  cyl: 8,
+  stats: { speed: 9, accel: 9, grip: 6, tricks: 8 },
+  colorways: [
+    { name: 'Race White', hull: 0xedeeea, deck: 0x1d1e20, accent: 0xc8352a, seat: 0x222222, trim: 0x1a1a1a },
+    { name: 'Stealth Black', hull: 0x202226, deck: 0x202226, accent: 0xe07b24, seat: 0x1c1c1c, trim: 0x151515 },
+    { name: 'Desert Tan', hull: 0xc9ad7f, deck: 0x2b3644, accent: 0x2b3644, seat: 0x262626, trim: 0x1b1b1b },
+    { name: 'Ocean Blue', hull: 0x2c5d8f, deck: 0xedeeea, accent: 0xedeeea, seat: 0x202020, trim: 0x18191a },
+    { name: 'Signal Orange', hull: 0xd9682a, deck: 0x1d1e20, accent: 0x1d1e20, seat: 0x202020, trim: 0x18191a },
+  ],
+};
+
+TROPHY.car = {
+  model: 'trophy',
+  H: 2.0,
+  R: 0.51, // 40 inch desert race tyres
+  tyreW: 0.34,
+  cgH: TT_CGH,
+  wb: TT_WB,
+  frontShare: TT_FRONT,
+  track: 2.0,
+  springTrack: 1.9, // (independent front: each wheel has its own coilover)
+  indepF: true,
+  bumpF: 0.3, // about 26 inches of travel up front
+  droopF: 0.36,
+  bumpR: 0.4, // and 33 in the back
+  droopR: 0.45,
+  bump: 0.3,
+  droop: 0.36,
+  hz: 1.0, // soft, so it floats over the whoops
+  hzF: 1.05,
+  hzR: 0.95,
+  zeta: 0.42,
+  bypass: 0.12, // bypass shocks with a hydraulic bump stop over the last 12 cm
+  brakeF: 4800,
+  brakeR: 3200,
+  hbT: 6500,
+  Iw: 6.0,
+  Ie: 0.24,
+  steerMax: 0.55,
+  torque: RACE_V8,
+  idle: 950,
+  stall: 2800,
+  redline: 7000,
+  conv: 1.8,
+  engineBrake: 150,
+  eff: 0.88,
+  gears: [2.48, 1.48, 1.0], // a three-speed race box
+  rev: 2.08,
+  final: 5.6,
+  low: 0, // (no low range)
+  shiftUp: 6700,
+  shiftDown: 2400, // (wide gaps between three gears: no hunting)
+  diffDrop: 0.2,
+  hull: trophyHull(TT_WB * (1 - TT_FRONT), TT_WB * TT_FRONT, TT_CGH),
+  intake: [-0.35, 0.95, 0], // the roof scoop
+  snorkel: false,
+  psi: 26,
+  grip: 1.15, // desert race tyres: soft compound, big blocks
+  liftMin: -2,
+  liftMax: 4,
+  tyreMin: 37,
+  tyreMax: 42,
+  Cd: 0.72,
+  A: 3.5,
+  drive: 'rwd', // rear-wheel drive, 4WD on C
+  locks: ['OPEN', 'REAR'],
+  lockStart: 1, // (a spooled rear: it slides)
+  lockers: 1,
+};
+
+export const CARS = [LC80, GQ, TROPHY];

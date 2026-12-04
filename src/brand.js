@@ -38,6 +38,10 @@ const WORDS = [
   ['GQ wagon', '4WD wagon'],
   ['old GQ', 'old 4WD'],
   ['TD42', '4.2 diesel'],
+  ['TROPHY TRUCK', 'DESERT RACER'],
+  ['Trophy Truck', 'Desert Racer'],
+  ['Trophy truck', 'Desert racer'],
+  ['trophy truck', 'desert racer'],
   ['80 series', '4WD wagon'],
   ['80-series', '4WD wagon'],
   ['MIDNIGHT EXPRESS 43', 'NIGHT RUNNER 43'],
@@ -94,4 +98,4 @@ export function debrandSpecs(list) {
 
 // What must not be left anywhere a player could read it (the build checks
 // the page and the code against this).
-export const BRANDS = /SEA-DOO|Sea-Doo|Rotax|RXP-X|RXT-X|SPARK|Spark Trixx|Trixx|TRIXX|GTI SE|GTX LIMITED|GTR 230|EXPLORER PRO|WAKE PRO|Cigarette|CIGARETTE|MIDNIGHT EXPRESS|Midnight Express|Fountain|\biBR\b|>VTS<|450R|\d ACE\b|Manta Green|Gulfstream|Millenium|LAND CRUISER|Land Cruiser|PATROL GQ|Patrol GQ|TD42/;
+export const BRANDS = /SEA-DOO|Sea-Doo|Rotax|RXP-X|RXT-X|SPARK|Spark Trixx|Trixx|TRIXX|GTI SE|GTX LIMITED|GTR 230|EXPLORER PRO|WAKE PRO|Cigarette|CIGARETTE|MIDNIGHT EXPRESS|Midnight Express|Fountain|\biBR\b|>VTS<|450R|\d ACE\b|Manta Green|Gulfstream|Millenium|LAND CRUISER|Land Cruiser|PATROL GQ|Patrol GQ|TD42|TROPHY TRUCK|Trophy [Tt]ruck/;
