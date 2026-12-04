@@ -1196,8 +1196,13 @@ export class Multiplayer {
     if (missing.length) this.setWorld({ rn: [...have, ...missing].slice(-12) });
   }
 
-  async sendKick(peer) {
-    return this.sendSigned({ to: peer, k: 'kick' });
+  async sendKick(peer, minutes = 10) {
+    return this.sendSigned({ to: peer, k: 'kick', m: Math.max(1, Math.min(10080, Math.round(minutes))) });
+  }
+
+  // Admin only: put a rider's save back to a new one
+  async sendWipe(peer) {
+    return this.sendSigned({ to: peer, k: 'wipe' });
   }
 
   // Admin only: mute (or unmute) a rider's chat for everyone
@@ -1296,15 +1301,24 @@ export class Multiplayer {
         continue;
       }
       if (o.k === 'kick') {
+        // (for 10 minutes, or as long as the admin picked: up to a week)
+        const mins = Number.isFinite(o.m) ? Math.max(1, Math.min(10080, Math.round(o.m))) : 10;
         verify(gf.j, gf.g).then((ok) => {
           if (!ok) return;
           try {
-            kv.setItem('jetski-kick', String(Date.now() + 600000));
+            kv.setItem('jetski-kick', String(Date.now() + mins * 60000));
           } catch {
             /* ignore */
           }
           this.leaveLobby();
-          if (this.onKick) this.onKick();
+          if (this.onKick) this.onKick(mins);
+        });
+        continue;
+      }
+      // the admin resets a cheater's save (cash, skis, boats, everything)
+      if (o.k === 'wipe') {
+        verify(gf.j, gf.g).then((ok) => {
+          if (ok && this.onWipe) this.onWipe();
         });
         continue;
       }

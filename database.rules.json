@@ -25,14 +25,29 @@
         "$board": {
           ".indexOn": ["v"],
           "$uid": {
-            ".write": "auth != null && auth.uid === $uid && $week.matches(/^w[0-9]{4,6}$/) && $board.matches(/^(tricks|race-(bay|reef|lake|storm|gorge|beach|harbour))$/)",
+            ".write": "auth != null && ((auth.uid === $uid && !root.child('bans').child(auth.uid).exists() && $week.matches(/^w[0-9]{4,6}$/) && $board.matches(/^(tricks|race-(bay|reef|lake|storm|gorge|beach|harbour))$/)) || (!newData.exists() && root.child('admins').child(auth.uid).val() === true))",
             ".validate": "newData.hasChildren(['n', 'v', 't'])",
             "n": { ".validate": "newData.isString() && newData.val().length <= 16" },
-            "v": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() < 10000000" },
+            "v": { ".validate": "newData.isNumber() && ($board === 'tricks' ? (newData.val() > 0 && newData.val() <= 500000) : (newData.val() >= 14 && newData.val() <= 360))" },
             "t": { ".validate": "newData.val() === now" },
             "$other": { ".validate": false }
           }
         }
+      }
+    },
+    "bans": {
+      ".read": true,
+      "$uid": {
+        ".write": "auth != null && auth.uid !== $uid && root.child('admins').child(auth.uid).val() === true",
+        ".validate": "newData.hasChildren(['n', 't'])",
+        "n": { ".validate": "newData.isString() && newData.val().length <= 16" },
+        "t": { ".validate": "newData.val() === now" },
+        "$other": { ".validate": false }
+      }
+    },
+    "admins": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid"
       }
     },
     "reports": {

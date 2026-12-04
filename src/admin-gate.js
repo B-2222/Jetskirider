@@ -55,6 +55,7 @@ async function load(src) {
 
 // remembered keys (non-extractable CryptoKeys, kept in IndexedDB)
 const DB = 'jetski-rider-keys';
+const REMEMBER_MS = 30 * 86400000;
 function idb() {
   return new Promise((res, rej) => {
     const r = indexedDB.open(DB, 1);
@@ -85,7 +86,7 @@ export async function openAdmin(code) {
   const aes = await sealKey(code);
   const mount = await load(await unseal(aes));
   try {
-    await tx('readwrite', (s) => s.put({ key, aes }, 'a'));
+    await tx('readwrite', (s) => s.put({ key, aes, at: Date.now() }, 'a'));
   } catch {
     /* not remembered: type it next time */
   }
@@ -107,13 +108,26 @@ export async function resumeAdmin() {
     if (r) return r;
   }
   if (!subtle() || typeof indexedDB === 'undefined') return null;
+  let v = null;
   try {
-    const v = await tx('readonly', (s) => s.get('a'));
-    if (v && v.key && v.aes) return { key: v.key, mount: await load(await unseal(v.aes)) };
+    v = await tx('readonly', (s) => s.get('a'));
   } catch {
-    /* ignore */
+    return null;
   }
-  return null;
+  if (!v) return null;
+  // remembered for 30 days, then type the code again (so a device you used
+  // once does not stay admin for good); and if the code has been changed
+  // since, the old keys open nothing: forget them
+  if (!v.key || !v.aes || !(Date.now() - (v.at || 0) < REMEMBER_MS)) {
+    await forgetAdmin();
+    return null;
+  }
+  try {
+    return { key: v.key, mount: await load(await unseal(v.aes)) };
+  } catch {
+    await forgetAdmin();
+    return null;
+  }
 }
 
 export async function forgetAdmin() {

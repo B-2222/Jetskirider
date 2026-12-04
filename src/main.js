@@ -380,8 +380,17 @@ class Game {
         console.warn('jetski: idea not stored', e);
       }
     };
-    this.mp.onKick = () => {
-      this.toast('REMOVED BY THE ADMIN', 'You are out of the lobbies for 10 minutes. You can still ride solo.', 0);
+    this.mp.onKick = (mins = 10) => {
+      const how = mins >= 10080 ? 'a week' : mins >= 1440 ? Math.round(mins / 1440) + (mins >= 2880 ? ' days' : ' day') : mins >= 60 ? Math.round(mins / 60) + ' h' : mins + ' minutes';
+      this.toast('REMOVED BY THE ADMIN', 'You are out of the lobbies for ' + how + '. You can still ride solo.', 0);
+      this.refreshMp();
+    };
+    // the admin reset my save (for cheating)
+    this.mp.onWipe = () => {
+      this.career.wipe();
+      if (!this.career.owns(this.spec.id)) this.selectSki(SKIS.findIndex((x) => x.id === START_SKI));
+      this.refreshCareerUi();
+      this.toast('THE ADMIN RESET YOUR SAVE', 'Cheating is not allowed. You are starting again.', 0);
       this.refreshMp();
     };
     // reports also go to the database, where the admin can read them later

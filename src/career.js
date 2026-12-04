@@ -256,6 +256,12 @@ export class Career {
     return t;
   }
 
+  // the admin reset this save (a cheat): start again from nothing
+  wipe() {
+    this.data = this.fresh();
+    this.save();
+  }
+
   owns(id) {
     // the admin's own skis come with the admin code, never from a save
     const sk = SKIS.find((s) => s.id === id);

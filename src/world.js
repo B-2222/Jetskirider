@@ -6,10 +6,14 @@
 // presence, so they hold for as long as anyone is online.
 //
 // Neither the code nor anything that would reveal it is stored here: only a
-// check value for unlocking and the public half of the signing key.
+// check value for unlocking and the public half of the signing key. Both come
+// from the code through 250,000 rounds of hashing (PBKDF2), so guessing codes
+// against them is far too slow to work. A new code means a new key: the old
+// one's signatures stop counting everywhere. (tools/admin-keys.mjs makes
+// these two lines for a new code.)
 
-const UNLOCK = '792d505b985102019da53f8801c5c825b8ffd95a90fcf1df34f4f33d5b579cfd';
-const PUB = { kty: 'EC', crv: 'P-256', x: 'A2KC7kmfXTGrcGs8Ct6HN70Z3KyWkF1lY6cyehqBt_Y', y: 'Db_KGZHivyKdz5IoBRubhmFI6qWu6dCkkaC3WfAMLmw' };
+const UNLOCK = 'fd178bb00a3b452643b37da1181812100d91706934e2beea686a5b676fb57c32';
+const PUB = { kty: 'EC', crv: 'P-256', x: 'Yrxs9vJgqp2rkJQATp9k9eZSs7MD_XabCASgy6IsP1I', y: 'c-_N1srl2_NwDQ3d0AXqDhVJr7yY0CgNYcE7OUBfNIY' };
 
 export const FUN = [
   { id: 'lowGrav', name: 'Moon gravity' },
@@ -69,17 +73,24 @@ const subtle = () => (globalThis.crypto && globalThis.crypto.subtle) || null;
 const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 
-async function sha(s) {
-  return new Uint8Array(await subtle().digest('SHA-256', enc.encode(s)));
+export const UNLOCK_SALT = 'jetski-admin-unlock/v2';
+export const KEY_SALT = 'jetski-admin-key/v2';
+const ITER = 250000;
+
+// the code, slowly hashed (32 bytes)
+export async function stretch(code, salt) {
+  const base = await subtle().importKey('raw', enc.encode(String(code || '').trim()), 'PBKDF2', false, ['deriveBits']);
+  return new Uint8Array(await subtle().deriveBits({ name: 'PBKDF2', salt: enc.encode(salt), iterations: ITER, hash: 'SHA-256' }, base, 256));
 }
 
 // Is this the admin code? (Resolves to a signing key if so, else null.)
 export async function unlock(code) {
   if (!subtle()) return null;
   code = String(code || '').trim();
-  const h = [...(await sha('jetski-admin-unlock:' + code))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  if (!code || code.length > 64) return null;
+  const h = [...(await stretch(code, UNLOCK_SALT))].map((b) => b.toString(16).padStart(2, '0')).join('');
   if (h !== UNLOCK) return null;
-  const d = b64u(await sha('jetski-admin-key:' + code));
+  const d = b64u(await stretch(code, KEY_SALT));
   return subtle().importKey('jwk', { ...PUB, d, ext: true }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
 }
 
