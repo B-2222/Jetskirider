@@ -10,6 +10,7 @@
 // another player sends).
 
 import * as THREE from 'three';
+import { CarCockpit } from './cockpit.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const clamp01 = (v) => clamp(v, 0, 1);
@@ -1237,6 +1238,49 @@ export class CarModel {
     // where a driver would sit (right-hand drive), for the camera and others
     this.anchors = { car: true, seat: b.seat || new THREE.Vector3(-0.2, b.yArch + 0.9, 0.42) };
     this.brake = 0;
+    // first person: the glass, the rough inside and the outside wheel make
+    // way for a proper cockpit (built the first time you look from inside)
+    this.cw = cw;
+    this.fpOn = false;
+    this.cockpit = null;
+    this.fpHide = [b.steerWheel.parent];
+    this.group.traverse((o) => {
+      if (o.isMesh && (o.material === CAR_MAT.glass || o.material === CAR_MAT.inside)) this.fpHide.push(o);
+    });
+  }
+
+  setFirstPerson(on, rider) {
+    if (on === this.fpOn) return;
+    this.fpOn = on;
+    if (on && !this.cockpit) {
+      this.cockpit = new CarCockpit(this.spec, this.cw, rider);
+      this.group.add(this.cockpit.group);
+    }
+    if (this.cockpit) this.cockpit.group.visible = on;
+    for (const o of this.fpHide) o.visible = !on;
+    // the body is solid up to the windows: cut a box out of its paint inside
+    // the cabin (only while you're in there; shadows still see it whole)
+    if (!this.clip) {
+      const mats = new Set();
+      this.group.traverse((o) => {
+        if (o.isMesh && o.material.isMeshPhysicalMaterial && o.material !== CAR_MAT.glass) mats.add(o.material);
+      });
+      const k = this.cockpit.cut;
+      const local = [
+        new THREE.Plane(new THREE.Vector3(1, 0, 0), -k.x1),
+        new THREE.Plane(new THREE.Vector3(-1, 0, 0), k.x0),
+        new THREE.Plane(new THREE.Vector3(0, -1, 0), k.y0),
+        new THREE.Plane(new THREE.Vector3(0, 1, 0), -k.y1),
+        new THREE.Plane(new THREE.Vector3(0, 0, 1), -k.hz),
+        new THREE.Plane(new THREE.Vector3(0, 0, -1), -k.hz),
+      ];
+      this.clip = { mats: [...mats], local, planes: local.map((p) => p.clone()) };
+    }
+    for (const m of this.clip.mats) {
+      m.clippingPlanes = on ? this.clip.planes : null;
+      m.clipIntersection = true;
+      m.needsUpdate = true;
+    }
   }
 
   // T: the physics telemetry (or a remote player's stand-in, see setWheels)
@@ -1286,9 +1330,20 @@ export class CarModel {
     const br = T.brakeLight || 0;
     this.brake += (br - this.brake) * Math.min(1, dt * 20);
     b.tail.material.emissive.setRGB(0.2 + 1.6 * this.brake, 0.0, 0.0);
+    if (this.fpOn) {
+      this.cockpit.update(T, dt);
+      // (the cut box rides with the car: world space, this frame)
+      this.group.updateWorldMatrix(true, false);
+      const c = this.clip;
+      for (let i = 0; i < c.local.length; i++) c.planes[i].copy(c.local[i]).applyMatrix4(this.group.matrixWorld);
+    }
   }
 
   dispose() {
+    if (this.cockpit) {
+      this.cockpit.dispose();
+      this.cockpit.group.removeFromParent();
+    }
     this.group.traverse((o) => {
       if (o.geometry) o.geometry.dispose();
     });

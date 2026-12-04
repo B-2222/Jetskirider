@@ -276,6 +276,8 @@ export class Rider {
     const mRed = M({ color: kit.accent, roughness: 0.5 }); // wrist band and shoe strap
     // riding gloves, or bare hands
     const mGlove = kit.gloves != null ? M({ color: kit.gloves, roughness: 0.8, sheen: 0.4, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.7 }) : mSkin;
+    // (for the first-person hands)
+    this.colors = { skin: 0xc78f6a, tee: kit.tee, accent: kit.accent, gloves: kit.gloves ?? null };
     const mBlack = M({ color: 0x0b0c0e, roughness: 0.6 });
     const mHair = M({ color: 0x2a1c12, roughness: 0.95, sheen: 0.5, sheenColor: new THREE.Color(0x5a4030) });
     const mCap = M({ color: kit.cap, roughness: 0.75 });

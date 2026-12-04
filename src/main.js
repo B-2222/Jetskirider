@@ -8,6 +8,7 @@ import { SKIS, TRIMX, tunedSpec, trimxBase } from './specs.js';
 import { SkiPhysics } from './physics.js';
 import { CarPhysics, locksOf } from './carphysics.js';
 import { CarModel, setCarNight } from './carmodel.js';
+import { setCockpitNight } from './cockpit.js';
 import { applyTune, cleanTune, stockTune, tuneRange, isStock } from './tune.js';
 import { CarEffects } from './careffects.js';
 import { CoastScene } from './coastscene.js';
@@ -165,6 +166,8 @@ class Game {
     this.pr = this.maxPR;
     this.renderer.setPixelRatio(this.pr);
     this.renderer.setSize(innerWidth, innerHeight, false);
+    // (the 4WD cockpit cuts the body away inside the cabin)
+    this.renderer.localClippingEnabled = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -563,6 +566,7 @@ class Game {
     this.setHudLabels(spec);
     this.skiGroup.add(this.model.group);
     this.rider = new Rider(riderLook(cw, eq.fit));
+    this._fpArms = undefined;
     this.skiGroup.add(this.rider.group);
     // (the 4WD's driver sits inside, out of sight for now)
     this.rider.group.visible = !spec.car;
@@ -801,6 +805,7 @@ class Game {
     const grp = new THREE.Group();
     grp.position.copy(this.skiGroup.position);
     grp.quaternion.copy(this.skiGroup.quaternion);
+    if (this.model.setFirstPerson) this.model.setFirstPerson(false);
     this.skiGroup.remove(this.model.group);
     grp.add(this.model.group);
     this.scene.add(grp);
@@ -3844,6 +3849,16 @@ class Game {
     const fp = this.camMode === 4 && !this.wipe.on;
     this.rider.head.visible = !fp;
     this.rider.torso.visible = !fp;
+    // (and your own shoulders, right beside your eyes)
+    if (this._fpArms !== fp && this.rider.arm) {
+      this._fpArms = fp;
+      for (const a of this.rider.arm) for (const k of ['shoulder', 'upper', 'sleeve']) if (a[k]) a[k].visible = !fp;
+    }
+    // (a 4WD swaps its glass and rough inside for a proper cockpit)
+    // (a boat: your own hands on its wheel, its gauges; the rider steps aside)
+    const helmFp = fp && !!this.spec.boat;
+    if (this.model && this.model.setFirstPerson) this.model.setFirstPerson(fp && (this.isCar || helmFp), this.rider && this.rider.colors);
+    if (this.rider) this.rider.group.visible = !this.spec.car && !helmFp;
     const near = fp ? 0.04 : 0.15;
     if (cam.near !== near) {
       cam.near = near;
@@ -3852,8 +3867,12 @@ class Game {
     if ((fp || this.camMode === 3) && this.isCar) {
       // in the 4WD: the driver's seat (right-hand drive), or on the bonnet
       const g = this.skiGroup;
-      const eye = (fp ? new THREE.Vector3(-0.18, 0.62, 0.4) : new THREE.Vector3(1.05, 0.42, 0)).applyMatrix4(g.matrixWorld);
-      const ahead = (fp ? new THREE.Vector3(look ? -12 : 12, 0.1, 0.4) : new THREE.Vector3(12, 0.0, 0)).applyMatrix4(g.matrixWorld);
+      const ck = fp && this.model.cockpit;
+      // (in the cockpit: at the driver's eyes, looking a touch down the road
+      // so the dash and the gauges are in view; looking back, over the seats)
+      const eL = ck ? (look ? ck.eyeBack : ck.eye) : null;
+      const eye = (ck ? eL.clone() : new THREE.Vector3(1.05, 0.42, 0)).applyMatrix4(g.matrixWorld);
+      const ahead = (ck ? new THREE.Vector3(eL.x + (look ? -10 : 10), eL.y + (look ? -0.5 : -1.0), eL.z) : new THREE.Vector3(12, 0.0, 0)).applyMatrix4(g.matrixWorld);
       cam.position.copy(eye);
       cam.up.set(T.ux, T.uy, T.uz).lerp(new THREE.Vector3(0, 1, 0), 0.4).normalize();
       const prev = cam.quaternion.clone();
@@ -3861,6 +3880,22 @@ class Game {
       if (!snap && this._fpWas) {
         const target = cam.quaternion.clone();
         cam.quaternion.copy(prev).slerp(target, 1 - Math.exp(-dt * 18));
+      }
+      this._fpWas = true;
+    } else if (helmFp && this.model.helm) {
+      // at a boat's helm: rigid on the boat (like the 4WD), the horizon
+      // steadied a little the way your head does it
+      const hm = this.model.helm, bg = this.model.b.group;
+      const eL = hm.eye;
+      const eye = eL.clone().applyMatrix4(bg.matrixWorld);
+      const ahead = new THREE.Vector3(eL.x + (look ? -10 : 10), eL.y - (look ? 0.6 : 10 * Math.tan(-hm.pitch)), eL.z).applyMatrix4(bg.matrixWorld);
+      cam.position.copy(eye);
+      cam.up.set(T.ux, T.uy, T.uz).lerp(new THREE.Vector3(0, 1, 0), 0.5).normalize();
+      const prev = cam.quaternion.clone();
+      cam.lookAt(ahead);
+      if (!snap && this._fpWas) {
+        const target = cam.quaternion.clone();
+        cam.quaternion.copy(prev).slerp(target, 1 - Math.exp(-dt * 16));
       }
       this._fpWas = true;
     } else if (fp) {
@@ -3876,7 +3911,8 @@ class Game {
       // rotate the heading left for +hy (ski +Z is starboard)
       let hx = p.fhx * c0 + p.fhz * s0;
       let hz = p.fhz * c0 - p.fhx * s0;
-      let pitch = clamp(T.pitch, -0.6, 1.2) * 0.55 - 0.24;
+      // (looking down past the bars and your hands to the water ahead)
+      let pitch = clamp(T.pitch, -0.6, 1.2) * 0.55 - (this.spec.standup ? 0.46 : 0.33);
       if (look) {
         // turn round to look over your shoulder at the wake
         hx = -p.fhx;
@@ -3884,8 +3920,24 @@ class Game {
         pitch = -clamp(T.pitch, -0.6, 1.2) * 0.4 - 0.1;
       }
       const dir = new THREE.Vector3(hx * Math.cos(pitch), Math.sin(pitch), hz * Math.cos(pitch));
-      eye.addScaledVector(dir, look ? -0.05 : 0.05);
-      eye.y += look ? 0.1 : 0.05;
+      const md = this.model;
+      if (look) {
+        eye.addScaledVector(dir, -0.05);
+        eye.y += 0.1;
+      } else if (md.gripL && md.gripR) {
+        // behind and over the bars (the rider's head moves about; this is
+        // steady, and the bars, your hands and the display stay in view)
+        const gl = md.gripL.getWorldPosition(this._v), gr = md.gripR.getWorldPosition(new THREE.Vector3());
+        const su = !!this.spec.standup;
+        eye.copy(gl).add(gr).multiplyScalar(0.5);
+        eye.x -= p.fhx * (su ? 0.5 : 0.5);
+        eye.z -= p.fhz * (su ? 0.5 : 0.5);
+        eye.addScaledVector(this._v.set(T.ux, T.uy, T.uz).lerp(new THREE.Vector3(0, 1, 0), 0.5).normalize(), su ? 0.68 : 0.5);
+      } else {
+        eye.x -= hx * 0.12;
+        eye.z -= hz * 0.12;
+        eye.y += 0.07;
+      }
       cam.position.copy(eye);
       cam.up.set(T.ux, T.uy, T.uz).lerp(new THREE.Vector3(0, 1, 0), 0.65).normalize();
       const prev = cam.quaternion.clone();
@@ -3937,7 +3989,8 @@ class Game {
       cam.lookAt(c.look);
       cam.rotateZ(-T.roll * 0.1);
     }
-    const fovT = m.fov + smoothstep(8, 32, spd) * 14;
+    // (first person: a natural view, a little wider with speed)
+    const fovT = fp ? (this.isCar ? 60 : this.spec.boat ? 66 : 72) + smoothstep(8, 32, spd) * (this.isCar ? 5 : 8) : m.fov + smoothstep(8, 32, spd) * 14;
     c.fov = damp(c.fov, fovT, 0.4, dt);
     if (Math.abs(cam.fov - c.fov) > 0.02) {
       cam.fov = c.fov;
@@ -4522,7 +4575,11 @@ class Game {
       this.inNoWake = inZ;
     }
     if (this.coastScene) this.coastScene.update(this.camera.position.x, this.camera.position.z);
-    if (MAP.coast) setCarNight(smoothstep(0.55, 0.22, this.sky.time.ambient));
+    {
+      const nk = smoothstep(0.55, 0.22, this.sky.time.ambient);
+      if (MAP.coast) setCarNight(nk);
+      setCockpitNight(nk);
+    }
     if (this.gorge) {
       this.gorge.update(dt, time, this.camera.position, this._v4 || (this._v4 = { x: 0, z: 0 }), this.effects.density || 1);
       this._v4.x = p.px;
