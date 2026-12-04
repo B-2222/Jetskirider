@@ -16,6 +16,7 @@ import { CarModel } from './carmodel.js';
 import { Trailer, canTrailer } from './trailer.js';
 import { applyTune, lookTune, tuneLook } from './tune.js';
 import { Rider } from './rider.js';
+import { poseWalker } from './walker.js';
 import { skiById } from './specs.js';
 import { clamp, smoothstep } from './util.js';
 import { makeFakeRoom } from './fakeroom.js';
@@ -136,8 +137,10 @@ class Remote {
       applyPaint(this.model.group, look.paint, THREE);
       this.flair = addFlair(this.model, look, spec, this.mp.game.scene, { dec, glow });
     }
-    this.rider = new Rider(riderLook(look.cw, fit));
+    this.riderLk = riderLook(look.cw, fit);
+    this.rider = new Rider(this.riderLk);
     this.group.add(this.model.group, this.rider.group);
+    this.dropWalker();
     this.applyEnv();
   }
 
@@ -275,6 +278,7 @@ class Remote {
       const qb = new THREE.Quaternion(sb.q[0], sb.q[1], sb.q[2], sb.q[3]).normalize();
       this.quat.slerp(qb, k);
       if (sa.u && sb.u) this.vel.set(sa.u[0] + (sb.u[0] - sa.u[0]) * k, sa.u[1] + (sb.u[1] - sa.u[1]) * k, sa.u[2] + (sb.u[2] - sa.u[2]) * k);
+      this.sampleWalk(sa.wk, sb.wk, k);
     } else {
       // past the newest sample: carry on along their velocity for a moment
       const ex = clamp(rt - a.t, 0, 0.35);
@@ -282,8 +286,51 @@ class Remote {
       this.vel.set(u[0], u[1], u[2]);
       this.pos.set(sa.p[0] + u[0] * ex, sa.p[1] + u[1] * ex * 0.5, sa.p[2] + u[2] * ex);
       this.quat.set(sa.q[0], sa.q[1], sa.q[2], sa.q[3]).normalize();
+      this.sampleWalk(sa.wk, null, 0);
     }
     return true;
+  }
+
+  // out walking: wk = [x, y, z, yaw, speed, mode]
+  sampleWalk(a, b, k) {
+    const ok = (w) => Array.isArray(w) && w.length === 6 && w.every((v) => Number.isFinite(v)) && Math.abs(w[0]) < 3000 && Math.abs(w[2]) < 3000 && Math.abs(w[1]) < 300;
+    this.wkOn = ok(a);
+    if (!this.wkOn) return;
+    const wp = this.wkPos || (this.wkPos = new THREE.Vector3());
+    if (ok(b)) {
+      wp.set(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k);
+      let d = b[3] - a[3];
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      this.wkYaw = a[3] + d * k;
+    } else {
+      wp.set(a[0], a[1], a[2]);
+      this.wkYaw = a[3];
+    }
+    this.wkV = clamp(a[4], -8, 8);
+    this.wkMode = clamp(a[5] | 0, 0, 2);
+  }
+
+  // their walker, posed (a rider of their own, off the craft)
+  walkUpdate(dt, camPos, here) {
+    if (!here || !this.wkOn || !this.riderLk) return this.dropWalker();
+    if (!this.walker) {
+      this.walker = new Rider(this.riderLk);
+      this.mp.game.scene.add(this.walker.group);
+    }
+    const g = this.walker.group;
+    g.position.copy(this.wkPos);
+    g.rotation.set(0, this.wkYaw, 0);
+    const d = this.wkPos.distanceTo(camPos);
+    g.visible = d < 420;
+    this.wkF = (this.wkF || 0) + 1;
+    if (g.visible && (d < 90 || this.wkF % 3 === 0)) poseWalker(this.walker, d < 90 ? dt : dt * 3, { v: this.wkV, mode: this.wkMode, turn: 0 });
+  }
+
+  dropWalker() {
+    if (!this.walker) return;
+    this.walker.group.removeFromParent();
+    this.walker.dispose();
+    this.walker = null;
   }
 
   update(dt, now, camPos, budget) {
@@ -292,6 +339,7 @@ class Remote {
     if (this.trailer) this.trailer.group.visible = here;
     if (this.parked) this.parked.group.visible = here;
     if (!this.model || !this.sample(now) || (this.state.m || 'bay') !== this.mp.game.mapId) {
+      this.dropWalker();
       this.group.visible = false;
       this.tag.hidden = true;
       if (this.flair) this.flair.hide();
@@ -304,6 +352,7 @@ class Remote {
     const s = this.state;
     const dist = this.pos.distanceTo(camPos);
     const far = dist > 1800;
+    this.walkUpdate(dt, camPos, true);
     this.group.visible = !far;
     this.group.position.copy(this.pos);
     this.group.quaternion.copy(this.quat);
@@ -321,7 +370,7 @@ class Remote {
     this.frame++;
     if (far) return;
     const wiped = !!s.w;
-    this.rider.group.visible = !wiped && dist < 420 && !this.spec.car;
+    this.rider.group.visible = !wiped && dist < 420 && !this.spec.car && !this.wkOn;
     if (this.spec.car) return this.carUpdate(dt, s, dist, budget);
     // telemetry-shaped state for the model and rider poses
     const fx = new THREE.Vector3(1, 0, 0).applyQuaternion(this.quat);
@@ -567,6 +616,7 @@ class Remote {
       this.rider.dispose();
       this.rider = null;
     }
+    if (!keepTag) this.dropWalker();
     if (!keepTag) {
       this.tag.remove();
       this.group.removeFromParent();
@@ -1528,6 +1578,8 @@ export class Multiplayer {
     // a trailer (on the car, or left at the ramp) and the 4WD parked on it
     st.tw = g.trailer ? g.trailer.look(g.trailerFor, g.trailerCwI) : null;
     st.pk = g.parked ? g.parkedLook() : null;
+    // out walking: where, which way, how fast, walking / swimming / in the air
+    st.wk = g.walker ? g.walker.pack() : null;
     // anchored (and where the anchor is), rafted up (and to whom) or beached
     // (presence merges, so these are always sent: null clears a key)
     const mo = g.mooring ? g.mooring.code() : 0;
@@ -1595,7 +1647,7 @@ export class Multiplayer {
         r.tag.hidden = true;
         continue;
       }
-      v.copy(r.pos);
+      v.copy(r.wkOn && r.walker ? r.wkPos : r.pos);
       v.y += 2.1;
       const d = v.distanceTo(camera.position);
       v.project(camera);

@@ -30,6 +30,7 @@ import { MAPS, mapById, applyMap } from './maps.js';
 import { Career, START_SKI, START_CASH, REFUND_MAX, CASH_PER_POINT, RACE_PAY, SPRAY_PAY, money, checkReport } from './career.js';
 import { Accounts, authError } from './accounts.js';
 import { SHOP, WRAPS, itemOf, skiLook, applyFinish, riderLook, RARITY } from './cosmetics.js';
+import { Walker, WADE, FLOAT } from './walker.js';
 import { addFlair } from './flair.js';
 import { applyPaint, PAINT_T } from './paint.js';
 import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY, MASTERY_MAX, bookHits, pageDone, masteryWrapOf } from './progress.js';
@@ -521,6 +522,8 @@ class Game {
     const noWrap = spec.car || (wrapIt && wrapIt.admin && !this.career.isAdmin);
     const look = skiLook(spec, cwI, noWrap ? null : wrapId);
     const cw = look.cw;
+    // (a new craft: whoever was out walking is back aboard)
+    if (this.walker) this.endWalk();
     if (this.model) {
       this.skiGroup.remove(this.model.group);
       this.model.dispose();
@@ -565,7 +568,8 @@ class Game {
     }
     this.setHudLabels(spec);
     this.skiGroup.add(this.model.group);
-    this.rider = new Rider(riderLook(cw, eq.fit));
+    this.riderLk = riderLook(cw, eq.fit);
+    this.rider = new Rider(this.riderLk);
     this._fpArms = undefined;
     this.skiGroup.add(this.rider.group);
     // (the 4WD's driver sits inside, out of sight for now)
@@ -2211,6 +2215,7 @@ class Game {
       } else if (e.key === 'Escape') this.closeChat();
     });
     $('btnRear').addEventListener('click', () => this.toggleLookBack());
+    $('btnFoot').addEventListener('click', () => this.footToggle());
     $('btnAls').addEventListener('click', () => this.toggleAls());
     LOBBIES.forEach((l, i) => $('mpL' + (i + 1)).addEventListener('click', () => this.toggleLobby(l.id)));
     $('mpTitle').addEventListener('click', (e) => {
@@ -3412,6 +3417,7 @@ class Game {
 
   openMenu() {
     this.closeChat();
+    if (this.walker) this.endWalk();
     // back in the garage after a proper ride: a natural break for an ad
     if (this.state === 'ride' && performance.now() - (this.rideAt || 0) > 60000) this.breakAd();
     this.state = 'menu';
@@ -3543,6 +3549,276 @@ class Game {
     this.showHint(this.lookBack ? 'Looking back' : 'Looking forward', 1.2);
   }
 
+  // ------------------------------------------------------------- on foot
+  // (beta) O: off the ski, out of the boat or the 4WD and walking about; O
+  // again next to it to get back on. A controller holds Y.
+  footToggle() {
+    if (this.walker) return this.getIn();
+    this.getOut();
+  }
+
+  // pad Y: tap for the camera, hold for getting out (and back in)
+  padY() {
+    if (this.padYAt == null) return;
+    const pad = this.input.pad;
+    const b = pad && pad.buttons && pad.buttons[PAD.Y];
+    const held = !!b && b.value > 0.5;
+    const t = performance.now() - this.padYAt;
+    if (held && t > 450) {
+      this.padYAt = null;
+      this.footToggle();
+    } else if (!held) {
+      this.padYAt = null;
+      if (t <= 450) this.nextCam();
+    }
+  }
+
+  craftWord() {
+    return this.isCar ? '4WD' : this.spec.boat ? 'boat' : 'ski';
+  }
+
+  // the craft as a box on the ground: centre, heading, half length and width
+  craftBox() {
+    const p = this.phys, s = this.spec;
+    const b = this._cb || (this._cb = {});
+    const l = Math.hypot(p.fhx, p.fhz) || 1;
+    b.x = p.px;
+    b.z = p.pz;
+    b.y = p.py;
+    b.fx = p.fhx / l;
+    b.fz = p.fhz / l;
+    b.hl = (s.L || 3.4) / 2;
+    b.hw = (s.B || 1.2) / 2;
+    b.top = p.py + (this.craftTop || 1.6);
+    return b;
+  }
+
+  // how far (x, z) is from the side of a box
+  boxDist(b, x, z) {
+    const dx = x - b.x, dz = z - b.z;
+    const lx = dx * b.fx + dz * b.fz, lz = -dx * b.fz + dz * b.fx;
+    return Math.hypot(Math.max(Math.abs(lx) - b.hl, 0), Math.max(Math.abs(lz) - b.hw, 0));
+  }
+
+  // push o (x, z) out of a box (r: how wide you are)
+  boxPush(b, o, y, r) {
+    if (y > b.top - 0.15 || y < b.y - 4) return false;
+    const dx = o.x - b.x, dz = o.z - b.z;
+    const lx = dx * b.fx + dz * b.fz, lz = -dx * b.fz + dz * b.fx;
+    const px = b.hl + r - Math.abs(lx), pz = b.hw + r - Math.abs(lz);
+    if (px <= 0 || pz <= 0) return false;
+    let nx = lx, nz = lz;
+    if (px < pz) nx = (lx < 0 ? -1 : 1) * (b.hl + r);
+    else nz = (lz < 0 ? -1 : 1) * (b.hw + r);
+    o.x = b.x + nx * b.fx - nz * b.fz;
+    o.z = b.z + nx * b.fz + nz * b.fx;
+    return true;
+  }
+
+  // underfoot: the ground, rocks and ramps (and the quays, decks and
+  // buildings in the harbour)
+  walkGround(x, z, y) {
+    let g = this.world.groundAt(x, z);
+    const HB = MAP.harbour;
+    if (HB) {
+      const s = HB.solidAt(x, z, y);
+      if (s > g) g = s;
+    }
+    return g;
+  }
+
+  // you can't walk through your own craft (or the 4WD parked at the ramp)
+  walkPush(x, z, y, o) {
+    let hit = this.boxPush(this.craftBox(), o, y, 0.3);
+    const pk = this.parked;
+    if (pk) {
+      const b = this._pkb || (this._pkb = {});
+      const g = pk.group.position;
+      b.x = g.x;
+      b.z = g.z;
+      b.y = g.y;
+      b.fx = Math.cos(pk.yaw);
+      b.fz = -Math.sin(pk.yaw);
+      b.hl = (pk.spec.L || 4.8) / 2;
+      b.hw = (pk.spec.B || 1.9) / 2;
+      b.top = g.y + 1.9;
+      hit = this.boxPush(b, o, y, 0.3) || hit;
+    }
+    return hit;
+  }
+
+  getOut() {
+    const p = this.phys, T = p.tele;
+    if (this.state !== 'ride' || this.wipe.on || this.watching) return;
+    if (this.carPreview) return this.showHint('4WDs drive on the WA Coast map: take it there to get out and walk about.', 2.6);
+    if (this.race.state === 'run' || this.race.state === 'grid' || this.raceQ) return this.showHint('Not in the middle of a race.', 1.8);
+    if (T.speed > (this.isCar ? 1.2 : 1.8)) return this.showHint(this.input.usingGamepad ? 'Stop first, then hold ' + pb('Y') + ' to get out.' : 'Stop first, then press <kbd>O</kbd> to get out.', 1.8);
+    const b = this.craftBox();
+    const rx = -b.fz, rz = b.fx;
+    // which side: a 4WD's driver's door (on the right), anything else
+    // whichever side is shallowest (the beach, if you're beached)
+    const sides = [[rx, rz, b.hw + 0.55], [-rx, -rz, b.hw + 0.55], [-b.fx, -b.fz, b.hl + 0.6], [b.fx, b.fz, b.hl + 0.6]];
+    let best = null;
+    for (let i = 0; i < sides.length; i++) {
+      const [dx, dz, d] = sides[i];
+      const x = b.x + dx * d, z = b.z + dz * d;
+      const g = this.walkGround(x, z, b.y + 2);
+      if (g > b.y + 1.6) continue; // a wall
+      const wl = this.world.carWater(x, z, p.time);
+      const depth = wl - g;
+      const score = (this.isCar ? i : i >= 2 ? 0.6 : 0) + Math.max(depth, -0.5);
+      if (!best || score < best.score) best = { x, z, g, wl, depth, score };
+    }
+    if (!best) return this.showHint('No room to get out here.', 1.8);
+    const swim = best.depth > WADE;
+    const w = new Walker(this.scene, this.riderLk);
+    this.walker = w;
+    const face = Math.atan2(-b.fz, b.fx);
+    w.place(best.x, swim ? best.wl - FLOAT : best.g, best.z, face);
+    w.mode = swim ? 1 : 0;
+    const k = this.sky.time.ambient * 1.05;
+    w.group.traverse((o) => {
+      if (o.material && 'envMapIntensity' in o.material) o.material.envMapIntensity = k;
+    });
+    if (this.model && this.model.setFirstPerson) this.model.setFirstPerson(false);
+    if (this.rider) this.rider.group.visible = false;
+    if (this.lookBack) this.toggleLookBack();
+    this.cam.yaw = face;
+    this.cam.userYaw = this.cam.userPitch = 0;
+    this.walkNear = true;
+    this.updateCamera(1, true);
+    this.syncFootBtn();
+    const word = this.craftWord();
+    this.showHint(this.input.usingGamepad ? `<b>ON FOOT</b> (beta). Left stick walks, ${pb('A')} jumps, hard on ${pb('RT')} runs. Back at your ${word}, hold ${pb('Y')} to get in.` : this.mobile ? `<b>ON FOOT</b> (beta). Steer and GAS to walk. Back at your ${word}, tap IN.` : `<b>ON FOOT</b> (beta). <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk, <kbd>Shift</kbd> runs, <kbd>Space</kbd> jumps${swim ? ' (you\'re swimming)' : ''}. Back at your ${word}, press <kbd>O</kbd> to get in.`, 5);
+  }
+
+  getIn() {
+    const w = this.walker;
+    if (!w) return;
+    const b = this.craftBox();
+    const d = this.boxDist(b, w.pos.x, w.pos.z);
+    if (d > 2.2 || w.pos.y > b.top + 0.6) return this.showHint(`Your ${this.craftWord()} is ${Math.max(1, Math.round(d))} m away. Walk back to it to get in.`, 2.2);
+    this.endWalk();
+    this.snapCamera();
+  }
+
+  // back aboard (wherever you were)
+  endWalk() {
+    if (!this.walker) return;
+    this.walker.dispose();
+    this.walker = null;
+    if (this.rider) this.rider.group.visible = !this.spec.car;
+    this.syncFootBtn();
+  }
+
+  updateWalk(dt, inp, walking) {
+    const w = this.walker;
+    const env = this._wEnv || (this._wEnv = {
+      ground: (x, z, y) => this.walkGround(x, z, y),
+      water: (x, z) => this.world.carWater(x, z, this.phys.time),
+      push: (x, z, y, o) => this.walkPush(x, z, y, o),
+    });
+    // (the controls go the way the camera looks)
+    const cd = this.camera.getWorldDirection(this._wcd || (this._wcd = new THREE.Vector3()));
+    const camYaw = Math.atan2(-cd.z, cd.x);
+    w.update(dt, walking ? inp : (this._wNone || (this._wNone = { fwd: 0, side: 0, run: false, jump: false })), camYaw, env);
+    if (this.state !== 'ride') return;
+    // back at the craft: say how to get in (once each time you come back)
+    const near = this.boxDist(this.craftBox(), w.pos.x, w.pos.z) < 2.2;
+    if (near && !this.walkNear) this.showHint(this.input.usingGamepad ? 'Hold ' + pb('Y') + ' to get in.' : this.mobile ? 'Tap IN to get in.' : 'Press <kbd>O</kbd> to get in.', 2);
+    this.walkNear = near;
+  }
+
+  // the camera on foot: behind and over your shoulder, swinging round behind
+  // you as you go (drag or the right stick to look about), or at your eyes
+  walkCamera(dt, snap, look) {
+    const w = this.walker, c = this.cam, cam = this.camera, p = this.phys;
+    const cs = this.input.camStick;
+    if (cs.x || cs.y) {
+      c.userYaw -= cs.x * dt * 2.8;
+      c.userPitch = clamp(c.userPitch + cs.y * dt * 1.4, -0.25, 0.7);
+      c.userT = 0.9;
+    }
+    if (c.userT > 0 && !this._orbiting() && !(cs.x || cs.y)) c.userT -= dt;
+    const fp = this.camMode === 4;
+    if (c.userT <= 0 && !fp) {
+      // (the yaw you looked round to becomes the view, so walking that way
+      // doesn't fight it)
+      c.yaw += c.userYaw * (1 - Math.exp(-dt * 1.5));
+      c.userYaw *= Math.exp(-dt * 1.5);
+      c.userPitch = damp(c.userPitch, 0, 0.6, dt);
+    }
+    if (!fp && Math.abs(w.v) > 0.4 && c.userT <= 0) {
+      const diff = wrapAngle(w.yaw - c.yaw);
+      if (Math.abs(diff) < 2.3) c.yaw += diff * (1 - Math.exp(-dt * 1.6));
+    }
+    if (snap) c.yaw = w.yaw;
+    // (first person: your own head and shoulders out of the way)
+    const r = w.rider;
+    if (w._fp !== fp) {
+      w._fp = fp;
+      r.head.visible = r.torso.visible = !fp;
+      for (const a of r.arm) for (const k of ['shoulder', 'upper', 'sleeve']) a[k].visible = !fp;
+    }
+    const near = fp ? 0.05 : 0.12;
+    if (cam.near !== near) {
+      cam.near = near;
+      cam.updateProjectionMatrix();
+    }
+    const v = this._wv || (this._wv = new THREE.Vector3());
+    if (fp) {
+      // at your eyes, looking the way you face (and wherever you look)
+      if (!this._orbiting() && !(cs.x || cs.y) && c.userT <= 0) c.userYaw = damp(c.userYaw, 0, 0.5, dt);
+      const eye = w.eye(v);
+      const yaw = w.yaw + c.userYaw + (look ? Math.PI : 0);
+      const pitch = -0.06 - c.userPitch * 0.9;
+      cam.position.copy(eye);
+      cam.up.set(0, 1, 0);
+      cam.lookAt(eye.x + Math.cos(yaw) * Math.cos(pitch), eye.y + Math.sin(pitch), eye.z - Math.sin(yaw) * Math.cos(pitch));
+      c.pos.copy(eye);
+      c.look.copy(eye);
+    } else {
+      const yaw = c.yaw + c.userYaw + (look ? Math.PI : 0);
+      const fx = Math.cos(yaw), fz = -Math.sin(yaw);
+      const tgt = v.set(w.pos.x, w.pos.y + (w.mode === 1 ? FLOAT + 0.2 : 1.42), w.pos.z);
+      const dist = 3.3 + 0.9 * smoothstep(2, 5, Math.abs(w.v)) + c.userPitch * 2.2;
+      const h = 0.42 + c.userPitch * 3.2;
+      const dx = tgt.x - fx * dist, dy = tgt.y + h, dz = tgt.z - fz * dist;
+      const k = snap ? 1 : 1 - Math.exp(-dt * 10);
+      c.pos.x += (dx - c.pos.x) * k;
+      c.pos.y += (dy - c.pos.y) * k;
+      c.pos.z += (dz - c.pos.z) * k;
+      const gh = Math.max(this.world.carWater(c.pos.x, c.pos.z, p.time), this.walkGround(c.pos.x, c.pos.z, c.pos.y)) + 0.3;
+      if (c.pos.y < gh) c.pos.y = gh;
+      // (and out of the craft: up over it if it's in the way)
+      const cb = this.craftBox();
+      const co = this._wco || (this._wco = { x: 0, z: 0 });
+      co.x = c.pos.x;
+      co.z = c.pos.z;
+      if (this.boxPush(cb, co, c.pos.y, 0.35)) c.pos.y = Math.max(c.pos.y, cb.top + 0.4);
+      cam.position.copy(c.pos);
+      if (snap) c.look.copy(tgt);
+      else c.look.lerp(tgt, 1 - Math.exp(-dt * 14));
+      cam.up.set(0, 1, 0);
+      cam.lookAt(c.look);
+    }
+    c.fov = damp(c.fov, fp ? 72 : 60, 0.4, dt);
+    if (Math.abs(cam.fov - c.fov) > 0.02) {
+      cam.fov = c.fov;
+      cam.updateProjectionMatrix();
+    }
+  }
+
+  // the OUT / IN button (stopped, or on foot)
+  syncFootBtn() {
+    const b = $('btnFoot');
+    if (!b) return;
+    const show = this.state === 'ride' && !this.carPreview && (!!this.walker || this.phys.tele.speed < 2);
+    const lbl = this.walker ? 'IN' : 'OUT';
+    if (b.hidden === show) b.hidden = !show;
+    if (b.textContent !== lbl) b.textContent = lbl;
+  }
+
   setCam(mode) {
     this.camMode = mode;
     this.showHint(['Chase camera', 'Wide camera', 'Low action camera', 'Handlebar camera', 'First person', 'Side camera'][mode], 1.6);
@@ -3664,6 +3940,7 @@ class Game {
   }
 
   respawn(toSafe) {
+    if (this.walker) this.endWalk();
     const p = this.phys;
     const T0 = p.tele;
     const w = this.wipe;
@@ -3767,6 +4044,7 @@ class Game {
 
     if (this.showcaseOn) return this.showcaseCamera(dt);
     if (this.watching && this.state === 'ride' && this.spectateCamera(dt)) return;
+    if (this.walker && this.state === 'ride') return this.walkCamera(dt, snap, look);
     if (this.state === 'menu') {
       c.orbit += dt * 0.22;
       // boats are three or four times longer than a ski: stand back to match
@@ -4000,6 +4278,7 @@ class Game {
 
   // ------------------------------------------------------------------ HUD
   updateHUD(dt) {
+    this.syncFootBtn();
     this.updateBoard(dt);
     const T = this.phys.tele;
     const u = this.ui;
@@ -4106,6 +4385,8 @@ class Game {
       else if (this.state === 'ride') this.openMenu();
       else if (this.hasRidden) this.ride();
     }
+    if (this.state === 'ride') this.padY();
+    else this.padYAt = null;
     if (inp.was('Enter') && this.state === 'menu' && $('lobbyPick').hidden) this.rideClick();
     else if (inp.was('Enter') && this.state === 'ride' && this.mp.status === 'ready' && !this.chatOff) this.openChat();
     if (inp.was('KeyM')) this.toggleMute();
@@ -4128,7 +4409,14 @@ class Game {
     if (inp.was('KeyI')) this.setFps(!this.showFps);
     if (inp.was('KeyL') && this.mp.lobbyId) this.toggleBoard();
     if (inp.was('KeyJ') && this.minimap) this.minimap.cycle();
-    if (this.state === 'ride') {
+    if (this.state === 'ride' && inp.was('KeyO')) this.footToggle();
+    if (this.state === 'ride' && this.walker) {
+      // on foot: the cameras, look behind, reset (back aboard first)
+      if (inp.was('KeyC')) this.nextCam();
+      if (inp.was('KeyF')) this.setCam(this.camMode === 4 ? 0 : 4);
+      if (inp.was('KeyB')) this.toggleLookBack();
+      if (inp.was('KeyR') && !this.wipe.on) this.respawn(true);
+    } else if (this.state === 'ride') {
       // (in a 4WD, C is 2WD/4WD and F works the cameras)
       if (this.isCar) {
         if (inp.was('KeyF')) this.nextCam();
@@ -4162,7 +4450,13 @@ class Game {
     const helpOpen = !$('help').hidden;
     if (this.state === 'ride' && !helpOpen) {
       if (inp.padWas(PAD.MENU)) return this.openMenu();
-      if (inp.padWas(PAD.Y)) this.nextCam();
+      if (inp.padWas(PAD.Y)) this.padYAt = performance.now();
+      if (this.walker) {
+        if (inp.padPressed.has(PAD.RIGHT) || inp.padWas(PAD.RS)) this.setCam(this.camMode === 4 ? 0 : 4);
+        if (inp.padPressed.has(PAD.LEFT)) this.toggleLookBack();
+        if (inp.padPressed.has(PAD.DOWN) && !this.wipe.on) this.respawn(true);
+        return;
+      }
       if (inp.padWas(PAD.VIEW)) this.isCar ? this.carLow() : this.toggleAls();
       // (D-pad right: launch or load at the ramp, hitch in a 4WD on the
       // coast, else first person)
@@ -4446,8 +4740,19 @@ class Game {
     const p = this.phys;
     const T = p.tele;
 
-    const riding = this.state === 'ride' && !this.wipe.on && $('help').hidden && !this.watching && !this.showcaseOn;
+    const live = this.state === 'ride' && !this.wipe.on && $('help').hidden && !this.watching && !this.showcaseOn;
+    const walking = live && !!this.walker;
+    const riding = live && !walking;
     const ctl = this.input.update(dt, T.speed / this.spec.top);
+    // on foot: the same controls walk you about (Shift runs, Space jumps)
+    const wIn = this._wIn || (this._wIn = { fwd: 0, side: 0, run: false, jump: false });
+    if (walking) {
+      const k = this.input.keys;
+      wIn.fwd = ctl.throttle - ctl.brake;
+      wIn.side = ctl.steer;
+      wIn.run = k.has('ShiftLeft') || k.has('ShiftRight') || ctl.boost > 0.5 || (this.input.usingGamepad && Math.max(ctl.throttle, ctl.brake) > 0.9);
+      wIn.jump = this.input.was('Space') || this.input.padWas(PAD.A);
+    } else wIn.fwd = wIn.side = 0;
     if (riding) {
       const held = this.race.state === 'grid'; // on the start line until GO
       p.ctrl.throttle = held ? 0 : ctl.throttle;
@@ -4472,6 +4777,8 @@ class Game {
       p.ctrl.trimCmd = 0;
       p.ctrl.trick = 0;
       if (this.isCar) p.ctrl.boost = p.ctrl.handbrake = 0;
+      // (parked: the handbrake's on while you're out)
+      if (this.isCar && this.walker) p.ctrl.handbrake = 1;
     }
     this.input.endFrame();
     // anchored, rafted up or beached (skis and boats)
@@ -4499,6 +4806,7 @@ class Game {
 
     this.syncSki();
     this.model.update(T, dt);
+    if (this.walker) this.updateWalk(dt, wIn, walking);
     this.updateTrailer(dt);
     this.updateCrawlHint();
     if (!this.spec.car) this.rider.update(dt, this.model, this.skiGroup, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: T.superman || 0 });
@@ -4641,7 +4949,8 @@ class Game {
           this.safe.yaw = p.yaw;
         }
         // a 4WD bogged and going nowhere: a word on how to get out
-        if (this.isCar) {
+        if (this.walker) this.stuckT = 0;
+        else if (this.isCar) {
           if (p.ctrl.throttle + p.ctrl.brake > 0.5 && T.speed < 0.6) {
             this.stuckT += dt;
             if (this.stuckT > 4 && this.hintTimer <= 0) {
@@ -4671,12 +4980,14 @@ class Game {
       this.refreshWorldUi();
     }
     const sd = this.sky.sunDir;
-    this.sun.position.set(p.px + sd.x * 40, p.py + sd.y * 40, p.pz + sd.z * 40);
-    this.sun.target.position.set(p.px, p.py, p.pz);
+    const fo = this.walker ? this.walker.pos : this._v3f || (this._v3f = new THREE.Vector3());
+    if (!this.walker) fo.set(p.px, p.py, p.pz);
+    this.sun.position.set(fo.x + sd.x * 40, fo.y + sd.y * 40, fo.z + sd.z * 40);
+    this.sun.target.position.set(fo.x, fo.y, fo.z);
     const ou = this.ocean.uniforms;
     ou.uSkiPos.value.set(p.px, p.py, p.pz);
     ou.uSkiFwd.value.set(p.fhx, p.fhz);
-    this.ocean.update(time, this.camera.position.x * 0.35 + p.px * 0.65, this.camera.position.z * 0.35 + p.pz * 0.65);
+    this.ocean.update(time, this.camera.position.x * 0.35 + fo.x * 0.65, this.camera.position.z * 0.35 + fo.z * 0.65);
     if (this.model.mScreen) {
       const v = 0.75 + 0.25 * Math.sin(now * 0.004);
       this.model.mScreen.color.setRGB(0.5 * v, 0.9 * v, 1.0 * v);
@@ -4697,7 +5008,8 @@ class Game {
       if (!this.ui.race.hidden) this.ui.race.hidden = true;
       this.race.steer(null, dt, false);
     }
-    this.audio.update(T, p.ctrl, this.effects.sprayLevel, this.state !== 'ride', dt);
+    // (out walking: the engine ticks over quietly behind you)
+    this.audio.update(T, p.ctrl, this.effects.sprayLevel, this.state !== 'ride' || !!this.walker, dt);
     // controller rumble follows the engine; hits and landings jolt it
     const rumbling = this.state === 'ride' && !this.wipe.on;
     this.input.rumbleEngine(rumbling ? 0.12 + 0.55 * T.power * T.pumpLoad + (this.audio.limiter || 0) * 0.6 + (T.lcArmed ? 0.35 : 0) : 0, dt);
@@ -4914,11 +5226,12 @@ class Game {
     const riders = [];
     for (const r of this.mp.remotes.values()) if (r.model && (r.state ? r.state.m || 'bay' : '') === this.mapId) riders.push({ x: r.pos.x, z: r.pos.z });
     const racing = this.race.state === 'run' || this.race.state === 'grid';
+    const wk = this.walker;
     this.minimap.draw(dt, {
-      x: p.px,
-      z: p.pz,
-      hx: p.fhx,
-      hz: p.fhz,
+      x: wk ? wk.pos.x : p.px,
+      z: wk ? wk.pos.z : p.pz,
+      hx: wk ? Math.cos(wk.yaw) : p.fhx,
+      hz: wk ? -Math.sin(wk.yaw) : p.fhz,
       riders,
       boats: this.patrol ? [...this.traffic.list(), { ...this.patrol.info(), L: 11, B: 3.6, type: 'patrol' }] : this.traffic.list(),
       animals: this.wildlife.list(),
@@ -4959,6 +5272,7 @@ class Game {
   }
 
   teleport(where, gridSpot) {
+    if (this.walker) this.endWalk();
     let spot = where === 'zone' ? ZONE_IN : where === 'race' ? gridSpot : where === 'circle' ? this.race.startSpot() : SPAWN;
     if (this.isCar && MAP.carSpots && where !== 'race') spot = MAP.carSpots[typeof where === 'number' ? where : where === 'zone' ? 1 : where === 'circle' ? 2 : 0] || MAP.carSpots[0];
     if (where !== 'race') {

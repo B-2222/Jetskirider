@@ -15,7 +15,7 @@ const _c = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
 
-const DIM = {
+export const DIM = {
   thigh: 0.45,
   shin: 0.45,
   upper: 0.31,
