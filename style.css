@@ -590,6 +590,12 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .mst-chip small { font-size: 10px; font-weight: 700; letter-spacing: 0.04em; color: var(--sw); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 92px; }
 .mst-chip.bump { animation: chip-bump 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
 @keyframes chip-bump { 30% { transform: scale(1.12); box-shadow: 0 0 26px rgba(255, 197, 49, 0.6); } }
+.moor-chip { display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 7px; background: rgba(5, 20, 29, 0.62); border: 1px solid rgba(160, 220, 235, 0.5); border-radius: 6px; }
+.moor-chip b { font-family: var(--display); font-weight: 900; font-size: 15px; letter-spacing: 0.04em; color: #dff3f7; }
+.moor-chip small { font-size: 11px; color: rgba(223, 243, 247, 0.65); letter-spacing: 0.04em; }
+.moor-icon { position: relative; width: 14px; height: 16px; flex: none; }
+.moor-icon::before { content: ''; position: absolute; left: 6px; top: 1px; width: 2px; height: 13px; background: #9fd8e6; }
+.moor-icon::after { content: ''; position: absolute; left: 1px; bottom: 0; width: 10px; height: 6px; border: 2px solid #9fd8e6; border-top: 0; border-radius: 0 0 7px 7px; }
 .crate-chip { display: flex; align-items: center; gap: 7px; padding: 4px 10px 4px 6px; background: rgba(5, 20, 29, 0.62); border: 1px solid rgba(255, 176, 32, 0.6); border-radius: 6px; }
 .crate-chip .crate-icon { width: 24px; height: 22px; }
 .crate-chip .crate-icon::after { font-size: 12px; inset: 6px 0 0; }

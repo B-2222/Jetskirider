@@ -1458,6 +1458,12 @@ export class Multiplayer {
       st.sf = T.surface || 'track';
       if (T.brakeLight) st.f |= 2;
     }
+    // anchored (and where the anchor is), rafted up (and to whom) or beached
+    // (presence merges, so these are always sent: null clears a key)
+    const mo = g.mooring ? g.mooring.code() : 0;
+    st.mo = mo;
+    st.ma = mo === 1 ? [r2(g.mooring.anchor.x), r2(g.mooring.anchor.z), r2(g.mooring.anchor.depth)] : null;
+    st.rp = mo === 2 ? g.mooring.peer : null;
     if (this.lastTrick) st.tk = this.lastTrick;
     // racing: waiting in the race circle, or how far round the course I am
     if (g.raceQ) st.rq = g.raceQ;

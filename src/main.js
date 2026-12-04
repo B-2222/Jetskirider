@@ -10,6 +10,7 @@ import { CarPhysics, LOCKS } from './carphysics.js';
 import { CarModel, setCarNight } from './carmodel.js';
 import { CarEffects } from './careffects.js';
 import { CoastScene } from './coastscene.js';
+import { Mooring } from './mooring.js';
 import { makeNoiseTexture, makeWaterNormalTexture, makeHeightTexture } from './textures.js';
 import { Sky, TIMES } from './sky.js';
 import { Ocean, FoamField } from './water.js';
@@ -301,6 +302,7 @@ class Game {
     this.effects = new SkiEffects(this.spray, this.foam, this.world);
     // a 4WD's dust, mud and splashes
     this.carFx = new CarEffects(this.scene, this.spray, this.foam, coarse ? 0.6 : 1);
+    this.mooring = new Mooring(this);
     // the jet as a real stream of water, and the wash it throws up when the
     // pump is under the surface
     // (a fat, solid rope of water: easy to see from anywhere)
@@ -645,6 +647,7 @@ class Game {
   // put the craft down here, or (a ship too big for these shallows) in the
   // nearest water deep and wide enough for it
   resetAt(x, z, yaw) {
+    if (this.mooring) this.mooring.clear(true);
     const sp = this.spec;
     if (sp && sp.L > 40) {
       const need = 9, L = sp.L * 0.55;
@@ -1795,6 +1798,7 @@ class Game {
     $('btnMute').addEventListener('click', () => this.toggleMute());
     this.refreshMenu();
     this.ui = {
+      moorChip: $('moorChip'),
       speed: $('speed'), rpmFill: $('rpmFill'), rpmVal: $('rpmVal'), trimVal: $('trimVal'), pumpVal: $('pumpVal'), modeVal: $('modeVal'), boostVal: $('boostVal'),
       score: $('score'), best: $('best'), cash: $('cash'), live: $('live'),
       race: $('race'), raceTime: $('raceTime'), raceSub: $('raceSub'), raceGoal: $('raceGoal'), raceArrow: $('raceArrow'),
@@ -3609,6 +3613,7 @@ class Game {
         if (inp.was('KeyQ')) this.carLow();
         if (inp.was('KeyE')) this.carLock();
       }
+      else if (inp.was('KeyK') && !this.wipe.on) this.mooring.toggle();
       if (inp.was('KeyG') && !this.wipe.on) this.jumpSpot();
     } else if (this.state === 'menu') {
       if (inp.was('ArrowRight') && !this.padFocusEl) this.stepSki(1);
@@ -3711,10 +3716,10 @@ class Game {
     }
     if (this.spec.standup) {
       if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LS') + ' steer · hold ' + pb('A') + ' to slide · ' + pb('B') + ' backflip';
-      return this.mobile ? 'Hold GAS to go. Lean into turns. PULL BACK off big launches to backflip.' : '<kbd>W</kbd> gas · <kbd>A</kbd><kbd>D</kbd> steer · hold <kbd>Shift</kbd> to slide · <kbd>Space</kbd> backflip';
+      return this.mobile ? 'Hold GAS to go. Lean into turns. PULL BACK off big launches to backflip.' : '<kbd>W</kbd> gas · <kbd>A</kbd><kbd>D</kbd> steer · hold <kbd>Shift</kbd> to slide · <kbd>Space</kbd> backflip · <kbd>K</kbd> anchor';
     }
     if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LS') + ' steer · ' + pb('LB') + pb('RB') + ' trim · ' + pb('B') + ' pull back · hold ' + pb('A') + ' to slide · ' + pb('X') + ' look back (Superman in the air)';
-    return this.mobile ? 'Hold GAS to go. No gas means no steering. TRIM + for rooster tails. TRICK in the air for a Superman.' : '<kbd>W</kbd> gas · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>E</kbd>/<kbd>Q</kbd> trim · <kbd>Space</kbd> pull back · hold <kbd>Shift</kbd> to slide · <kbd>X</kbd> Superman in the air';
+    return this.mobile ? 'Hold GAS to go. No gas means no steering. TRIM + for rooster tails. TRICK in the air for a Superman.' : this.spec.boat ? '<kbd>W</kbd> gas · <kbd>S</kbd> reverse · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>E</kbd>/<kbd>Q</kbd> trim · <kbd>K</kbd> anchor' : '<kbd>W</kbd> gas · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>E</kbd>/<kbd>Q</kbd> trim · <kbd>Space</kbd> pull back · hold <kbd>Shift</kbd> to slide · <kbd>X</kbd> Superman in the air · <kbd>K</kbd> anchor';
   }
 
   // keep the shared wave clock: tiny slews, a snap if it ever drifts far
@@ -3924,6 +3929,8 @@ class Game {
       p.ctrl.trick = 0;
     }
     this.input.endFrame();
+    // anchored, rafted up or beached (skis and boats)
+    this.mooring.update(dt, riding);
 
     PAINT_T.value = now / 1000;
     if (this.ui) this.tickTrial();
@@ -4088,7 +4095,9 @@ class Game {
             if (this.stuckT > 4 && this.hintTimer <= 0) this.showHint(this.input.usingGamepad ? 'Stuck? ' + pb('LB') + ' low range and ' + pb('RB') + ' lockers, rock it back and forth, or ' + pb('DOWN') + ' to recover.' : 'Stuck? <kbd>Q</kbd> low range and <kbd>E</kbd> lockers, rock it back and forth, or <kbd>R</kbd> to recover.', 4);
           } else this.stuckT = 0;
         }
-        // beached and going nowhere
+        // beached at the water's edge: that's fine, it sits there till you
+        // push off (S). Stranded high and dry is another matter.
+        else if (this.mooring.beached && this.world.depthAt(p.px, p.pz) > -1.5) this.stuckT = 0;
         else if (T.ground > 0.3 && T.speed < 1 && T.pumpLoad < 0.3) {
           this.stuckT += dt;
           if (this.stuckT > 1.2 && this.hintTimer <= 0) this.showHint(this.input.usingGamepad ? 'Beached. Press ' + pb('DOWN') + ' to get back on the water.' : this.mobile ? 'Beached. Open MENU and RESUME, or steer clear next time.' : 'Beached. Press <kbd>R</kbd> to get back on the water.', 3);
