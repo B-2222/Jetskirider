@@ -4,6 +4,10 @@
 import { NEWS_ART } from './newsart.js';
 
 export const NEWS = [
+  { id: 'jobs', title: 'MONEY JOBS', body: 'Taxi fares, lost cargo and ski hire shacks that earn while you ride. Press Z for work.', go: { races: true } },
+  { id: 'cops', title: 'POLICE MISSIONS', body: 'Getaway, Hot Delivery and Most Wanted. Lose the boats, beat the chopper, get paid.', go: { races: true } },
+  { id: 'teleport', title: 'RACE TELEPORTER', body: 'Press Z (or tap RACE) to jump straight to any race or drag strip, on any map.', go: { races: true } },
+  { id: 'drag', title: 'DRAG STRIP', body: 'Quarter-mile drags on the water against a rival. Watch the tree, go on green.', go: { drag: true } },
   { id: '4wd', title: '4WDs ARE HERE', body: 'A Land Cruiser 80, a Patrol GQ and a trophy truck on the WA Coast. Lockers, low range, real rock crawling.', go: { ski: 'lc80' } },
   { id: 'rider', title: 'MAKE YOUR RIDER', body: 'Skin, hair, hats, shades and beards. Open the RIDER tab and make it yours.', go: { tab: 'rider' } },
   { id: 'walk', title: 'GET OUT AND WALK', body: 'Stop anywhere and hop out (O). Walk the beach, swim, then climb back aboard.', go: { help: true } },
@@ -80,6 +84,13 @@ export class News {
       if (k >= 0 && k !== g.skiIndex) g.selectSki(k);
     }
     if (go.help) document.getElementById('help').hidden = false;
+    // (into the game, then the races and jobs panel, or onto the drag strip)
+    if (go.races || go.drag) {
+      if (g.state !== 'ride') g.ride();
+      if (g.state !== 'ride') return;
+      if (go.drag && g.drag.on && !g.isCar) g.goRace('drag');
+      else g.openRaces();
+    }
     if (go.school) {
       // (your 4WD, or the Land Cruiser to look at if you've none yet)
       const id = g.storeGet('car-id', '') || 'lc80';
