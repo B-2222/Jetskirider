@@ -189,6 +189,34 @@ class Remote {
     }
   }
 
+  // the boat they left on the water, pb: [boat, colourway, x, y, z, qx, qy, qz, qw]
+  setParkedBoat(pb) {
+    const ok = Array.isArray(pb) && pb.length === 9 && typeof pb[0] === 'string' && pb.slice(1).every((v) => Number.isFinite(v)) && Math.abs(pb[2]) < 4000 && Math.abs(pb[4]) < 4000;
+    const base = ok ? skiById(pb[0]) : null;
+    const spec = base && base.id === pb[0] && !base.car && canTrailer(base) ? base : null;
+    const key = spec ? spec.id + '|' + (pb[1] | 0) : '';
+    if (key !== this.pbKey) {
+      this.pbKey = key;
+      this.dropParkedBoat();
+      if (spec) {
+        const cw = spec.colorways[clamp(pb[1] | 0, 0, spec.colorways.length - 1)];
+        this.pboat = spec.boat ? new BoatModel(spec) : new JetskiModel(spec, cw);
+        this.mp.game.scene.add(this.pboat.group);
+      }
+    }
+    if (this.pboat && spec) {
+      this.pboat.group.position.set(pb[2], pb[3], pb[4]);
+      this.pboat.group.quaternion.set(pb[5], pb[6], pb[7], pb[8]).normalize();
+    }
+  }
+
+  dropParkedBoat() {
+    if (!this.pboat) return;
+    this.pboat.group.removeFromParent();
+    this.pboat.dispose();
+    this.pboat = null;
+  }
+
   dropRig(tr = true, pk = true) {
     if (tr && this.trailer) {
       this.trailer.group.removeFromParent();
@@ -225,6 +253,7 @@ class Remote {
     if (Math.abs(s.p[0]) > 3000 || Math.abs(s.p[2]) > 3000 || Math.abs(s.p[1]) > 200) return;
     this.setLook(typeof s.k === 'string' ? s.k : 'trixx', s.c, s.cs, s.tn, s.ch);
     this.setRig(s.tw, s.pk);
+    this.setParkedBoat(s.pb);
     this.lv = Number.isInteger(s.lv) ? clamp(s.lv, 1, 50) : 0;
     this.pr = Number.isInteger(s.pr) ? clamp(s.pr, 0, 10) : 0;
     this.cr = Number.isInteger(s.cr) ? clamp(s.cr, 0, 3) : 0;
@@ -623,6 +652,8 @@ class Remote {
       this.tag.remove();
       this.group.removeFromParent();
       this.dropRig();
+      this.dropParkedBoat();
+      this.pbKey = '';
     }
   }
 }
@@ -1581,6 +1612,8 @@ export class Multiplayer {
     // a trailer (on the car, or left at the ramp) and the 4WD parked on it
     st.tw = g.trailer ? g.trailer.look(g.trailerFor, g.trailerCwI) : null;
     st.pk = g.parked ? g.parkedLook() : null;
+    // and the boat left on the water while they drive the 4WD
+    st.pb = g.parkedBoat ? g.parkedBoatLook() : null;
     // out walking: where, which way, how fast, walking / swimming / in the air
     st.wk = g.walker ? g.walker.pack() : null;
     // anchored (and where the anchor is), rafted up (and to whom) or beached

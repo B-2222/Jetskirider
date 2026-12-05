@@ -28,6 +28,9 @@ export const CAR_PARK = { x: 0, z: 118, w: 70, d: 34 };
 // the boat ramp: a sealed road from the car park down through the dunes,
 // then a concrete ramp into a dredged channel in the bay
 export const RAMP = { x: 24, hw: 3.5 };
+// trailer parking: long bays in the car park, just up from the ramp, nose
+// in to the north (a 4WD and its trailer fit in one)
+export const TRAILER_BAYS = [0, 1, 2, 3, 4].map((i) => ({ n: i + 1, x: CAR_PARK.x + 18.4 + i * 3.6, z: CAR_PARK.z - 9.2, w: 3.6, l: 13 }));
 export const RIDGE_TOP = -705; // the crest line of the clay ridge
 export const RIDGE_H = 44;
 
@@ -819,7 +822,7 @@ export class CoastLand {
     const blue = CLIMBS[1];
     const zBase = RIDGE_TOP - 18 + (RIDGE_H + 2) / Math.tan((blue.deg * Math.PI) / 180);
     return [
-      { name: 'Car park', x: CAR_PARK.x + 20, z: CAR_PARK.z - 6, yaw: Math.PI }, // (facing west, along the Coast Track)
+      { name: 'Car park', x: CAR_PARK.x + 4, z: CAR_PARK.z - 6, yaw: Math.PI }, // (facing west, along the Coast Track, clear of the trailer bays)
       { name: 'Hill climbs', x: blue.x, z: zBase + 60, yaw: Math.PI / 2 },
       { name: 'Rock garden', x: r.x, z: r.z, yaw: r.yaw },
       ...(() => {

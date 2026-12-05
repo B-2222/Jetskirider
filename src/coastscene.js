@@ -8,7 +8,7 @@
 
 import * as THREE from 'three';
 import { makeNoise2D, makeRng, smoothstep } from './util.js';
-import { PARK, CAR_PARK, FEATURES, CLIMBS, RIDGE_TOP, RIDGE_H, RAMP } from './coastland.js';
+import { PARK, CAR_PARK, FEATURES, CLIMBS, RIDGE_TOP, RIDGE_H, RAMP, TRAILER_BAYS } from './coastland.js';
 
 const N = makeNoise2D(5150);
 const sm = smoothstep;
@@ -916,6 +916,35 @@ function carPark(scene, land) {
     }
   }
   g.add(lines);
+  // the trailer bays: long yellow bays, nose in to the north
+  const nb = TRAILER_BAYS.length;
+  const tl = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.14, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xe8c43a }), nb + 2);
+  k = 0;
+  const b0 = TRAILER_BAYS[0];
+  for (let i = 0; i <= nb; i++) {
+    m.makeScale(1, 1, b0.l);
+    m.setPosition(b0.x - b0.w / 2 + i * b0.w, y + 0.022, b0.z);
+    tl.setMatrixAt(k++, m);
+  }
+  // (the line across the heads of the bays)
+  m.makeRotationY(Math.PI / 2).scale(new THREE.Vector3(1, 1, nb * b0.w));
+  m.setPosition(b0.x - b0.w / 2 + (nb * b0.w) / 2, y + 0.022, b0.z - b0.l / 2);
+  tl.setMatrixAt(k++, m);
+  g.add(tl);
+  // bay numbers painted at the head of each bay
+  for (const b of TRAILER_BAYS) {
+    const tex = canvasTex(128, 128, (c, W, H) => {
+      c.fillStyle = '#e8c43a';
+      c.font = 'bold 96px sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(String(b.n), W / 2, H / 2 + 6);
+    });
+    const num = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+    // (reads the right way up as you drive in, nose first)
+    num.position.set(b.x, y + 0.024, b.z - b.l / 2 + 1.4);
+    g.add(num);
+  }
   // the toilet block
   const tb = new THREE.Group();
   // (on the beach side, clear of the tracks in and out)
@@ -966,6 +995,10 @@ function carPark(scene, land) {
   sign(scene, land, cp.x + 14, cp.z - cp.d / 2 - 3, -Math.PI / 2, 'TYRES DOWN', 'DEFLATE TO 18 PSI FOR SAND', { w: 2.6, h: 1.1, bg: '#c8a21e', fg: '#141414' });
   sign(scene, land, cp.x + 12, cp.z + cp.d / 2 + 4, Math.PI / 2, 'BEACH', 'ACCESS  ·  GIVE WAY TO SWIMMERS', { w: 2.2, h: 1.0, bg: '#1d4f8a' });
   sign(scene, land, RAMP.x + RAMP.hw + 3, cp.z + cp.d / 2 + 5, Math.PI / 2, 'BOAT RAMP', 'U HITCH  ·  BACK DOWN  ·  TAB LAUNCH', { w: 2.8, h: 1.1, bg: '#1d4f8a' });
+  {
+    const b = TRAILER_BAYS[TRAILER_BAYS.length - 1];
+    sign(scene, land, b.x + b.w / 2 + 1.6, b.z - b.l / 2 + 2, Math.PI / 2, 'TRAILER PARKING', 'KEEP THE RAMP CLEAR  ·  2 MIN LIMIT', { w: 2.9, h: 1.1, bg: '#c8a21e', fg: '#141414' });
+  }
 }
 
 function lookout(scene, land) {

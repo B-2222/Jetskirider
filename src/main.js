@@ -12,6 +12,7 @@ import { setCockpitNight } from './cockpit.js';
 import { applyTune, cleanTune, stockTune, tuneRange, isStock } from './tune.js';
 import { CarEffects } from './careffects.js';
 import { CoastScene } from './coastscene.js';
+import { TRAILER_BAYS } from './coastland.js';
 import { Trailer, canTrailer } from './trailer.js';
 import { Mooring } from './mooring.js';
 import { makeNoiseTexture, makeWaterNormalTexture, makeHeightTexture } from './textures.js';
@@ -156,6 +157,10 @@ const ZONE_IN = (() => {
   return { x: WAVE_ZONE.x - hx * r, z: WAVE_ZONE.z - hz * r, yaw: Math.atan2(-hz, hx), hx, hz };
 })();
 const FIXED = 1 / 240;
+
+// the boat ramp's rule: a rig (4WD and trailer) left outside a trailer bay
+// while its boat is out gets towed after this long (s)
+const RIG_LIMIT = 120;
 
 class Game {
   constructor() {
@@ -314,6 +319,10 @@ class Game {
     // while its boat is in the water
     this.trailer = null;
     this.parked = null;
+    // the boat (or ski) left on the water or the sand while you drive the 4WD
+    this.parkedBoat = null;
+    this.rigT = RIG_LIMIT;
+    this.rigBay = 0;
     this.groundFn = (x, z) => this.world.groundAt(x, z);
     this._hv = new THREE.Vector3();
     this._hq = new THREE.Quaternion();
@@ -771,8 +780,14 @@ class Game {
       this.parked.model.dispose();
       this.parked = null;
     }
+    if (this.parkedBoat) {
+      this.parkedBoat.group.removeFromParent();
+      this.parkedBoat.model.dispose();
+      this.parkedBoat = null;
+    }
     if (this.phys) this.phys.tow = null;
     this._tow = null;
+    this.rigT = RIG_LIMIT;
   }
 
   // what Tab would do now: 'launch', 'load' or nothing
@@ -807,20 +822,8 @@ class Game {
 
   // off the trailer: the 4WD stays parked on the ramp, you are in the boat
   launchBoat() {
-    const tr = this.trailer, p = this.phys, boat = tr.spec;
-    const carSpec = SKIS[this.skiIndex];
-    const H = this.hitchPoint(new THREE.Vector3());
-    const grp = new THREE.Group();
-    grp.position.copy(this.skiGroup.position);
-    grp.quaternion.copy(this.skiGroup.quaternion);
-    if (this.model.setFirstPerson) this.model.setFirstPerson(false);
-    this.skiGroup.remove(this.model.group);
-    grp.add(this.model.group);
-    this.scene.add(grp);
-    const tune = this.spec.tune || {};
-    this.parked = { spec: carSpec, model: this.model, group: grp, x: p.px, z: p.pz, yaw: p.yaw, H, cwI: this.cwIndex[carSpec.id] || 0, lift: tune.lift || 0, tyre: tune.tyre || 0 };
-    this.model = null;
-    p.tow = null;
+    const tr = this.trailer, boat = tr.spec;
+    this.parkRig();
     const at = tr.boatSpot(new THREE.Vector3());
     const yaw = tr.yaw;
     tr.setBoat(null);
@@ -847,7 +850,212 @@ class Game {
     this.refreshMenu();
     this.snapCamera();
     this.audio.splash && this.audio.splash(0.25);
-    this.showHint('<b>LAUNCHED</b>. Back off the trailer and away you go. Come back to it, nose first and slow, and press <kbd>Tab</kbd> to load up.', 4.5);
+    this.rigT = RIG_LIMIT;
+    this.showHint('<b>LAUNCHED</b>. Now clear the ramp: beach the ' + (boat.boat ? 'boat' : 'ski') + ' (or anchor close in), hop out with <kbd>O</kbd>, walk up and park your 4WD in a <b>trailer bay</b> in the car park. You have <b>2 minutes</b> before it gets towed.', 7);
+  }
+
+  // the 4WD you're in stays where it is, trailer and all (you're off to the boat)
+  parkRig() {
+    const p = this.phys;
+    const carSpec = SKIS[this.skiIndex];
+    const H = this.hitchPoint(new THREE.Vector3());
+    const grp = new THREE.Group();
+    grp.position.copy(this.skiGroup.position);
+    grp.quaternion.copy(this.skiGroup.quaternion);
+    if (this.model.setFirstPerson) this.model.setFirstPerson(false);
+    this.skiGroup.remove(this.model.group);
+    grp.add(this.model.group);
+    this.scene.add(grp);
+    const tune = this.spec.tune || {};
+    this.parked = { spec: carSpec, model: this.model, group: grp, x: p.px, z: p.pz, yaw: p.yaw, H, cwI: this.cwIndex[carSpec.id] || 0, lift: tune.lift || 0, tyre: tune.tyre || 0 };
+    this.model = null;
+    p.tow = null;
+    this._tow = null;
+  }
+
+  // the boat you're in stays where it is, on the water or the sand
+  parkBoat() {
+    const p = this.phys;
+    const spec = SKIS[this.skiIndex];
+    const grp = new THREE.Group();
+    grp.position.copy(this.skiGroup.position);
+    grp.quaternion.copy(this.skiGroup.quaternion);
+    if (this.model.setFirstPerson) this.model.setFirstPerson(false);
+    this.skiGroup.remove(this.model.group);
+    grp.add(this.model.group);
+    this.scene.add(grp);
+    const wl = this.world.carWater(p.px, p.pz, p.time);
+    const afloat = !this.mooring.beached && wl - this.world.groundAt(p.px, p.pz) > 0.35;
+    this.parkedBoat = { spec, model: this.model, group: grp, x: p.px, z: p.pz, yaw: p.yaw, cwI: this.cwIndex[spec.id] || 0, afloat, dy: grp.position.y - wl };
+    this.model = null;
+  }
+
+  // on foot at the parked 4WD: in you get (the boat waits where you left it)
+  intoRig() {
+    const tr = this.trailer, pk = this.parked;
+    if (!pk) return;
+    // (the walker is done with: buildSki tidies it away)
+    this.parkBoat();
+    pk.group.removeFromParent();
+    pk.model.dispose();
+    this.parked = null;
+    this.skiIndex = SKIS.indexOf(pk.spec);
+    this.spec = this.tuned(pk.spec);
+    this.buildSki();
+    this.craftSwapped = false;
+    this.mooring.clear(true);
+    this.phys.reset(pk.x, pk.z, pk.yaw);
+    this.safe.x = pk.x;
+    this.safe.z = pk.z;
+    this.safe.yaw = pk.yaw;
+    if (tr) tr.hitched = true;
+    this._tow = null;
+    for (let i = 0; i < 60; i++) this.phys.step(FIXED);
+    this.syncSki();
+    this.syncSkiHud();
+    this.refreshMenu();
+    this.snapCamera();
+    const word = this.parkedBoat && !this.parkedBoat.spec.boat ? 'ski' : 'boat';
+    this.showHint(this.rigInBay(pk.x, pk.z, pk.yaw) ? `<b>IN THE 4WD</b>. Your ${word} waits where you left it: hop out (<kbd>O</kbd>) and walk back to it any time.` : `<b>IN THE 4WD</b>. Drive it into a <b>trailer bay</b> (the long yellow bays in the car park, nose in), then hop out and walk back to your ${word}.`, 5);
+  }
+
+  // on foot at your boat: in you get (the 4WD stays where it is). towed: the
+  // 4WD has been towed away, so it doesn't stay anywhere (and you stay on foot)
+  intoBoat(o = {}) {
+    const pb = this.parkedBoat;
+    if (!pb) return;
+    const tr = this.trailer, p = this.phys;
+    const keep = o.towed ? this.walker : null;
+    if (keep) this.walker = null;
+    if (o.towed) {
+      if (tr) {
+        tr.group.removeFromParent();
+        tr.dispose();
+        this.trailer = null;
+      }
+      p.tow = null;
+      this._tow = null;
+    } else this.parkRig();
+    pb.group.removeFromParent();
+    pb.model.dispose();
+    this.parkedBoat = null;
+    this.skiIndex = SKIS.indexOf(pb.spec);
+    this.spec = this.tuned(pb.spec);
+    this.buildSki();
+    this.craftSwapped = false;
+    this.mooring.clear(true);
+    this.phys.reset(pb.x, pb.z, pb.yaw);
+    for (let i = 0; i < 20; i++) this.phys.step(FIXED);
+    // (it loads straight back on if you take it to the trailer)
+    this.leftTrailer = true;
+    this.loadHint = false;
+    if (keep) {
+      this.walker = keep;
+      if (this.rider) this.rider.group.visible = false;
+    }
+    this.syncSki();
+    this.syncSkiHud();
+    this.refreshMenu();
+    this.syncFootBtn();
+    if (!keep) this.snapCamera();
+  }
+
+  // the parked boat rides the water (or sits on the sand)
+  updateParkedBoat() {
+    const pb = this.parkedBoat;
+    if (!pb || !pb.afloat) return;
+    pb.group.position.y = this.world.carWater(pb.x, pb.z, this.phys.time) + pb.dy;
+  }
+
+  // is a rig (4WD at x, z facing yaw, and its trailer) in a trailer bay? its
+  // number if so
+  rigInBay(x, z, yaw) {
+    if (!MAP.coast) return 0;
+    const tr = this.trailer;
+    const fx = Math.cos(yaw), fz = -Math.sin(yaw);
+    if (Math.abs(fx) > 0.42) return 0; // (lined up with the bay, nose in or out)
+    for (const b of TRAILER_BAYS) {
+      const inB = (px, pz, m) => Math.abs(px - b.x) < b.w / 2 - m && Math.abs(pz - b.z) < b.l / 2 + 0.4;
+      if (!inB(x, z, 0.7) || !inB(x + fx * 2.3, z + fz * 2.3, 0.6) || !inB(x - fx * 2.3, z - fz * 2.3, 0.6)) continue;
+      if (tr && tr.hitched && !inB(tr.ax, tr.az, 0.6)) continue;
+      return b.n;
+    }
+    return 0;
+  }
+
+  // the ramp's rule: a rig left outside a trailer bay while its boat is out
+  // (you're in the boat, or walking from the 4WD to it) gets towed
+  updateRig(dt) {
+    const tr = this.trailer, p = this.phys;
+    // (the clock holds while you're in the menu: it doesn't start again)
+    if (this.state !== 'ride') return this.rigChip(null);
+    let r = null;
+    if (MAP.coast && tr && tr.hitched) {
+      if (this.parked) r = this.parked;
+      else if (this.isCar && this.walker && this.parkedBoat) r = { x: p.px, z: p.pz, yaw: p.yaw };
+    }
+    if (!r) {
+      this.rigT = RIG_LIMIT;
+      this.rigBay = 0;
+      return this.rigChip(null);
+    }
+    const bay = this.rigInBay(r.x, r.z, r.yaw);
+    if (bay) {
+      if (!this.rigBay) this.showHint(`<b>PARKED</b> in trailer bay ${bay}. It's safe there for as long as you're out on the water.`, 3.5);
+      this.rigBay = bay;
+      this.rigT = RIG_LIMIT;
+      return this.rigChip(null);
+    }
+    this.rigBay = 0;
+    const t0 = this.rigT;
+    this.rigT -= dt;
+    for (const at of [60, 30, 10]) if (t0 > at && this.rigT <= at) this.showHint(`Your 4WD and trailer get towed in <b>${at} s</b>. Park them in a trailer bay in the car park.`, 3.5);
+    if (this.rigT <= 0) {
+      this._towDue = true;
+      return this.rigChip(0);
+    }
+    this.rigChip(this.rigT);
+  }
+
+  rigChip(t) {
+    const el = $('rigChip');
+    if (!el) return;
+    if (t == null) {
+      if (!el.hidden) el.hidden = true;
+      return;
+    }
+    if (el.hidden) el.hidden = false;
+    const s = Math.max(0, Math.ceil(t));
+    const txt = `<small>RIG UNATTENDED</small><b>${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</b><small>trailer bay or towed</small>`;
+    if (el._t !== txt) {
+      el._t = txt;
+      el.innerHTML = txt;
+    }
+    el.classList.toggle('warn', t < 30);
+  }
+
+  // time's up: the tow truck takes the 4WD and the trailer away
+  towRig() {
+    this._towDue = false;
+    if (this.state !== 'ride' || !this.trailer) return;
+    const name = (this.parked ? this.parked.spec : SKIS[this.skiIndex]).name;
+    if (this.parked) {
+      const tr = this.trailer;
+      if (tr) {
+        tr.group.removeFromParent();
+        tr.dispose();
+        this.trailer = null;
+      }
+      this.parked.group.removeFromParent();
+      this.parked.model.dispose();
+      this.parked = null;
+      this._tow = null;
+    } else if (this.isCar && this.walker && this.parkedBoat) this.intoBoat({ towed: true });
+    this.rigT = RIG_LIMIT;
+    this.rigBay = 0;
+    this.rigChip(null);
+    this.banner('TOWED', 2.2);
+    this.showHint(`<b>TOWED</b>. Your ${name} and its trailer were left outside a trailer bay. Pick the 4WD in the garage to bring it back.`, 7);
   }
 
   // back on the trailer: you are in the 4WD again, where you left it
@@ -957,6 +1165,14 @@ class Game {
     const g = pk.group;
     const r = (v, n = 2) => +v.toFixed(n);
     return [pk.spec.id, pk.cwI, r(g.position.x), r(g.position.y), r(g.position.z), r(g.quaternion.x, 4), r(g.quaternion.y, 4), r(g.quaternion.z, 4), r(g.quaternion.w, 4), pk.lift, pk.tyre];
+  }
+
+  // what others online see of the boat you left on the water
+  parkedBoatLook() {
+    const pb = this.parkedBoat;
+    const g = pb.group;
+    const r = (v, n = 2) => +v.toFixed(n);
+    return [pb.spec.id, pb.cwI, r(g.position.x), r(g.position.y), r(g.position.z), r(g.quaternion.x, 4), r(g.quaternion.y, 4), r(g.quaternion.z, 4), r(g.quaternion.w, 4)];
   }
 
   // a boat with two or three engines throws a rooster tail off each one
@@ -3636,21 +3852,47 @@ class Game {
   // you can't walk through your own craft (or the 4WD parked at the ramp)
   walkPush(x, z, y, o) {
     let hit = this.boxPush(this.craftBox(), o, y, 0.3);
-    const pk = this.parked;
-    if (pk) {
-      const b = this._pkb || (this._pkb = {});
-      const g = pk.group.position;
-      b.x = g.x;
-      b.z = g.z;
-      b.y = g.y;
-      b.fx = Math.cos(pk.yaw);
-      b.fz = -Math.sin(pk.yaw);
-      b.hl = (pk.spec.L || 4.8) / 2;
-      b.hw = (pk.spec.B || 1.9) / 2;
-      b.top = g.y + 1.9;
-      hit = this.boxPush(b, o, y, 0.3) || hit;
+    for (const k of ['rig', 'boat']) {
+      const b = this.pkBox(k);
+      if (b) hit = this.boxPush(b, o, y, 0.3) || hit;
     }
     return hit;
+  }
+
+  // the 4WD parked at the ramp ('rig') or the boat left on the water
+  // ('boat') as a box, like craftBox
+  pkBox(kind) {
+    const rig = kind === 'rig';
+    const o = rig ? this.parked : this.parkedBoat;
+    if (!o) return null;
+    const b = rig ? this._pkb || (this._pkb = {}) : this._pbb || (this._pbb = {});
+    const g = o.group.position;
+    b.x = o.x;
+    b.z = o.z;
+    b.y = g.y;
+    b.fx = Math.cos(o.yaw);
+    b.fz = -Math.sin(o.yaw);
+    b.hl = (o.spec.L || (rig ? 4.8 : 3.4)) / 2;
+    b.hw = (o.spec.B || (rig ? 1.9 : 1.2)) / 2;
+    b.top = g.y + (rig ? 1.9 : 1.5);
+    return b;
+  }
+
+  // on foot: the nearest thing you could get into (your craft, the parked
+  // 4WD, the boat you left) and how far away it is
+  nearestRide() {
+    const w = this.walker;
+    let best = null, bd = 1e9;
+    for (const k of ['craft', 'rig', 'boat']) {
+      const b = k === 'craft' ? this.craftBox() : this.pkBox(k);
+      if (!b || w.pos.y > b.top + 0.6) continue;
+      const d = this.boxDist(b, w.pos.x, w.pos.z);
+      if (d < bd) {
+        bd = d;
+        best = k;
+      }
+    }
+    return { kind: best, d: bd };
   }
 
   getOut() {
@@ -3691,7 +3933,7 @@ class Game {
     if (this.lookBack) this.toggleLookBack();
     this.cam.yaw = face;
     this.cam.userYaw = this.cam.userPitch = 0;
-    this.walkNear = true;
+    this.walkNear = 'craft';
     this.updateCamera(1, true);
     this.syncFootBtn();
     const word = this.craftWord();
@@ -3701,9 +3943,13 @@ class Game {
   getIn() {
     const w = this.walker;
     if (!w) return;
-    const b = this.craftBox();
-    const d = this.boxDist(b, w.pos.x, w.pos.z);
-    if (d > 2.2 || w.pos.y > b.top + 0.6) return this.showHint(`Your ${this.craftWord()} is ${Math.max(1, Math.round(d))} m away. Walk back to it to get in.`, 2.2);
+    const n = this.nearestRide();
+    if (!n.kind || n.d > 2.2) {
+      const d = this.boxDist(this.craftBox(), w.pos.x, w.pos.z);
+      return this.showHint(`Your ${this.craftWord()} is ${Math.max(1, Math.round(d))} m away. Walk back to it to get in.`, 2.2);
+    }
+    if (n.kind === 'rig') return this.intoRig();
+    if (n.kind === 'boat') return this.intoBoat();
     this.endWalk();
     this.snapCamera();
   }
@@ -3729,9 +3975,14 @@ class Game {
     const camYaw = Math.atan2(-cd.z, cd.x);
     w.update(dt, walking ? inp : (this._wNone || (this._wNone = { fwd: 0, side: 0, run: false, jump: false })), camYaw, env);
     if (this.state !== 'ride') return;
-    // back at the craft: say how to get in (once each time you come back)
-    const near = this.boxDist(this.craftBox(), w.pos.x, w.pos.z) < 2.2;
-    if (near && !this.walkNear) this.showHint(this.input.usingGamepad ? 'Hold ' + pb('Y') + ' to get in.' : this.mobile ? 'Tap IN to get in.' : 'Press <kbd>O</kbd> to get in.', 2);
+    // back at the craft (or the parked 4WD, or your boat): say how to get in
+    // (once each time you come up to it)
+    const n = this.nearestRide();
+    const near = n.d < 2.2 ? n.kind : null;
+    if (near && near !== this.walkNear) {
+      const what = near === 'rig' ? ' your 4WD' : near === 'boat' ? ' your ' + (this.parkedBoat.spec.boat ? 'boat' : 'ski') : '';
+      this.showHint((this.input.usingGamepad ? 'Hold ' + pb('Y') + ' to get in' : this.mobile ? 'Tap IN to get in' : 'Press <kbd>O</kbd> to get in') + (what ? ' to' + what : '') + '.', 2);
+    }
     this.walkNear = near;
   }
 
@@ -4768,6 +5019,8 @@ class Game {
     }
     // (keys first: launching or loading a boat swaps the craft over)
     this.handleKeys();
+    // (a tow that swaps you into your boat waits for the top of a frame)
+    if (this._towDue) this.towRig();
     const p = this.phys;
     const T = p.tele;
 
@@ -4841,6 +5094,8 @@ class Game {
     this.model.update(T, dt);
     if (this.walker) this.updateWalk(dt, wIn, walking);
     this.updateTrailer(dt);
+    this.updateParkedBoat();
+    this.updateRig(dt);
     this.updateCrawlHint();
     if (!this.spec.car) this.rider.update(dt, this.model, this.skiGroup, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: T.superman || 0 });
 
@@ -5275,7 +5530,19 @@ class Game {
       open: this.race.open,
       racing,
       circle: MAP.race && MAP.race.circle,
+      // your parked 4WD and your boat left on the water (and, while the
+      // tow clock runs, the trailer bays)
+      mine: this.mineMarks(),
     });
+  }
+
+  mineMarks() {
+    const m = this._mine || (this._mine = []);
+    m.length = 0;
+    if (this.parked) m.push({ x: this.parked.x, z: this.parked.z, c: '#ff9a2e', label: '4WD' });
+    if (this.parkedBoat) m.push({ x: this.parkedBoat.x, z: this.parkedBoat.z, c: '#36d7ff', label: this.parkedBoat.spec.boat ? 'BOAT' : 'SKI' });
+    if (this.rigT < RIG_LIMIT) for (const b of TRAILER_BAYS) m.push({ x: b.x, z: b.z, c: '#e8c43a', bay: true });
+    return m;
   }
 
   // the start spot for this craft, settled, with the camera behind it
