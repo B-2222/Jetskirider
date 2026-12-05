@@ -138,6 +138,7 @@ export class Career {
       eq: {}, // style items worn: { wrap, jet, dec, glow, fit, tag }
       char: cleanChar(null), // your character: skin, hair, hat, shades, beard
       wk: { w: 0, tricks: 0, race: {} }, // this week's bests (leaderboards)
+      drag: {}, // drag strip, per craft: [best ET (s), km/h on that run, wins]
       mast: {}, // mastery XP per ski
       book: [], // trick book entries ticked, as 'map:entry'
       chal: [], // challenges done
@@ -170,6 +171,13 @@ export class Career {
       for (const k of ['sprays', 'races', 'golds']) if (Number.isFinite(s[k])) out.stats[k] = s[k];
     }
     const int = (v, lo, hi, d) => (Number.isInteger(v) && v >= lo && v <= hi ? v : d);
+    if (d.drag && typeof d.drag === 'object') {
+      for (const [k, v] of Object.entries(d.drag)) {
+        if (!SKIS.some((s) => s.id === k) || !Array.isArray(v) || v.length !== 3 || !v.every(Number.isFinite)) continue;
+        if (v[0] < 1 || v[0] > 120) continue;
+        out.drag[k] = [Math.round(v[0] * 1000) / 1000, Math.round(Math.min(Math.max(v[1], 0), 999)), int(v[2], 0, 1e6, 0)];
+      }
+    }
     out.lv = int(d.lv, 1, MAX_LEVEL, 1);
     out.xp = int(d.xp, 0, 1e7, 0);
     out.pr = int(d.pr, 0, MAX_PRESTIGE, 0);
@@ -319,6 +327,15 @@ export class Career {
     this.data.races[mapId] = { best: best ? time : r.best, medal: Math.max(medal, r ? r.medal : -1) };
     this.data.stats.races++;
     if (medal === 2) this.data.stats.golds++;
+    this.save();
+    return best;
+  }
+
+  // a drag run to the finish: returns whether it was this craft's best ET
+  finishDrag(id, et, kmh, win) {
+    const r = this.data.drag[id];
+    const best = !r || et < r[0];
+    this.data.drag[id] = [best ? Math.round(et * 1000) / 1000 : r[0], best ? Math.round(kmh) : r[1], (r ? r[2] : 0) + (win ? 1 : 0)];
     this.save();
     return best;
   }

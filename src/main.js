@@ -50,6 +50,7 @@ import { dayNow, msToNextDay, SWEEP_PAY } from './daily.js';
 import { Boards, thisWeek } from './boards.js';
 import { MISSIONS, checkMissions } from './missions.js';
 import { Race, clock, QUEUE_S } from './races.js';
+import { DragRace, DRAG_PAY } from './drag.js';
 import { CarSchool, SCHOOL_ID, savedLesson } from './tutorial.js';
 import { Rain } from './rain.js';
 import { Traffic } from './traffic.js';
@@ -342,6 +343,10 @@ class Game {
     this.effects.wash = new JetStream(this.spray.uniforms, { wide: 1.7, sheath: 1.45, draw: false });
     this.scene.add(this.effects.jet.mesh, this.effects.wash.mesh);
     if (coarse) this.effects.density = 0.6;
+    // the map's drag strip (most maps): a quarter mile against a rival
+    this.drag = new DragRace(this.world, MAP.drag, { spray: this.spray, foam: this.foam });
+    this.drag.onEvent = (kind, d) => this.onDrag(kind, d);
+    this.scene.add(this.drag.group);
     this.skiGroup = new THREE.Group();
     this.scene.add(this.skiGroup);
     this.input = new Input($('touch'));
@@ -1024,7 +1029,7 @@ class Game {
   // boat), 'fetch' (no 4WD here yet: yours, from the car park) or nothing
   swapTarget() {
     if (!MAP.coast || this.state !== 'ride' || this.wipe.on || this.carPreview) return '';
-    if ((this.photo && this.photo.on) || this.race.state === 'run' || this.race.state === 'grid') return '';
+    if ((this.photo && this.photo.on) || this.race.state === 'run' || this.race.state === 'grid' || this.drag.busy) return '';
     if (this.parked) return 'rig';
     if (this.parkedBoat) return 'boat';
     if (!this.isCar && this.myCar()) return 'fetch';
@@ -2016,6 +2021,56 @@ class Game {
     }
   }
 
+  // free to line up on the drag strip: on the water (not in a 4WD), not in
+  // the buoy race or 4WD School
+  dragOk() {
+    return !this.isCar && !this.carPreview && !this.spec.car && this.race.state === 'idle' && !this.raceQ && !(this.school && this.school.on) && !(this.photo && this.photo.on) && !this.watching && !this.showcaseOn;
+  }
+
+  // the drag strip's news: put you on the line, the lights, the results
+  onDrag(kind, d) {
+    const dr = this.drag;
+    if (kind === 'near') {
+      if (!d.fits) return this.showHint('<b>DRAG STRIP</b>: too big for a lane. Bring a ski or a smaller boat.', 3);
+      this.showHint('<b>DRAG STRIP</b>: ride slowly into a lane box, pointing up the strip, to line up against a rival.', 4);
+    } else if (kind === 'slow') {
+      if (d.fits) this.showHint(d.wrongWay ? 'Point up the strip (towards the light tree) to line up.' : 'Slow down to line up: roll into the box under 25 km/h.', 2.4);
+    } else if (kind === 'stage') {
+      this.dragSnap = true;
+      this.teleport(d.spot);
+      this.dragSnap = false;
+      this.input.rumble(0.3, 0.5, 120);
+      this.showHint('<b>STAGED</b> against ' + dr.rivalName + '. Off the throttle and watch the tree: go on <b>green</b>. Going early is a red light.' + (this.spec.launchControl ? ' Launch control: hold brake and throttle, let the brake go on green.' : ''), 5);
+    } else if (kind === 'early') {
+      this.showHint('Too soon: wait for the ambers. The tree starts again.', 2);
+    } else if (kind === 'go') {
+      this.input.rumble(0.5, 0.8, 160);
+    } else if (kind === 'red') {
+      this.banner('RED LIGHT', 1.6);
+      this.input.rumble(0.6, 0.6, 250);
+    } else if (kind === 'foul') {
+      this.banner('LANE FOUL', 1.6);
+      this.showHint('Stay in your lane: between the red and white middle line and the yellow outside one.', 3);
+    } else if (kind === 'finish') {
+      const me = d.me;
+      // (a red light or a lane foul is no time to keep)
+      const best = (d.why === 'win' || d.why === 'loss') && this.career.finishDrag(this.spec.id, me.et, me.kmh, d.win);
+      let pay = d.win ? DRAG_PAY.win : d.why === 'loss' ? DRAG_PAY.loss : 0;
+      if (d.perfect) pay += DRAG_PAY.perfect;
+      pay = Math.round(pay * this.mapMult());
+      if (pay) this.career.earn(pay, 'r');
+      const head = { win: 'WIN', loss: 'LOSS', red: 'RED LIGHT', foul: 'LANE FOUL' }[d.why];
+      this.banner(head + ' · ' + me.et.toFixed(2) + ' s', 2.4);
+      this.toast('DRAG STRIP', head.charAt(0) + head.slice(1).toLowerCase() + ' vs ' + d.name + ' · ' + me.et.toFixed(2) + ' s at ' + Math.round(me.kmh) + ' km/h' + (d.perfect ? ' · perfect light!' : '') + (best ? ' · new best!' : ''), pay);
+      this.gainXp(150 + (d.win ? 150 : 0) + (d.perfect ? 50 : 0));
+      this.masteryXp(150 + (d.win ? 100 : 0));
+      if (d.win) CG.happy();
+    } else if (kind === 'cancel') {
+      const why = { wipe: 'Wiped out: the drag race is off.', off: 'Race over: you left the strip.', time: 'Race over: too slow to the finish.', asleep: 'Race over: you never left the line.', swap: 'Race over: you changed craft.' }[d.reason];
+      if (why) this.showHint(why + ' Ride back into a lane box to race again.', 3);
+    }
+  }
+
   updateRaceHud(dt) {
     const r = this.race;
     const el = this.ui.race;
@@ -2108,7 +2163,7 @@ class Game {
     const dx = c.x - p.px, dz = c.z - p.pz;
     const d = Math.hypot(dx, dz);
     // (the buoy race is on the water: not for a 4WD)
-    const show = this.state === 'ride' && !this.isCar && !this.wipe.on && r.state !== 'grid' && r.state !== 'run' && !this.raceQ && d > 25;
+    const show = this.state === 'ride' && !this.isCar && !this.wipe.on && r.state !== 'grid' && r.state !== 'run' && !this.raceQ && d > 25 && this.drag.state === 'idle';
     if (el.hidden === show) el.hidden = !show;
     if (!show) return;
     this.camera.getWorldDirection(this._v);
@@ -2698,7 +2753,7 @@ class Game {
       moorChip: $('moorChip'),
       speed: $('speed'), rpmFill: $('rpmFill'), rpmVal: $('rpmVal'), trimVal: $('trimVal'), pumpVal: $('pumpVal'), modeVal: $('modeVal'), boostVal: $('boostVal'),
       score: $('score'), best: $('best'), cash: $('cash'), live: $('live'),
-      race: $('race'), raceTime: $('raceTime'), raceSub: $('raceSub'), raceGoal: $('raceGoal'), raceArrow: $('raceArrow'),
+      race: $('race'), raceTime: $('raceTime'), raceSub: $('raceSub'), raceGoal: $('raceGoal'), raceArrow: $('raceArrow'), drag: $('drag'),
       raceResults: $('raceResults'), raceList: $('raceList'), circleDir: $('circleDir'), circleArrow: $('circleArrow'), circleDist: $('circleDist'), liveName: $('liveName'), livePts: $('livePts'), combo: $('combo'), pops: $('pops'),
       banner: $('banner'), hint: $('hint'), flash: $('flash'),
       zoneDir: $('zoneDir'), zoneArrow: $('zoneArrow'), zoneDist: $('zoneDist'), zoneLbl: $('zoneLbl'), zoneKeyTip: $('zoneKey'),
@@ -4452,6 +4507,7 @@ class Game {
     if (this.wipe.on) return;
     this.cleanT = 0;
     if (this.race.state === 'run') this.raceWiped = true;
+    if (this.drag.busy) this.drag.cancel('wipe');
     const w = this.wipe;
     const p = this.phys;
     w.on = true;
@@ -4733,6 +4789,10 @@ class Game {
     }
     // a 4WD: a touch further back and higher, to see the ground ahead
     if (this.isCar && m.dist > 0) m = { ...m, dist: m.dist * 1.12 + 0.6, h: m.h * 1.08, lookH: m.lookH + 0.35 };
+    // on the drag strip: pulled back and turned a little towards the other
+    // lane, so the rival is in the picture alongside you
+    c.drag = damp(c.drag || 0, this.drag.camSide && m.dist > 0 && !m.side && !look ? 1 : 0, 0.6, dt);
+    if (c.drag > 0.001) m = { ...m, dist: m.dist * (1 + 0.35 * c.drag), h: m.h * (1 + 0.15 * c.drag) };
     const spd = T.speed;
 
     // follow a blend of where the ski points and where it is actually going
@@ -4763,7 +4823,8 @@ class Game {
     }
     // swing out to a rear three-quarter view when the rooster tail is up so you can see it
     c.rooster = damp(c.rooster || 0, clamp(this.effects.rooster * 1.6, 0, 1) * smoothstep(4, 12, spd), 0.9, dt);
-    const yaw = c.yaw + c.userYaw + (m.side ? m.side : c.rooster * 0.62) + (look ? Math.PI : 0);
+    if (this.drag.camSide) c.dragSide = this.drag.camSide;
+    const yaw = c.yaw + c.userYaw + (m.side ? m.side : c.rooster * 0.62 * (1 - c.drag)) + c.drag * 0.25 * (c.dragSide || 0) + (look ? Math.PI : 0);
     const fx = Math.cos(yaw);
     const fz = -Math.sin(yaw);
 
@@ -5413,7 +5474,10 @@ class Game {
       wIn.jump = this.input.was('Space') || this.input.padWas(PAD.A);
     } else wIn.fwd = wIn.side = 0;
     if (riding) {
-      const held = this.race.state === 'grid'; // on the start line until GO
+      // on the start line until GO, and on the drag strip until you go
+      // (there throttle and brake pass only to arm launch control)
+      const dh = this.drag.control(ctl, this.spec);
+      const held = this.race.state === 'grid' || dh === 'hold';
       p.ctrl.throttle = held ? 0 : ctl.throttle;
       p.ctrl.brake = held ? 0 : ctl.brake;
       p.ctrl.steer = ctl.steer;
@@ -5560,6 +5624,7 @@ class Game {
     this.buoys.update(dt, time, p);
     this.race.update(dt, time, p, this.state === 'ride' && !this.wipe.on, this.mp.worldClock());
     this.updateRaceQueue();
+    this.drag.update(dt, p, this.spec, this.state === 'ride' && !this.wipe.on && !this.walker && !this.watching && !(this.photo && this.photo.on), this.dragOk(), this.cwIndex[this.spec.id] || 0);
     if (this.rain) this.rain.update(dt, this.camera.position);
     if (this.flair) this.flair.update(now / 1000, p.px, surfAt, p.pz, p.py, p.yaw, { rpm: T.rpmN, thr: T.power * T.pumpLoad, spd: T.speed / this.spec.top, day: this.sky.time.ambient });
     if (this.boltT !== undefined) {
@@ -5668,10 +5733,12 @@ class Game {
     if (this.state === 'ride') {
       this.updateHUD(dt);
       this.updateRaceHud(dt);
+      this.drag.hud(this.ui.drag);
       this.updateCirclePointer();
       this.drawMiniMap(dt);
     } else {
       if (!this.ui.race.hidden) this.ui.race.hidden = true;
+      if (!this.ui.drag.hidden) this.ui.drag.hidden = true;
       this.race.steer(null, dt, false);
     }
     // (out walking: the engine ticks over quietly behind you)
@@ -5921,6 +5988,7 @@ class Game {
     if (this.parkedBoat) m.push({ x: this.parkedBoat.x, z: this.parkedBoat.z, c: '#36d7ff', label: this.parkedBoat.spec.boat ? 'BOAT' : 'SKI' });
     if (this.rigT < RIG_LIMIT) m.push({ x: CAR_PARK.x, z: CAR_PARK.z, c: '#e8c43a', bay: true });
     if (this.school && this.school.mark) m.push(this.school.mark);
+    if (this.drag.on && !this.isCar) m.push({ x: this.drag.mark.x, z: this.drag.mark.z, c: '#ff8a1f', label: 'DRAG' });
     return m;
   }
 
@@ -5955,6 +6023,8 @@ class Game {
     if (this.walker) this.endWalk();
     // (where: a name, a car spot number, or a spot of its own { x, z, yaw })
     const own = where && typeof where === 'object';
+    // (off the drag strip, unless it's the strip putting you on its line)
+    if (this.drag && !this.dragSnap) this.drag.cancel();
     let spot = own ? where : where === 'zone' ? ZONE_IN : where === 'race' ? gridSpot : where === 'circle' ? this.race.startSpot() : SPAWN;
     if (this.isCar && MAP.carSpots && where !== 'race' && !own) spot = MAP.carSpots[typeof where === 'number' ? where : where === 'zone' ? 1 : where === 'circle' ? 2 : 0] || MAP.carSpots[0];
     if (where !== 'race') {

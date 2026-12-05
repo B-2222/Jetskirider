@@ -105,6 +105,27 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .race-main b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; }
 .race-main span { font-family: var(--display); font-weight: 700; letter-spacing: 0.1em; font-size: 14px; color: #39ff6a; }
 .race-goal { font-size: 11px; color: var(--mist); white-space: nowrap; }
+/* the drag strip: its light tree, the clock, then the results */
+.drag-hud { position: absolute; left: 50%; top: max(56px, calc(env(safe-area-inset-top, 0px) + 50px)); transform: translateX(-50%); display: grid; justify-items: center; gap: 5px; min-width: 210px; background: var(--panel); border: 1px solid #ff8a1f; border-radius: 6px; padding: 7px 14px 8px; text-shadow: none; }
+.drag-hud.win { border-color: #39ff6a; }
+.dg-tree { display: flex; align-items: center; gap: 6px; }
+.dg-tree i { width: 15px; height: 15px; border-radius: 50%; background: #262b31; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
+.dg-tree i.dg-st { width: 10px; height: 10px; }
+.dg-tree i.dg-st.on { background: #fff1b8; box-shadow: 0 0 8px #fff1b8; }
+.dg-tree i.dg-am.on { background: #ffa01a; box-shadow: 0 0 10px #ffa01a; }
+.dg-tree i.dg-go.on { background: #2bff5c; box-shadow: 0 0 12px #2bff5c; }
+.dg-tree i.dg-rd.on { background: #ff2a22; box-shadow: 0 0 12px #ff2a22; }
+.dg-main { display: flex; align-items: baseline; gap: 10px; }
+.dg-main b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; }
+.dg-main span { font-family: var(--display); font-weight: 700; letter-spacing: 0.1em; font-size: 13px; color: #ff8a1f; white-space: nowrap; }
+.drag-hud.win .dg-main b { color: #39ff6a; }
+.drag-hud.bad .dg-main b { color: #ff6a4d; }
+.dg-res table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.dg-res th { font-family: var(--display); font-weight: 700; letter-spacing: 0.1em; font-size: 11px; color: var(--mist); padding: 0 8px; text-align: right; }
+.dg-res td { padding: 1px 8px; text-align: right; font-family: var(--display); font-weight: 800; }
+.dg-res td:first-child { text-align: left; font-weight: 600; }
+.dg-res tr.me td { color: #ffb36b; }
+.dg-res em { color: #ff2a22; font-style: normal; }
 
 /* missions, purchases, results: a banner that drops in at the top */
 .toast { position: fixed; left: 50%; top: max(10px, env(safe-area-inset-top, 0px)); z-index: 30; transform: translate(-50%, -140%); display: flex; align-items: baseline; gap: 10px; max-width: calc(100vw - 32px); background: var(--panel-solid); border: 1px solid var(--cash); border-radius: 6px; padding: 8px 14px 7px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45); pointer-events: none; opacity: 0; }
@@ -338,7 +359,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   .mini { display: none; }
   .hud-btns .icon-btn { padding: 9px 9px 8px; }
   .score-row.dim { display: none; }
-  .race-hud { top: max(104px, calc(env(safe-area-inset-top, 0px) + 98px)); }
+  .race-hud, .drag-hud { top: max(104px, calc(env(safe-area-inset-top, 0px) + 98px)); }
   .race-goal { display: none; }
 }
 @media (pointer: coarse) {

@@ -102,6 +102,11 @@ Breaking surf rolls through a marked patch of open water east of the lagoon: wav
 
 Sets vary: in every six (about six and a half minutes) two are bigger and one is huge, with faces up to about 5 m, and the game calls it out when one is on the horizon. Everyone online rides the same sets. Watch the lip: punch through it at speed and you ride on, but sit under a big one as it comes down and you get smashed. In the wave zone the ski helps you ride: it keeps its deck up against the face, the whitewater shoves less, and it takes a harder, more crooked landing to put you off (tested with a wave-riding autopilot on every kind of ski).
 
+## Drag strip
+
+Every map with open water (all but the Gorge) has a quarter-mile drag strip: two lanes of floating balls, a light tree at the start and a chequered gantry at the finish, with an orange beam over the lane boxes and a DRAG dot on the mini map. Ride slowly into a lane box, pointing up the strip, and you are staged on the line against a rival on the same craft as yours, tuned the same. Get off the throttle and watch the tree: three ambers half a second apart, then green. Going before green is a red light, and leaving your lane (over the red and white middle line or past the yellow outside one) is a lane foul. First across the finish wins. On skis with launch control, hold brake and gas on the line and let the brake go on green. The results show your reaction time (RT), elapsed time from the line (ET) and speed at the finish for both lanes. A win pays more than a loss, a reaction under 0.05 s pays a perfect-light bonus, and your best clean ET is kept for each craft (`src/drag.js`).
+
+
 ## Money, the garage and TRIM-X
 
 Every trick pays cash (points turn into dollars, so big tricks and combos pay most), and so do buoy races (by medal), missions (one-off challenges with a reward each) and spraying other riders online with your jet. Cash, skis, kits, missions and best race times are saved in the browser on that device.
