@@ -200,7 +200,8 @@ export class Career {
         out.cops[k] = [t(v[0]), t(v[1]), int(v[2], 0, 1e6, 0)];
       }
     }
-    if (d.hire && typeof d.hire === 'object') for (const [k, v] of Object.entries(d.hire)) if (/^[a-z]{2,12}$/.test(k)) out.hire[k] = int(v, 1, HIRE.rate.length - 1, 1);
+    // (a level that isn't a whole number is dropped, not turned into a free shack)
+    if (d.hire && typeof d.hire === 'object') for (const [k, v] of Object.entries(d.hire)) if (/^[a-z]{2,12}$/.test(k) && Number.isInteger(v) && v >= 1) out.hire[k] = Math.min(v, HIRE.rate.length - 1);
     out.till = Number.isFinite(d.till) ? Math.max(0, Math.min(1e7, Math.floor(d.till))) : 0;
     if (d.jobs && typeof d.jobs === 'object') for (const k of ['fares', 'stars5', 'cargo']) out.jobs[k] = int(d.jobs[k], 0, 1e7, 0);
     out.lv = int(d.lv, 1, MAX_LEVEL, 1);
