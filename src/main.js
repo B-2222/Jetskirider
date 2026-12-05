@@ -12,7 +12,7 @@ import { setCockpitNight } from './cockpit.js';
 import { applyTune, cleanTune, stockTune, tuneRange, isStock } from './tune.js';
 import { CarEffects } from './careffects.js';
 import { CoastScene } from './coastscene.js';
-import { TRAILER_BAYS } from './coastland.js';
+import { CAR_PARK, TRAILER_BAYS } from './coastland.js';
 import { Trailer, canTrailer } from './trailer.js';
 import { Mooring } from './mooring.js';
 import { makeNoiseTexture, makeWaterNormalTexture, makeHeightTexture } from './textures.js';
@@ -161,7 +161,7 @@ const ZONE_IN = (() => {
 })();
 const FIXED = 1 / 240;
 
-// the boat ramp's rule: a rig (4WD and trailer) left outside a trailer bay
+// the boat ramp's rule: a rig (4WD and trailer) left outside the car park
 // while its boat is out gets towed after this long (s)
 const RIG_LIMIT = 120;
 // the garage's kinds of craft
@@ -818,6 +818,7 @@ class Game {
     const act = this.trailerAction();
     if (act === 'launch') return this.launchBoat();
     if (act === 'load') return this.loadBoat();
+    if (this.swapTarget()) return this.swapCraft();
     if (this.isCar) {
       if (!tr) return this.showHint('No trailer: press <kbd>U</kbd> to hook one up with your boat.', 2.4);
       if (!tr.hitched) return this.showHint('Hitch up first: back up to it and press <kbd>U</kbd>.', 2.4);
@@ -863,7 +864,7 @@ class Game {
     this.snapCamera();
     this.audio.splash && this.audio.splash(0.25);
     this.rigT = RIG_LIMIT;
-    this.showHint('<b>LAUNCHED</b>. Now clear the ramp: beach the ' + (boat.boat ? 'boat' : 'ski') + ' (or anchor close in), hop out with <kbd>O</kbd>, walk up and park your 4WD in a <b>trailer bay</b> in the car park. You have <b>2 minutes</b> before it gets towed.', 7);
+    this.showHint('<b>LAUNCHED</b>. Now clear the ramp: press <kbd>Tab</kbd> to jump into your 4WD and park it anywhere in the <b>car park</b>, then <kbd>Tab</kbd> back to your ' + (boat.boat ? 'boat' : 'ski') + '. You have <b>2 minutes</b> before it gets towed.', 7);
   }
 
   // the 4WD you're in stays where it is, trailer and all (you're off to the boat)
@@ -900,6 +901,9 @@ class Game {
     const afloat = !this.mooring.beached && wl - this.world.groundAt(p.px, p.pz) > 0.35;
     this.parkedBoat = { spec, model: this.model, group: grp, x: p.px, z: p.pz, yaw: p.yaw, cwI: this.cwIndex[spec.id] || 0, afloat, dy: grp.position.y - wl };
     this.model = null;
+    // (where a wipeout puts you once you're back aboard: out on the water,
+    // not wherever the 4WD was last)
+    this.seaSafe = { x: this.safe.x, z: this.safe.z, yaw: this.safe.yaw };
   }
 
   // on foot at the parked 4WD: in you get (the boat waits where you left it)
@@ -928,7 +932,7 @@ class Game {
     this.refreshMenu();
     this.snapCamera();
     const word = this.parkedBoat && !this.parkedBoat.spec.boat ? 'ski' : 'boat';
-    this.showHint(this.rigInBay(pk.x, pk.z, pk.yaw) ? `<b>IN THE 4WD</b>. Your ${word} waits where you left it: hop out (<kbd>O</kbd>) and walk back to it any time.` : `<b>IN THE 4WD</b>. Drive it into a <b>trailer bay</b> (the long yellow bays in the car park, nose in), then hop out and walk back to your ${word}.`, 5);
+    this.showHint(this.rigInBay(pk.x, pk.z, pk.yaw) ? `<b>IN THE 4WD</b>. Your ${word} waits where you left it: press <kbd>Tab</kbd> to jump back to it.` : `<b>IN THE 4WD</b>. Park it anywhere in the <b>car park</b>, then press <kbd>Tab</kbd> to jump back to your ${word}.`, 5);
   }
 
   // on foot at your boat: in you get (the 4WD stays where it is). towed: the
@@ -958,6 +962,13 @@ class Game {
     this.mooring.clear(true);
     this.phys.reset(pb.x, pb.z, pb.yaw);
     for (let i = 0; i < 20; i++) this.phys.step(FIXED);
+    // a wipeout or a reset puts you back on this craft out on the water
+    // (here, if it's deep enough; else where you last rode it)
+    const ss = this.world.depthAt(pb.x, pb.z) > 4 ? { x: pb.x, z: pb.z, yaw: pb.yaw } : this.seaSafe || SPAWN;
+    this.safe.x = ss.x;
+    this.safe.z = ss.z;
+    this.safe.yaw = ss.yaw;
+    this.safe.t = 0;
     // (it loads straight back on if you take it to the trailer)
     this.leftTrailer = true;
     this.loadHint = false;
@@ -972,6 +983,89 @@ class Game {
     if (!keep) this.snapCamera();
   }
 
+  // Tab: jump between your 4WD and your ski or boat (no walking). What it
+  // would do now: 'rig' (to the parked 4WD), 'boat' (to the parked ski or
+  // boat), 'fetch' (no 4WD here yet: yours, from the car park) or nothing
+  swapTarget() {
+    if (!MAP.coast || this.state !== 'ride' || this.wipe.on || this.carPreview) return '';
+    if ((this.photo && this.photo.on) || this.race.state === 'run' || this.race.state === 'grid') return '';
+    if (this.parked) return 'rig';
+    if (this.parkedBoat) return 'boat';
+    if (!this.isCar && this.myCar()) return 'fetch';
+    return '';
+  }
+
+  // the 4WD you drive to the ramp: the one you drove last, else your first
+  myCar() {
+    const owned = (s) => s && s.car && (!s.admin || this.career.isAdmin) && this.career.owns(s.id);
+    const last = SKIS.find((s) => s.id === store.get('car-id', ''));
+    if (owned(last)) return last;
+    for (const i of this.order) if (owned(SKIS[i])) return SKIS[i];
+    return null;
+  }
+
+  swapLabel() {
+    const t = this.swapTarget();
+    if (t === 'rig' || t === 'fetch') return 'TO 4WD';
+    if (t === 'boat') return 'TO ' + this.craftWordOf(this.parkedBoat.spec).toUpperCase();
+    return '';
+  }
+
+  swapCraft() {
+    const t = this.swapTarget();
+    if (!t) return this.showHint(MAP.coast && !this.isCar ? 'Buy a 4WD in the garage and <kbd>Tab</kbd> jumps you between it and your ' + this.craftWord() + '.' : 'Nothing to jump to: launch a boat off the trailer first.', 2.4);
+    if (!this.walker && this.phys.tele.speed > 6) return this.showHint('Slow down first, then press <kbd>Tab</kbd>.', 1.6);
+    const wasWalking = !!this.walker;
+    if (t === 'rig') this.intoRig();
+    else if (t === 'boat') {
+      this.intoBoat();
+      this.showHint(`Back on your ${this.craftWord()}. <kbd>Tab</kbd> jumps you to your 4WD.`, 2.6);
+    } else this.fetchCar(this.myCar());
+    if (wasWalking && this.walker) this.endWalk();
+    this.cam.userYaw = this.cam.userPitch = 0;
+    this.snapCamera();
+    this.audio.splash && this.audio.splash(0.15);
+  }
+
+  // on a ski with no 4WD at the coast yet: yours comes out of the car park,
+  // an empty trailer behind it, and the ski waits where you left it
+  fetchCar(car) {
+    if (!car) return;
+    const boat = SKIS[this.skiIndex];
+    this.parkBoat();
+    this.skiIndex = SKIS.indexOf(car);
+    this.spec = this.tuned(car);
+    this.buildSki();
+    this.craftSwapped = false;
+    this.mooring.clear(true);
+    // a trailer bay (nose in, to the north), the trailer behind
+    const b = TRAILER_BAYS[Math.floor(Math.random() * TRAILER_BAYS.length)];
+    const x = b.x, z = b.z - b.l / 2 + 3.2, yaw = Math.PI / 2;
+    this.phys.reset(x, z, yaw);
+    if (canTrailer(boat)) {
+      // (a new trailer clears anything parked: keep the ski)
+      const pb = this.parkedBoat;
+      this.parkedBoat = null;
+      this.makeTrailer(boat);
+      this.parkedBoat = pb;
+      this.trailer.setBoat(null);
+      this.leftTrailer = true;
+      this.loadHint = false;
+    }
+    for (let i = 0; i < 60; i++) this.phys.step(FIXED);
+    this.replaceTrailer();
+    this.safe.x = x;
+    this.safe.z = z;
+    this.safe.yaw = yaw;
+    this.safe.t = 0;
+    this.rigT = RIG_LIMIT;
+    this.syncSki();
+    this.syncSkiHud();
+    this.refreshMenu();
+    const word = this.craftWordOf(boat);
+    this.showHint(`<b>IN YOUR 4WD</b> in the car park. Your ${word} waits where you left it: <kbd>Tab</kbd> takes you back to it.` + (this.trailer ? ' Its trailer is hooked on, to load it at the ramp.' : ''), 5);
+  }
+
   // the parked boat rides the water (or sits on the sand)
   updateParkedBoat() {
     const pb = this.parkedBoat;
@@ -979,23 +1073,19 @@ class Game {
     pb.group.position.y = this.world.carWater(pb.x, pb.z, this.phys.time) + pb.dy;
   }
 
-  // is a rig (4WD at x, z facing yaw, and its trailer) in a trailer bay? its
-  // number if so
+  // is a rig (4WD at x, z facing yaw, and its trailer) parked in the car
+  // park? Anywhere in it will do, any way round
   rigInBay(x, z, yaw) {
     if (!MAP.coast) return 0;
-    const tr = this.trailer;
+    const tr = this.trailer, cp = CAR_PARK;
     const fx = Math.cos(yaw), fz = -Math.sin(yaw);
-    if (Math.abs(fx) > 0.42) return 0; // (lined up with the bay, nose in or out)
-    for (const b of TRAILER_BAYS) {
-      const inB = (px, pz, m) => Math.abs(px - b.x) < b.w / 2 - m && Math.abs(pz - b.z) < b.l / 2 + 0.4;
-      if (!inB(x, z, 0.7) || !inB(x + fx * 2.3, z + fz * 2.3, 0.6) || !inB(x - fx * 2.3, z - fz * 2.3, 0.6)) continue;
-      if (tr && tr.hitched && !inB(tr.ax, tr.az, 0.6)) continue;
-      return b.n;
-    }
-    return 0;
+    const inP = (px, pz) => Math.abs(px - cp.x) < cp.w / 2 - 0.3 && Math.abs(pz - cp.z) < cp.d / 2 - 0.3;
+    if (!inP(x, z) || !inP(x + fx * 2.3, z + fz * 2.3) || !inP(x - fx * 2.3, z - fz * 2.3)) return 0;
+    if (tr && tr.hitched && !inP(tr.ax, tr.az)) return 0;
+    return 1;
   }
 
-  // the ramp's rule: a rig left outside a trailer bay while its boat is out
+  // the ramp's rule: a rig left outside the car park while its boat is out
   // (you're in the boat, or walking from the 4WD to it) gets towed
   updateRig(dt) {
     const tr = this.trailer, p = this.phys;
@@ -1013,7 +1103,7 @@ class Game {
     }
     const bay = this.rigInBay(r.x, r.z, r.yaw);
     if (bay) {
-      if (!this.rigBay) this.showHint(`<b>PARKED</b> in trailer bay ${bay}. It's safe there for as long as you're out on the water.`, 3.5);
+      if (!this.rigBay) this.showHint(`<b>PARKED</b> in the car park. It's safe there for as long as you're out on the water${this.parkedBoat ? ': press <kbd>Tab</kbd> to jump back to your ' + this.craftWordOf(this.parkedBoat.spec) : ''}.`, 3.5);
       this.rigBay = bay;
       this.rigT = RIG_LIMIT;
       return this.rigChip(null);
@@ -1021,7 +1111,7 @@ class Game {
     this.rigBay = 0;
     const t0 = this.rigT;
     this.rigT -= dt;
-    for (const at of [60, 30, 10]) if (t0 > at && this.rigT <= at) this.showHint(`Your 4WD and trailer get towed in <b>${at} s</b>. Park them in a trailer bay in the car park.`, 3.5);
+    for (const at of [60, 30, 10]) if (t0 > at && this.rigT <= at) this.showHint(`Your 4WD and trailer get towed in <b>${at} s</b>. Park them anywhere in the car park${this.parked ? ' (<kbd>Tab</kbd> jumps you into the 4WD)' : ''}.`, 3.5);
     if (this.rigT <= 0) {
       this._towDue = true;
       return this.rigChip(0);
@@ -1038,7 +1128,7 @@ class Game {
     }
     if (el.hidden) el.hidden = false;
     const s = Math.max(0, Math.ceil(t));
-    const txt = `<small>RIG UNATTENDED</small><b>${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</b><small>trailer bay or towed</small>`;
+    const txt = `<small>RIG UNATTENDED</small><b>${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</b><small>car park or towed</small>`;
     if (el._t !== txt) {
       el._t = txt;
       el.innerHTML = txt;
@@ -1067,7 +1157,7 @@ class Game {
     this.rigBay = 0;
     this.rigChip(null);
     this.banner('TOWED', 2.2);
-    this.showHint(`<b>TOWED</b>. Your ${name} and its trailer were left outside a trailer bay. Pick the 4WD in the garage to bring it back.`, 7);
+    this.showHint(`<b>TOWED</b>. Your ${name} and its trailer were left outside the car park. Pick the 4WD in the garage to bring it back.`, 7);
   }
 
   // back on the trailer: you are in the 4WD again, where you left it
@@ -1345,6 +1435,7 @@ class Game {
     const big = this.spec && this.spec.L > 40;
     this.spec = this.tuned(SKIS[this.skiIndex]);
     if (this.career.owns(this.spec.id)) store.set('ski-id', this.spec.id);
+    if (this.spec.car && this.career.owns(this.spec.id)) store.set('car-id', this.spec.id);
     this.buildSki();
     if (this.craftSwapped) {
       // from the water to the land (or back): start again at this craft's spot
@@ -2455,6 +2546,7 @@ class Game {
     });
     $('btnRear').addEventListener('click', () => this.toggleLookBack());
     $('btnFoot').addEventListener('click', () => this.footToggle());
+    $('btnSwap').addEventListener('click', () => (this.walker ? this.swapCraft() : this.trailerTab()));
     $('btnPhoto').addEventListener('click', () => this.photo.enter());
     $('btnAls').addEventListener('click', () => this.toggleAls());
     LOBBIES.forEach((l, i) => $('mpL' + (i + 1)).addEventListener('click', () => this.toggleLobby(l.id)));
@@ -3170,6 +3262,7 @@ class Game {
     // the 4WDs live on the coast: take this one there
     if (this.carPreview) {
       if (this.career.owns(this.spec.id)) store.set('ski-id', this.spec.id);
+    if (this.spec.car && this.career.owns(this.spec.id)) store.set('car-id', this.spec.id);
       return this.switchMap('coast');
     }
     if (!this.career.owns(this.spec.id) && !params.get('ski')) return this.ride();
@@ -3544,22 +3637,31 @@ class Game {
     this.sprayT = 0;
     const p = this.phys;
     const now = performance.now();
+    // (you or they may be out on foot, on the sand or swimming: the jet
+    // finds the person, not the craft left behind)
+    const wk = this.walker;
+    const me = this._sprMe || (this._sprMe = new THREE.Vector3());
+    if (wk) me.set(wk.pos.x, wk.pos.y + (wk.mode === 1 ? 0.25 : 1.1), wk.pos.z);
+    else me.set(p.px, p.py + 0.9, p.pz);
+    const them = this._sprThem || (this._sprThem = new THREE.Vector3());
     for (const r of mp.remotes.values()) {
       if (!r.jet || !r.state || !r.group.visible) continue;
-      const theirs = r.jet.hits(p.px, p.py + 0.9, p.pz, 0.7) + 0.4 * r.wash.hits(p.px, p.py + 0.5, p.pz, 0.7);
+      const theirs = r.jet.hits(me.x, me.y, me.z, 0.7) + 0.4 * r.wash.hits(me.x, me.y - 0.4, me.z, 0.7);
       if (theirs > 0.8) {
         const k = Math.min(1, theirs / 6);
         this.wetLens.splash(k);
-        this.splashAt(p.px, p.py + 0.9, p.pz, k, r.vel);
+        this.splashAt(me.x, me.y, me.z, k, r.vel);
         this.input.rumble(0.3 + 0.5 * k, 0.6, 160);
         if (now - (r.hitMeT || -1e9) > 3500) {
           r.hitMeT = now;
           this.showHint('<b>' + plain(r.name) + '</b> sprayed you!', 2);
         }
       }
-      const mine = this.effects.jet.hits(r.pos.x, r.pos.y + 0.9, r.pos.z, 0.7) + 0.4 * this.effects.wash.hits(r.pos.x, r.pos.y + 0.5, r.pos.z, 0.7);
+      if (r.wkOn && r.walker) them.set(r.wkPos.x, r.wkPos.y + (r.wkMode === 1 ? 0.25 : 1.1), r.wkPos.z);
+      else them.set(r.pos.x, r.pos.y + 0.9, r.pos.z);
+      const mine = wk ? 0 : this.effects.jet.hits(them.x, them.y, them.z, 0.7) + 0.4 * this.effects.wash.hits(them.x, them.y - 0.4, them.z, 0.7);
       if (mine > 0.8) {
-        this.splashAt(r.pos.x, r.pos.y + 0.9, r.pos.z, Math.min(1, mine / 6), p.tele.nozzleVel);
+        this.splashAt(them.x, them.y, them.z, Math.min(1, mine / 6), p.tele.nozzleVel);
         if (now - (r.hitThemT || -1e9) > 5000) {
           r.hitThemT = now;
           // a bounty for hosing them (pays out with the trick)
@@ -3862,6 +3964,10 @@ class Game {
     return this.isCar ? '4WD' : this.spec.boat ? 'boat' : 'ski';
   }
 
+  craftWordOf(spec) {
+    return spec.car ? '4WD' : spec.boat ? 'boat' : 'ski';
+  }
+
   // the craft as a box on the ground: centre, heading, half length and width
   craftBox() {
     const p = this.phys, s = this.spec;
@@ -4146,6 +4252,13 @@ class Game {
 
   // the OUT / IN button (stopped, or on foot)
   syncFootBtn() {
+    const sb = $('btnSwap');
+    if (sb) {
+      const act = this.state === 'ride' ? this.trailerAction() : '';
+      const lbl = act === 'launch' ? 'LAUNCH' : act === 'load' ? 'LOAD' : this.swapLabel();
+      if (sb.hidden === !!lbl) sb.hidden = !lbl;
+      if (lbl && sb.textContent !== lbl) sb.textContent = lbl;
+    }
     const b = $('btnFoot');
     if (!b) return;
     const show = this.state === 'ride' && !this.carPreview && (!!this.walker || this.phys.tele.speed < 2);
@@ -4160,6 +4273,8 @@ class Game {
   }
 
   showHint(html, secs = 4) {
+    // (Tab is a button up top on a phone, D-pad right on a gamepad)
+    if ((this.mobile || this.input.usingGamepad) && html.includes('<kbd>Tab</kbd>')) html = html.replaceAll('<kbd>Tab</kbd>', this.input.usingGamepad ? pb('RIGHT') : 'the <b>TO</b> button');
     this.ui.hint.innerHTML = html;
     this.ui.hint.classList.add('show');
     this.hintTimer = secs;
@@ -4832,6 +4947,7 @@ class Game {
       if (inp.was('KeyF')) this.setCam(this.camMode === 4 ? 0 : 4);
       if (inp.was('KeyB')) this.toggleLookBack();
       if (inp.was('KeyR') && !this.wipe.on) this.respawn(true);
+      if (inp.was('Tab')) this.swapCraft();
     } else if (this.state === 'ride') {
       // (in a 4WD, C is 2WD/4WD and F works the cameras)
       if (this.isCar) {
@@ -4868,16 +4984,18 @@ class Game {
       if (inp.padWas(PAD.MENU)) return this.openMenu();
       if (inp.padWas(PAD.Y)) this.padYAt = performance.now();
       if (this.walker) {
-        if (inp.padPressed.has(PAD.RIGHT) || inp.padWas(PAD.RS)) this.setCam(this.camMode === 4 ? 0 : 4);
+        // (D-pad right: jump to your other craft, if there is one, else first person)
+        if (inp.padPressed.has(PAD.RIGHT) && this.swapTarget()) this.swapCraft();
+        else if (inp.padPressed.has(PAD.RIGHT) || inp.padWas(PAD.RS)) this.setCam(this.camMode === 4 ? 0 : 4);
         if (inp.padPressed.has(PAD.LEFT)) this.toggleLookBack();
         if (inp.padPressed.has(PAD.DOWN) && !this.wipe.on) this.respawn(true);
         if (inp.padPressed.has(PAD.UP)) this.photo.enter();
         return;
       }
       if (inp.padWas(PAD.VIEW)) this.isCar ? this.carLow() : this.toggleAls();
-      // (D-pad right: launch or load at the ramp, hitch in a 4WD on the
-      // coast, else first person)
-      if (inp.padPressed.has(PAD.RIGHT) && this.trailerAction()) this.trailerTab();
+      // (D-pad right: launch or load at the ramp, jump to your other craft,
+      // hitch in a 4WD on the coast, else first person)
+      if (inp.padPressed.has(PAD.RIGHT) && (this.trailerAction() || this.swapTarget())) this.trailerTab();
       else if (inp.padPressed.has(PAD.RIGHT) && this.isCar && MAP.coast) this.carHitch();
       else if (inp.padWas(PAD.RS) || inp.padPressed.has(PAD.RIGHT)) this.setCam(this.camMode === 4 ? 0 : 4);
       if (inp.padPressed.has(PAD.LEFT)) this.toggleLookBack();
@@ -5679,7 +5797,7 @@ class Game {
       racing,
       circle: MAP.race && MAP.race.circle,
       // your parked 4WD and your boat left on the water (and, while the
-      // tow clock runs, the trailer bays)
+      // tow clock runs, the car park)
       mine: this.mineMarks(),
     });
   }
@@ -5689,7 +5807,7 @@ class Game {
     m.length = 0;
     if (this.parked) m.push({ x: this.parked.x, z: this.parked.z, c: '#ff9a2e', label: '4WD' });
     if (this.parkedBoat) m.push({ x: this.parkedBoat.x, z: this.parkedBoat.z, c: '#36d7ff', label: this.parkedBoat.spec.boat ? 'BOAT' : 'SKI' });
-    if (this.rigT < RIG_LIMIT) for (const b of TRAILER_BAYS) m.push({ x: b.x, z: b.z, c: '#e8c43a', bay: true });
+    if (this.rigT < RIG_LIMIT) m.push({ x: CAR_PARK.x, z: CAR_PARK.z, c: '#e8c43a', bay: true });
     return m;
   }
 

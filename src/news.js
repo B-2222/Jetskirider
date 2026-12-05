@@ -8,7 +8,7 @@ export const NEWS = [
   { id: 'rider', title: 'MAKE YOUR RIDER', body: 'Skin, hair, hats, shades and beards. Open the RIDER tab and make it yours.', go: { tab: 'rider' } },
   { id: 'walk', title: 'GET OUT AND WALK', body: 'Stop anywhere and hop out (O). Walk the beach, swim, then climb back aboard.', go: { help: true } },
   { id: 'photo', title: 'PHOTO MODE', body: 'Press P while you ride: freeze the world, strike a pose, add a filter and save the shot.', go: { help: true } },
-  { id: 'ramp', title: 'BOAT RAMP RULES', body: 'Launch off the trailer, then park your 4WD in a trailer bay within 2 minutes or it gets towed.', go: { ski: 'lc80' } },
+  { id: 'ramp', title: 'BOAT RAMP', body: 'Tab jumps you between your 4WD and your boat. Park the 4WD anywhere in the car park within 2 minutes or it gets towed.', go: { ski: 'lc80' } },
 ];
 
 // (a story with no picture yet gets a wash of colour)
