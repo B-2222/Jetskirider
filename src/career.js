@@ -10,6 +10,7 @@ import { dailyFor, dailyStep, SWEEP_PAY, streakPay } from './daily.js';
 import { itemOf } from './cosmetics.js';
 import { masteryOf, masteryPay, masteryCrate, MASTERY_XP, MASTERY_MAX, rollCrate, DUPE_PAY, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY } from './progress.js';
 import { kv } from './storage.js';
+import { cleanChar } from './look.js';
 
 const KEY = 'jetski-rider-career';
 export const START_SKI = 'trixx';
@@ -135,6 +136,7 @@ export class Career {
       streak: { last: 0, n: 0 },
       cos: [], // style items bought, as 'kind:id'
       eq: {}, // style items worn: { wrap, jet, dec, glow, fit, tag }
+      char: cleanChar(null), // your character: skin, hair, hat, shades, beard
       wk: { w: 0, tricks: 0, race: {} }, // this week's bests (leaderboards)
       mast: {}, // mastery XP per ski
       book: [], // trick book entries ticked, as 'map:entry'
@@ -185,6 +187,7 @@ export class Career {
       out.cos = [...new Set(d.cos.filter((k) => typeof k === 'string' && itemOf(...k.split(':'))))];
     }
     if (d.eq && typeof d.eq === 'object') for (const k of ['wrap', 'jet', 'dec', 'glow', 'fit', 'tag']) if (typeof d.eq[k] === 'string' && itemOf(k, d.eq[k])) out.eq[k] = d.eq[k];
+    out.char = cleanChar(d.char);
     if (d.mast && typeof d.mast === 'object') for (const [k, v] of Object.entries(d.mast)) if (SKIS.some((sk) => sk.id === k) && Number.isFinite(v)) out.mast[k] = Math.max(0, Math.min(MASTERY_XP[MASTERY_MAX] + 1e6, Math.floor(v)));
     if (Array.isArray(d.book)) out.book = [...new Set(d.book.filter((k) => typeof k === 'string' && k.length < 40))];
     if (Array.isArray(d.chal)) out.chal = [...new Set(d.chal.filter((k) => typeof k === 'string' && k.length < 24))];

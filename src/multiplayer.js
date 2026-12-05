@@ -17,6 +17,7 @@ import { Trailer, canTrailer } from './trailer.js';
 import { applyTune, lookTune, tuneLook } from './tune.js';
 import { Rider } from './rider.js';
 import { poseWalker } from './walker.js';
+import { packChar, unpackChar } from './look.js';
 import { skiById } from './specs.js';
 import { clamp, smoothstep } from './util.js';
 import { makeFakeRoom } from './fakeroom.js';
@@ -96,7 +97,7 @@ class Remote {
   }
 
   // their ski, colourway and style (wrap, outfit, jet colour)
-  setLook(skiId, cw, cs, tu) {
+  setLook(skiId, cw, cs, tu, ch) {
     const base = skiById(skiId);
     // a 4WD: their lift kit and tyres
     const tune = base.car ? lookTune(base, tu) : null;
@@ -116,7 +117,8 @@ class Remote {
     this.tagColor = tag ? tag.color : '';
     const dec = typeof st.dec === 'string' && itemOf('dec', st.dec) ? st.dec : '';
     const glow = typeof st.glow === 'string' && itemOf('glow', st.glow) ? st.glow : '';
-    const key = spec.id + '|' + cwI + '|' + wrap + '|' + fit + '|' + dec + '|' + glow + '|' + (tune ? tune.lift + '/' + tune.tyre : '');
+    const char = unpackChar(ch);
+    const key = spec.id + '|' + cwI + '|' + wrap + '|' + fit + '|' + dec + '|' + glow + '|' + (tune ? tune.lift + '/' + tune.tyre : '') + '|' + (char ? packChar(char).join('') : '');
     if (key === this.lookKey) return;
     this.lookKey = key;
     this.dispose(true);
@@ -137,7 +139,7 @@ class Remote {
       applyPaint(this.model.group, look.paint, THREE);
       this.flair = addFlair(this.model, look, spec, this.mp.game.scene, { dec, glow });
     }
-    this.riderLk = riderLook(look.cw, fit);
+    this.riderLk = { ...riderLook(look.cw, fit), char };
     this.rider = new Rider(this.riderLk);
     this.group.add(this.model.group, this.rider.group);
     this.dropWalker();
@@ -221,7 +223,7 @@ class Remote {
     const ok = (a, n) => a.length === n && a.every((v) => Number.isFinite(v));
     if (!ok(s.p, 3) || !ok(s.q, 4) || (s.u && !ok(s.u, 3))) return;
     if (Math.abs(s.p[0]) > 3000 || Math.abs(s.p[2]) > 3000 || Math.abs(s.p[1]) > 200) return;
-    this.setLook(typeof s.k === 'string' ? s.k : 'trixx', s.c, s.cs, s.tn);
+    this.setLook(typeof s.k === 'string' ? s.k : 'trixx', s.c, s.cs, s.tn, s.ch);
     this.setRig(s.tw, s.pk);
     this.lv = Number.isInteger(s.lv) ? clamp(s.lv, 1, 50) : 0;
     this.pr = Number.isInteger(s.pr) ? clamp(s.pr, 0, 10) : 0;
@@ -1555,6 +1557,7 @@ export class Multiplayer {
       lv: g.career.data.lv,
       pr: g.career.data.pr,
       cs: g.lookEq ? g.lookEq() : g.career.data.eq,
+      ch: packChar(g.career.data.char),
       cr: g.crown || 0,
       a: T.airborne ? 1 : 0,
       w: g.wipe.on ? 1 : 0,

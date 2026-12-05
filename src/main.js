@@ -568,7 +568,8 @@ class Game {
     }
     this.setHudLabels(spec);
     this.skiGroup.add(this.model.group);
-    this.riderLk = riderLook(cw, eq.fit);
+    // (your outfit and your character: skin, hair, hat, shades)
+    this.riderLk = { ...riderLook(cw, eq.fit), char: this.career.data.char };
     this.rider = new Rider(this.riderLk);
     this._fpArms = undefined;
     this.skiGroup.add(this.rider.group);
@@ -3689,7 +3690,7 @@ class Game {
     this.updateCamera(1, true);
     this.syncFootBtn();
     const word = this.craftWord();
-    this.showHint(this.input.usingGamepad ? `<b>ON FOOT</b> (beta). Left stick walks, ${pb('A')} jumps, hard on ${pb('RT')} runs. Back at your ${word}, hold ${pb('Y')} to get in.` : this.mobile ? `<b>ON FOOT</b> (beta). Steer and GAS to walk. Back at your ${word}, tap IN.` : `<b>ON FOOT</b> (beta). <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk, <kbd>Shift</kbd> runs, <kbd>Space</kbd> jumps${swim ? ' (you\'re swimming)' : ''}. Back at your ${word}, press <kbd>O</kbd> to get in.`, 5);
+    this.showHint(this.input.usingGamepad ? `<b>ON FOOT</b> (beta). Left stick walks, click it or hold ${pb('RT')} to run, ${pb('A')} jumps. Back at your ${word}, hold ${pb('Y')} to get in.` : this.mobile ? `<b>ON FOOT</b> (beta). Steer and GAS to walk. Back at your ${word}, tap IN.` : `<b>ON FOOT</b> (beta). <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk, <kbd>Shift</kbd> runs, <kbd>Space</kbd> jumps${swim ? ' (you\'re swimming)' : ''}. Back at your ${word}, press <kbd>O</kbd> to get in.`, 5);
   }
 
   getIn() {
@@ -3748,17 +3749,23 @@ class Game {
       c.userYaw *= Math.exp(-dt * 1.5);
       c.userPitch = damp(c.userPitch, 0, 0.6, dt);
     }
-    if (!fp && Math.abs(w.v) > 0.4 && c.userT <= 0) {
+    // swing round behind you, but only while you're heading away from the
+    // camera: walking sideways or back toward it leaves the view alone (so
+    // holding D just walks you to the right)
+    const wi = this._wIn;
+    if (!fp && wi && wi.fwd > 0.2 && Math.abs(w.v) > 0.4 && c.userT <= 0) {
+      const ia = Math.atan2(Math.abs(wi.side), wi.fwd);
+      const follow = 1 - smoothstep(0.2, 0.55, ia);
       const diff = wrapAngle(w.yaw - c.yaw);
-      if (Math.abs(diff) < 2.3) c.yaw += diff * (1 - Math.exp(-dt * 1.6));
+      if (follow > 0 && Math.abs(diff) < 1.2) c.yaw += diff * (1 - Math.exp(-dt * 1.5 * follow));
     }
     if (snap) c.yaw = w.yaw;
     // (first person: your own head and shoulders out of the way)
     const r = w.rider;
     if (w._fp !== fp) {
+      if (fp && w._fp === false) this.showHint(this.input.usingGamepad ? `First person: left stick walks and turns, the right stick looks round.` : this.mobile ? 'First person: GAS walks, steer turns.' : 'First person: <kbd>W</kbd> <kbd>S</kbd> walk, <kbd>A</kbd> <kbd>D</kbd> turn, drag to look round.', 3);
       w._fp = fp;
-      r.head.visible = r.torso.visible = !fp;
-      for (const a of r.arm) for (const k of ['shoulder', 'upper', 'sleeve']) a[k].visible = !fp;
+      r.setFirstPerson(fp);
     }
     const near = fp ? 0.05 : 0.12;
     if (cam.near !== near) {
@@ -3767,10 +3774,16 @@ class Game {
     }
     const v = this._wv || (this._wv = new THREE.Vector3());
     if (fp) {
-      // at your eyes, looking the way you face (and wherever you look)
-      if (!this._orbiting() && !(cs.x || cs.y) && c.userT <= 0) c.userYaw = damp(c.userYaw, 0, 0.5, dt);
+      // at your eyes, looking the way you face: dragging (or the right stick)
+      // turns you, like looking round in any first-person game
+      if (c.userYaw) {
+        w.yaw = wrapAngle(w.yaw + c.userYaw);
+        c.userYaw = 0;
+        w.group.rotation.y = w.yaw;
+      }
+      c.yaw = w.yaw;
       const eye = w.eye(v);
-      const yaw = w.yaw + c.userYaw + (look ? Math.PI : 0);
+      const yaw = w.yaw + (look ? Math.PI : 0);
       const pitch = -0.06 - c.userPitch * 0.9;
       cam.position.copy(eye);
       cam.up.set(0, 1, 0);
@@ -3780,7 +3793,10 @@ class Game {
     } else {
       const yaw = c.yaw + c.userYaw + (look ? Math.PI : 0);
       const fx = Math.cos(yaw), fz = -Math.sin(yaw);
-      const tgt = v.set(w.pos.x, w.pos.y + (w.mode === 1 ? FLOAT + 0.2 : 1.42), w.pos.z);
+      // (the height eases, so steps and bumps don't jolt the view)
+      const ty = w.group.position.y + (w.mode === 1 ? FLOAT + 0.2 : 1.42);
+      c.wty = snap || c.wty == null || Math.abs(c.wty - ty) > 3 ? ty : damp(c.wty, ty, 0.1, dt);
+      const tgt = v.set(w.pos.x, c.wty, w.pos.z);
       const dist = 3.3 + 0.9 * smoothstep(2, 5, Math.abs(w.v)) + c.userPitch * 2.2;
       const h = 0.42 + c.userPitch * 3.2;
       const dx = tgt.x - fx * dist, dy = tgt.y + h, dz = tgt.z - fz * dist;
@@ -4125,12 +4141,10 @@ class Game {
     const fz = -Math.sin(yaw);
 
     const fp = this.camMode === 4 && !this.wipe.on;
-    this.rider.head.visible = !fp;
-    this.rider.torso.visible = !fp;
-    // (and your own shoulders, right beside your eyes)
-    if (this._fpArms !== fp && this.rider.arm) {
+    // (your head, body and shoulders, right beside your eyes, out of the way)
+    if (this._fpArms !== fp) {
       this._fpArms = fp;
-      for (const a of this.rider.arm) for (const k of ['shoulder', 'upper', 'sleeve']) if (a[k]) a[k].visible = !fp;
+      this.rider.setFirstPerson(fp);
     }
     // (a 4WD swaps its glass and rough inside for a proper cockpit)
     // (a boat: your own hands on its wheel, its gauges; the rider steps aside)
@@ -4745,12 +4759,14 @@ class Game {
     const riding = live && !walking;
     const ctl = this.input.update(dt, T.speed / this.spec.top);
     // on foot: the same controls walk you about (Shift runs, Space jumps)
-    const wIn = this._wIn || (this._wIn = { fwd: 0, side: 0, run: false, jump: false });
+    const wIn = this._wIn || (this._wIn = { fwd: 0, side: 0, run: false, jump: false, tank: false });
     if (walking) {
       const k = this.input.keys;
-      wIn.fwd = ctl.throttle - ctl.brake;
-      wIn.side = ctl.steer;
-      wIn.run = k.has('ShiftLeft') || k.has('ShiftRight') || ctl.boost > 0.5 || (this.input.usingGamepad && Math.max(ctl.throttle, ctl.brake) > 0.9);
+      // (straight from the keys or the stick: no handlebar ramp on foot)
+      wIn.fwd = ctl.walkY;
+      wIn.side = ctl.walkX;
+      wIn.run = ctl.walkRun || (this.mobile && ctl.boost > 0.5);
+      wIn.tank = this.camMode === 4;
       wIn.jump = this.input.was('Space') || this.input.padWas(PAD.A);
     } else wIn.fwd = wIn.side = 0;
     if (riding) {

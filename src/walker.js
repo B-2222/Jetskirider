@@ -30,7 +30,8 @@ const TAU = Math.PI * 2;
 // st: { v: speed along the way you face (m/s), mode: 0 on the ground, 1
 // swimming, 2 in the air, turn: how fast you are turning (rad/s) }
 export function poseWalker(r, dt, st) {
-  const w = r._wk || (r._wk = { ph: 0, run: 0, swim: 0, air: 0, spd: 0, t: 0, turn: 0, stroke: 0 });
+  r.setHands(true);
+  const w = r._wk || (r._wk = { ph: 0, run: 0, swim: 0, air: 0, spd: 0, t: 0, turn: 0, stroke: 0, dir: 1 });
   w.t += dt;
   const sp = Math.abs(st.v || 0);
   w.spd = damp(w.spd, sp, 0.1, dt);
@@ -41,11 +42,16 @@ export function poseWalker(r, dt, st) {
   const run = w.run, swim = w.swim, air = w.air;
   const land = 1 - swim;
   const moving = smoothstep(0.06, 0.55, w.spd);
+  // walking backwards: the same steps the other way
+  w.dir = damp(w.dir, (st.v || 0) < -0.05 ? -1 : 1, 0.08, dt);
+  // turning on the spot: little steps round
+  const shuf = smoothstep(0.5, 1.8, Math.abs(w.turn)) * (1 - moving) * (1 - w.swim) * (1 - w.air);
   // one gait cycle (a step with each foot) gets longer the faster you go
   const cyc = clamp(0.8 + 0.42 * w.spd, 1.0, 3.4);
-  if (st.mode !== 2) w.ph = (w.ph + (w.spd * dt) / cyc) % 1;
+  if (st.mode !== 2) w.ph = (w.ph + ((w.spd + shuf * 0.85) * dt) / cyc) % 1;
   const duty = lerp(0.6, 0.33, run); // how much of the cycle each foot is down
-  const A = cyc * duty * 0.5 * moving; // how far ahead and behind the feet go
+  const A = cyc * duty * 0.5 * moving * w.dir; // how far ahead and behind the feet go
+  const liftK = Math.max(moving, shuf * 0.45);
   const swimMove = smoothstep(0.1, 0.6, w.spd);
   w.stroke = (w.stroke + dt * (0.55 + 0.35 * swimMove)) % 1;
 
@@ -64,8 +70,8 @@ export function poseWalker(r, dt, st) {
     else {
       const s = (p - duty) / (1 - duty);
       x = lerp(-A, A, s * s * (3 - 2 * s));
-      y = lerp(0.085, 0.27, run) * Math.sin(Math.PI * Math.pow(s, lerp(1, 0.6, run))) * moving;
-      rz = lerp(-0.3 - 0.45 * run, 0.12, s) * moving;
+      y = lerp(0.085, 0.27, run) * Math.sin(Math.PI * Math.pow(s, lerp(1, 0.6, run))) * liftK;
+      rz = lerp(-0.3 - 0.45 * run, 0.12, s) * moving * Math.max(0, w.dir);
     }
     if (air > 0.01) {
       x = lerp(x, i === 0 ? 0.12 : -0.16, air);
@@ -129,13 +135,8 @@ export function poseWalker(r, dt, st) {
     r.ik(sh, hand, DIM.upper, DIM.fore, pole, el);
     dir.subVectors(hand, el).normalize();
     wrist.copy(el).addScaledVector(dir, DIM.fore);
-    r.place(arm.upper, sh, el);
-    r.place(arm.sleeve, sh, el);
-    r.place(arm.fore, el, wrist);
-    r.place(arm.cuff, gx.copy(wrist).addScaledVector(dir, -0.04), wrist);
-    arm.shoulder.position.copy(sh);
-    arm.elbow.position.copy(el);
-    // a loose fist, thumb forward, the back of the hand out to the side
+    r.setArm(i, sh, el, wrist);
+    // a relaxed hand, thumb forward, the back of the hand out to the side
     gx.copy(dir);
     gz.set(sgn < 0 ? 1 : -1, 0, 0);
     gz.addScaledVector(gx, -gz.dot(gx));
@@ -144,8 +145,8 @@ export function poseWalker(r, dt, st) {
     gy.crossVectors(gz, gx).normalize();
     gz.crossVectors(gx, gy);
     m4.makeBasis(gx, gy, gz);
-    arm.glove.quaternion.setFromRotationMatrix(m4);
-    arm.glove.position.copy(wrist).addScaledVector(gx, 0.07).addScaledVector(gy, -0.035);
+    arm.hand.quaternion.setFromRotationMatrix(m4);
+    arm.hand.position.copy(wrist);
   }
 
   // --- legs -------------------------------------------------------------------
@@ -167,11 +168,7 @@ export function poseWalker(r, dt, st) {
     r.ik(hj, ank, DIM.thigh, DIM.shin, pole, kn);
     dir.subVectors(ank, kn).normalize();
     an.copy(kn).addScaledVector(dir, DIM.shin);
-    r.place(leg.thigh, hj, kn);
-    r.place(leg.shorts, hj, kn);
-    r.place(leg.shin, kn, an);
-    leg.knee.position.copy(kn);
-    leg.hipJ.position.copy(hj);
+    r.setLeg(i, hj, kn, an);
     leg.foot.position.set(an.x + 0.06, an.y - 0.045, an.z);
     // (swimming: toes pointed back)
     leg.foot.rotation.set(0, 0, lerp(feet[i * 3 + 2], lerp(-0.2, -1.3, swimMove), swim));
@@ -195,41 +192,60 @@ export class Walker {
     this.turn = 0;
     this.depth = 0;
     this.grounded = true;
+    this.lift = 0; // (a step up, eased out so the body doesn't jump)
+    this.turnV = 0;
     this._o = { x: 0, z: 0 };
   }
 
   place(x, y, z, yaw) {
     this.pos.set(x, y, z);
     this.yaw = yaw;
-    this.v = this.vy = 0;
+    this.v = this.vy = this.lift = this.turnV = 0;
     this.group.position.copy(this.pos);
     this.group.rotation.set(0, yaw, 0);
   }
 
-  // inp: { fwd, side (-1..1), run, jump }, camYaw: which way the camera faces
+  // inp: { fwd, side (-1..1), run, jump, tank }, camYaw: which way the camera
+  // faces. Normally you walk the way you push, seen from the camera (hold D:
+  // turn and walk to the right). tank (first person): W and S walk forward
+  // and back, A and D turn.
   update(dt, inp, camYaw, env) {
     const P = this.pos;
     const swim = this.mode === 1;
     // where the controls point, from the camera's point of view
     const fx = Math.cos(camYaw), fz = -Math.sin(camYaw);
     const rx = Math.sin(camYaw), rz = Math.cos(camYaw);
-    let dx = fx * inp.fwd + rx * inp.side;
-    let dz = fz * inp.fwd + rz * inp.side;
-    const mag = Math.min(1, Math.hypot(dx, dz));
     let want = 0;
     const y0 = this.yaw;
-    if (mag > 0.05) {
-      const goal = Math.atan2(-dz, dx);
-      const diff = wrapAngle(goal - this.yaw);
-      // turn to face the way you're going (a sharp turn slows you down first)
-      this.yaw += diff * (1 - Math.exp(-dt * (swim ? 5 : 11)));
-      const top = swim ? (inp.run ? SWIM_FAST : SWIM) : inp.run ? RUN : WALK;
-      want = top * mag * clamp(1.2 - Math.abs(diff) / 1.6, 0.15, 1);
-      // wading: the water holds you back
-      if (!swim && this.depth > 0.25) want *= lerp(1, 0.45, clamp((this.depth - 0.25) / 1, 0, 1));
+    const top = swim ? (inp.run ? SWIM_FAST : SWIM) : inp.run ? RUN : WALK;
+    if (inp.tank) {
+      // A and D turn (eased in and out), W forward, S back (a walk at most)
+      const tw = -clamp(inp.side, -1, 1) * (swim ? 1.6 : 2.6);
+      this.turnV += clamp(tw - this.turnV, -14 * dt, 14 * dt);
+      this.yaw += this.turnV * dt;
+      const f = clamp(inp.fwd, -1, 1);
+      want = f >= 0 ? top * f : Math.max(f * (swim ? SWIM : WALK) * 0.7, -1.3);
+    } else {
+      this.turnV = 0;
+      const dx = fx * inp.fwd + rx * inp.side;
+      const dz = fz * inp.fwd + rz * inp.side;
+      const mag = Math.min(1, Math.hypot(dx, dz));
+      if (mag > 0.05) {
+        const goal = Math.atan2(-dz, dx);
+        const diff = wrapAngle(goal - this.yaw);
+        // turn to face the way you're going: quick, but a body can only
+        // swing round so fast (slower when running or swimming), and a
+        // sharp turn slows you down first
+        const maxT = swim ? 3 : lerp(9, 6.5, clamp((Math.abs(this.v) - WALK) / (RUN - WALK), 0, 1));
+        this.yaw += clamp(diff * 9, -maxT, maxT) * dt;
+        want = top * mag * clamp(1.25 - Math.abs(diff) / 1.5, 0.12, 1);
+      }
     }
+    // wading: the water holds you back
+    if (!swim && this.depth > 0.25) want *= lerp(1, 0.45, clamp((this.depth - 0.25) / 1, 0, 1));
+    this.yaw = wrapAngle(this.yaw);
     this.turn = wrapAngle(this.yaw - y0) / Math.max(dt, 1e-4);
-    const acc = this.grounded || swim ? (want > this.v ? 9 : 14) : 1.5;
+    const acc = this.grounded || swim ? (Math.abs(want) > Math.abs(this.v) && want * this.v >= 0 ? 9 : 14) : 1.5;
     this.v += clamp(want - this.v, -acc * dt, acc * dt);
     // move, unless that walks into a wall or up a cliff
     const hx = Math.cos(this.yaw), hz = -Math.sin(this.yaw);
@@ -295,6 +311,8 @@ export class Walker {
       this.vy -= G * dt;
       P.y += this.vy * dt;
       if (P.y <= g) {
+        // (a kerb or a rock stepped up onto: the body eases up)
+        if (this.grounded && g - P.y > 0.06) this.lift -= g - P.y;
         P.y = g;
         this.vy = 0;
         this.grounded = true;
@@ -305,7 +323,8 @@ export class Walker {
       } else this.grounded = false;
       this.mode = this.grounded ? 0 : 2;
     }
-    this.group.position.copy(P);
+    this.lift = this.mode === 0 ? damp(this.lift, 0, 0.07, dt) : 0;
+    this.group.position.set(P.x, P.y + this.lift, P.z);
     this.group.rotation.set(0, this.yaw, 0);
     poseWalker(this.rider, dt, { v: this.v, mode: this.mode, turn: this.turn });
   }

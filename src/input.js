@@ -175,6 +175,9 @@ export class Input {
     let boost = down('ShiftLeft', 'ShiftRight') ? 1 : 0;
     let handbrake = down('Space') ? 1 : 0;
     let analog = false;
+    // on foot: which way to walk (x right, y forward), straight from the keys
+    // or the left stick, and whether to run
+    let walkX = steerT, walkY = throttle - brake, walkRun = boost > 0;
 
     // ---- Xbox / standard-mapping gamepad ---------------------------------
     // RT gas, LT brake/reverse, left stick steer (and lean), A slide,
@@ -244,6 +247,11 @@ export class Input {
         if (down(P.X)) trick = 1;
         this.camStick.x = rx;
         this.camStick.y = ry;
+        if (lx || ly) {
+          walkX = lx;
+          walkY = -ly;
+        }
+        if (rt > 0.5 || down(10)) walkRun = true;
       }
     }
 
@@ -257,10 +265,16 @@ export class Input {
       if (T.lean) lean = T.lean;
       if (T.trim) trim = T.trim;
       if (T.trick) trick = 1;
+      if (T.steer || T.throttle || T.brake) {
+        walkX = T.steer;
+        walkY = T.throttle - T.brake;
+      }
     }
 
     if (!this.enabled) {
       throttle = brake = steerT = lean = trim = boost = handbrake = 0;
+      walkX = walkY = 0;
+      walkRun = false;
     }
 
     // Keys are on/off, handlebars are not: ramp toward full lock, slower at
@@ -280,6 +294,9 @@ export class Input {
     s.trick = this.enabled ? trick : 0;
     s.boost = boost;
     s.handbrake = handbrake;
+    s.walkX = walkX;
+    s.walkY = walkY;
+    s.walkRun = walkRun;
     return s;
   }
 }
