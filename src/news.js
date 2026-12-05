@@ -8,12 +8,12 @@ export const NEWS = [
   { id: 'cops', title: 'POLICE MISSIONS', body: 'Getaway, Hot Delivery and Most Wanted. Lose the boats, beat the chopper, get paid.', go: { races: true } },
   { id: 'teleport', title: 'RACE TELEPORTER', body: 'Press Z (or tap RACE) to jump straight to any race or drag strip, on any map.', go: { races: true } },
   { id: 'drag', title: 'DRAG STRIP', body: 'Quarter-mile drags on the water against a rival. Watch the tree, go on green.', go: { drag: true } },
-  { id: '4wd', title: '4WDs ARE HERE', body: 'A Land Cruiser 80, a Patrol GQ and a trophy truck on the WA Coast. Lockers, low range, real rock crawling.', go: { ski: 'lc80' } },
+  { id: '4wd', title: '4WDs ARE HERE', body: 'A Land Cruiser, a Patrol and a trophy truck on the Turquoise Coast. Lockers, low range.', go: { ski: 'lc80' } },
   { id: 'rider', title: 'MAKE YOUR RIDER', body: 'Skin, hair, hats, shades and beards. Open the RIDER tab and make it yours.', go: { tab: 'rider' } },
   { id: 'walk', title: 'GET OUT AND WALK', body: 'Stop anywhere and hop out (O). Walk the beach, swim, then climb back aboard.', go: { help: true } },
   { id: 'photo', title: 'PHOTO MODE', body: 'Press P while you ride: freeze the world, strike a pose, add a filter and save the shot.', go: { help: true } },
-  { id: 'ramp', title: 'BOAT RAMP', body: 'Tab jumps you between your 4WD and your boat. Park the 4WD anywhere in the car park within 2 minutes or it gets towed.', go: { ski: 'lc80' } },
-  { id: 'school', title: '4WD SCHOOL', body: 'Never driven off road? Seven short lessons: tyres, low range, lockers, mud, a creek and a hill climb. Pays $2,500.', go: { school: true } },
+  { id: 'ramp', title: 'BOAT RAMP', body: 'Tab swaps between 4WD and boat. Park in the car park within 2 minutes or get towed.', go: { ski: 'lc80' } },
+  { id: 'school', title: '4WD SCHOOL', body: 'New to 4WDs? Seven lessons: tyres, low range, lockers, mud, a creek, a hill. $2,500.', go: { school: true } },
 ];
 
 // (a story with no picture yet gets a wash of colour)

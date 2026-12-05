@@ -2156,8 +2156,8 @@ class Game {
       this.showHint(why + ' No fare this time.', 3);
       this.audio.chime('fail');
     } else if (kind === 'lost') {
-      const why = { teleport: 'you teleported away', swap: 'you changed ' + (car ? 'vehicle' : 'craft'), busy: 'something else came up', walk: 'you got off' }[d.reason];
-      if (why) this.toast('NO FARE', P.name + ' got off: ' + why + '.', 0);
+      const why = { teleport: P.name + ' stayed behind when you teleported.', swap: P.name + ' got out when you changed ' + (car ? 'vehicle' : 'craft') + '.', busy: P.name + ' got out: something else came up.', walk: P.name + ' got out when you did.' }[d.reason];
+      if (why) this.toast('NO FARE', why, 0);
     }
   }
 
@@ -3935,7 +3935,7 @@ class Game {
     // the ride card: what you're on and where
     const sn = this.spotNames();
     const spot = !this.isCar && this.spotIndex !== undefined && sn[this.spotIndex] ? ' · ' + sn[this.spotIndex] : '';
-    const where = this.carPreview ? 'Drives on the WA Coast' : MAP.name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ') + spot;
+    const where = this.carPreview ? 'Drives on the Turquoise Coast' : MAP.name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ') + spot;
     if ($('rcName').textContent !== s.name) $('rcName').textContent = s.name;
     this.schoolChanged();
     if ($('rcWhere').textContent !== where) $('rcWhere').textContent = where;
@@ -4495,7 +4495,7 @@ class Game {
   getOut() {
     const p = this.phys, T = p.tele;
     if (this.state !== 'ride' || this.wipe.on || this.watching) return;
-    if (this.carPreview) return this.showHint('4WDs drive on the WA Coast map: take it there to get out and walk about.', 2.6);
+    if (this.carPreview) return this.showHint('4WDs drive on the Turquoise Coast map: take it there to get out and walk about.', 2.6);
     if (this.race.state === 'run' || this.race.state === 'grid' || this.raceQ) return this.showHint('Not in the middle of a race.', 1.8);
     if (T.speed > (this.isCar ? 1.2 : 1.8)) return this.showHint(this.input.usingGamepad ? 'Stop first, then hold ' + pb('Y') + ' to get out.' : 'Stop first, then press <kbd>O</kbd> to get out.', 1.8);
     const b = this.craftBox();

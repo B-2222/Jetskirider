@@ -134,7 +134,7 @@ Pay (not the hire takings) goes up with the map's bonus and your prestige stars.
 
 ## Money, the garage and TRIM-X
 
-Every trick pays cash (points turn into dollars, so big tricks and combos pay most), and so do buoy races (by medal), missions (one-off challenges with a reward each), police jobs, taxi fares, lost cargo, your ski hire shacks and spraying other riders online with your jet. Cash, skis, kits, missions and best race times are saved in the browser on that device.
+Every trick pays cash (points turn into dollars, so big tricks and combos pay most), and so do buoy races (by medal), drag races, missions (one-off challenges with a reward each), police jobs, taxi fares, lost cargo, your ski hire shacks and spraying other riders online with your jet. Cash, skis, kits, missions and best race times are saved in the browser on that device.
 
 You start on the Spark Trixx with $500. The garage lists every ski in price order: pick a locked one to look at it, then BUY it when you have the cash. Fourteen skis from the Spark Trixx (free) to the 600 hp tuned RXP-X ($120,000): Spark 2UP, Explorer Pro 170, GTI SE 170, the Freestyle, Race and Pro Freestyle stand-ups, GTR 230, Wake Pro 230, RXT-X 325, GTX Limited 325, RXP-X 325, RXP-X 450 Turbo and the 600. Each has its own weight, thrust, grip, trim range and colourways.
 
