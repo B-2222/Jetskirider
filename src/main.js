@@ -63,6 +63,9 @@ const plain = (s) => String(s || '').replace(/[<>&"'`]/g, '');
 import { JetskiModel } from './jetski.js';
 import { BoatModel } from './boatmodels.js';
 import { Rider } from './rider.js';
+import { cleanChar } from './look.js';
+import { RiderUI } from './riderui.js';
+import { News } from './news.js';
 import { buildTerrainMesh, buildVegetation, buildRampMesh, buildZoneArch, Buoys } from './scenery.js';
 import { Input, PAD } from './input.js';
 import { Multiplayer, LOBBIES, lobbyMax } from './multiplayer.js';
@@ -161,6 +164,9 @@ const FIXED = 1 / 240;
 // the boat ramp's rule: a rig (4WD and trailer) left outside a trailer bay
 // while its boat is out gets towed after this long (s)
 const RIG_LIMIT = 120;
+// the garage's kinds of craft
+const SKI_CATS = [['ski', 'JET SKIS'], ['standup', 'STAND-UPS'], ['boat', 'BOATS'], ['car', '4WDS']];
+const skiCat = (s) => (s.car ? 'car' : s.boat ? 'boat' : s.standup ? 'standup' : 'ski');
 
 class Game {
   constructor() {
@@ -599,8 +605,14 @@ class Game {
     // panels, so it gets a warm sand highlight instead)
     const accC = spec.car && new THREE.Color(cw.trim).getHSL({}).l < 0.35 ? new THREE.Color(0xe9b44c) : new THREE.Color(cw.trim);
     document.documentElement.style.setProperty('--accent', '#' + accC.getHexString());
-    const lum = accC.getHSL({}).l;
-    document.documentElement.style.setProperty('--accent-ink', lum > 0.45 ? '#07131a' : '#f1f7f9');
+    // (dark or light writing on it, whichever reads better)
+    const hx = accC.getHexString();
+    const lin = (i) => {
+      const v = parseInt(hx.slice(i, i + 2), 16) / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    };
+    const lum = 0.2126 * lin(0) + 0.7152 * lin(2) + 0.0722 * lin(4);
+    document.documentElement.style.setProperty('--accent-ink', lum > 0.18 ? '#07131a' : '#f1f7f9');
     if (this.scene.environment) this.applyEnv();
   }
 
@@ -2332,15 +2344,20 @@ class Game {
     // (the admin's own skis are only added once the admin unlocks)
     for (const i of this.order) {
       if (SKIS[i].admin) continue;
-      // (headings above the boats and the 4WDs)
-      const head = SKIS[i].car ? '4WDS' : SKIS[i].boat ? 'BOATS' : '';
-      if (head && ![...$('skiList').querySelectorAll('.list-head')].some((h) => h.textContent === head)) {
-        const h = document.createElement('div');
-        h.className = 'list-head';
-        h.textContent = head;
-        $('skiList').appendChild(h);
-      }
       this.addSkiButton(i);
+    }
+    // what kind: jet skis, stand-ups, boats, 4WDs (one kind shows at a time)
+    for (const [k, label] of SKI_CATS) {
+      if (!this.order.some((i) => skiCat(SKIS[i]) === k)) continue;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.cat = k;
+      b.textContent = label;
+      b.addEventListener('click', () => {
+        this.skiCat = k;
+        this.refreshMenu();
+      });
+      $('skiCats').appendChild(b);
     }
     $('btnBuy').addEventListener('click', () => this.buySki());
     $('btnTrimx').addEventListener('click', () => this.buyTrimx());
@@ -2414,9 +2431,11 @@ class Game {
       }
     });
     if (window.ResizeObserver) {
-      new ResizeObserver(() => $('menu').style.setProperty('--side-h', Math.ceil($('menuSide').offsetHeight) + 'px')).observe($('menuSide'));
+      new ResizeObserver(() => $('menu').style.setProperty('--ride-h', Math.ceil($('rideCard').offsetHeight) + 'px')).observe($('rideCard'));
     }
     this.setupTabs();
+    this.riderUi = new RiderUI(this);
+    this.news = new News(this);
     $('pickClose').addEventListener('click', () => this.closePick());
     $('btnHelp').addEventListener('click', () => ($('help').hidden = false));
     $('btnHelpClose').addEventListener('click', () => ($('help').hidden = true));
@@ -2464,6 +2483,7 @@ class Game {
         return this.showHint('The admin set your name. You can change it again in ' + Math.ceil(lock / 60000) + ' min.', 3);
       }
       this.mp.setNick(e.target.value);
+      $('stageNick').textContent = (this.mp.nick || 'Rider').toUpperCase();
       e.target.value = this.mp.nick; // (a name the admin changed comes out as the new one)
       this.accounts.setNick(this.mp.nick);
     });
@@ -3129,6 +3149,8 @@ class Game {
 
   showTab(name) {
     if (!document.querySelector('.tab[data-tab="' + name + '"]')) name = 'garage';
+    this.menuTab = name;
+    $('menu').dataset.tab = name;
     for (const b of $('menuTabs').children) b.setAttribute('aria-selected', b.dataset.tab === name ? 'true' : 'false');
     for (const t of document.querySelectorAll('.tab-body .tab')) t.hidden = t.dataset.tab !== name;
     document.querySelector('.tab-body').scrollTop = 0;
@@ -3236,12 +3258,18 @@ class Game {
   refreshMenu() {
     const s = this.spec;
     const C = this.career;
+    // (the list shows the kind you're on, until you pick another kind)
+    if (this._catFor !== this.skiIndex) {
+      this._catFor = this.skiIndex;
+      this.skiCat = skiCat(SKIS[this.skiIndex]);
+    }
+    for (const b of $('skiCats').children) b.setAttribute('aria-pressed', b.dataset.cat === this.skiCat ? 'true' : 'false');
     for (const b of $('skiList').children) {
       if (!b.dataset.i) continue;
       const i = +b.dataset.i;
       const sk = SKIS[i];
       const own = C.owns(sk.id);
-      if (sk.admin) b.hidden = !C.isAdmin;
+      b.hidden = (sk.admin && !C.isAdmin) || skiCat(sk) !== this.skiCat;
       b.setAttribute('aria-selected', i === this.skiIndex ? 'true' : 'false');
       b.classList.toggle('locked', !own);
       const pr = b.querySelector('.price');
@@ -3392,7 +3420,42 @@ class Game {
       const el = $(id);
       [...el.children].forEach((b, i) => b.setAttribute('aria-pressed', i === el._get() ? 'true' : 'false'));
     }
-    $('btnRide').textContent = this.carPreview ? 'DRIVE ON THE COAST' : this.hasRidden ? 'RESUME' : this.isCar ? 'DRIVE' : 'RIDE';
+    const rl = this.carPreview ? 'DRIVE ON THE COAST' : this.hasRidden ? 'RESUME' : this.isCar ? 'DRIVE' : 'RIDE';
+    $('btnRide').textContent = rl;
+    $('btnRide').classList.toggle('long', rl.length > 8);
+    // the ride card: what you're on and where
+    const sn = this.spotNames();
+    const spot = !this.isCar && this.spotIndex !== undefined && sn[this.spotIndex] ? ' · ' + sn[this.spotIndex] : '';
+    const where = this.carPreview ? 'Drives on the WA Coast' : MAP.name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ') + spot;
+    if ($('rcName').textContent !== s.name) $('rcName').textContent = s.name;
+    if ($('rcWhere').textContent !== where) $('rcWhere').textContent = where;
+    const nick = (this.mp.nick || 'Rider').toUpperCase();
+    if ($('stageNick').textContent !== nick) $('stageNick').textContent = nick;
+  }
+
+  skiIndexOf(id) {
+    return SKIS.findIndex((k) => k.id === id);
+  }
+
+  // the RIDER tab: a new look for your character (saved, and sent online)
+  setChar(patch) {
+    const c = cleanChar({ ...this.career.data.char, ...patch });
+    this.career.data.char = c;
+    this.career.save();
+    this.riderLk = { ...this.riderLk, char: c };
+    if (this.rider) {
+      const vis = this.rider.group.visible;
+      this.rider.group.removeFromParent();
+      this.rider.dispose();
+      this.rider = new Rider(this.riderLk);
+      this._fpArms = undefined;
+      this.skiGroup.add(this.rider.group);
+      this.rider.group.visible = vis;
+      if (!this.spec.car) this.rider.update(0, this.model, this.skiGroup, { steer: 0, lean: 0, tele: this.phys.tele, sea: SEA_STATES[this.seaIndex].scale, superman: 0 });
+    }
+    if (this.menuWalker) this.dropMenuWalker();
+    this.applyEnv();
+    if (this.riderUi) this.riderUi.refresh();
   }
 
   ride() {
@@ -4300,11 +4363,117 @@ class Game {
     this.updateCamera(1, true);
   }
 
+  // the menu: a slow orbit round your craft, or (on the RIDER tab) close on
+  // you. The picture is shifted so you sit in the clear middle of the screen,
+  // between the open tab and the right-hand column.
+  menuCamera(dt, snap) {
+    const p = this.phys, c = this.cam, cam = this.camera;
+    const W = innerWidth, H = innerHeight;
+    const riderTab = this.menuTab === 'rider';
+    // where on the screen: the middle of the clear space (none on small
+    // screens, where the panels cover the middle)
+    this.stageT = (this.stageT || 0) - dt;
+    if (this.stageT <= 0 || snap) {
+      this.stageT = 0.4;
+      const st = $('stage');
+      this.stageRect = st && st.offsetParent !== null ? st.getBoundingClientRect() : null;
+    }
+    const sr = this.stageRect && this.stageRect.width > 60 && this.stageRect.height > 60 ? this.stageRect : null;
+    // boats are three or four times longer than a ski: stand back to match
+    const big = this.spec.boat ? 1 + Math.max(0, (this.spec.L || 3.4) / 3.6 - 1) * 0.75 : this.spec.car ? 1.5 : 1;
+    const des = this._mcd || (this._mcd = new THREE.Vector3());
+    const lookAt = this._mcl || (this._mcl = new THREE.Vector3());
+    let fov = 40;
+    const mw = this.menuWalker;
+    if (riderTab && (mw || (this.rider && this.rider.group.visible))) {
+      // you, filling the clear space: waist up on your craft, head to toe
+      // standing by the 4WD
+      c.rOrbit = (c.rOrbit || 0) + dt * 0.3;
+      const head = mw ? mw.rider.head : this.rider.head;
+      head.updateWorldMatrix(true, false);
+      const hp = head.getWorldPosition(this._mch || (this._mch = new THREE.Vector3()));
+      const base = mw ? mw.yaw : p.yaw;
+      const a = base + 0.5 + Math.sin(c.rOrbit) * 0.5;
+      fov = 34;
+      const span = mw ? 2.0 : 1.25; // metres to fit
+      const mid = mw ? 0.78 : 0.36; // how far below the head the middle is
+      const room = (sr ? Math.min(sr.height, sr.width * 1.4) : H * 0.55) * 0.82;
+      const d = clamp((H * span) / (room * 2 * Math.tan((fov * Math.PI) / 360)), 1.6, 14);
+      des.set(hp.x + Math.cos(a) * d, hp.y - mid + 0.12 + d * 0.06, hp.z - Math.sin(a) * d);
+      lookAt.set(hp.x, hp.y - mid, hp.z);
+    } else {
+      c.orbit += dt * 0.22;
+      const r = (this.mobile || innerWidth < 760 ? 7.2 : 8.2) * big;
+      des.set(p.px + Math.cos(c.orbit) * r, p.py + 1.55 * Math.sqrt(big) + 0.5 * (big - 1), p.pz + Math.sin(c.orbit) * r);
+      lookAt.set(p.px, p.py + 0.35 + 0.35 * (big - 1), p.pz);
+      if (mw) lookAt.lerp(mw.pos, 0.25);
+    }
+    const k = snap ? 1 : 1 - Math.exp(-dt * 3);
+    c.pos.lerp(des, k);
+    c.look.lerp(lookAt, k);
+    c.fov = damp(c.fov, fov, 0.3, dt);
+    cam.position.copy(c.pos);
+    const wh = Math.max(this.world.waterHeight(cam.position.x, cam.position.z, p.time), this.world.groundAt(cam.position.x, cam.position.z));
+    if (cam.position.y < wh + 0.4) cam.position.y = wh + 0.4;
+    cam.up.set(0, 1, 0);
+    cam.lookAt(c.look);
+    if (Math.abs(cam.fov - c.fov) > 0.01) {
+      cam.fov = c.fov;
+      cam.updateProjectionMatrix();
+    }
+    let tx = 0, ty = 0;
+    if (sr) {
+      tx = sr.left + sr.width / 2 - W / 2;
+      ty = sr.top + sr.height * (riderTab ? 0.5 : 0.55) - H / 2;
+    }
+    const o = this._stageOff || (this._stageOff = { x: 0, y: 0 });
+    const ko = snap ? 1 : 1 - Math.exp(-dt * 5);
+    o.x += (tx - o.x) * ko;
+    o.y += (ty - o.y) * ko;
+    if (Math.abs(o.x) > 0.5 || Math.abs(o.y) > 0.5) cam.setViewOffset(W, H, -o.x, -o.y, W, H);
+    else if (cam.view && cam.view.enabled) cam.clearViewOffset();
+  }
+
+  // a 4WD in the garage: you stand by the driver's door, arms crossed (on
+  // the water you sit on your craft)
+  syncMenuWalker(dt) {
+    const want = this.state === 'menu' && this.isCar && !this.carPreview && !!MAP.coast && !this.showcaseOn;
+    if (!want) {
+      if (this.menuWalker) this.dropMenuWalker();
+      return;
+    }
+    let w = this.menuWalker;
+    if (!w) {
+      w = this.menuWalker = new Walker(this.scene, this.riderLk);
+      w.pose = 'crossed';
+      const k = this.sky.time.ambient * 1.05;
+      w.group.traverse((o) => {
+        if (o.material && 'envMapIntensity' in o.material) o.material.envMapIntensity = k;
+      });
+    }
+    const b = this.craftBox();
+    const rx = -b.fz, rz = b.fx;
+    const x = b.x + rx * (b.hw + 0.7) + b.fx * 0.9, z = b.z + rz * (b.hw + 0.7) + b.fz * 0.9;
+    w.place(x, this.walkGround(x, z, b.y + 2), z, Math.atan2(-rz, rx) + 0.35);
+    w.hold(dt);
+  }
+
+  dropMenuWalker() {
+    if (!this.menuWalker) return;
+    this.menuWalker.dispose();
+    this.menuWalker = null;
+  }
+
   updateCamera(dt, snap = false) {
     const p = this.phys;
     const T = p.tele;
     const c = this.cam;
     const cam = this.camera;
+    // (only the menu shifts the picture over, into the gap between its panels)
+    if ((this.state !== 'menu' || this.showcaseOn) && cam.view && cam.view.enabled) {
+      cam.clearViewOffset();
+      if (this._stageOff) this._stageOff.x = this._stageOff.y = 0;
+    }
     // on a stand-up, X is the trick button rather than look-behind
     // pad X: hold to look behind on the water. In the air a fresh press of X
     // is a Superman on a sit-down, so only keep looking back if it was
@@ -4318,32 +4487,7 @@ class Game {
     if (this.showcaseOn) return this.showcaseCamera(dt);
     if (this.watching && this.state === 'ride' && this.spectateCamera(dt)) return;
     if (this.walker && this.state === 'ride') return this.walkCamera(dt, snap, look);
-    if (this.state === 'menu') {
-      c.orbit += dt * 0.22;
-      // boats are three or four times longer than a ski: stand back to match
-      const big = this.spec.boat ? 1 + Math.max(0, (this.spec.L || 3.4) / 3.6 - 1) * 0.75 : this.spec.car ? 1.5 : 1;
-      const r = (this.mobile || innerWidth < 760 ? 7.2 : 6.4) * big;
-      // (a boat sits out in the open water, clear of the panel)
-      const side = (innerWidth >= 760 ? 1.15 : 0) * big * (this.spec.boat ? -1 : 1);
-      const ox = Math.cos(c.orbit) * r;
-      const oz = Math.sin(c.orbit) * r;
-      const des = new THREE.Vector3(p.px + ox, p.py + 1.55 * Math.sqrt(big) + 0.5 * (big - 1), p.pz + oz);
-      const lookAt = new THREE.Vector3(p.px + Math.sin(c.orbit) * side, p.py + 0.35 + 0.35 * (big - 1), p.pz - Math.cos(c.orbit) * side);
-      const k = snap ? 1 : 1 - Math.exp(-dt * 3);
-      c.pos.lerp(des, k);
-      c.look.lerp(lookAt, k);
-      c.fov = damp(c.fov, 40, 0.3, dt);
-      cam.position.copy(c.pos);
-      const wh = Math.max(this.world.waterHeight(cam.position.x, cam.position.z, p.time), this.world.groundAt(cam.position.x, cam.position.z));
-      if (cam.position.y < wh + 0.4) cam.position.y = wh + 0.4;
-      cam.up.set(0, 1, 0);
-      cam.lookAt(c.look);
-      if (Math.abs(cam.fov - c.fov) > 0.01) {
-        cam.fov = c.fov;
-        cam.updateProjectionMatrix();
-      }
-      return;
-    }
+    if (this.state === 'menu') return this.menuCamera(dt, snap);
 
     const modes = [
       { dist: 6.8, h: 2.35, look: 1.4, lookH: 0.75, fov: 62 },
@@ -5260,6 +5404,10 @@ class Game {
 
     // --- render state ------------------------------------------------------
     this.sky.update(dt);
+    if (this.state === 'menu') {
+      this.syncMenuWalker(dt);
+      if (this.news) this.news.update(dt);
+    } else if (this.menuWalker) this.dropMenuWalker();
     this.updateCamera(dt);
     this.applyTime();
     this.worldUiT = (this.worldUiT || 0) - dt;

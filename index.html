@@ -114,31 +114,32 @@
   </div>
 
   <!-- ===================== garage / menu ===================== -->
+  <!-- a bar along the top, the open tab on the left with your ride under it,
+       what's new and the board on the right, you and your craft in the middle -->
   <div id="menu" hidden>
-    <div class="menu-panel">
-      <header class="menu-head">
-        <h1>JETSKI RIDER</h1>
-        <p class="tag">Open-water freestyle. Sea-Doo only.</p>
-        <div class="head-row">
-          <div class="wallet" title="Your cash"><span class="lbl">CASH</span><b id="wallet">$0</b></div>
-          <button class="ad-btn" id="btnFreeCash" hidden></button>
-          <div class="account" id="account" hidden><span id="accountText">Guest</span><button id="btnAccount">SIGN UP / LOG IN</button></div>
-        </div>
-        <div class="level"><b id="mLevel">LV 1 · Grom</b><span class="xpbar"><i id="mXpFill"></i></span><small id="mXpText"></small><button id="btnPrestige" hidden>PRESTIGE</button></div>
-      </header>
-
+    <header class="mbar">
+      <h1 class="brand">JETSKI RIDER</h1>
       <nav class="tabs" id="menuTabs" role="tablist" aria-label="Garage sections">
-        <button role="tab" data-tab="garage">GARAGE</button>
-        <button role="tab" data-tab="style">STYLE</button>
-        <button role="tab" data-tab="map">MAP</button>
-        <button role="tab" data-tab="progress">PROGRESS</button>
-        <button role="tab" data-tab="book">BOOK</button>
-        <button role="tab" data-tab="online">ONLINE</button>
+        <button role="tab" data-tab="garage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 14h12l3-3h4l-3 4.5H3z"/><path d="M8 11l2-3h3"/><path d="M2 19c2.5 1.6 4.5 1.6 7 0s4.5-1.6 7 0 3.5 1.2 6 .5"/></svg><span>GARAGE</span></button>
+        <button role="tab" data-tab="rider"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3.6"/><path d="M5 21c.5-4.6 3.3-7.2 7-7.2s6.5 2.6 7 7.2"/></svg><span>RIDER</span></button>
+        <button role="tab" data-tab="style"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 3.5 12 5.2l3.5-1.7 5 3.8-2.8 3.2-1.9-1.3V21H8.2V9.2l-1.9 1.3-2.8-3.2z"/></svg><span>STYLE</span></button>
+        <button role="tab" data-tab="map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.2 9 4l6 2.2L21 4v13.8L15 20l-6-2.2L3 20z"/><path d="M9 4v13.8M15 6.2V20"/></svg><span>MAP</span></button>
+        <button role="tab" data-tab="progress"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v4.5a5 5 0 0 1-10 0z"/><path d="M7 6H4v1.2A3.3 3.3 0 0 0 7.3 10.5M17 6h3v1.2a3.3 3.3 0 0 1-3.3 3.3"/><path d="M12 13.5V17M8 21h8M9.5 17h5"/></svg><span>PROGRESS</span></button>
+        <button role="tab" data-tab="book"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5h6a2.5 2.5 0 0 1 2.5 2.5V20a2 2 0 0 0-2-2H3.5z"/><path d="M20.5 5h-6A2.5 2.5 0 0 0 12 7.5V20a2 2 0 0 1 2-2h6.5z"/></svg><span>BOOK</span></button>
+        <button role="tab" data-tab="online"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.4-3.7 2.8-6.2 6-6.2s5.6 2.5 6 6.2"/><circle cx="17.2" cy="9" r="2.5"/><path d="M16.8 14c2.5.3 4 2.3 4.3 5.2"/></svg><span>ONLINE</span></button>
       </nav>
+      <div class="mbar-end">
+        <div class="wallet" title="Your cash"><span class="lbl">CASH</span><b id="wallet">$0</b></div>
+        <button class="ad-btn" id="btnFreeCash" hidden></button>
+        <div class="account" id="account" hidden><span id="accountText">Guest</span><button id="btnAccount">SIGN UP / LOG IN</button></div>
+      </div>
+    </header>
 
+    <div class="menu-panel">
       <div class="tab-body">
         <div class="tab" data-tab="garage" role="tabpanel">
         <section class="garage" aria-label="Choose your ski">
+          <div class="ski-cats" id="skiCats" aria-label="What kind"></div>
           <div class="ski-list" id="skiList" role="listbox" aria-label="Sea-Doo models"></div>
           <div class="ski-detail">
             <div class="ski-title"><h2 id="mName">SPARK TRIXX</h2><span id="mTag">Rotax 900 ACE · 90 hp</span></div>
@@ -166,6 +167,19 @@
             </div>
             <div class="buy-row" id="buyRow" hidden><button class="buy" id="btnBuy">BUY</button><span id="buyNote"></span></div>
           </div>
+        </section>
+        </div>
+        <div class="tab" data-tab="rider" role="tabpanel" hidden>
+        <section class="rider-edit" aria-label="Your rider">
+          <div class="rider-head"><h2>YOUR RIDER</h2><small>Free, change it any time. Everyone online sees your look.</small></div>
+          <div class="ch-group"><span class="lbl">SKIN</span><div class="ch-swatches" id="chSkin" role="radiogroup" aria-label="Skin"></div></div>
+          <div class="ch-group"><span class="lbl">HAIR</span><div class="ch-chips" id="chHair" role="radiogroup" aria-label="Hair"></div></div>
+          <div class="ch-group"><span class="lbl">HAIR COLOUR</span><div class="ch-swatches" id="chHairC" role="radiogroup" aria-label="Hair colour"></div></div>
+          <div class="ch-group"><span class="lbl">HAT</span><div class="ch-chips" id="chHat" role="radiogroup" aria-label="Hat"></div></div>
+          <div class="ch-group"><span class="lbl">FACE</span><div class="ch-chips" id="chBeard" role="radiogroup" aria-label="Beard"></div></div>
+          <div class="ch-group"><span class="lbl">SHADES</span><div class="ch-chips" id="chShades" role="radiogroup" aria-label="Shades"></div></div>
+          <div class="ch-actions"><button type="button" id="chRandom">SURPRISE ME</button><button type="button" class="link" id="chReset">Back to default</button></div>
+          <p class="dim-note">Outfits, life jackets, jet colours and name tags are in <button type="button" class="link inline" id="chToStyle">STYLE</button>.</p>
         </section>
         </div>
         <div class="tab" data-tab="style" role="tabpanel" hidden>
@@ -241,14 +255,35 @@
       </div>
     </div>
 
-    <!-- always in reach: ride, controls -->
-    <div class="menu-side" id="menuSide">
-      <!-- pinned above RIDE: your name tag as others see it, and this week's board -->
-      <aside class="pin-card" aria-label="Your tag and the weekly leaderboard">
+    <!-- the middle of the screen is left for you and your craft -->
+    <div class="stage" id="stage" aria-hidden="true"></div>
+    <div class="stage-name">
+      <b id="stageNick">RIDER</b>
+      <div class="level"><b id="mLevel">LV 1 · Grom</b><span class="xpbar"><i id="mXpFill"></i></span><small id="mXpText"></small><button id="btnPrestige" hidden>PRESTIGE</button></div>
+    </div>
+
+    <!-- always in reach: your ride and the RIDE button -->
+    <div class="ride-card" id="rideCard">
+      <div class="rc-top"><span class="lbl">YOUR RIDE</span><small id="rcWhere"></small></div>
+      <b class="rc-name" id="rcName"></b>
+      <button class="go" id="btnRide">RIDE</button>
+      <div class="rc-foot"><button class="link" id="btnHelp">Controls</button><p class="credit">Made by <b>Barsa</b></p></div>
+    </div>
+
+    <!-- on the right: what's new, crates and mastery, your tag and the board -->
+    <aside class="menu-side" id="menuSide" aria-label="News, your tag and the weekly leaderboard">
+      <section class="news" id="news" aria-label="What's new">
+        <button class="news-card" id="newsCard" type="button">
+          <span class="news-img" id="newsImg"></span>
+          <span class="news-txt"><small class="news-kick" id="newsKick">WHAT'S NEW</small><b id="newsTitle"></b><span id="newsBody"></span></span>
+        </button>
+        <div class="news-dots" id="newsDots"></div>
+      </section>
         <div class="pin-prog">
           <button class="pin-crates" id="pinCrates"><span class="crate-icon"><i></i></span><span class="pc-txt"><b>MYSTERY CRATES</b><small id="pinCrateNote">Ride 15 min for a free one</small></span><em id="pinCrateN">0</em><span class="pc-open" id="pinCrateOpen">OPEN</span></button>
           <button class="pin-mastery" id="pinMastery"><span class="pm-top"><b id="pinMstLv">MASTERY M0</b><small id="pinMstSki"></small></span><span class="mst-pips" id="pinMstPips"></span><small class="pm-reward" id="pinMstReward"></small></button>
         </div>
+      <div class="pin-card">
         <div class="pin-tag">
           <label class="lbl" for="mpName">NAME TAG</label>
           <div class="tag-edit"><span class="tag-lv" id="tagLv">LV 1</span><input id="mpName" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Your name"><svg class="tag-crown" id="tagCrown" viewBox="0 0 24 18" aria-hidden="true" hidden><path d="M2 16 L4 5 L9 10 L12 2 L15 10 L20 5 L22 16 Z" stroke="#04121a" stroke-width="1.2"/></svg></div>
@@ -258,11 +293,8 @@
           <ol class="board-list" id="boardList"></ol>
           <p class="mp-status" id="boardNote"></p>
         </section>
-      </aside>
-      <button class="go" id="btnRide">RIDE</button>
-      <button class="ghost" id="btnHelp">CONTROLS</button>
-      <p class="credit">Made by <b>Barsa</b></p>
-    </div>
+      </div>
+    </aside>
 
     <!-- pressing RIDE: where to ride -->
     <div id="lobbyPick" hidden>
