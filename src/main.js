@@ -6436,7 +6436,7 @@ class Game {
       if (m.drag) add('Drag', 'drag');
       list.appendChild(row);
     }
-    $('raceGoNote').textContent = 'Another map reloads the game and puts you at that race. Hire shacks take money while you ride on any map.';
+    $('raceGoNote').textContent = (this.taxi.on ? '' : 'No money jobs or police here: they run on every other map. ') + 'Another map reloads the game and puts you at that race. Hire shacks take money while you ride on any map.';
     $('raceGo').hidden = false;
     this.closeChat();
   }
