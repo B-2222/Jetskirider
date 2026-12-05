@@ -35,6 +35,12 @@ export const MISSIONS = [
   { id: 'cops', text: 'Lose the police (a Getaway, Z)', pay: 1000, ev: 'cops', n: 1 },
   { id: 'cops3', text: 'Pull off all three police jobs on one map', pay: 5000, ev: 'cops', n: 3 },
   { id: 'wanted', text: 'Stay free on MOST WANTED', pay: 4000, ev: 'wanted', n: 1 },
+  { id: 'fare', text: 'Drop off a taxi fare', pay: 500, ev: 'fares', n: 1 },
+  { id: 'cargo', text: 'Pick up 25 pieces of lost cargo', pay: 2000, ev: 'cargo', n: 25 },
+  { id: 'fare5', text: 'Get a five-star taxi rating', pay: 1500, ev: 'stars5', n: 1 },
+  { id: 'fares20', text: 'Drop off 20 taxi fares', pay: 6000, ev: 'fares', n: 20 },
+  { id: 'hire', text: 'Open a ski hire shack (Z)', pay: 2500, ev: 'hire', n: 1 },
+  { id: 'hire5', text: 'Max out a ski hire shack', pay: 25000, ev: 'hire', n: 5 },
 ];
 
 // ev: what happened; v: its value (a trick label, a speed in km/h, a count...)

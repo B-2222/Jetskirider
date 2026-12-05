@@ -29,9 +29,20 @@ const REFUNDS = { 'jet:rainbow': 40000, 'tag:rainbow': 25000 };
 // Where money came from (data.src): t tricks, r races, s soaks, m missions,
 // b trick book, c challenges, d daily and streaks, l level-ups, x mastery,
 // k crates, g gifts from the admin, a the admin's own cash, v watching ads
-// (CrazyGames rewarded ads), o anything else, old = earned before this was
-// kept.
-export const SOURCES = ['t', 'r', 's', 'm', 'b', 'c', 'd', 'l', 'x', 'k', 'g', 'a', 'v', 'o', 'old'];
+// (CrazyGames rewarded ads), j jobs (taxi fares, police jobs, lost cargo),
+// h ski hire (the shacks' takings), o anything else, old = earned before
+// this was kept.
+export const SOURCES = ['t', 'r', 's', 'm', 'b', 'c', 'd', 'l', 'x', 'k', 'g', 'a', 'v', 'j', 'h', 'o', 'old'];
+
+// Ski hire: buy a hire shack on a map and it takes money while you ride
+// (on any map). rate: $ a minute at each level; cost: to open it (level 1)
+// and each upgrade after; the till holds CAP minutes of takings, then it's
+// full until you collect.
+export const HIRE = {
+  rate: [0, 120, 260, 480, 800, 1250],
+  cost: [12000, 30000, 70000, 150000, 320000],
+  cap: 45,
+};
 
 // The seal: every save the game writes carries a short check (z) worked out
 // from everything in it. Change the save by hand (browser storage, the
@@ -132,6 +143,7 @@ export class Career {
     const fresh = {
       v: 1, cash: START_CASH, earned: 0, owned: [START_SKI], trimx: {}, missions: {}, races: {}, stats: { maps: {}, sprays: 0, races: 0, golds: 0 },
       lv: 1, xp: 0, pr: 0, // level, XP into it, prestige stars
+      jobs: { fares: 0, stars5: 0, cargo: 0 }, // taxi fares, five-star fares, cargo picked up
       daily: { day: 0, prog: {}, done: {}, sweep: false },
       streak: { last: 0, n: 0 },
       cos: [], // style items bought, as 'kind:id'
@@ -140,6 +152,8 @@ export class Career {
       wk: { w: 0, tricks: 0, race: {} }, // this week's bests (leaderboards)
       drag: {}, // drag strip, per craft: [best ET (s), km/h on that run, wins]
       cops: {}, // police missions, per map: [best getaway (s), best delivery (s), MOST WANTED survived]
+      hire: {}, // ski hire shacks, per map: level (1-5)
+      till: 0, // what the shacks have taken since you last collected
       mast: {}, // mastery XP per ski
       book: [], // trick book entries ticked, as 'map:entry'
       chal: [], // challenges done
@@ -186,6 +200,9 @@ export class Career {
         out.cops[k] = [t(v[0]), t(v[1]), int(v[2], 0, 1e6, 0)];
       }
     }
+    if (d.hire && typeof d.hire === 'object') for (const [k, v] of Object.entries(d.hire)) if (/^[a-z]{2,12}$/.test(k)) out.hire[k] = int(v, 1, HIRE.rate.length - 1, 1);
+    out.till = Number.isFinite(d.till) ? Math.max(0, Math.min(1e7, Math.floor(d.till))) : 0;
+    if (d.jobs && typeof d.jobs === 'object') for (const k of ['fares', 'stars5', 'cargo']) out.jobs[k] = int(d.jobs[k], 0, 1e7, 0);
     out.lv = int(d.lv, 1, MAX_LEVEL, 1);
     out.xp = int(d.xp, 0, 1e7, 0);
     out.pr = int(d.pr, 0, MAX_PRESTIGE, 0);
@@ -372,6 +389,62 @@ export class Career {
     this.data.spent += t;
     this.save();
     return t;
+  }
+
+  // ------------------------------------------------------------ ski hire
+  // $ a minute from every shack you own
+  hireRate() {
+    let r = 0;
+    for (const lv of Object.values(this.data.hire)) r += HIRE.rate[lv] || 0;
+    return r;
+  }
+
+  tillCap() {
+    return Math.round(this.hireRate() * HIRE.cap);
+  }
+
+  // the shacks take money while you ride (saved now and then)
+  hireTick(dt) {
+    const r = this.hireRate();
+    if (!r) return;
+    const cap = this.tillCap();
+    if (this.data.till >= cap) return;
+    this.tillF = (this.tillF || 0) + (r / 60) * dt;
+    const n = Math.floor(this.tillF);
+    if (n > 0) {
+      this.tillF -= n;
+      this.data.till = Math.min(cap, this.data.till + n);
+    }
+    this.tillSave = (this.tillSave || 0) + dt;
+    if (this.tillSave > 20) {
+      this.tillSave = 0;
+      this.save();
+    }
+  }
+
+  // open (or upgrade) the shack on this map: returns the new level, or 0
+  buyHire(mapId) {
+    const lv = this.data.hire[mapId] || 0;
+    const cost = HIRE.cost[lv];
+    if (cost === undefined || !this.spend(cost)) return 0;
+    this.data.hire[mapId] = lv + 1;
+    this.save();
+    return lv + 1;
+  }
+
+  // empty the till into your cash: returns how much
+  collect() {
+    const n = this.data.till;
+    if (!n) return 0;
+    this.data.till = 0;
+    return this.earn(n, 'h');
+  }
+
+  // a job done: 'fares', 'stars5' or 'cargo'; returns the new count
+  job(k, n = 1) {
+    this.data.jobs[k] = (this.data.jobs[k] || 0) + n;
+    this.save();
+    return this.data.jobs[k];
   }
 
   visit(mapId) {

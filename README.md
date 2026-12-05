@@ -30,7 +30,7 @@ Then go to `http://localhost:8000`.
 | `N` | Rolling anti-lag on/off (600 turbo) |
 | `R` | Reset to open water |
 | `G` | Go to the wave zone (and back) |
-| `Z` | Races and police missions: jump straight to a buoy race or drag strip, on this map or another, or start a police job where you are |
+| `Z` | Races and jobs: jump straight to a buoy race or drag strip, on this map or another, go to a taxi fare or lost cargo, run your ski hire shacks, or start a police job where you are (`K` in a 4WD on the Turquoise Coast) |
 | `I` | Show / hide the FPS counter |
 | `L` | Lobby board: top riders, everyone (scrolls), or folded (or tap its title) |
 | `Enter` | Chat with everyone online (or the CHAT button) |
@@ -109,7 +109,7 @@ Every map with open water (all but the Gorge) has a quarter-mile drag strip: two
 
 ## Race teleporter
 
-Press `Z` on the water (or tap the RACE pointer at the top of the screen) for the RACES panel. It lists this map's buoy race, with your best time and medal, and its drag strip, with your best ET on the craft you are riding; pick one and you are put straight there: at the race circle, where the countdown starts, or sitting in a drag lane box, where you are staged a moment later. Below that are the other maps, each with a Buoy race and a Drag button (no drag strip in the Gorge); those reload the game into that map and put you at that race. The drag strip is also the fourth spot under START in the garage. The panel is off in a 4WD (press `Tab` to get back to your ski or boat) and during 4WD School.
+Press `Z` on the water (or tap the RACE pointer at the top of the screen) for the RACES panel. It lists this map's buoy race, with your best time and medal, and its drag strip, with your best ET on the craft you are riding; pick one and you are put straight there: at the race circle, where the countdown starts, or sitting in a drag lane box, where you are staged a moment later. Below that are the other maps, each with a Buoy race and a Drag button (no drag strip in the Gorge); those reload the game into that map and put you at that race. The drag strip is also the fourth spot under START in the garage. In a 4WD the races are greyed out (press `Tab` to get back to your ski or boat), but on the Turquoise Coast `K` opens the panel for the 4WD's money jobs. It's off during 4WD School.
 
 ## Police missions
 
@@ -122,9 +122,19 @@ Every map but the Gorge has three police jobs, listed under POLICE MISSIONS in t
 Pay goes up with the map's bonus and your prestige stars. Your best Getaway and Delivery times and your Most Wanted count are kept for each map, and three missions go with them (lose the police, pull off all three jobs on one map, stay free on Most Wanted). Teleporting, opening the garage or changing craft calls a job off. Only you see the police: it's your job, not the lobby's (`src/police.js`).
 
 
+## Money jobs
+
+Three more ways to make money, on every map but the Gorge. They're under MONEY JOBS in the RACES panel (`Z`), which can also put you straight at a waiting passenger or the lost cargo. A pointer under the race pointer at the top of the screen shows the way to whichever is nearer (TAXI in yellow, CARGO in purple). On the Turquoise Coast the taxi and the cargo work in a 4WD as well, along the tracks (the panel is `K` there).
+
+- **Taxi fares**: somebody waves you down from a TAXI stop (little pontoons with a yellow sign and a beam of light on the water; signs and benches beside the tracks in a 4WD). Stop right beside it to pick them up (on a sit-down ski they ride on the back), then follow the card at the top to the stop they want. The fare goes by distance; the tip by their star rating, and each passenger is after something different: a **tourist** loses a star for every big jump, a **thrill seeker** gives a bonus for big air but hates dawdling, and someone **in a hurry** takes stars off for being late. Wipe out (or roll the 4WD) and they've had enough: no fare. Teleporting, changing craft or starting a race or police job calls the fare off.
+- **Lost cargo**: a ship has lost some of its deck cargo (on the coast, a truck has shed its load along the tracks). Ride or drive through the barrels ($120) and crates ($250) to pick them up, and look out for the odd gold case ($1,500). Clear the lot for a $500 salvage bonus; another spill turns up somewhere else a little later. The pieces show as purple dots on the mini map.
+- **Ski hire**: open a hire shack on a map ($12,000) and it takes money while you ride, on any map: $120 a minute, up to $1,250 a minute with four upgrades ($30,000 to $320,000). Each map's shack is its own, so more shacks take more. The till holds 45 minutes of takings, then it's full until you COLLECT TAKINGS in the panel.
+
+Pay (not the hire takings) goes up with the map's bonus and your prestige stars. Six missions go with them: the first fare, a five-star rating, 20 fares, 25 pieces of cargo, opening a shack and maxing one out (`src/taxi.js`, `src/salvage.js`, ski hire in `src/career.js`).
+
 ## Money, the garage and TRIM-X
 
-Every trick pays cash (points turn into dollars, so big tricks and combos pay most), and so do buoy races (by medal), missions (one-off challenges with a reward each) and spraying other riders online with your jet. Cash, skis, kits, missions and best race times are saved in the browser on that device.
+Every trick pays cash (points turn into dollars, so big tricks and combos pay most), and so do buoy races (by medal), missions (one-off challenges with a reward each), police jobs, taxi fares, lost cargo, your ski hire shacks and spraying other riders online with your jet. Cash, skis, kits, missions and best race times are saved in the browser on that device.
 
 You start on the Spark Trixx with $500. The garage lists every ski in price order: pick a locked one to look at it, then BUY it when you have the cash. Fourteen skis from the Spark Trixx (free) to the 600 hp tuned RXP-X ($120,000): Spark 2UP, Explorer Pro 170, GTI SE 170, the Freestyle, Race and Pro Freestyle stand-ups, GTR 230, Wake Pro 230, RXT-X 325, GTX Limited 325, RXP-X 325, RXP-X 450 Turbo and the 600. Each has its own weight, thrust, grip, trim range and colourways.
 

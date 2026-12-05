@@ -419,6 +419,7 @@ export class Police {
   // metres of open water around (x, z): negative on land
   clear(x, z) {
     if (Math.abs(x) > EDGE || Math.abs(z) > EDGE) return -50;
+    if (!this.field) this.field = waterField((x, z) => this.world.depthAt(x, z), 1.8);
     let c = this.field(x, z);
     if (this.H) c = Math.min(c, this.H.dist(x, z));
     return c;
@@ -436,8 +437,8 @@ export class Police {
 
   // the first job builds the boats and the map of the water
   ready() {
-    if (this.field) return;
-    this.field = waterField((x, z) => this.world.depthAt(x, z), 1.8);
+    if (this.heli) return;
+    if (!this.field) this.field = waterField((x, z) => this.world.depthAt(x, z), 1.8);
     for (let i = 0; i < 4; i++) this.boats.push(new CopBoat(this.scene));
     this.heli = new Heli(this.scene);
   }

@@ -250,6 +250,32 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .cops-hud.win .cp-num, .cops-hud.win .cp-what { color: #39ff6a; }
 .cops-hud.bad .cp-what { color: #ff6a4d; font-size: 22px; }
 .cp-bar { width: 190px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+/* the taxi fare's card: yellow, no flashing */
+.job-hud { animation: none; border-color: #ffc531; }
+.job-hud .cp-name { color: #ffc531; }
+.job-hud .cp-arrow { color: #ffc531; }
+.job-hud.late .cp-num { color: #ff8a3d; }
+/* (a second row, under the wave zone and race pointers: no room beside them) */
+.job-dir { position: absolute; top: calc(100% + 6px); left: 0; white-space: nowrap; pointer-events: auto; cursor: pointer; }
+/* (on its own, in a 4WD: in the row, in the middle) */
+.pointers:not(:has(#zoneDir:not([hidden]), #circleDir:not([hidden]))) .job-dir { position: static; }
+.job-dir .zone-arrow, .job-dir .lbl { color: #ffc531; }
+.job-dir.cargo .zone-arrow, .job-dir.cargo .lbl { color: #c48cff; }
+/* phones upright: no room up top (the score, the buttons), so the pointers
+   go in a compact row under the mini map */
+@media (max-width: 720px) and (min-height: 521px) {
+  .pointers { top: max(234px, calc(env(safe-area-inset-top, 0px) + 228px)); gap: 6px; }
+  .pointers .zone-dir { padding: 3px 8px 2px; gap: 6px; }
+  .pointers .lbl { font-size: 11px; white-space: nowrap; }
+  .pointers .zone-dist { font-size: 15px; white-space: nowrap; }
+  .pointers .zone-key { display: none; }
+  .pointers .hud-arrow { width: 18px; height: 18px; }
+  /* (and the race, drag, police and taxi cards under them, clear of the map) */
+  #hud .race-hud, #hud .drag-hud, #hud .cops-hud { top: max(276px, calc(env(safe-area-inset-top, 0px) + 270px)); }
+}
+.pick-list button.rg-job { border-left: 3px solid #ffc531; }
+.pick-list button.rg-job small { max-width: 64%; }
+.pick-list button.rg-cash { border-left-color: #39ff6a; }
 .cp-bar i { display: block; height: 100%; width: 0; }
 .cp-lose i { background: #39ff6a; }
 .cp-bust i { background: #ff2a3a; }

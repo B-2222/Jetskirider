@@ -28,7 +28,7 @@ import { FUN } from './world.js';
 import { openAdmin, resumeAdmin, forgetAdmin } from './admin-gate.js';
 import { SURF } from './surf.js';
 import { MAPS, mapById, applyMap } from './maps.js';
-import { Career, START_SKI, START_CASH, REFUND_MAX, CASH_PER_POINT, RACE_PAY, SPRAY_PAY, money, checkReport } from './career.js';
+import { Career, START_SKI, START_CASH, REFUND_MAX, CASH_PER_POINT, RACE_PAY, SPRAY_PAY, HIRE, money, checkReport } from './career.js';
 import { Accounts, authError } from './accounts.js';
 import { SHOP, WRAPS, itemOf, skiLook, applyFinish, riderLook, RARITY } from './cosmetics.js';
 import { Walker, WADE, FLOAT } from './walker.js';
@@ -53,6 +53,8 @@ import { MISSIONS, checkMissions } from './missions.js';
 import { Race, clock, QUEUE_S } from './races.js';
 import { DragRace, DRAG_PAY, DRAG_MAX_L } from './drag.js';
 import { Police, COP_JOBS } from './police.js';
+import { Taxi, KINDS as TAXI_KINDS } from './taxi.js';
+import { Salvage, CARGO, CLEAR_PAY } from './salvage.js';
 import { CarSchool, SCHOOL_ID, savedLesson } from './tutorial.js';
 import { Rain } from './rain.js';
 import { Traffic } from './traffic.js';
@@ -352,6 +354,15 @@ class Game {
     // police missions (every map but the Gorge): started from the RACES panel
     this.cops = new Police({ world: this.world, waves: this.waves, scene: this.scene, harbour: MAP.harbour || null, traffic: this.traffic, on: !MAP.gorge });
     this.cops.onEvent = (kind, d) => this.onCops(kind, d);
+    // money jobs (every map but the Gorge): taxi fares and lost cargo, on the
+    // water and, on the Turquoise Coast, for the 4WDs too
+    {
+      const jobs = { map: MAP, world: this.world, waves: this.waves, scene: this.scene, clear: (x, z) => this.cops.clear(x, z), on: !MAP.gorge };
+      this.taxi = new Taxi(jobs);
+      this.taxi.onEvent = (kind, d) => this.onTaxi(kind, d);
+      this.salvage = new Salvage(jobs);
+      this.salvage.onEvent = (kind, d) => this.onSalvage(kind, d);
+    }
     this.skiGroup = new THREE.Group();
     this.scene.add(this.skiGroup);
     this.input = new Input($('touch'));
@@ -1924,7 +1935,7 @@ class Game {
     const r = this.race;
     const p = this.phys;
     const now = this.mp.worldClock();
-    const free = this.state === 'ride' && !this.wipe.on && (r.state === 'idle' || r.state === 'done') && !this.cops.active;
+    const free = this.state === 'ride' && !this.wipe.on && (r.state === 'idle' || r.state === 'done') && !this.cops.active && !this.taxi.carrying;
     const inside = free && r.inCircle(p.px, p.pz);
     if (inside && !this.raceQ) this.raceQ = { t: Math.round(now * 100) / 100 };
     if (!inside && this.raceQ) this.raceQ = null;
@@ -2040,7 +2051,7 @@ class Game {
   // free to line up on the drag strip: on the water (not in a 4WD), not in
   // the buoy race or 4WD School
   dragOk() {
-    return !this.isCar && !this.carPreview && !this.spec.car && this.race.state === 'idle' && !this.raceQ && !(this.school && this.school.on) && !(this.photo && this.photo.on) && !this.watching && !this.showcaseOn && !this.cops.active;
+    return !this.isCar && !this.carPreview && !this.spec.car && this.race.state === 'idle' && !this.raceQ && !(this.school && this.school.on) && !(this.photo && this.photo.on) && !this.watching && !this.showcaseOn && !this.cops.active && !this.taxi.carrying;
   }
 
   // start a police job where you are
@@ -2052,6 +2063,7 @@ class Game {
     this.drag.cancel();
     this.raceQ = null;
     this.copSpecId = this.spec.id;
+    this.taxi.cancel('busy');
     this.cops.cancel();
     this.cops.start(id, this.phys, this.spec);
   }
@@ -2075,7 +2087,7 @@ class Game {
       this.showHint('<b>POLICE HELICOPTER</b>: it keeps you in its light, and the boats are quicker now.', 3);
     } else if (kind === 'escaped' || kind === 'delivered' || kind === 'survived') {
       const pay = Math.round(job.pay * this.mapMult());
-      this.career.earn(pay, 'm');
+      this.career.earn(pay, 'j');
       const best = this.career.finishCop(MAP.id, job.id, d.t);
       const head = { escaped: 'LOST THEM', delivered: 'DELIVERED', survived: 'STAYED FREE' }[kind];
       this.banner(head, 2.2);
@@ -2103,6 +2115,102 @@ class Game {
     }
   }
 
+  // taxi fares: who's waiting, what they say, what they pay
+  onTaxi(kind, d) {
+    const P = d && d.pax;
+    const car = this.isCar;
+    if (kind === 'waiting') {
+      if (!this.taxiTold && this.state === 'ride' && !this.cops.active) {
+        this.taxiTold = true;
+        if (!this.career.data.jobs.fares) this.showHint('<b>TAXI</b>: somebody wants a lift. Follow the yellow <b>TAXI</b> pointer at the top, or press <kbd>Z</kbd>.', 4);
+      }
+    } else if (kind === 'near') {
+      this.showHint('<b>' + P.name + '</b> (' + TAXI_KINDS[P.kind].name.toLowerCase() + ') wants a lift. Stop right beside the <b>TAXI</b> sign to pick them up.', 3.4);
+    } else if (kind === 'aboard') {
+      this.taxiSpecId = this.spec.id;
+      this.banner('TAXI', 1.2);
+      this.showHint('<b>' + P.name + '</b>: "' + TAXI_KINDS[P.kind].want + '" Follow the arrow to the drop-off.', 4.5);
+      this.audio.chime('step');
+    } else if (kind === 'say') {
+      this.showHint('<b>' + P.name + '</b>: "' + d.line + '"', 2.2);
+      if (d.bad) this.input.rumble(0.2, 0.3, 120);
+    } else if (kind === 'paid') {
+      // the fare goes by distance; the tip by the stars (and the thrill
+      // seeker's bonus for big air)
+      const m = this.mapMult();
+      const fare = Math.round((120 + d.dist * 0.8) * m);
+      const tip = Math.round(fare * 0.6 * ((d.stars - 1) / 4) + fare * 0.12 * d.fun);
+      this.career.earn(fare + tip, 'j');
+      const st = '★'.repeat(d.stars) + '☆'.repeat(5 - d.stars);
+      this.banner('FARE PAID', 1.6);
+      this.toast('TAXI · ' + P.name.toUpperCase(), st + ' · ' + clock(d.t) + (tip ? ' · tip ' + money(tip) : ' · no tip'), fare + tip);
+      this.gainXp(60 + 25 * d.stars);
+      this.masteryXp(40);
+      this.audio.chime('lesson');
+      this.missionEvent('fares', this.career.job('fares'));
+      if (d.stars === 5) this.missionEvent('stars5', this.career.job('stars5'));
+      CG.happy();
+    } else if (kind === 'fail') {
+      const why = d.why === 'roll' ? P.name + ' climbed out of the wreck and walked off.' : P.name + ' swam for the shore.';
+      this.banner('NO FARE', 1.6);
+      this.showHint(why + ' No fare this time.', 3);
+      this.audio.chime('fail');
+    } else if (kind === 'lost') {
+      const why = { teleport: 'you teleported away', swap: 'you changed ' + (car ? 'vehicle' : 'craft'), busy: 'something else came up', walk: 'you got off' }[d.reason];
+      if (why) this.toast('NO FARE', P.name + ' got off: ' + why + '.', 0);
+    }
+  }
+
+  // lost cargo: picking it up
+  onSalvage(kind, d) {
+    if (kind === 'near') {
+      this.showHint('<b>LOST CARGO</b>: ' + (this.isCar ? 'drive' : 'ride') + ' through the barrels and crates to pick them up. Gold cases are worth the most.', 3.4);
+    } else if (kind === 'item') {
+      const it = CARGO[d.item.kind];
+      const pay = this.career.earn(Math.round(it.pay * this.mapMult()), 'j');
+      this.popTrick(it.name.toUpperCase() + ' ' + (d.n - d.left) + '/' + d.n, null, 'cash', { cash: pay });
+      this.audio.chime(d.item.kind === 'gold' ? 'lesson' : 'step');
+      this.missionEvent('cargo', this.career.job('cargo'));
+    } else if (kind === 'clear') {
+      const pay = this.career.earn(Math.round(CLEAR_PAY * this.mapMult()), 'j');
+      this.toast('CARGO CLEARED', 'Every last piece picked up', pay);
+      this.gainXp(150);
+      this.masteryXp(50);
+    }
+  }
+
+  // to the waiting taxi passenger or the lost cargo
+  goJob(kind) {
+    this.closeRaces();
+    if (this.school && this.school.on) return;
+    const s = kind === 'taxi' ? this.taxi.goSpot() : this.salvage.goSpot();
+    if (!s) return this.showHint('Nothing to go to just now.', 2);
+    this.teleport(s);
+  }
+
+  // ski hire: open or upgrade this map's shack, or empty the till
+  hireBuy() {
+    const lv = this.career.data.hire[MAP.id] || 0;
+    const cost = HIRE.cost[lv];
+    if (cost === undefined) return;
+    if (this.career.cash < cost) return this.showHint('Not enough cash: ' + money(cost) + ' needed.', 2.2);
+    const n = this.career.buyHire(MAP.id);
+    if (!n) return;
+    this.toast(n === 1 ? 'SKI HIRE OPEN' : 'SKI HIRE · LEVEL ' + n, money(HIRE.rate[n]) + ' a minute here · ' + money(this.career.hireRate()) + ' a minute in all', 0);
+    this.audio.chime('lesson');
+    this.missionEvent('hire', Math.max(...Object.values(this.career.data.hire)));
+    this.openRaces();
+  }
+
+  hireCollect() {
+    const n = this.career.collect();
+    if (!n) return;
+    this.toast('SKI HIRE', 'Takings collected from your shacks', n);
+    this.audio.chime('step');
+    this.tillFullSaid = false;
+    this.openRaces();
+  }
+
   // HARBOUR CITY's own patrol: too fast in the marina
   onPatrol(e) {
     if (e === 'start') {
@@ -2114,7 +2222,7 @@ class Game {
       this.toast('CAUGHT BY THE PATROL', fine ? 'Speeding in the no-wake zone: fined ' + money(fine) : 'Speeding in the no-wake zone: a warning this time', 0);
     } else if (e === 'escaped') {
       const pay = Math.round(1200 * this.mapMult());
-      this.career.earn(pay);
+      this.career.earn(pay, 'j');
       this.gainXp(200);
       this.toast('OUTRUN THE PATROL', 'They gave up the chase', pay);
       this.tricks.award('OUTRUN THE PATROL', 500, 'trick', {});
@@ -2257,7 +2365,7 @@ class Game {
     const dx = c.x - p.px, dz = c.z - p.pz;
     const d = Math.hypot(dx, dz);
     // (the buoy race is on the water: not for a 4WD)
-    const show = this.state === 'ride' && !this.isCar && !this.wipe.on && r.state !== 'grid' && r.state !== 'run' && !this.raceQ && d > 25 && this.drag.state === 'idle' && !this.cops.active;
+    const show = this.state === 'ride' && !this.isCar && !this.wipe.on && r.state !== 'grid' && r.state !== 'run' && !this.raceQ && d > 25 && this.drag.state === 'idle' && !this.cops.active && !this.taxi.carrying;
     if (el.hidden === show) el.hidden = !show;
     if (!show) return;
     this.camera.getWorldDirection(this._v);
@@ -2267,6 +2375,51 @@ class Game {
     if (this.uiCache.circle !== txt) {
       this.uiCache.circle = txt;
       this.ui.circleDist.textContent = txt;
+    }
+  }
+
+  // a pointer to the nearest money job: a taxi passenger waiting, or lost
+  // cargo (not while you're carrying a fare: its own card points the way)
+  updateJobPointer() {
+    const p = this.phys;
+    const el = this.ui.jobDir;
+    const r = this.race;
+    let tg = null, lbl = '', dmin = Infinity;
+    const free = this.state === 'ride' && !this.wipe.on && !this.taxi.carrying && !this.cops.active && this.drag.state === 'idle' && r.state !== 'grid' && r.state !== 'run' && !this.raceQ && !(this.school && this.school.on);
+    if (free) {
+      const tx = this.taxi.mark();
+      if (tx) {
+        dmin = Math.hypot(tx.x - p.px, tx.z - p.pz);
+        tg = tx;
+        lbl = 'TAXI';
+      }
+      const cg = this.salvage.mark();
+      if (cg) {
+        const d = Math.hypot(cg.x - p.px, cg.z - p.pz);
+        if (d < dmin) {
+          dmin = d;
+          tg = cg;
+          lbl = 'CARGO';
+        }
+      }
+    }
+    const show = !!tg && dmin > 12;
+    if (el.hidden === show) el.hidden = !show;
+    if (!show) return;
+    if (this.uiCache.jobLbl !== lbl + this.isCar) {
+      this.uiCache.jobLbl = lbl + this.isCar;
+      this.ui.jobLbl.textContent = lbl;
+      this.ui.jobKey.textContent = this.isCar ? 'K' : 'Z';
+      el.classList.toggle('cargo', lbl === 'CARGO');
+    }
+    const dx = tg.x - p.px, dz = tg.z - p.pz;
+    this.camera.getWorldDirection(this._v);
+    const ang = Math.atan2(dx * this._v.z - dz * this._v.x, dx * this._v.x + dz * this._v.z);
+    this.ui.jobArrow.style.transform = `rotate(${(ang * 180) / Math.PI}deg)`;
+    const txt = dmin > 950 ? (dmin / 1000).toFixed(1) + ' km' : Math.round(dmin / 10) * 10 + ' m';
+    if (this.uiCache.job !== txt) {
+      this.uiCache.job = txt;
+      this.ui.jobDist.textContent = txt;
     }
   }
 
@@ -2766,6 +2919,7 @@ class Game {
     $('btnRide').addEventListener('click', () => this.rideClick());
     // the race teleporter: Z, or tap the RACE pointer
     $('circleDir').addEventListener('click', () => this.openRaces());
+    $('jobDir').addEventListener('click', () => this.openRaces());
     $('raceGoClose').addEventListener('click', () => this.closeRaces());
     $('btnSchool').addEventListener('click', () => this.openSchool());
     $('specStop').addEventListener('click', () => this.stopSpectate());
@@ -2850,7 +3004,7 @@ class Game {
       moorChip: $('moorChip'),
       speed: $('speed'), rpmFill: $('rpmFill'), rpmVal: $('rpmVal'), trimVal: $('trimVal'), pumpVal: $('pumpVal'), modeVal: $('modeVal'), boostVal: $('boostVal'),
       score: $('score'), best: $('best'), cash: $('cash'), live: $('live'),
-      race: $('race'), raceTime: $('raceTime'), raceSub: $('raceSub'), raceGoal: $('raceGoal'), raceArrow: $('raceArrow'), drag: $('drag'), cops: $('cops'),
+      race: $('race'), raceTime: $('raceTime'), raceSub: $('raceSub'), raceGoal: $('raceGoal'), raceArrow: $('raceArrow'), drag: $('drag'), cops: $('cops'), job: $('job'), jobDir: $('jobDir'), jobArrow: $('jobArrow'), jobLbl: $('jobLbl'), jobDist: $('jobDist'), jobKey: $('jobKey'),
       raceResults: $('raceResults'), raceList: $('raceList'), circleDir: $('circleDir'), circleArrow: $('circleArrow'), circleDist: $('circleDist'), liveName: $('liveName'), livePts: $('livePts'), combo: $('combo'), pops: $('pops'),
       banner: $('banner'), hint: $('hint'), flash: $('flash'),
       zoneDir: $('zoneDir'), zoneArrow: $('zoneArrow'), zoneDist: $('zoneDist'), zoneLbl: $('zoneLbl'), zoneKeyTip: $('zoneKey'),
@@ -4079,6 +4233,7 @@ class Game {
     // back in the garage after a proper ride: a natural break for an ad
     if (this.state === 'ride' && performance.now() - (this.rideAt || 0) > 60000) this.breakAd();
     this.cops.cancel('menu');
+    this.taxi.cancel('menu');
     this.state = 'menu';
     this.closeRaces();
     $('menu').hidden = false;
@@ -4558,9 +4713,12 @@ class Game {
     el.className = 'pop' + (kind === 'note' ? ' note' : '');
     el.textContent = label;
     if (kind !== 'note') {
-      const b = document.createElement('b');
-      b.textContent = '+' + pts.toLocaleString();
-      el.appendChild(b);
+      // (pts null: just the cash, for things picked up)
+      if (pts !== null) {
+        const b = document.createElement('b');
+        b.textContent = '+' + pts.toLocaleString();
+        el.appendChild(b);
+      }
       if (earned && earned.cash) {
         const c = document.createElement('i');
         c.className = 'cash';
@@ -5238,6 +5396,8 @@ class Game {
         if (inp.was('KeyZ')) this.carLow();
         if (inp.was('KeyX')) this.carLock();
         if (inp.was('KeyU')) this.carHitch();
+        // (K: the jobs panel, the 4WD's taxi fares and lost loads)
+        if (inp.was('KeyK') && MAP.coast) $('raceGo').hidden ? this.openRaces() : this.closeRaces();
       } else {
         if (inp.was('KeyC')) this.nextCam();
         if (inp.was('KeyF')) this.setCam(this.camMode === 4 ? 0 : 4);
@@ -5750,6 +5910,20 @@ class Game {
       this.cops.update(dt, time, p, this.spec, this.state === 'ride' && !this.wipe.on && !this.walker, smoothstep(0.55, 0.22, this.sky.time.ambient));
     }
     this.audio.siren(this.state === 'ride' ? this.cops.siren() : 0, this.cops.near < 70);
+    // money jobs: a taxi fare, lost cargo, the ski hire shacks' takings
+    if (this.state === 'ride' && !this.watching && !this.showcaseOn) {
+      const riding = !this.wipe.on && !this.walker;
+      if (this.taxi.carrying && (this.walker ? 'walk' : this.spec.id !== this.taxiSpecId ? 'swap' : '')) this.taxi.cancel(this.walker ? 'walk' : 'swap');
+      const busy = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || !!(this.school && this.school.on);
+      this.taxi.update(dt, time, p, this.spec, riding, this.isCar, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: 0 }, this.model, this.skiGroup, busy);
+      this.taxi.tick(time, this.camera.position);
+      this.salvage.update(dt, time, p, this.spec, riding && !(this.school && this.school.on), this.isCar);
+      this.career.hireTick(dt);
+      if (!this.tillFullSaid && this.career.data.till > 0 && this.career.data.till >= this.career.tillCap()) {
+        this.tillFullSaid = true;
+        this.toast('SKI HIRE', 'The till is full: collect your takings (Z)', 0);
+      }
+    }
     if (this.rain) this.rain.update(dt, this.camera.position);
     if (this.flair) this.flair.update(now / 1000, p.px, surfAt, p.pz, p.py, p.yaw, { rpm: T.rpmN, thr: T.power * T.pumpLoad, spd: T.speed / this.spec.top, day: this.sky.time.ambient });
     if (this.boltT !== undefined) {
@@ -5863,12 +6037,19 @@ class Game {
         this.camera.getWorldDirection(this._v);
         this.cops.hud(this.ui.cops, this.phys, this._v);
       }
+      if (this.taxi.carrying || !this.ui.job.hidden) {
+        this.camera.getWorldDirection(this._v);
+        this.taxi.hud(this.ui.job, this.phys, this._v);
+      }
       this.updateCirclePointer();
+      this.updateJobPointer();
       this.drawMiniMap(dt);
     } else {
       if (!this.ui.race.hidden) this.ui.race.hidden = true;
       if (!this.ui.drag.hidden) this.ui.drag.hidden = true;
       if (!this.ui.cops.hidden) this.ui.cops.hidden = true;
+      if (!this.ui.job.hidden) this.ui.job.hidden = true;
+      if (!this.ui.jobDir.hidden) this.ui.jobDir.hidden = true;
       this.race.steer(null, dt, false);
     }
     // (out walking: the engine ticks over quietly behind you)
@@ -6125,6 +6306,9 @@ class Game {
     if (this.school && this.school.mark) m.push(this.school.mark);
     if (this.drag.on && !this.isCar) m.push({ x: this.drag.mark.x, z: this.drag.mark.z, c: '#ff8a1f', label: 'DRAG' });
     if (this.cops.busy && this.cops.drop) m.push({ x: this.cops.drop.x, z: this.cops.drop.z, c: '#3dff7a', label: 'DROP' });
+    const tx = this.taxi.mark();
+    if (tx) m.push(tx);
+    for (const it of this.salvage.dots()) m.push({ x: it.x, z: it.z, c: it.kind === 'gold' ? '#ffd23a' : '#c48cff', bay: true });
     return m;
   }
 
@@ -6161,7 +6345,8 @@ class Game {
   openRaces() {
     if (this.state !== 'ride') return;
     if (this.school && this.school.on) return this.showHint('Teleports are off during 4WD School. ✕ on the card leaves it.', 2.4);
-    if (this.isCar) return this.showHint('Races are on the water: <kbd>Tab</kbd> back to your ski or boat first.', 2.6);
+    const car = this.isCar;
+    if (car && !MAP.coast) return this.showHint('Races are on the water: <kbd>Tab</kbd> back to your ski or boat first.', 2.6);
     const list = $('raceGoList');
     list.textContent = '';
     const nice = (n) => n.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ');
@@ -6183,16 +6368,43 @@ class Game {
       list.appendChild(b);
       return b;
     };
+    const far = (d) => (d > 950 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 10) * 10 + ' m');
+    const p = this.phys;
     head('HERE · ' + MAP.name);
     const r = this.career.race(MAP.id);
     const medal = r ? ['Bronze', 'Silver', 'Gold'][r.medal] : '';
-    big('BUOY RACE', MAP.race.name + (r ? ' · best ' + clock(r.best) + (medal ? ' · ' + medal : '') : ' · no time yet'), () => this.goRace('circle')).classList.add('best');
-    if (this.drag.on) {
+    if (car) {
+      const b = big('BUOY RACE', 'Races are on the water: Tab back to your ski or boat first', () => {}, true);
+      b.classList.add('best');
+    } else big('BUOY RACE', MAP.race.name + (r ? ' · best ' + clock(r.best) + (medal ? ' · ' + medal : '') : ' · no time yet'), () => this.goRace('circle')).classList.add('best');
+    if (this.drag.on && !car) {
       const d = this.career.data.drag[this.spec.id];
       const tooBig = this.spec.L > DRAG_MAX_L;
       big('DRAG STRIP', tooBig ? 'Too big for a lane: bring a ski or a smaller boat' : 'Quarter mile · ' + (d ? 'best ' + d[0].toFixed(2) + ' s on this one' : 'no time on this one yet'), () => this.goRace('drag'), tooBig);
     }
-    if (this.cops.on) {
+    // money jobs: the taxi fare waiting, the lost cargo, the ski hire shacks
+    if (this.taxi.on) {
+      head(car ? 'MONEY JOBS · 4WD' : 'MONEY JOBS');
+      const tx = this.taxi, P = tx.pax, name = car ? '4WD TAXI' : 'WATER TAXI';
+      if (tx.carrying) big(name, 'Taking ' + P.name + ' · ' + far(P.left || 0) + ' to go', () => this.closeRaces(), true).classList.add('rg-job');
+      else if (tx.state === 'wait' && P) big(name, P.name + ' (' + TAXI_KINDS[P.kind].name.toLowerCase() + ') is waiting · ' + far(Math.hypot(P.stop.x - p.px, P.stop.z - p.pz)) + ' away · fares pay by distance, tips by stars', () => this.goJob('taxi')).classList.add('rg-job');
+      else big(name, 'Nobody waiting just now: another fare soon', () => {}, true).classList.add('rg-job');
+      const S = this.salvage.spill;
+      if (S) big('LOST CARGO', S.left + ' of ' + S.n + ' pieces left · ' + far(Math.hypot(S.x - p.px, S.z - p.pz)) + ' away · worth ' + money(Math.round(this.salvage.worth() * this.mapMult())) + ' + ' + money(Math.round(CLEAR_PAY * this.mapMult())) + ' for the lot', () => this.goJob('cargo')).classList.add('rg-job');
+      else big('LOST CARGO', 'Nothing adrift just now: more turns up soon', () => {}, true).classList.add('rg-job');
+      // ski hire: buy or upgrade this map's shack, collect the takings
+      const lv = this.career.data.hire[MAP.id] || 0;
+      const cost = HIRE.cost[lv];
+      const rate = this.career.hireRate();
+      const sub = (lv ? 'Level ' + lv + ' · ' + money(HIRE.rate[lv]) + '/min here' : 'Open a hire shack here: it takes money while you ride') + (cost !== undefined ? ' · ' + (lv ? 'upgrade to ' + money(HIRE.rate[lv + 1]) + '/min for ' : 'costs ') + money(cost) : ' · fully upgraded');
+      const hb = big(lv ? 'SKI HIRE · ' + nice(MAP.name) : 'SKI HIRE', sub, () => this.hireBuy(), cost === undefined || this.career.cash < cost);
+      hb.classList.add('rg-job');
+      if (rate) {
+        const till = this.career.data.till, cap = this.career.tillCap();
+        big('COLLECT TAKINGS', money(till) + ' in the till' + (till >= cap ? ' (full!)' : ' of ' + money(cap)) + ' · all your shacks: ' + money(rate) + '/min', () => this.hireCollect(), !till).classList.add('rg-job', 'rg-cash');
+      }
+    }
+    if (this.cops.on && !car) {
       head('POLICE MISSIONS · START HERE');
       const c = this.career.data.cops[MAP.id] || [0, 0, 0];
       const fits = this.cops.fits(this.spec);
@@ -6224,7 +6436,7 @@ class Game {
       if (m.drag) add('Drag', 'drag');
       list.appendChild(row);
     }
-    $('raceGoNote').textContent = 'Another map reloads the game and puts you at that race.';
+    $('raceGoNote').textContent = 'Another map reloads the game and puts you at that race. Hire shacks take money while you ride on any map.';
     $('raceGo').hidden = false;
     this.closeChat();
   }
@@ -6252,6 +6464,7 @@ class Game {
     // and a police job's over)
     if (this.drag && !this.dragSnap) this.drag.cancel();
     if (this.cops) this.cops.cancel('teleport');
+    if (this.taxi) this.taxi.cancel('teleport');
     let spot = own ? where : where === 'zone' ? ZONE_IN : where === 'race' ? gridSpot : where === 'circle' ? this.race.startSpot() : where === 'drag' && this.drag.on ? this.drag.entry(this.spec.L) : SPAWN;
     if (this.isCar && MAP.carSpots && where !== 'race' && !own) spot = MAP.carSpots[typeof where === 'number' ? where : where === 'zone' ? 1 : where === 'circle' ? 2 : 0] || MAP.carSpots[0];
     if (where !== 'race') {
