@@ -31,6 +31,7 @@ import { Career, START_SKI, START_CASH, REFUND_MAX, CASH_PER_POINT, RACE_PAY, SP
 import { Accounts, authError } from './accounts.js';
 import { SHOP, WRAPS, itemOf, skiLook, applyFinish, riderLook, RARITY } from './cosmetics.js';
 import { Walker, WADE, FLOAT } from './walker.js';
+import { PhotoMode } from './photo.js';
 import { addFlair } from './flair.js';
 import { applyPaint, PAINT_T } from './paint.js';
 import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY, MASTERY_MAX, bookHits, pageDone, masteryWrapOf } from './progress.js';
@@ -343,6 +344,7 @@ class Game {
     });
     this.wetLens = new WetLens(document.body);
     this.mp = new Multiplayer(this);
+    this.photo = new PhotoMode(this);
     this.mp.onChange = () => this.refreshMp();
     this.mp.onChat = (name, text, kind) => this.addChat(name, text, kind);
     this.input.onPadChange = () => this.refreshPadUi();
@@ -509,6 +511,7 @@ class Game {
 
   // ------------------------------------------------------------------ ski
   buildSki() {
+    if (this.photo && this.photo.on) this.photo.exit();
     const spec = this.spec;
     const cwI = this.cwIndex[spec.id] ?? clamp(parseInt(store.get('cw-' + spec.id, '0'), 10) || 0, 0, spec.colorways.length - 1);
     this.cwIndex[spec.id] = cwI;
@@ -2217,6 +2220,7 @@ class Game {
     });
     $('btnRear').addEventListener('click', () => this.toggleLookBack());
     $('btnFoot').addEventListener('click', () => this.footToggle());
+    $('btnPhoto').addEventListener('click', () => this.photo.enter());
     $('btnAls').addEventListener('click', () => this.toggleAls());
     LOBBIES.forEach((l, i) => $('mpL' + (i + 1)).addEventListener('click', () => this.toggleLobby(l.id)));
     $('mpTitle').addEventListener('click', (e) => {
@@ -3418,6 +3422,7 @@ class Game {
 
   openMenu() {
     this.closeChat();
+    if (this.photo && this.photo.on) this.photo.exit();
     if (this.walker) this.endWalk();
     // back in the garage after a proper ride: a natural break for an ad
     if (this.state === 'ride' && performance.now() - (this.rideAt || 0) > 60000) this.breakAd();
@@ -3956,6 +3961,7 @@ class Game {
   }
 
   respawn(toSafe) {
+    if (this.photo && this.photo.on) this.photo.exit();
     if (this.walker) this.endWalk();
     const p = this.phys;
     const T0 = p.tele;
@@ -4392,6 +4398,7 @@ class Game {
     inp.grabTab = this.state === 'ride' && !!MAP.coast;
     if ((inp.was('Escape') || inp.was('KeyP')) && this.showcaseOn) this.closeShowcase(false);
     else if ((inp.was('Escape') || inp.was('KeyP')) && this.watching) this.stopSpectate();
+    else if (inp.was('KeyP') && this.state === 'ride' && $('authBox').hidden && $('help').hidden && $('lobbyPick').hidden) this.photo.enter();
     else if (inp.was('Escape') || inp.was('KeyP')) {
       if (!$('authBox').hidden) $('authBox').hidden = true;
       else if (!$('help').hidden) $('help').hidden = true;
@@ -4469,6 +4476,7 @@ class Game {
         if (inp.padPressed.has(PAD.RIGHT) || inp.padWas(PAD.RS)) this.setCam(this.camMode === 4 ? 0 : 4);
         if (inp.padPressed.has(PAD.LEFT)) this.toggleLookBack();
         if (inp.padPressed.has(PAD.DOWN) && !this.wipe.on) this.respawn(true);
+        if (inp.padPressed.has(PAD.UP)) this.photo.enter();
         return;
       }
       if (inp.padWas(PAD.VIEW)) this.isCar ? this.carLow() : this.toggleAls();
@@ -4749,6 +4757,15 @@ class Game {
     this.frameMs = lerp(this.frameMs, dt * 1000, 0.05);
     this.countFps(dt);
     if (dt > 0.05) dt = 0.05;
+    // photo mode: everything holds still, the camera is yours
+    if (this.photo.on) {
+      if (this.state !== 'ride') this.photo.exit();
+      else {
+        this.photo.frame(dt);
+        this.frames = (this.frames || 0) + 1;
+        return;
+      }
+    }
     // (keys first: launching or loading a boat swaps the craft over)
     this.handleKeys();
     const p = this.phys;
@@ -5288,6 +5305,7 @@ class Game {
   }
 
   teleport(where, gridSpot) {
+    if (this.photo && this.photo.on) this.photo.exit();
     if (this.walker) this.endWalk();
     let spot = where === 'zone' ? ZONE_IN : where === 'race' ? gridSpot : where === 'circle' ? this.race.startSpot() : SPAWN;
     if (this.isCar && MAP.carSpots && where !== 'race') spot = MAP.carSpots[typeof where === 'number' ? where : where === 'zone' ? 1 : where === 'circle' ? 2 : 0] || MAP.carSpots[0];

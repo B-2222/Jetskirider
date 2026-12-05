@@ -22,16 +22,32 @@ const hip = V(), hipS = V(), chest = V(), up = V(), right = V(), fwd = V();
 const sh = V(), hand = V(), handS = V(), el = V(), wrist = V(), dir = V(), pole = V();
 const hj = V(), ank = V(), ankS = V(), kn = V(), an = V(), gx = V(), gy = V(), gz = V();
 const m4 = new THREE.Matrix4();
+const poleP = V(), handP = V();
+
+// photo poses: for each arm (left, right) where the hand goes from the
+// shoulder [forward, up, out to the side] and which way the elbow points
+// [forward, up, out] (null: the arm hangs as usual)
+export const POSES = {
+  wave: { name: 'Wave', arms: [null, { h: [0.1, 0.36, 0.2], p: [-0.2, -1, 1], wave: 1 }] },
+  cheer: { name: 'Cheer', arms: [{ h: [0.08, 0.56, 0.16], p: [0.3, 0, 1] }, { h: [0.08, 0.56, 0.16], p: [0.3, 0, 1] }] },
+  flex: { name: 'Flex', arms: [{ h: [0.02, 0.22, 0.26], p: [0, -0.4, 1] }, { h: [0.02, 0.22, 0.26], p: [0, -0.4, 1] }] },
+  hips: { name: 'Hands on hips', arms: [{ h: [-0.01, -0.42, 0.13], p: [-0.5, 0, 1] }, { h: [-0.01, -0.42, 0.13], p: [-0.5, 0, 1] }] },
+  point: { name: 'Point', arms: [null, { h: [0.55, 0.08, 0.02], p: [0, -1, 0.4] }] },
+  crossed: { name: 'Arms crossed', arms: [{ h: [0.22, -0.24, -0.19], p: [0, -1, 0.9] }, { h: [0.24, -0.21, -0.19], p: [0, -1, 0.9] }] },
+};
 const q1 = new THREE.Quaternion();
 const ZAX = new THREE.Vector3(0, 0, 1);
 const YAX = new THREE.Vector3(0, 1, 0);
 const TAU = Math.PI * 2;
 
 // st: { v: speed along the way you face (m/s), mode: 0 on the ground, 1
-// swimming, 2 in the air, turn: how fast you are turning (rad/s) }
+// swimming, 2 in the air, turn: how fast you are turning (rad/s), pose: a
+// POSES key for photos }
 export function poseWalker(r, dt, st) {
   r.setHands(true);
-  const w = r._wk || (r._wk = { ph: 0, run: 0, swim: 0, air: 0, spd: 0, t: 0, turn: 0, stroke: 0, dir: 1 });
+  const w = r._wk || (r._wk = { ph: 0, run: 0, swim: 0, air: 0, spd: 0, t: 0, turn: 0, stroke: 0, dir: 1, pk: 0, hp: [V(), V()], pp: [V(), V()] });
+  const pose = st.pose && POSES[st.pose] && st.mode === 0 ? POSES[st.pose] : null;
+  w.pk = damp(w.pk, pose ? 1 : 0, 0.12, dt);
   w.t += dt;
   const sp = Math.abs(st.v || 0);
   w.spd = damp(w.spd, sp, 0.1, dt);
@@ -132,6 +148,32 @@ export function poseWalker(r, dt, st) {
       .addScaledVector(right, sgn * lerp(0.26 + 0.12 * Math.sin(w.t * 2.8 + i * Math.PI), 0.1 + 0.24 * out, swimMove));
     hand.lerp(handS, swim);
     pole.set(lerp(-1, -0.2, swim), lerp(-0.25, -1, swim), sgn * lerp(0.45, 1, swim));
+    // a photo pose: the hands ease over to where the pose puts them
+    if (w.pk > 0.002) {
+      const pa = pose && pose.arms[i];
+      if (pa) {
+        const h = pa.h;
+        const wv = pa.wave ? 0.07 * Math.sin(w.t * 8) : 0;
+        handP.copy(sh).addScaledVector(fwd, h[0]).addScaledVector(up, h[1]).addScaledVector(right, sgn * (h[2] + wv));
+        poleP.set(0, 0, 0).addScaledVector(fwd, pa.p[0]).addScaledVector(up, pa.p[1]).addScaledVector(right, sgn * pa.p[2]);
+      } else {
+        handP.copy(hand);
+        poleP.copy(pole);
+      }
+      const k = 1 - Math.exp(-dt / 0.1);
+      if (w.pk < 0.05 && !pose) {
+        w.hp[i].copy(hand);
+        w.pp[i].copy(pole);
+      } else {
+        w.hp[i].lerp(handP, k);
+        w.pp[i].lerp(poleP, k);
+      }
+      hand.copy(w.hp[i]);
+      pole.copy(w.pp[i]);
+    } else {
+      w.hp[i].copy(hand);
+      w.pp[i].copy(pole);
+    }
     r.ik(sh, hand, DIM.upper, DIM.fore, pole, el);
     dir.subVectors(hand, el).normalize();
     wrist.copy(el).addScaledVector(dir, DIM.fore);
@@ -194,6 +236,7 @@ export class Walker {
     this.grounded = true;
     this.lift = 0; // (a step up, eased out so the body doesn't jump)
     this.turnV = 0;
+    this.pose = null; // (a photo pose)
     this._o = { x: 0, z: 0 };
   }
 
@@ -327,6 +370,11 @@ export class Walker {
     this.group.position.set(P.x, P.y + this.lift, P.z);
     this.group.rotation.set(0, this.yaw, 0);
     poseWalker(this.rider, dt, { v: this.v, mode: this.mode, turn: this.turn });
+  }
+
+  // standing for a photo (the world holds still): settle into the pose
+  hold(dt) {
+    poseWalker(this.rider, dt, { v: 0, mode: this.mode, turn: 0, pose: this.pose });
   }
 
   // the head, in world space (first person on foot)
