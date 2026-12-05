@@ -222,6 +222,17 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .pick-list button.best { border-color: var(--accent); }
 .pick-list button:disabled { opacity: 0.45; }
 .pick-panel .link { justify-self: start; }
+/* the race teleporter (Z): this map's races, then the other maps' */
+#raceGo { position: absolute; inset: 0; z-index: 26; background: rgba(4, 18, 26, 0.72); display: grid; place-items: center; padding: 16px; overflow-y: auto; }
+#raceGo .pick-panel { width: min(100%, 420px); }
+#raceGo .pick-list { max-height: calc(100vh - 190px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+#raceGo .pick-list > button > span { white-space: nowrap; }
+#raceGo .pick-list > button > small { text-align: right; }
+.rg-head { font-family: var(--display); font-weight: 700; letter-spacing: 0.14em; font-size: 12px; color: var(--mist); margin-top: 4px; }
+.rg-row { display: flex; align-items: center; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 6px 6px 12px; }
+.rg-row span { flex: 1; font-family: var(--display); font-weight: 800; letter-spacing: 0.04em; font-size: 16px; }
+.pick-list .rg-row button { font-size: 13px; padding: 6px 10px; letter-spacing: 0.04em; }
+.circle-dir { pointer-events: auto; cursor: pointer; }
 .level { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 10px; margin-top: 10px; max-width: 460px; }
 .level b { font-family: var(--display); font-weight: 800; letter-spacing: 0.06em; font-size: 16px; color: var(--foam); white-space: nowrap; }
 .level small { color: var(--mist); font-size: 12px; white-space: nowrap; }

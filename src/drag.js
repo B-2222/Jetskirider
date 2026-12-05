@@ -325,6 +325,17 @@ export class DragRace {
     return { x: w.x, z: w.z, yaw: this.yaw };
   }
 
+  // where the race teleporter puts you: sitting still in the left lane box,
+  // pointing up the strip (so you are staged a moment later)
+  entry(L) {
+    this.armed = true;
+    this.dwell = 0;
+    // (a craft that fits is staged in a moment: no need to tell it the way in)
+    this.nearShown = L <= DRAG_MAX_L;
+    const w = this.at(-14, LANE);
+    return { x: w.x, z: w.z, yaw: this.yaw };
+  }
+
   // which lane box (0 or 1) this point is in, or -1
   boxAt(x, z) {
     const a = this.along(x, z), c = this.across(x, z);

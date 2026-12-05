@@ -67,7 +67,7 @@
     <div class="race-hud" id="race" hidden><span class="race-arrow hud-arrow" id="raceArrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 L22 12.5 H15.5 V22.5 H8.5 V12.5 H2 Z"/></svg></span><div class="race-main"><b id="raceTime">START</b><span id="raceSub"></span></div><span class="race-goal" id="raceGoal"></span></div>
     <div class="drag-hud" id="drag" hidden></div>
 
-    <div class="pointers"><div class="zone-dir" id="zoneDir" hidden><span class="zone-arrow hud-arrow" id="zoneArrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 L22 12.5 H15.5 V22.5 H8.5 V12.5 H2 Z"/></svg></span><span class="lbl" id="zoneLbl">WAVE ZONE</span><span class="zone-dist" id="zoneDist">1.2 km</span><span class="zone-key" id="zoneKey">G</span></div><div class="zone-dir circle-dir" id="circleDir" hidden><span class="zone-arrow hud-arrow" id="circleArrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 L22 12.5 H15.5 V22.5 H8.5 V12.5 H2 Z"/></svg></span><span class="lbl">RACE</span><span class="zone-dist" id="circleDist">300 m</span></div></div>
+    <div class="pointers"><div class="zone-dir" id="zoneDir" hidden><span class="zone-arrow hud-arrow" id="zoneArrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 L22 12.5 H15.5 V22.5 H8.5 V12.5 H2 Z"/></svg></span><span class="lbl" id="zoneLbl">WAVE ZONE</span><span class="zone-dist" id="zoneDist">1.2 km</span><span class="zone-key" id="zoneKey">G</span></div><div class="zone-dir circle-dir" id="circleDir" hidden><span class="zone-arrow hud-arrow" id="circleArrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 L22 12.5 H15.5 V22.5 H8.5 V12.5 H2 Z"/></svg></span><span class="lbl">RACE</span><span class="zone-dist" id="circleDist">300 m</span><span class="zone-key" title="Races: jump straight to one">Z</span></div></div>
 
     <div class="chat" id="chat"><div class="chat-log" id="chatLog"></div><input id="chatInput" maxlength="90" autocomplete="off" spellcheck="false" placeholder="Say something (Enter sends, Esc closes)" hidden></div>
     <div class="cluster left">
@@ -343,6 +343,16 @@
     </form>
   </div>
 
+  <!-- Z on the water: the race teleporter -->
+  <div id="raceGo" hidden>
+    <div class="pick-panel" role="dialog" aria-label="Races">
+      <h2>RACES</h2>
+      <div class="pick-list" id="raceGoList"></div>
+      <p class="mp-status" id="raceGoNote"></p>
+      <button class="link" id="raceGoClose">Back</button>
+    </div>
+  </div>
+
   <div id="help" hidden>
     <div class="help-panel">
       <h2>CONTROLS</h2>
@@ -364,6 +374,7 @@
         <div><kbd>P</kbd></div><div>Photo mode: the world holds still. Drag to orbit, wheel to zoom, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> and <kbd>Q</kbd> <kbd>E</kbd> to move, filters, poses, <kbd>Enter</kbd> takes the photo. Controller (on foot): D-pad up</div>
         <div><kbd>R</kbd></div><div>Reset to open water</div>
         <div><kbd>G</kbd></div><div>Go to the wave zone (and back)</div>
+        <div><kbd>Z</kbd></div><div>Races: jump straight to a buoy race or drag strip, on any map</div>
         <div><kbd>I</kbd></div><div>Show / hide the FPS counter</div>
         <div><kbd>J</kbd></div><div>Mini map: small, big, off</div>
         <div><kbd>Enter</kbd></div><div>Chat with everyone online (Enter sends, Esc closes)</div>

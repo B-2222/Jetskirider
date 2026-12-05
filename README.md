@@ -30,6 +30,7 @@ Then go to `http://localhost:8000`.
 | `N` | Rolling anti-lag on/off (600 turbo) |
 | `R` | Reset to open water |
 | `G` | Go to the wave zone (and back) |
+| `Z` | Races: jump straight to a buoy race or drag strip, on this map or another |
 | `I` | Show / hide the FPS counter |
 | `L` | Lobby board: top riders, everyone (scrolls), or folded (or tap its title) |
 | `Enter` | Chat with everyone online (or the CHAT button) |
@@ -105,6 +106,10 @@ Sets vary: in every six (about six and a half minutes) two are bigger and one is
 ## Drag strip
 
 Every map with open water (all but the Gorge) has a quarter-mile drag strip: two lanes of floating balls, a light tree at the start and a chequered gantry at the finish, with an orange beam over the lane boxes and a DRAG dot on the mini map. Ride slowly into a lane box, pointing up the strip, and you are staged on the line against a rival on the same craft as yours, tuned the same. Get off the throttle and watch the tree: three ambers half a second apart, then green. Going before green is a red light, and leaving your lane (over the red and white middle line or past the yellow outside one) is a lane foul. First across the finish wins. On skis with launch control, hold brake and gas on the line and let the brake go on green. The results show your reaction time (RT), elapsed time from the line (ET) and speed at the finish for both lanes. A win pays more than a loss, a reaction under 0.05 s pays a perfect-light bonus, and your best clean ET is kept for each craft (`src/drag.js`).
+
+## Race teleporter
+
+Press `Z` on the water (or tap the RACE pointer at the top of the screen) for the RACES panel. It lists this map's buoy race, with your best time and medal, and its drag strip, with your best ET on the craft you are riding; pick one and you are put straight there: at the race circle, where the countdown starts, or sitting in a drag lane box, where you are staged a moment later. Below that are the other maps, each with a Buoy race and a Drag button (no drag strip in the Gorge); those reload the game into that map and put you at that race. The drag strip is also the fourth spot under START in the garage. The panel is off in a 4WD (press `Tab` to get back to your ski or boat) and during 4WD School.
 
 
 ## Money, the garage and TRIM-X

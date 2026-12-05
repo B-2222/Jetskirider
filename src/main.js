@@ -50,7 +50,7 @@ import { dayNow, msToNextDay, SWEEP_PAY } from './daily.js';
 import { Boards, thisWeek } from './boards.js';
 import { MISSIONS, checkMissions } from './missions.js';
 import { Race, clock, QUEUE_S } from './races.js';
-import { DragRace, DRAG_PAY } from './drag.js';
+import { DragRace, DRAG_PAY, DRAG_MAX_L } from './drag.js';
 import { CarSchool, SCHOOL_ID, savedLesson } from './tutorial.js';
 import { Rain } from './rain.js';
 import { Traffic } from './traffic.js';
@@ -495,6 +495,16 @@ class Game {
     for (let i = 0; i < 240; i++) this.phys.step(FIXED);
     this.syncSki();
     this.snapCamera();
+    // the race teleporter sent us to this map: put at that race, then
+    // straight on to RIDE (the lobby picker on a first ride), not the garage
+    const jump = store.get('race-jump', '');
+    if (jump) {
+      store.set('race-jump', '');
+      if (!this.isCar) {
+        this.goRace(jump === 'drag' ? 'drag' : 'circle');
+        this.jumpHint = jump === 'drag' ? '' : 'circle';
+      }
+    }
 
     this.last = performance.now();
     $('loading').classList.add('done');
@@ -503,6 +513,7 @@ class Game {
     this.setupCrazy();
     this.renderer.setAnimationLoop((t) => this.frame(t));
     if (params.get('autostart')) this.ride();
+    else if (this.jumpHint !== undefined) this.rideClick();
   }
 
   makeBuoyList() {
@@ -2655,7 +2666,7 @@ class Game {
     seg($('segSpot'), [...(MAP.spots || ['Lagoon', 'Wave zone', 'Race circle']), '', ''].map((name) => ({ name })), () => this.spotIndex, (i) => {
       this.spotIndex = i;
       if (this.isCar && MAP.carSpots && MAP.carSpots[i]) this.teleport(i);
-      else this.teleport(['lagoon', 'zone', 'circle'][i]);
+      else this.teleport(['lagoon', 'zone', 'circle', 'drag'][i]);
     });
     this.setupAdmin(seg);
     this.setupHelper();
@@ -2670,6 +2681,9 @@ class Game {
     this.vtsBars = [...bars.children];
 
     $('btnRide').addEventListener('click', () => this.rideClick());
+    // the race teleporter: Z, or tap the RACE pointer
+    $('circleDir').addEventListener('click', () => this.openRaces());
+    $('raceGoClose').addEventListener('click', () => this.closeRaces());
     $('btnSchool').addEventListener('click', () => this.openSchool());
     $('specStop').addEventListener('click', () => this.stopSpectate());
     $('specPrev').addEventListener('click', () => this.stepSpectate(-1));
@@ -3671,7 +3685,8 @@ class Game {
     if (this.spotIndex !== undefined && !this.isCar) {
       const rs = this.race.startSpot();
       const p = this.phys;
-      this.spotIndex = this.waves.zoneMask(p.px, p.pz) > 0.05 || Math.hypot(p.px - ZONE_IN.x, p.pz - ZONE_IN.z) < 200 ? 1 : Math.hypot(p.px - rs.x, p.pz - rs.z) < 60 ? 2 : 0;
+      const dm = this.drag.on ? Math.hypot(p.px - this.drag.mark.x, p.pz - this.drag.mark.z) : 1e9;
+      this.spotIndex = this.waves.zoneMask(p.px, p.pz) > 0.05 || Math.hypot(p.px - ZONE_IN.x, p.pz - ZONE_IN.z) < 200 ? 1 : Math.hypot(p.px - rs.x, p.pz - rs.z) < 60 ? 2 : dm < 80 ? 3 : 0;
     }
     for (const id of ['segSpot']) {
       const el = $(id);
@@ -3759,6 +3774,13 @@ class Game {
       this.shownStandupHint = true;
       this.showStandupHint();
     }
+    // (just teleported to the race circle from another map: say what it is)
+    if (this.jumpHint === 'circle' && !this.isCar) this.circleHint();
+    this.jumpHint = undefined;
+  }
+
+  circleHint() {
+    this.showHint('<b>Race circle</b>: stay in it for ' + QUEUE_S + ' seconds and you go to the start line. Anyone in it with you races you.', 5);
   }
 
   // The breaking lip caught the rider: it shoves them along with the wave and
@@ -3974,6 +3996,7 @@ class Game {
     // back in the garage after a proper ride: a natural break for an ad
     if (this.state === 'ride' && performance.now() - (this.rideAt || 0) > 60000) this.breakAd();
     this.state = 'menu';
+    this.closeRaces();
     $('menu').hidden = false;
     $('hud').hidden = true;
     $('touch').hidden = true;
@@ -5080,11 +5103,12 @@ class Game {
     inp.grabTab = this.state === 'ride' && !!MAP.coast;
     if ((inp.was('Escape') || inp.was('KeyP')) && this.showcaseOn) this.closeShowcase(false);
     else if ((inp.was('Escape') || inp.was('KeyP')) && this.watching) this.stopSpectate();
-    else if (inp.was('KeyP') && this.state === 'ride' && $('authBox').hidden && $('help').hidden && $('lobbyPick').hidden) this.photo.enter();
+    else if (inp.was('KeyP') && this.state === 'ride' && $('authBox').hidden && $('help').hidden && $('lobbyPick').hidden && $('raceGo').hidden) this.photo.enter();
     else if (inp.was('Escape') || inp.was('KeyP')) {
       if (!$('authBox').hidden) $('authBox').hidden = true;
       else if (!$('help').hidden) $('help').hidden = true;
       else if (!$('lobbyPick').hidden) this.closePick();
+      else if (!$('raceGo').hidden) this.closeRaces();
       else if (this.state === 'ride') this.openMenu();
       else if (this.hasRidden) this.ride();
     }
@@ -5134,6 +5158,8 @@ class Game {
         if (inp.was('KeyC')) this.nextCam();
         if (inp.was('KeyF')) this.setCam(this.camMode === 4 ? 0 : 4);
         if (inp.was('KeyK') && !this.wipe.on) this.mooring.toggle();
+        // (Z: the race teleporter; in a 4WD it's low range)
+        if (inp.was('KeyZ')) $('raceGo').hidden ? this.openRaces() : this.closeRaces();
       }
       if (inp.was('Tab')) this.trailerTab();
       if (inp.was('KeyB')) this.toggleLookBack();
@@ -5152,6 +5178,15 @@ class Game {
     const inp = this.input;
     if (!inp.padPressed.size) return;
     const helpOpen = !$('help').hidden;
+    // the race teleporter open: the D-pad moves the highlight, A picks, B shuts it
+    if (!helpOpen && !$('raceGo').hidden) {
+      for (const [b, dx, dy] of [[PAD.UP, 0, -1], [PAD.DOWN, 0, 1], [PAD.LEFT, -1, 0], [PAD.RIGHT, 1, 0]]) {
+        if (inp.padWas(b)) this.padNav(dx, dy);
+      }
+      if (inp.padWas(PAD.A) && this.padFocusEl && document.contains(this.padFocusEl)) this.padFocusEl.click();
+      if (inp.padWas(PAD.B) || inp.padWas(PAD.MENU)) this.closeRaces();
+      return;
+    }
     if (this.state === 'ride' && !helpOpen) {
       if (inp.padWas(PAD.MENU)) return this.openMenu();
       if (inp.padWas(PAD.Y)) this.padYAt = performance.now();
@@ -5201,7 +5236,7 @@ class Game {
   }
 
   padNav(dx, dy) {
-    const root = !$('help').hidden ? $('help') : !$('lobbyPick').hidden ? $('lobbyPick') : $('menu');
+    const root = !$('help').hidden ? $('help') : !$('raceGo').hidden ? $('raceGo') : !$('lobbyPick').hidden ? $('lobbyPick') : $('menu');
     const items = [...root.querySelectorAll('button, input')].filter((el) => el.offsetParent !== null && !el.disabled);
     if (!items.length) return;
     let cur = this.padFocusEl;
@@ -5458,7 +5493,7 @@ class Game {
     const p = this.phys;
     const T = p.tele;
 
-    const live = this.state === 'ride' && !this.wipe.on && $('help').hidden && !this.watching && !this.showcaseOn;
+    const live = this.state === 'ride' && !this.wipe.on && $('help').hidden && $('raceGo').hidden && !this.watching && !this.showcaseOn;
     const walking = live && !!this.walker;
     const riding = live && !walking;
     const ctl = this.input.update(dt, T.speed / this.spec.top);
@@ -6014,8 +6049,87 @@ class Game {
   // the spot names for this craft (a 4WD's are on the land)
   spotNames() {
     if (this.isCar && MAP.carSpots) return MAP.carSpots.map((s) => s.name);
-    if (MAP.coast) return ['The bay', 'The beach', 'Race circle'];
-    return MAP.spots || ['Lagoon', 'Wave zone', 'Race circle'];
+    const water = MAP.coast ? ['The bay', 'The beach', 'Race circle'] : MAP.spots || ['Lagoon', 'Wave zone', 'Race circle'];
+    return this.drag && this.drag.on ? [...water, 'Drag strip'] : water;
+  }
+
+  // The race teleporter: every buoy race and drag strip, on this map and
+  // the others. One on this map puts you straight in (the race circle's
+  // wait starts; in a drag lane box you're staged a moment later). One on
+  // another map reloads the game into that map, at that race.
+  openRaces() {
+    if (this.state !== 'ride') return;
+    if (this.school && this.school.on) return this.showHint('Teleports are off during 4WD School. ✕ on the card leaves it.', 2.4);
+    if (this.isCar) return this.showHint('Races are on the water: <kbd>Tab</kbd> back to your ski or boat first.', 2.6);
+    const list = $('raceGoList');
+    list.textContent = '';
+    const nice = (n) => n.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ');
+    const head = (t) => {
+      const h = document.createElement('div');
+      h.className = 'rg-head';
+      h.textContent = t;
+      list.appendChild(h);
+    };
+    const big = (title, sub, go, off) => {
+      const b = document.createElement('button');
+      const t = document.createElement('span');
+      t.textContent = title;
+      const sm = document.createElement('small');
+      sm.textContent = sub;
+      b.append(t, sm);
+      b.disabled = !!off;
+      b.addEventListener('click', go);
+      list.appendChild(b);
+      return b;
+    };
+    head('HERE · ' + MAP.name);
+    const r = this.career.race(MAP.id);
+    const medal = r ? ['Bronze', 'Silver', 'Gold'][r.medal] : '';
+    big('BUOY RACE', MAP.race.name + (r ? ' · best ' + clock(r.best) + (medal ? ' · ' + medal : '') : ' · no time yet'), () => this.goRace('circle')).classList.add('best');
+    if (this.drag.on) {
+      const d = this.career.data.drag[this.spec.id];
+      const tooBig = this.spec.L > DRAG_MAX_L;
+      big('DRAG STRIP', tooBig ? 'Too big for a lane: bring a ski or a smaller boat' : 'Quarter mile · ' + (d ? 'best ' + d[0].toFixed(2) + ' s on this one' : 'no time on this one yet'), () => this.goRace('drag'), tooBig);
+    }
+    head('OTHER MAPS');
+    for (const m of MAPS) {
+      if (m.id === MAP.id) continue;
+      const row = document.createElement('div');
+      row.className = 'rg-row';
+      const name = document.createElement('span');
+      name.textContent = nice(m.name);
+      row.appendChild(name);
+      const add = (label, kind) => {
+        const b = document.createElement('button');
+        b.textContent = label;
+        b.addEventListener('click', () => {
+          store.set('race-jump', kind);
+          this.closeRaces();
+          this.switchMap(m.id);
+        });
+        row.appendChild(b);
+      };
+      add('Buoy race', 'circle');
+      if (m.drag) add('Drag', 'drag');
+      list.appendChild(row);
+    }
+    $('raceGoNote').textContent = 'Another map reloads the game and puts you at that race.';
+    $('raceGo').hidden = false;
+    this.closeChat();
+  }
+
+  closeRaces() {
+    const el = $('raceGo');
+    if (el && !el.hidden) el.hidden = true;
+  }
+
+  // to a race on this map: 'circle' (the buoy race) or 'drag'
+  goRace(kind) {
+    if (kind === 'drag' && !this.drag.on) kind = 'circle';
+    this.closeRaces();
+    this.spotIndex = kind === 'drag' ? 3 : 2;
+    this.teleport(kind);
+    if (this.state === 'menu') this.refreshMenu();
   }
 
   teleport(where, gridSpot) {
@@ -6025,7 +6139,7 @@ class Game {
     const own = where && typeof where === 'object';
     // (off the drag strip, unless it's the strip putting you on its line)
     if (this.drag && !this.dragSnap) this.drag.cancel();
-    let spot = own ? where : where === 'zone' ? ZONE_IN : where === 'race' ? gridSpot : where === 'circle' ? this.race.startSpot() : SPAWN;
+    let spot = own ? where : where === 'zone' ? ZONE_IN : where === 'race' ? gridSpot : where === 'circle' ? this.race.startSpot() : where === 'drag' && this.drag.on ? this.drag.entry(this.spec.L) : SPAWN;
     if (this.isCar && MAP.carSpots && where !== 'race' && !own) spot = MAP.carSpots[typeof where === 'number' ? where : where === 'zone' ? 1 : where === 'circle' ? 2 : 0] || MAP.carSpots[0];
     if (where !== 'race') {
       this.race.cancel(true);
@@ -6050,7 +6164,7 @@ class Game {
     this.snapCamera();
     this.cam.orbit = this.cam.yaw + 0.5;
     this.race.jumped();
-    if (where === 'circle' && this.state === 'ride' && !this.isCar) this.showHint('<b>Race circle</b>: stay in it for ' + QUEUE_S + ' seconds and you go to the start line. Anyone in it with you races you.', 5);
+    if (where === 'circle' && this.state === 'ride' && !this.isCar) this.circleHint();
   }
 
   // G / pad up: hop between the first two spots
