@@ -618,7 +618,7 @@ export class DragRace {
     const me = this.me, rv = this.rv;
     const win = !me.red && !me.foul && (!rv.fin || me.finT < rv.finT);
     const row = (r) => ({ rt: r.rt, et: r.et, kmh: r.kmh, fin: r.fin, red: r.red, foul: r.foul });
-    return { win, why: me.red ? 'red' : me.foul ? 'foul' : win ? 'win' : 'loss', perfect: !me.red && me.rt < 0.05, me: row(me), rv: row(rv), name: this.rivalName, lane: this.lane };
+    return { win, why: me.red ? 'red' : me.foul ? 'foul' : win ? 'win' : 'loss', perfect: !me.red && !me.foul && me.rt < 0.05, me: row(me), rv: row(rv), name: this.rivalName, lane: this.lane };
   }
 
   // off the line or off the strip: back to free riding
