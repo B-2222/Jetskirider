@@ -264,14 +264,56 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 /* phones upright: no room up top (the score, the buttons), so the pointers
    go in a compact row under the mini map */
 @media (max-width: 720px) and (min-height: 521px) {
-  .pointers { top: max(234px, calc(env(safe-area-inset-top, 0px) + 228px)); gap: 6px; }
+  /* (the buttons get the top row to themselves: side by side with the score
+     they ran off the edge, MENU and all) */
+  .hud-top { flex-wrap: wrap; row-gap: 6px; }
+  .hud-btns { order: -1; flex: 1 0 100%; flex-wrap: wrap; justify-content: flex-end; }
+  .hud-btns .icon-btn { padding: 9px 6px 8px; letter-spacing: 0.04em; font-size: 13px; }
+  #hud .minimap:not(.big) { top: max(166px, calc(env(safe-area-inset-top, 0px) + 160px)); }
+  .pointers { top: max(288px, calc(env(safe-area-inset-top, 0px) + 282px)); gap: 6px; }
   .pointers .zone-dir { padding: 3px 8px 2px; gap: 6px; }
   .pointers .lbl { font-size: 11px; white-space: nowrap; }
   .pointers .zone-dist { font-size: 15px; white-space: nowrap; }
   .pointers .zone-key { display: none; }
   .pointers .hud-arrow { width: 18px; height: 18px; }
   /* (and the race, drag, police and taxi cards under them, clear of the map) */
-  #hud .race-hud, #hud .drag-hud, #hud .cops-hud { top: max(276px, calc(env(safe-area-inset-top, 0px) + 270px)); }
+  #hud .race-hud, #hud .drag-hud, #hud .cops-hud { top: max(330px, calc(env(safe-area-inset-top, 0px) + 324px)); }
+}
+/* phones on their side: no room in the top bar for the pointers either, so
+   they go in a compact row under the buttons, on the right */
+@media (max-height: 520px) {
+  .pointers { left: auto; right: max(16px, env(safe-area-inset-right, 0px)); transform: none; top: max(56px, calc(env(safe-area-inset-top, 0px) + 50px)); gap: 6px; }
+  .pointers .zone-dir { padding: 3px 8px 2px; gap: 6px; }
+  .pointers .lbl { font-size: 11px; white-space: nowrap; }
+  .pointers .zone-dist { font-size: 15px; white-space: nowrap; }
+  .pointers .zone-key { display: none; }
+  .pointers .hud-arrow { width: 18px; height: 18px; }
+  .pointers .job-dir { position: static; }
+}
+/* (and on a touch screen the tips go under that row, not over it) */
+@media (pointer: coarse) and (max-height: 520px) {
+  #hud .hint { top: max(90px, calc(env(safe-area-inset-top, 0px) + 84px)); }
+}
+/* laptops and tablets: the middle of the top bar is under the score and the
+   buttons, so the pointers sit in the gap between the craft's name and the
+   score instead, and wrap onto more rows if there's no room for them side
+   by side */
+@media (min-width: 961px) and (max-width: 1600px) and (min-height: 521px) {
+  .pointers { position: static; transform: none; flex: 1 1 0; min-width: 0; flex-wrap: wrap; justify-content: center; align-content: flex-start; gap: 6px 8px; margin-top: 2px; }
+  .pointers .job-dir { position: static; }
+}
+/* tablets upright: no gap in the top bar at all, so the pointers get a
+   compact row of their own under the score, and the race, drag, police and
+   taxi cards go under that */
+@media (min-width: 721px) and (max-width: 960px) and (min-height: 521px) {
+  .pointers { top: max(122px, calc(env(safe-area-inset-top, 0px) + 116px)); gap: 6px; }
+  .pointers .zone-dir { padding: 3px 8px 2px; gap: 6px; }
+  .pointers .lbl { font-size: 11px; white-space: nowrap; }
+  .pointers .zone-dist { font-size: 15px; white-space: nowrap; }
+  .pointers .zone-key { display: none; }
+  .pointers .hud-arrow { width: 18px; height: 18px; }
+  .pointers .job-dir { position: static; }
+  #hud .race-hud, #hud .drag-hud, #hud .cops-hud { top: max(160px, calc(env(safe-area-inset-top, 0px) + 154px)); }
 }
 .pick-list button.rg-job { border-left: 3px solid #ffc531; }
 .pick-list button.rg-job small { max-width: 64%; }
