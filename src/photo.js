@@ -58,6 +58,11 @@ export class PhotoMode {
   constructor(game) {
     this.g = game;
     this.on = false;
+    // the claude.ai preview's file hand-over (null anywhere else)
+    this.dl = null;
+    if (window.claude && typeof window.claude.use === 'function') {
+      window.claude.use('downloads').then((d) => (this.dl = d)).catch(() => {});
+    }
     this.F = new THREE.Vector3(); // what the camera looks at
     this.S = new THREE.Vector3(); // you (or your craft)
     this.yaw = 0;
@@ -623,6 +628,12 @@ export class PhotoMode {
   save() {
     const s = this.shots[this.viewing];
     if (!s) return;
+    // (inside the claude.ai preview a plain download link does nothing: ask
+    // the page to hand the file over instead)
+    if (this.dl) {
+      this.dl.save({ filename: s.name, data: s.blob }).catch(() => {});
+      return;
+    }
     const a = document.createElement('a');
     a.href = s.url;
     a.download = s.name;
