@@ -527,6 +527,14 @@ export class CarSchool {
     };
     const deg = (a) => Math.round(Math.abs(a) * 57.3) + '°';
     const hitchBtn = (label) => ({ label, main: true, fn: () => g.carHitch() });
+    // (every step after the first is done with the trailer on)
+    const hitched = () => !!trl() && trl().hitched;
+    const hitchCoach = () => (hitched() ? null : `Hitch back on: back the tow ball up to the drawbar and press ${K('hitch')}.`);
+    // skipping a step puts the trailer back on the ball, so the next one can go on
+    const rehitch = () => g.schoolHitch();
+    // which way the trailer has swung, from the driver's seat: its tail goes
+    // right when it turns left of the car (a > 0), and the fix is to steer that way
+    const side = (a) => (a > 0 ? 'right' : 'left');
     const jackCoach = (t) => {
       const a = Math.abs(hitchAng());
       if (a > 0.9 && t.T.u < -0.2 && !t.data.jack) {
@@ -559,6 +567,7 @@ export class CarSchool {
             return tr ? Math.hypot(tr.H.x - b.x, tr.H.z - b.z) : 99;
           },
           acts: () => [hitchBtn('HITCH UP')],
+          onSkip: rehitch,
           check: (t) => {
             const tr = trl();
             if (!tr) return false;
@@ -575,26 +584,38 @@ export class CarSchool {
           title: 'Tow it',
           text: () => 'Drive forward to the ring. The trailer follows inside your line on corners, so <b>swing wide</b> and take it gently: the boat is heavy.',
           goal: { x: CAR_PARK.x + 12, z: CAR_PARK.z + 9, r: 4.5 },
-          check: (t) => t.dist < t.goal.r,
-          coach: (t) => (t.kmh > 30 ? 'Easy! Not so fast with a boat behind you.' : null),
+          onSkip: rehitch,
+          check: (t) => t.dist < t.goal.r && hitched(),
+          coach: (t) => hitchCoach() || (t.kmh > 30 ? 'Easy! Not so fast with a boat behind you.' : null),
         },
         {
           title: 'Back it straight',
           text: () => `Stop, then reverse <b>10 metres in a straight line</b>. The trick: steer the <b>opposite way</b> to where you want the trailer to go, and make small corrections early. Hands at the bottom of the wheel helps: move them the way you want the trailer to go.`,
+          onSkip: rehitch,
           check: (t, dt) => {
+            if (!hitched()) {
+              t.status('NOT HITCHED');
+              return false;
+            }
             const a = hitchAng();
-            if (t.T.u < -0.2) t.data.back = (t.data.back || 0) + -t.T.u * dt;
+            // (the metres only count while it's straight, and a jackknife starts them again)
+            if (t.T.u < -0.2 && Math.abs(a) < 0.35) t.data.back = (t.data.back || 0) + -t.T.u * dt;
+            if (Math.abs(a) > 0.75 && t.data.back) {
+              t.data.back = 0;
+              t.data.lost = true;
+            }
             const b = t.data.back || 0;
             t.progress(b / 10);
             t.status((b > 0.1 ? b.toFixed(1) + ' / 10 m · ' : '') + 'ANGLE ' + deg(a));
-            return b >= 10 && Math.abs(a) < 0.35;
+            return b >= 10;
           },
           coach: (t) => {
+            const h = hitchCoach();
+            if (h) return h;
             const j = jackCoach(t);
-            if (j) return j;
+            if (j) return t.data.lost ? j + ' The 10 metres start again.' : j;
             const a = hitchAng();
-            if (t.T.u < -0.2 && Math.abs(a) > 0.3) return `The trailer is swinging ${a > 0 ? 'left' : 'right'}: steer ${a > 0 ? 'left' : 'right'} a little to bring the car round behind it.`;
-            if ((t.data.back || 0) >= 10) return 'Nearly: get the trailer straight behind you.';
+            if (t.T.u < -0.2 && Math.abs(a) > 0.3) return `The trailer is swinging ${side(a)}: steer ${side(a)} a little to bring the car round behind it.${Math.abs(a) >= 0.35 ? ' The metres only count while it is straight.' : ''}`;
             return null;
           },
         },
@@ -604,16 +625,19 @@ export class CarSchool {
           text: () => `Now back the trailer <b>into a parking bay</b>, trailer first. Pull forward past the bays, swing the car out, then reverse in, steering the opposite way. Stop with the trailer inside the lines.`,
           goal: { x: bay.x, z: bay.z - 2.2, r: 2.2, stop: true },
           dist: (t) => axleDist(t, t.goal),
+          onSkip: rehitch,
           check: (t, dt) => {
             const tr = trl();
             if (!tr) return false;
-            const ok = inBay(tr) && -Math.sin(tr.yaw) > 0.93;
+            const ok = tr.hitched && inBay(tr) && -Math.sin(tr.yaw) > 0.93;
             if (ok && t.T.speed < 0.5) t.data.held = (t.data.held || 0) + dt;
             else t.data.held = 0;
             t.status(ok ? (t.T.speed < 0.5 ? 'IN THE BAY' : 'STOP!') : 'ANGLE ' + deg(hitchAng()));
             return t.data.held > 0.6;
           },
           coach: (t) => {
+            const h = hitchCoach();
+            if (h) return h;
             const j = jackCoach(t);
             if (j) return j;
             const tr = trl();
@@ -627,14 +651,17 @@ export class CarSchool {
           text: () => `The boat ramp runs down to the water from the car park. Line up with the trailer pointing down the ramp, then <b>back down slowly</b> until the boat floats off the bunks.`,
           goal: { x: RAMP.x, z: rg.shore + 2, r: 3 },
           dist: (t) => axleDist(t, t.goal),
+          onSkip: rehitch,
           check: (t) => {
             const tr = trl();
             if (!tr) return false;
-            const fl = tr.floats(g.trailerWater());
-            t.status(fl ? 'FLOATING' : Math.abs(tr.ax - RAMP.x) < RAMP.hw ? 'ON THE RAMP' : '');
+            const fl = tr.hitched && tr.floats(g.trailerWater());
+            t.status(fl ? 'FLOATING' : land.onRamp(tr.ax, tr.az) ? 'ON THE RAMP' : '');
             return fl && t.T.speed < 1.5;
           },
           coach: (t) => {
+            const h = hitchCoach();
+            if (h) return h;
             const j = jackCoach(t);
             if (j) return j;
             if (t.T.depth > 0.75) return 'Too deep! Drive forward: the 4WD is going in too.';
@@ -647,11 +674,13 @@ export class CarSchool {
           title: 'Pull it out',
           text: () => `Floating! When you go boating for real, ${mob ? 'the <b>LAUNCH</b> button' : '<kbd>Tab</kbd>'} slides the boat off here. For now, drive back up the ramp to the ring: a wet trailer is heavy, so give it a bit of gas.`,
           goal: { x: RAMP.x, z: rg.zA - 8, r: 4.5 },
-          check: (t) => t.dist < t.goal.r,
+          onSkip: rehitch,
+          check: (t) => t.dist < t.goal.r && hitched(),
+          coach: () => hitchCoach(),
         },
         {
           title: 'Unhitch',
-          text: () => `Stop and press ${K('hitch')} to unhitch the trailer. It's yours to use any time: ${K('hitch')} in a 4WD on the coast brings it out.`,
+          text: () => `Stop and press ${K('hitch')} to unhitch the trailer. Any time you're in a 4WD on the coast, ${K('hitch')} brings out your own trailer, with the boat you picked under <b>TOW</b> in the garage.`,
           acts: () => [hitchBtn('UNHITCH')],
           check: (t) => {
             const tr = trl();
@@ -1030,6 +1059,8 @@ export class CarSchool {
     this.stepT = 0;
     this.data = {};
     this.coachT = 0;
+    // (a skipped step's coach line doesn't carry over)
+    this.setCoach(null);
     this.popT = 0;
     this.prog = null;
     this._status = '';
@@ -1075,7 +1106,13 @@ export class CarSchool {
     this.setHl(null);
     this.skips++;
     this.skipped[this.li]++;
+    if (this.cur.onSkip) this.cur.onSkip(this);
     this.next();
+  }
+
+  // the trailer lesson's trailer is out (Tab doesn't launch the boat off it)
+  get trailerOut() {
+    return this.on && this.ownTrailer && !!this.g.trailer;
   }
 
   // the step's main button (the gamepad's ▲ presses it)

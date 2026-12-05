@@ -755,6 +755,7 @@ class Game {
       tr.hitched = false;
       p.tow = null;
       this.audio.slap && this.audio.slap(0.2);
+      if (this.school && this.school.trailerOut) return this.showHint('<b>UNHITCHED</b>', 1.6);
       return this.showHint('<b>UNHITCHED</b>. Back the tow ball up to the drawbar and press <kbd>U</kbd> to hitch on again.', 3);
     }
     if (tr) {
@@ -768,7 +769,8 @@ class Game {
       if (d < 40) return this.showHint('Back the tow ball up to the trailer (' + d.toFixed(1) + ' m away) and press <kbd>U</kbd>.', 2.4);
       // a long way off: fetch it here
     }
-    const boat = (tr ? tr.spec || this.towSpec() : this.towSpec()) || (this.school && this.school.on ? this.loanBoat() : null);
+    // (4WD School lends a boat only for its trailer lesson)
+    const boat = (tr ? tr.spec || this.towSpec() : this.towSpec()) || (this.school && this.school.trailerOut ? this.loanBoat() : null);
     if (!boat) return this.showHint('Pick a boat to tow under <b>TOW</b> in the garage.', 2.4);
     if (p.tele.speed > 1) return this.showHint('Stop first to hook up a trailer.', 1.6);
     this.makeTrailer(boat);
@@ -790,6 +792,14 @@ class Game {
     this.phys.tow = null;
     this._tow = null;
     tr.place(new THREE.Vector3(x, this.world.groundAt(x, z) + 0.42, z), yaw, this.groundFn);
+  }
+
+  // 4WD School: a skipped step puts the trailer back on the ball
+  schoolHitch() {
+    const tr = this.trailer;
+    if (!tr || tr.hitched || !this.isCar) return;
+    tr.hitched = true;
+    this.replaceTrailer();
   }
 
   makeTrailer(boat) {
@@ -830,7 +840,8 @@ class Game {
   trailerAction() {
     const tr = this.trailer, p = this.phys;
     if (!tr || !MAP.coast || this.state !== 'ride') return '';
-    if (this.isCar) return tr.hitched && tr.spec && tr.floats(this.trailerWater()) && p.tele.speed < 1.5 ? 'launch' : '';
+    // (4WD School's boat stays on its trailer: launching it would end the lesson)
+    if (this.isCar) return !(this.school && this.school.trailerOut) && tr.hitched && tr.spec && tr.floats(this.trailerWater()) && p.tele.speed < 1.5 ? 'launch' : '';
     if (this.parked && !tr.spec && this.leftTrailer && tr.canLoad(SKIS[this.skiIndex], p.px, p.pz, p.yaw, p.tele.speed, this.trailerWater())) return 'load';
     return '';
   }
@@ -842,6 +853,7 @@ class Game {
     const act = this.trailerAction();
     if (act === 'launch') return this.launchBoat();
     if (act === 'load') return this.loadBoat();
+    if (this.isCar && this.school && this.school.trailerOut) return this.showHint('<b>4WD SCHOOL</b>: the boat stays on the trailer this time. Follow the card.', 2.4);
     if (this.swapTarget()) return this.swapCraft();
     if (this.isCar) {
       if (!tr) return this.showHint('No trailer: press <kbd>U</kbd> to hook one up with your boat.', 2.4);
@@ -1263,7 +1275,8 @@ class Game {
     if (this.state !== 'ride') return;
     // a word when the boat floats, or when you come back to the trailer
     const fl = this.isCar && tr.hitched && !!tr.spec && tr.floats(this.trailerWater());
-    if (fl && !this.floatHint) this.showHint('<b>FLOATING</b>: stop (<kbd>Space</kbd> holds it) and press <kbd>Tab</kbd> to launch the ' + tr.spec.name + '.', 3);
+    // (in 4WD School the card says what to do next)
+    if (fl && !this.floatHint && !(this.school && this.school.trailerOut)) this.showHint('<b>FLOATING</b>: stop (<kbd>Space</kbd> holds it) and press <kbd>Tab</kbd> to launch the ' + tr.spec.name + '.', 3);
     this.floatHint = fl;
     let near = false;
     if (!this.isCar && pk && !tr.spec) {
