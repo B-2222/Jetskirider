@@ -50,6 +50,7 @@ import { dayNow, msToNextDay, SWEEP_PAY } from './daily.js';
 import { Boards, thisWeek } from './boards.js';
 import { MISSIONS, checkMissions } from './missions.js';
 import { Race, clock, QUEUE_S } from './races.js';
+import { CarSchool, SCHOOL_ID } from './tutorial.js';
 import { Rain } from './rain.js';
 import { Traffic } from './traffic.js';
 import { MiniMap } from './minimap.js';
@@ -360,6 +361,12 @@ class Game {
     this.wetLens = new WetLens(document.body);
     this.mp = new Multiplayer(this);
     this.photo = new PhotoMode(this);
+    // 4WD School: the tutorial (it lives on the coast, where the 4WDs drive)
+    this.school = MAP.coast ? new CarSchool(this) : null;
+    if (store.get('tut4-go', '')) {
+      store.set('tut4-go', '');
+      this.schoolPending = !!this.school;
+    }
     this.mp.onChange = () => this.refreshMp();
     this.mp.onChat = (name, text, kind) => this.addChat(name, text, kind);
     this.input.onPadChange = () => this.refreshPadUi();
@@ -1375,6 +1382,69 @@ class Game {
       box: t.manual ? 'Manual: change gear yourself with E (up) and Q (down).' : 'Automatic: it changes gear for you. Press E or Q while driving to take over.',
     };
     $('tuNote').textContent = tips[what] || (isStock(base, t) ? 'Everything stock. Try airing down for the beach, or a lift and bigger tyres for the rocks.' : tips.psi);
+  }
+
+  // ---- for 4WD School (tutorial.js)
+  // the tyre pressures this 4WD can run
+  psiRange() {
+    const b = SKIS[this.skiIndex];
+    return b.car ? tuneRange(b) : null;
+  }
+
+  // let air out or pump it up, as you drive (kept, like the Tuning page)
+  airTo(psi) {
+    const b = SKIS[this.skiIndex];
+    if (!b.car || !this.isCar) return 0;
+    const r = tuneRange(b);
+    psi = clamp(Math.round(psi), r.psi[0], r.psi[1]);
+    this.saveTune(b, { ...this.tuneOf(b), psi });
+    this.spec = this.tuned(b);
+    this.phys.setSpec(this.spec);
+    if (!$('tunePanel').hidden) this.syncTuneUi('psi');
+    return psi;
+  }
+
+  carSpot0() {
+    const s = MAP.carSpots ? MAP.carSpots[0] : SPAWN;
+    return { x: s.x, z: s.z, yaw: s.yaw };
+  }
+
+  storeGet(k, d) {
+    return store.get(k, d);
+  }
+
+  storeSet(k, v) {
+    store.set(k, v);
+  }
+
+  // the garage's 4WD School button: shown for a 4WD, says where you're up to
+  schoolChanged() {
+    const b = $('btnSchool');
+    if (!b) return;
+    const s = SKIS[this.skiIndex];
+    const show = !!s.car && this.career.owns(s.id);
+    if (b.hidden === show) b.hidden = !show;
+    if (!show) return;
+    const li = +store.get('tut4-lesson', '0') || 0;
+    const done = this.career.done(SCHOOL_ID);
+    const txt = li > 0 ? '4WD SCHOOL · LESSON ' + (li + 1) : done ? '4WD SCHOOL ✓' : '4WD SCHOOL';
+    if (b.textContent !== txt) b.textContent = txt;
+    b.classList.toggle('new', !done && li === 0);
+  }
+
+  // start (or pick up) 4WD School: on the coast in this 4WD
+  openSchool() {
+    if (this.carPreview || !this.school) {
+      if (this.career.owns(this.spec.id)) {
+        store.set('ski-id', this.spec.id);
+        store.set('car-id', this.spec.id);
+      }
+      store.set('tut4-go', '1');
+      return this.switchMap('coast');
+    }
+    if (this.school.on) return this.state === 'ride' ? null : this.ride();
+    this.schoolPending = true;
+    this.rideClick();
   }
 
   setTune(patch, what) {
@@ -2507,6 +2577,7 @@ class Game {
     this.vtsBars = [...bars.children];
 
     $('btnRide').addEventListener('click', () => this.rideClick());
+    $('btnSchool').addEventListener('click', () => this.openSchool());
     $('specStop').addEventListener('click', () => this.stopSpectate());
     $('specPrev').addEventListener('click', () => this.stepSpectate(-1));
     $('specNext').addEventListener('click', () => this.stepSpectate(1));
@@ -3521,6 +3592,7 @@ class Game {
     const spot = !this.isCar && this.spotIndex !== undefined && sn[this.spotIndex] ? ' · ' + sn[this.spotIndex] : '';
     const where = this.carPreview ? 'Drives on the WA Coast' : MAP.name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ') + spot;
     if ($('rcName').textContent !== s.name) $('rcName').textContent = s.name;
+    this.schoolChanged();
     if ($('rcWhere').textContent !== where) $('rcWhere').textContent = where;
     const nick = (this.mp.nick || 'Rider').toUpperCase();
     if ($('stageNick').textContent !== nick) $('stageNick').textContent = nick;
@@ -3570,6 +3642,7 @@ class Game {
     this.canvas.focus?.();
     this.syncSkiHud();
     this.refreshHudProg();
+    if (this.school) this.school.onRide();
     if (!store.get('mst-hint', '') && masteryWrapOf(SKIS[this.skiIndex].id) && this.career.owns(SKIS[this.skiIndex].id)) {
       store.set('mst-hint', '1');
       setTimeout(() => this.showHint('<b>SKI MASTERY</b>: every ski levels up as you ride it (top left). Reach M10 and it unlocks its own animated wrap.', 7), 9500);
@@ -5000,7 +5073,7 @@ class Game {
       else if (inp.padWas(PAD.RS) || inp.padPressed.has(PAD.RIGHT)) this.setCam(this.camMode === 4 ? 0 : 4);
       if (inp.padPressed.has(PAD.LEFT)) this.toggleLookBack();
       if (inp.padPressed.has(PAD.DOWN) && !this.wipe.on) this.respawn(true);
-      if (inp.padPressed.has(PAD.UP) && !this.wipe.on) this.jumpSpot();
+      if (inp.padPressed.has(PAD.UP) && !this.wipe.on) this.school && this.school.on ? this.school.padAct() : this.jumpSpot();
       if (this.isCar) {
         if (inp.padWas(PAD.LB)) this.carShift(-1);
         if (inp.padWas(PAD.RB)) this.carShift(1);
@@ -5359,6 +5432,7 @@ class Game {
     this.updateParkedBoat();
     this.updateRig(dt);
     this.updateCrawlHint();
+    if (this.school) this.school.update(dt);
     if (!this.spec.car) this.rider.update(dt, this.model, this.skiGroup, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: T.superman || 0 });
 
     // --- effects -----------------------------------------------------------
@@ -5808,6 +5882,7 @@ class Game {
     if (this.parked) m.push({ x: this.parked.x, z: this.parked.z, c: '#ff9a2e', label: '4WD' });
     if (this.parkedBoat) m.push({ x: this.parkedBoat.x, z: this.parkedBoat.z, c: '#36d7ff', label: this.parkedBoat.spec.boat ? 'BOAT' : 'SKI' });
     if (this.rigT < RIG_LIMIT) m.push({ x: CAR_PARK.x, z: CAR_PARK.z, c: '#e8c43a', bay: true });
+    if (this.school && this.school.mark) m.push(this.school.mark);
     return m;
   }
 
@@ -5840,8 +5915,10 @@ class Game {
   teleport(where, gridSpot) {
     if (this.photo && this.photo.on) this.photo.exit();
     if (this.walker) this.endWalk();
-    let spot = where === 'zone' ? ZONE_IN : where === 'race' ? gridSpot : where === 'circle' ? this.race.startSpot() : SPAWN;
-    if (this.isCar && MAP.carSpots && where !== 'race') spot = MAP.carSpots[typeof where === 'number' ? where : where === 'zone' ? 1 : where === 'circle' ? 2 : 0] || MAP.carSpots[0];
+    // (where: a name, a car spot number, or a spot of its own { x, z, yaw })
+    const own = where && typeof where === 'object';
+    let spot = own ? where : where === 'zone' ? ZONE_IN : where === 'race' ? gridSpot : where === 'circle' ? this.race.startSpot() : SPAWN;
+    if (this.isCar && MAP.carSpots && where !== 'race' && !own) spot = MAP.carSpots[typeof where === 'number' ? where : where === 'zone' ? 1 : where === 'circle' ? 2 : 0] || MAP.carSpots[0];
     if (where !== 'race') {
       this.race.cancel(true);
       if (this.race.state === 'done') this.endRace();
@@ -5870,6 +5947,7 @@ class Game {
 
   // G / pad up: hop between the first two spots
   jumpSpot() {
+    if (this.school && this.school.on) return this.showHint('Teleports are off during 4WD School. ✕ on the card leaves it.', 2.4);
     const names = this.spotNames();
     if (this.isCar) {
       const back = this.spotIndex === 1;

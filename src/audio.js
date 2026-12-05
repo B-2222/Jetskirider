@@ -579,6 +579,28 @@ export class Audio {
     this.thump(t, 90, 48, 0.12 + s * 0.3, 0.14);
   }
 
+  // a short bright chime (4WD School): 'step' two notes, 'lesson' three
+  // rising, 'fail' two falling
+  chime(kind = 'step') {
+    if (!this.ready || this.silent) return;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime;
+    const notes = kind === 'lesson' ? [784, 988, 1319] : kind === 'fail' ? [392, 262] : [880, 1319];
+    notes.forEach((f, i) => {
+      const t = t0 + i * (kind === 'fail' ? 0.14 : 0.085);
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(f, t);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(kind === 'fail' ? 0.12 : 0.15, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.55);
+      o.connect(g).connect(this.master);
+      o.start(t);
+      o.stop(t + 0.6);
+    });
+  }
+
   flutter(amount) {
     const ctx = this.ctx;
     const src = ctx.createBufferSource();

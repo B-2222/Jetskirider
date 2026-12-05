@@ -933,3 +933,102 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
 .ski-opt:hover { border-color: rgba(241, 247, 249, 0.42); }
 .ski-opt small { grid-column: 1; grid-row: 2; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .ski-opt em.price { grid-column: 2; grid-row: 1 / span 2; margin: 0; font-size: 11.5px; text-align: right; }
+
+/* ---------------------------------------------------------- 4WD School */
+.school-btn { font-family: var(--display); font-weight: 800; letter-spacing: 0.08em; font-size: 13px; color: #ffcc5c; background: rgba(255, 178, 31, 0.1); border: 1px solid rgba(255, 178, 31, 0.55); border-radius: 999px; padding: 5px 11px 4px; cursor: pointer; white-space: nowrap; }
+.school-btn:hover { background: rgba(255, 178, 31, 0.2); }
+.school-btn.new { color: #1a1000; background: #ffb21f; border-color: #ffb21f; }
+.school-btn.new::before { content: 'NEW '; font-size: 10px; letter-spacing: 0.14em; opacity: 0.75; }
+.tut { --tut: #ffb21f; position: absolute; left: 50%; top: max(60px, calc(env(safe-area-inset-top, 0px) + 54px)); transform: translateX(-50%); width: min(430px, calc(100vw - 32px)); background: rgba(6, 18, 26, 0.9); border: 1px solid rgba(255, 178, 31, 0.45); border-radius: 12px; padding: 10px 14px 10px; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42); pointer-events: auto; text-shadow: none; display: grid; gap: 6px; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); transition: border-color 0.25s, box-shadow 0.25s; }
+.tut[hidden] { display: none; }
+.tut-head { display: flex; align-items: center; gap: 8px; font-family: var(--display); letter-spacing: 0.1em; font-size: 12px; }
+.tut-kick { color: #1a1000; background: var(--tut); border-radius: 4px; padding: 2px 6px 1px; font-weight: 800; }
+.tut-lesson { color: var(--mist); font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tut-x { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--mist); font-size: 12px; cursor: pointer; line-height: 1; }
+.tut-x:hover { color: var(--foam); border-color: var(--foam); }
+.tut-pips { display: flex; gap: 4px; }
+.tut-pips i { flex: 1; height: 4px; border-radius: 2px; background: rgba(241, 247, 249, 0.14); }
+.tut-pips i.done { background: var(--tut); }
+.tut-pips i.on { background: linear-gradient(90deg, var(--tut) 0 40%, rgba(255, 178, 31, 0.35) 40%); animation: tutPip 1.2s ease-in-out infinite alternate; }
+@keyframes tutPip { to { background: rgba(255, 178, 31, 0.75); } }
+.tut-step { display: flex; align-items: center; gap: 9px; }
+.tut-num { flex: none; min-width: 30px; height: 26px; padding: 0 6px; border-radius: 13px; display: grid; place-items: center; font-family: var(--display); font-weight: 800; font-size: 14px; color: var(--tut); border: 2px solid var(--tut); }
+.tut-title { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 25px; line-height: 1; letter-spacing: 0.01em; flex: 1; min-width: 0; text-transform: uppercase; }
+.tut-tick { flex: none; width: 28px; height: 28px; border-radius: 50%; background: #39d36a; display: grid; place-items: center; transform: scale(0); transition: transform 0.25s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.tut-tick svg { width: 18px; height: 18px; fill: none; stroke: #04140a; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.tut-text { margin: 0; font-size: 14px; line-height: 1.42; color: #dfe9ee; }
+.tut-text b { color: var(--foam); }
+.tut-text kbd, .tut-coach kbd, .tut-foot kbd { font-family: var(--text); font-weight: 600; font-size: 12px; background: rgba(241, 247, 249, 0.12); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 1px 6px; color: var(--foam); }
+.tut-live { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.tut-live[hidden] { display: none; }
+.tut-dir { width: 26px; height: 26px; border-radius: 50%; background: rgba(255, 178, 31, 0.16); display: grid; place-items: center; transition: transform 0.12s linear; }
+.tut-dir svg { width: 16px; height: 16px; fill: var(--tut); }
+.tut-dir[hidden], .tut-dist[hidden] { display: none; }
+.tut-dist { font-family: var(--display); font-weight: 800; font-size: 18px; min-width: 52px; }
+.tut-status { margin-left: auto; font-family: var(--display); font-weight: 700; letter-spacing: 0.08em; font-size: 13px; color: var(--mist); text-align: right; }
+.tut-status.pop { color: #39d36a; animation: tutPop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1); }
+@keyframes tutPop { from { transform: scale(1.35); } }
+.tut-bar { height: 5px; border-radius: 3px; background: rgba(241, 247, 249, 0.12); overflow: hidden; }
+.tut-bar[hidden] { display: none; }
+.tut-bar i { display: block; height: 100%; width: 0; background: var(--tut); border-radius: 3px; transition: width 0.15s linear; }
+.tut-coach { margin: 0; font-size: 13.5px; line-height: 1.38; color: #1a1000; background: #ffcc5c; border-radius: 7px; padding: 6px 10px; font-weight: 600; }
+.tut-coach[hidden] { display: none; }
+.tut-coach.hard { background: #ff6a4d; color: #1d0500; }
+.tut-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.tut-acts[hidden] { display: none; }
+.tut-act { flex: 1 1 auto; min-height: 38px; font-family: var(--display); font-weight: 800; font-size: 16px; letter-spacing: 0.06em; color: var(--foam); background: rgba(241, 247, 249, 0.08); border: 1px solid rgba(241, 247, 249, 0.3); border-radius: 8px; padding: 7px 12px 5px; cursor: pointer; }
+.tut-act:hover { background: rgba(241, 247, 249, 0.16); }
+.tut-act:active { transform: scale(0.97); }
+.tut-act.main { color: #1a1000; background: var(--tut); border-color: var(--tut); }
+.tut-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tut-skip { background: none; border: 0; padding: 2px 0; color: var(--mist); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.tut-skip[hidden] { visibility: hidden; }
+.tut-keys { color: var(--mist); font-size: 12px; }
+.tut.intro .tut-title { font-size: 30px; color: var(--tut); }
+.tut.intro .tut-num { border-radius: 50%; min-width: 30px; width: 30px; padding: 0; }
+.tut.ok { border-color: #39d36a; box-shadow: 0 0 0 2px rgba(57, 211, 106, 0.35), 0 12px 34px rgba(0, 0, 0, 0.42); }
+.tut.ok .tut-tick { transform: scale(1); }
+.tut.ok .tut-title { color: #6be38f; }
+.tut.bad { border-color: #ff6a4d; animation: tutShake 0.4s; }
+@keyframes tutShake { 20% { transform: translateX(calc(-50% - 7px)); } 40% { transform: translateX(calc(-50% + 6px)); } 60% { transform: translateX(calc(-50% - 4px)); } 80% { transform: translateX(calc(-50% + 2px)); } }
+.tut.between .tut-title { color: #6be38f; }
+.tut.end { border-color: #39d36a; }
+.tut.end .tut-num { color: #39d36a; border-color: #39d36a; }
+.tut.end .tut-title { color: #6be38f; font-size: 30px; }
+.tut-score { list-style: none; margin: 2px 0 6px; padding: 0; display: grid; gap: 3px; }
+.tut-score li { display: flex; justify-content: space-between; font-size: 13px; color: var(--mist); border-bottom: 1px solid rgba(241, 247, 249, 0.07); padding-bottom: 2px; }
+.tut-score li b { font-family: var(--display); letter-spacing: 0.08em; color: var(--foam); }
+.tut-score li.clean b { color: #6be38f; }
+.tut-sum { display: block; font-size: 13px; color: #dfe9ee; margin-top: 3px; }
+.tut-fade { position: fixed; inset: 0; z-index: 25; background: #04121a; opacity: 0; pointer-events: none; transition: opacity 0.32s; }
+.tut-fade.on { opacity: 1; }
+.tut-offer { position: absolute; left: 50%; top: max(60px, calc(env(safe-area-inset-top, 0px) + 54px)); transform: translateX(-50%); width: min(400px, calc(100vw - 32px)); background: rgba(6, 18, 26, 0.92); border: 1px solid rgba(255, 178, 31, 0.6); border-radius: 12px; padding: 12px 14px; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42); pointer-events: auto; text-shadow: none; animation: tutIn 0.4s cubic-bezier(0.3, 1.4, 0.5, 1); }
+.tut-offer[hidden] { display: none; }
+@keyframes tutIn { from { opacity: 0; transform: translate(-50%, -12px); } }
+.tut-offer > b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 24px; color: #ffb21f; }
+.tut-offer p { margin: 4px 0 10px; font-size: 14px; line-height: 1.4; color: #dfe9ee; }
+.tut-offer div { display: flex; gap: 8px; }
+.tut-offer button { font-family: var(--display); font-weight: 800; letter-spacing: 0.06em; font-size: 16px; border-radius: 8px; padding: 8px 14px 6px; cursor: pointer; }
+.tut-go { flex: 1; color: #1a1000; background: #ffb21f; border: 1px solid #ffb21f; }
+.tut-later { color: var(--mist); background: transparent; border: 1px solid var(--line); }
+@media (pointer: coarse) {
+  /* (the hint sits at the top on touch screens: below the card when it's up) */
+  #hud:has(.tut:not([hidden])) .hint { top: auto; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 180px); }
+}
+@media (max-width: 720px) {
+  .tut, .tut-offer { top: max(104px, calc(env(safe-area-inset-top, 0px) + 98px)); left: max(12px, env(safe-area-inset-left, 0px)); transform: none; width: min(430px, calc(100vw - 150px)); padding: 8px 10px; gap: 4px; }
+  .tut-title { font-size: 19px; }
+  .tut-text { font-size: 12.5px; line-height: 1.34; }
+  .tut-act { min-height: 34px; font-size: 14px; padding: 6px 8px 4px; }
+  @keyframes tutShake { 30% { transform: translateX(-6px); } 60% { transform: translateX(5px); } }
+  @keyframes tutIn { from { opacity: 0; transform: translateY(-12px); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tut-pips i.on, .tut-status.pop, .tut.bad, .tut-offer { animation: none; }
+}
+.tut-reset { background: none; border: 0; padding: 2px 0; color: var(--mist); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.tut-reset[hidden] { display: none; }
+/* (the trick score means nothing in a 4WD lesson: out of the card's way) */
+#hud:has(.tut:not([hidden])) .score, #hud:has(.tut-offer:not([hidden])) .score { visibility: hidden; }
+/* the trim buttons sit over the school card on a phone; nothing in the school needs them */
+body:has(#hud .tut:not([hidden])) #touch .t-mid { visibility: hidden; }

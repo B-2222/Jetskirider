@@ -9,6 +9,7 @@ export const NEWS = [
   { id: 'walk', title: 'GET OUT AND WALK', body: 'Stop anywhere and hop out (O). Walk the beach, swim, then climb back aboard.', go: { help: true } },
   { id: 'photo', title: 'PHOTO MODE', body: 'Press P while you ride: freeze the world, strike a pose, add a filter and save the shot.', go: { help: true } },
   { id: 'ramp', title: 'BOAT RAMP', body: 'Tab jumps you between your 4WD and your boat. Park the 4WD anywhere in the car park within 2 minutes or it gets towed.', go: { ski: 'lc80' } },
+  { id: 'school', title: '4WD SCHOOL', body: 'Never driven off road? Seven short lessons: tyres, low range, lockers, mud, a creek and a hill climb. Pays $2,500.', go: { school: true } },
 ];
 
 // (a story with no picture yet gets a wash of colour)
@@ -79,5 +80,13 @@ export class News {
       if (k >= 0 && k !== g.skiIndex) g.selectSki(k);
     }
     if (go.help) document.getElementById('help').hidden = false;
+    if (go.school) {
+      // (your 4WD, or the Land Cruiser to look at if you've none yet)
+      const id = g.storeGet('car-id', '') || 'lc80';
+      const k = g.skiIndexOf(id);
+      g.showTab('garage');
+      if (k >= 0 && k !== g.skiIndex) g.selectSki(k);
+      if (g.career.owns(id)) g.openSchool();
+    }
   }
 }
