@@ -233,6 +233,26 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .rg-row span { flex: 1; font-family: var(--display); font-weight: 800; letter-spacing: 0.04em; font-size: 16px; }
 .pick-list .rg-row button { font-size: 13px; padding: 6px 10px; letter-spacing: 0.04em; }
 .circle-dir { pointer-events: auto; cursor: pointer; }
+.pick-list button.rg-cop { border-left: 3px solid #2a5cff; }
+.pick-list button.rg-cop small { max-width: 64%; }
+/* a police job: the job, its stars, what to do, then the escape and busted meters */
+.cops-hud { position: absolute; left: 50%; top: max(56px, calc(env(safe-area-inset-top, 0px) + 50px)); transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; min-width: 220px; background: var(--panel-solid); border: 1px solid #2a5cff; border-radius: 6px; padding: 6px 14px 8px; text-shadow: none; animation: cp-flash 0.9s steps(2) infinite; }
+@keyframes cp-flash { 0% { box-shadow: 0 0 0 1px #2a5cff, 0 0 14px rgba(42, 92, 255, 0.55); } 50% { box-shadow: 0 0 0 1px #ff2a3a, 0 0 14px rgba(255, 42, 58, 0.55); } }
+.cops-hud.win { animation: none; border-color: #39ff6a; }
+.cops-hud.bad { animation: none; border-color: #ff2a3a; }
+.cp-top { display: flex; align-items: baseline; gap: 10px; }
+.cp-name { font-family: var(--display); font-weight: 800; letter-spacing: 0.12em; font-size: 13px; color: #8fb0ff; }
+.cp-stars { font-size: 16px; letter-spacing: 2px; color: #ffd21f; }
+.cp-main { display: flex; align-items: center; gap: 8px; }
+.cp-arrow { color: #3dff7a; }
+.cp-what { font-family: var(--display); font-weight: 700; letter-spacing: 0.1em; font-size: 13px; color: var(--mist); white-space: nowrap; }
+.cp-num { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 26px; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cops-hud.win .cp-num, .cops-hud.win .cp-what { color: #39ff6a; }
+.cops-hud.bad .cp-what { color: #ff6a4d; font-size: 22px; }
+.cp-bar { width: 190px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.cp-bar i { display: block; height: 100%; width: 0; }
+.cp-lose i { background: #39ff6a; }
+.cp-bust i { background: #ff2a3a; }
 .level { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 10px; margin-top: 10px; max-width: 460px; }
 .level b { font-family: var(--display); font-weight: 800; letter-spacing: 0.06em; font-size: 16px; color: var(--foam); white-space: nowrap; }
 .level small { color: var(--mist); font-size: 12px; white-space: nowrap; }
@@ -370,7 +390,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   .mini { display: none; }
   .hud-btns .icon-btn { padding: 9px 9px 8px; }
   .score-row.dim { display: none; }
-  .race-hud, .drag-hud { top: max(104px, calc(env(safe-area-inset-top, 0px) + 98px)); }
+  .race-hud, .drag-hud, .cops-hud { top: max(104px, calc(env(safe-area-inset-top, 0px) + 98px)); }
   .race-goal { display: none; }
 }
 @media (pointer: coarse) {

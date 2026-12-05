@@ -141,6 +141,11 @@ function fieldFor(depthAt, obstacles, minD) {
   return at;
 }
 
+// just the water (deeper than minD), for boats that go where they like
+export function waterField(depthAt, minD) {
+  return fieldFor(depthAt, [], minD);
+}
+
 // build a boat's loop: { pts: [[x, z]...], cum: [...], len, v, laps }
 export function buildRoute(spec, depthAt, obstacles = []) {
   if (spec.path) return pathRoute(spec);

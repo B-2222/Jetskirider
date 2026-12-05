@@ -42,6 +42,7 @@ import { HarbourScene } from './harbourscene.js';
 import { HarbourPatrol } from './harbourpatrol.js';
 import { helperKey, HELPER_BANNER_MAX } from './helpers.js';
 import { BOAT_KIND } from './routes.js';
+const COP_WAKE = { boat: 'patrol', L: 11, B: 3.6 }; // (a police boat's wake)
 import { makeSlot, WakeTrail } from './wakes.js';
 import { QUAY as HQUAY, CANAL_W, BRIDGES as HBRIDGES, BRIDGE_W } from './harbour.js';
 import { firebase } from './fbapp.js';
@@ -51,6 +52,7 @@ import { Boards, thisWeek } from './boards.js';
 import { MISSIONS, checkMissions } from './missions.js';
 import { Race, clock, QUEUE_S } from './races.js';
 import { DragRace, DRAG_PAY, DRAG_MAX_L } from './drag.js';
+import { Police, COP_JOBS } from './police.js';
 import { CarSchool, SCHOOL_ID, savedLesson } from './tutorial.js';
 import { Rain } from './rain.js';
 import { Traffic } from './traffic.js';
@@ -347,6 +349,9 @@ class Game {
     this.drag = new DragRace(this.world, MAP.drag, { spray: this.spray, foam: this.foam });
     this.drag.onEvent = (kind, d) => this.onDrag(kind, d);
     this.scene.add(this.drag.group);
+    // police missions (every map but the Gorge): started from the RACES panel
+    this.cops = new Police({ world: this.world, waves: this.waves, scene: this.scene, harbour: MAP.harbour || null, traffic: this.traffic, on: !MAP.gorge });
+    this.cops.onEvent = (kind, d) => this.onCops(kind, d);
     this.skiGroup = new THREE.Group();
     this.scene.add(this.skiGroup);
     this.input = new Input($('touch'));
@@ -1919,7 +1924,7 @@ class Game {
     const r = this.race;
     const p = this.phys;
     const now = this.mp.worldClock();
-    const free = this.state === 'ride' && !this.wipe.on && (r.state === 'idle' || r.state === 'done');
+    const free = this.state === 'ride' && !this.wipe.on && (r.state === 'idle' || r.state === 'done') && !this.cops.active;
     const inside = free && r.inCircle(p.px, p.pz);
     if (inside && !this.raceQ) this.raceQ = { t: Math.round(now * 100) / 100 };
     if (!inside && this.raceQ) this.raceQ = null;
@@ -2035,7 +2040,85 @@ class Game {
   // free to line up on the drag strip: on the water (not in a 4WD), not in
   // the buoy race or 4WD School
   dragOk() {
-    return !this.isCar && !this.carPreview && !this.spec.car && this.race.state === 'idle' && !this.raceQ && !(this.school && this.school.on) && !(this.photo && this.photo.on) && !this.watching && !this.showcaseOn;
+    return !this.isCar && !this.carPreview && !this.spec.car && this.race.state === 'idle' && !this.raceQ && !(this.school && this.school.on) && !(this.photo && this.photo.on) && !this.watching && !this.showcaseOn && !this.cops.active;
+  }
+
+  // start a police job where you are
+  goCops(id) {
+    this.closeRaces();
+    if (this.race.state === 'run' || this.race.state === 'grid') return this.showHint('Finish the race first.', 2);
+    if (!this.cops.fits(this.spec)) return this.showHint('Nobody outruns the police in a cruise ship. Bring something smaller.', 3);
+    if (this.wipe.on) return;
+    this.drag.cancel();
+    this.raceQ = null;
+    this.copSpecId = this.spec.id;
+    this.cops.cancel();
+    this.cops.start(id, this.phys, this.spec);
+  }
+
+  // the police missions' news
+  onCops(kind, d) {
+    const job = d && d.job;
+    if (kind === 'start') {
+      this.banner(job.name, 1.8);
+      const how = {
+        getaway: 'Lose them: get about 280 m clear of every police boat (or out of sight behind an island) and stay there for 5 seconds.',
+        delivery: 'Get the crate to the green light. The arrow at the top points the way.',
+        wanted: 'Stay free for 2 minutes. More of them come, and they get quicker.',
+      }[job.id];
+      this.showHint('<b>POLICE!</b> ' + how + ' Stop with one beside you, or crash near them, and you are busted.', 6);
+      this.input.rumble(0.4, 0.6, 200);
+    } else if (kind === 'backup') {
+      this.showHint('<b>BACKUP</b>: another police boat is coming.', 2.4);
+    } else if (kind === 'heli') {
+      this.banner('★★★ HELICOPTER', 1.8);
+      this.showHint('<b>POLICE HELICOPTER</b>: it keeps you in its light, and the boats are quicker now.', 3);
+    } else if (kind === 'escaped' || kind === 'delivered' || kind === 'survived') {
+      const pay = Math.round(job.pay * this.mapMult());
+      this.career.earn(pay, 'm');
+      const best = this.career.finishCop(MAP.id, job.id, d.t);
+      const head = { escaped: 'LOST THEM', delivered: 'DELIVERED', survived: 'STAYED FREE' }[kind];
+      this.banner(head, 2.2);
+      this.toast(job.name, head.charAt(0) + head.slice(1).toLowerCase() + ' in ' + clock(d.t) + (best ? ' · new best!' : ''), pay);
+      this.gainXp(job.xp);
+      this.masteryXp(Math.round(job.xp / 2));
+      this.audio.chime('lesson');
+      const c = this.career.data.cops[MAP.id] || [0, 0, 0];
+      this.missionEvent('cops', c.filter((x) => x > 0).length);
+      if (kind === 'survived') this.missionEvent('wanted', 1);
+      CG.happy();
+    } else if (kind === 'busted') {
+      const fine = this.career.fine(Math.round(job.fine * this.mapMult()));
+      this.banner('BUSTED', 2.2);
+      this.toast('BUSTED', job.name + (fine ? ': fined ' + money(fine) : ': let off with a warning this time'), 0);
+      this.audio.chime('fail');
+      this.input.rumble(0.6, 0.6, 300);
+    } else if (kind === 'timeup') {
+      this.banner('TIME UP', 2);
+      this.showHint(job.id === 'delivery' ? 'Too slow: the party started without the fireworks.' : 'They kept you in sight too long. Try it again (Z).', 3);
+      this.audio.chime('fail');
+    } else if (kind === 'cancel') {
+      const why = { teleport: 'Police job off: you teleported away.', swap: 'Police job off: you changed craft.', menu: 'Police job off.' }[d.reason];
+      if (why) this.showHint(why, 2.6);
+    }
+  }
+
+  // HARBOUR CITY's own patrol: too fast in the marina
+  onPatrol(e) {
+    if (e === 'start') {
+      this.banner('HARBOUR PATROL', 1.8);
+      this.showHint('Speeding in the marina! Lose the patrol boat, or stop and take the fine.', 3);
+      this.input.rumble(0.3, 0.5, 200);
+    } else if (e === 'caught') {
+      const fine = this.career.fine(Math.round(500 * this.mapMult()));
+      this.toast('CAUGHT BY THE PATROL', fine ? 'Speeding in the no-wake zone: fined ' + money(fine) : 'Speeding in the no-wake zone: a warning this time', 0);
+    } else if (e === 'escaped') {
+      const pay = Math.round(1200 * this.mapMult());
+      this.career.earn(pay);
+      this.gainXp(200);
+      this.toast('OUTRUN THE PATROL', 'They gave up the chase', pay);
+      this.tricks.award('OUTRUN THE PATROL', 500, 'trick', {});
+    }
   }
 
   // the drag strip's news: put you on the line, the lights, the results
@@ -2174,7 +2257,7 @@ class Game {
     const dx = c.x - p.px, dz = c.z - p.pz;
     const d = Math.hypot(dx, dz);
     // (the buoy race is on the water: not for a 4WD)
-    const show = this.state === 'ride' && !this.isCar && !this.wipe.on && r.state !== 'grid' && r.state !== 'run' && !this.raceQ && d > 25 && this.drag.state === 'idle';
+    const show = this.state === 'ride' && !this.isCar && !this.wipe.on && r.state !== 'grid' && r.state !== 'run' && !this.raceQ && d > 25 && this.drag.state === 'idle' && !this.cops.active;
     if (el.hidden === show) el.hidden = !show;
     if (!show) return;
     this.camera.getWorldDirection(this._v);
@@ -2767,7 +2850,7 @@ class Game {
       moorChip: $('moorChip'),
       speed: $('speed'), rpmFill: $('rpmFill'), rpmVal: $('rpmVal'), trimVal: $('trimVal'), pumpVal: $('pumpVal'), modeVal: $('modeVal'), boostVal: $('boostVal'),
       score: $('score'), best: $('best'), cash: $('cash'), live: $('live'),
-      race: $('race'), raceTime: $('raceTime'), raceSub: $('raceSub'), raceGoal: $('raceGoal'), raceArrow: $('raceArrow'), drag: $('drag'),
+      race: $('race'), raceTime: $('raceTime'), raceSub: $('raceSub'), raceGoal: $('raceGoal'), raceArrow: $('raceArrow'), drag: $('drag'), cops: $('cops'),
       raceResults: $('raceResults'), raceList: $('raceList'), circleDir: $('circleDir'), circleArrow: $('circleArrow'), circleDist: $('circleDist'), liveName: $('liveName'), livePts: $('livePts'), combo: $('combo'), pops: $('pops'),
       banner: $('banner'), hint: $('hint'), flash: $('flash'),
       zoneDir: $('zoneDir'), zoneArrow: $('zoneArrow'), zoneDist: $('zoneDist'), zoneLbl: $('zoneLbl'), zoneKeyTip: $('zoneKey'),
@@ -3995,6 +4078,7 @@ class Game {
     if (this.walker) this.endWalk();
     // back in the garage after a proper ride: a natural break for an ad
     if (this.state === 'ride' && performance.now() - (this.rideAt || 0) > 60000) this.breakAd();
+    this.cops.cancel('menu');
     this.state = 'menu';
     this.closeRaces();
     $('menu').hidden = false;
@@ -5637,7 +5721,8 @@ class Game {
     if (this.harbourScene) this.harbourScene.update(dt, time, this.camera.position);
     if (this.patrol) {
       const ride = this.state === 'ride' && !this.watching;
-      this.patrol.update(dt, time, { x: p.px, z: p.pz, vx: p.vx, vz: p.vz, speed: p.tele.speed }, ride && !this.wipe.on);
+      // (the patrol stays moored while you're on a police job)
+      this.patrol.update(dt, time, { x: p.px, z: p.pz, vx: p.vx, vz: p.vz, speed: p.tele.speed }, ride && !this.wipe.on && !(this.cops.active && this.patrol.state === 'moor'));
       // the no-wake zone: a word on the way in
       const inZ = ride && this.patrol.inZone(p.px, p.pz);
       if (inZ && !this.inNoWake && this.patrol.state === 'moor') this.showHint('No-wake zone: 5 knots. The Harbour Patrol is watching.', 2.6);
@@ -5660,6 +5745,11 @@ class Game {
     this.race.update(dt, time, p, this.state === 'ride' && !this.wipe.on, this.mp.worldClock());
     this.updateRaceQueue();
     this.drag.update(dt, p, this.spec, this.state === 'ride' && !this.wipe.on && !this.walker && !this.watching && !(this.photo && this.photo.on), this.dragOk(), this.cwIndex[this.spec.id] || 0);
+    if (this.cops.active) {
+      if (this.cops.busy && (this.spec.id !== this.copSpecId || this.isCar)) this.cops.cancel('swap');
+      this.cops.update(dt, time, p, this.spec, this.state === 'ride' && !this.wipe.on && !this.walker, smoothstep(0.55, 0.22, this.sky.time.ambient));
+    }
+    this.audio.siren(this.state === 'ride' ? this.cops.siren() : 0, this.cops.near < 70);
     if (this.rain) this.rain.update(dt, this.camera.position);
     if (this.flair) this.flair.update(now / 1000, p.px, surfAt, p.pz, p.py, p.yaw, { rpm: T.rpmN, thr: T.power * T.pumpLoad, spd: T.speed / this.spec.top, day: this.sky.time.ambient });
     if (this.boltT !== undefined) {
@@ -5769,11 +5859,16 @@ class Game {
       this.updateHUD(dt);
       this.updateRaceHud(dt);
       this.drag.hud(this.ui.drag);
+      if (this.cops.active || !this.ui.cops.hidden) {
+        this.camera.getWorldDirection(this._v);
+        this.cops.hud(this.ui.cops, this.phys, this._v);
+      }
       this.updateCirclePointer();
       this.drawMiniMap(dt);
     } else {
       if (!this.ui.race.hidden) this.ui.race.hidden = true;
       if (!this.ui.drag.hidden) this.ui.drag.hidden = true;
+      if (!this.ui.cops.hidden) this.ui.cops.hidden = true;
       this.race.steer(null, dt, false);
     }
     // (out walking: the engine ticks over quietly behind you)
@@ -5799,8 +5894,9 @@ class Game {
   // ran into a boat: bounce off it, and a hard hit is a wipeout
   boatHit() {
     const p = this.phys;
-    const hit = this.traffic.hit(p.px, p.py, p.pz);
+    const hit = this.traffic.hit(p.px, p.py, p.pz) || this.cops.hit(p.px, p.py, p.pz);
     if (!hit) return;
+    if (this.cops.boats.includes(hit.boat)) this.cops.bumped();
     p.px += hit.nx * hit.pen;
     p.pz += hit.nz * hit.pen;
     const rvx = p.vx - hit.vx, rvz = p.vz - hit.vz;
@@ -5941,6 +6037,10 @@ class Game {
       const l = Math.hypot(f.x, f.z) || 1;
       slot(id, sp, r.pos.x, r.pos.z, f.x / l, f.z / l, Math.hypot(r.vel.x, r.vel.z), false);
     }
+    // (the police boats on a police job)
+    this.cops.boats.forEach((b, i) => {
+      if (b.on) slot('cop' + i, COP_WAKE, b.x, b.z, b.dx, b.dz, b.v, false);
+    });
     // forget boats that have gone (or a different boat of yours)
     for (const [k, c] of cache) if (now - c.seen > 5) cache.delete(k);
     return out;
@@ -6001,7 +6101,7 @@ class Game {
       hx: wk ? Math.cos(wk.yaw) : p.fhx,
       hz: wk ? -Math.sin(wk.yaw) : p.fhz,
       riders,
-      boats: this.patrol ? [...this.traffic.list(), { ...this.patrol.info(), L: 11, B: 3.6, type: 'patrol' }] : this.traffic.list(),
+      boats: [...this.traffic.list(), ...(this.patrol ? [{ ...this.patrol.info(), L: 11, B: 3.6, type: 'patrol' }] : []), ...this.cops.list()],
       animals: this.wildlife.list(),
       ramps: this.world.ramps,
       zone: MAP.noZone ? null : { x: WAVE_ZONE.x, z: WAVE_ZONE.z, r: WAVE_ZONE.rOut },
@@ -6024,6 +6124,7 @@ class Game {
     if (this.rigT < RIG_LIMIT) m.push({ x: CAR_PARK.x, z: CAR_PARK.z, c: '#e8c43a', bay: true });
     if (this.school && this.school.mark) m.push(this.school.mark);
     if (this.drag.on && !this.isCar) m.push({ x: this.drag.mark.x, z: this.drag.mark.z, c: '#ff8a1f', label: 'DRAG' });
+    if (this.cops.busy && this.cops.drop) m.push({ x: this.cops.drop.x, z: this.cops.drop.z, c: '#3dff7a', label: 'DROP' });
     return m;
   }
 
@@ -6091,6 +6192,16 @@ class Game {
       const tooBig = this.spec.L > DRAG_MAX_L;
       big('DRAG STRIP', tooBig ? 'Too big for a lane: bring a ski or a smaller boat' : 'Quarter mile · ' + (d ? 'best ' + d[0].toFixed(2) + ' s on this one' : 'no time on this one yet'), () => this.goRace('drag'), tooBig);
     }
+    if (this.cops.on) {
+      head('POLICE MISSIONS · START HERE');
+      const c = this.career.data.cops[MAP.id] || [0, 0, 0];
+      const fits = this.cops.fits(this.spec);
+      COP_JOBS.forEach((j, i) => {
+        const done = i === 2 ? (c[2] ? 'survived ' + c[2] + '×' : '') : c[i] ? 'best ' + clock(c[i]) : '';
+        const pay = money(Math.round(j.pay * this.mapMult()));
+        big(j.name, fits ? pay + (done ? ' · ' + done : '') + ' · ' + j.text : 'Too big to run from anyone', () => this.goCops(j.id), !fits).classList.add('rg-cop');
+      });
+    }
     head('OTHER MAPS');
     for (const m of MAPS) {
       if (m.id === MAP.id) continue;
@@ -6137,8 +6248,10 @@ class Game {
     if (this.walker) this.endWalk();
     // (where: a name, a car spot number, or a spot of its own { x, z, yaw })
     const own = where && typeof where === 'object';
-    // (off the drag strip, unless it's the strip putting you on its line)
+    // (off the drag strip, unless it's the strip putting you on its line;
+    // and a police job's over)
     if (this.drag && !this.dragSnap) this.drag.cancel();
+    if (this.cops) this.cops.cancel('teleport');
     let spot = own ? where : where === 'zone' ? ZONE_IN : where === 'race' ? gridSpot : where === 'circle' ? this.race.startSpot() : where === 'drag' && this.drag.on ? this.drag.entry(this.spec.L) : SPAWN;
     if (this.isCar && MAP.carSpots && where !== 'race' && !own) spot = MAP.carSpots[typeof where === 'number' ? where : where === 'zone' ? 1 : where === 'circle' ? 2 : 0] || MAP.carSpots[0];
     if (where !== 'race') {

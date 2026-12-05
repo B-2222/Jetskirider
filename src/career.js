@@ -139,6 +139,7 @@ export class Career {
       char: cleanChar(null), // your character: skin, hair, hat, shades, beard
       wk: { w: 0, tricks: 0, race: {} }, // this week's bests (leaderboards)
       drag: {}, // drag strip, per craft: [best ET (s), km/h on that run, wins]
+      cops: {}, // police missions, per map: [best getaway (s), best delivery (s), MOST WANTED survived]
       mast: {}, // mastery XP per ski
       book: [], // trick book entries ticked, as 'map:entry'
       chal: [], // challenges done
@@ -176,6 +177,13 @@ export class Career {
         if (!SKIS.some((s) => s.id === k) || !Array.isArray(v) || v.length !== 3 || !v.every(Number.isFinite)) continue;
         if (v[0] < 1 || v[0] > 120) continue;
         out.drag[k] = [Math.round(v[0] * 1000) / 1000, Math.round(Math.min(Math.max(v[1], 0), 999)), int(v[2], 0, 1e6, 0)];
+      }
+    }
+    if (d.cops && typeof d.cops === 'object') {
+      for (const [k, v] of Object.entries(d.cops)) {
+        if (!/^[a-z]{2,12}$/.test(k) || !Array.isArray(v) || v.length !== 3 || !v.every(Number.isFinite)) continue;
+        const t = (x) => (x >= 1 && x <= 600 ? Math.round(x * 10) / 10 : 0);
+        out.cops[k] = [t(v[0]), t(v[1]), int(v[2], 0, 1e6, 0)];
       }
     }
     out.lv = int(d.lv, 1, MAX_LEVEL, 1);
@@ -338,6 +346,32 @@ export class Career {
     this.data.drag[id] = [best ? Math.round(et * 1000) / 1000 : r[0], best ? Math.round(kmh) : r[1], (r ? r[2] : 0) + (win ? 1 : 0)];
     this.save();
     return best;
+  }
+
+  // a police job done: (getaway and delivery keep the best time, MOST WANTED
+  // a count) returns whether it was a new best
+  finishCop(mapId, job, t) {
+    const r = this.data.cops[mapId] || (this.data.cops[mapId] = [0, 0, 0]);
+    const i = ['getaway', 'delivery', 'wanted'].indexOf(job);
+    if (i < 0) return false;
+    let best = false;
+    if (i === 2) r[2]++;
+    else if (!r[i] || t < r[i]) {
+      r[i] = Math.round(t * 10) / 10;
+      best = true;
+    }
+    this.save();
+    return best;
+  }
+
+  // a fine (the police): never below zero; returns how much went
+  fine(n) {
+    const t = Math.min(this.data.cash, Math.max(0, Math.round(n)));
+    if (!t) return 0;
+    this.data.cash -= t;
+    this.data.spent += t;
+    this.save();
+    return t;
   }
 
   visit(mapId) {

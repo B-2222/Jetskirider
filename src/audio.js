@@ -601,6 +601,36 @@ export class Audio {
     });
   }
 
+  // a police siren: level 0 (off) to 1 (right on you); fast: the yelp, close up
+  siren(level, fast) {
+    if (!this.ready) return;
+    const ctx = this.ctx;
+    if (!this.sir) {
+      if (level <= 0) return;
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = 920;
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = 0.3;
+      const depth = ctx.createGain();
+      depth.gain.value = 320;
+      lfo.connect(depth).connect(o.frequency);
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 2400;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      o.connect(f).connect(g).connect(this.master);
+      o.start();
+      lfo.start();
+      this.sir = { g, lfo };
+    }
+    const t = ctx.currentTime;
+    this.sir.g.gain.setTargetAtTime(Math.max(0, level) * 0.045, t, 0.2);
+    this.sir.lfo.frequency.setTargetAtTime(fast ? 2.8 : 0.3, t, 0.4);
+  }
+
   flutter(amount) {
     const ctx = this.ctx;
     const src = ctx.createBufferSource();
