@@ -1,14 +1,15 @@
 // 4WD School: an interactive tutorial for the 4WDs on the coast map.
 //
-// Seven short lessons, each one in the right place on the map: the basics
-// in the car park, tyre pressure and soft sand on the way to the beach, low
+// Nine short lessons, each one in the right place on the map: a look round
+// the garage (picking your craft), the basics in the car park, hitching,
+// towing and backing a boat trailer (into a bay and down the ramp), tyre pressure and soft sand on the way to the beach, low
 // range and lockers on the axle twisters, the mud bog, the creek, a hill
 // climb and the way back down, then home to pump the tyres up and park.
 // Every step watches what the 4WD is really doing (its telemetry), so you
 // learn by doing it, and a coach line pipes up when it goes wrong.
 import * as THREE from 'three';
 import { arrowGeometry } from './races.js';
-import { FEATURES, CLIMBS, CAR_PARK, RIDGE_TOP, RIDGE_H } from './coastland.js';
+import { FEATURES, CLIMBS, CAR_PARK, RIDGE_TOP, RIDGE_H, TRAILER_BAYS, RAMP } from './coastland.js';
 import { locksOf } from './carphysics.js';
 
 export const SCHOOL_ID = 'tut-4wd'; // the career's record that it's done (it pays once)
@@ -16,10 +17,19 @@ export const SCHOOL_PAY = 2500;
 export const SCHOOL_XP = 400;
 const KMH = 3.6;
 const AMBER = 0xffb21f;
-const SAVE = 'tut4-lesson'; // the lesson to pick up at next time
+const SAVE = 'tut5-lesson'; // the lesson to pick up at next time
+const OLD_SAVE = 'tut4-lesson'; // (from before the garage and trailer lessons went in: 2 lessons on)
+
+// the lesson to pick up at (the garage's button shows it too)
+export function savedLesson(g) {
+  const v = g.storeGet(SAVE, '');
+  if (v !== '') return +v || 0;
+  const o = +g.storeGet(OLD_SAVE, '0') || 0;
+  return o > 0 ? o + 2 : 0;
+}
 
 // key glyphs: keyboard, gamepad, touch
-const PB_LABEL = { RT: 'RT', LT: 'LT', LS: 'LS', X: 'X', VIEW: 'VIEW', DOWN: '▼', UP: '▲', LEFT: '◀', LB: 'LB', B: 'B' };
+const PB_LABEL = { RT: 'RT', LT: 'LT', LS: 'LS', X: 'X', VIEW: 'VIEW', MENU: 'MENU', DOWN: '▼', UP: '▲', LEFT: '◀', RIGHT: '▶', LB: 'LB', B: 'B' };
 const KEYS = {
   gas: ['W', 'RT', 'GAS'],
   brake: ['S', 'LT', 'BRAKE'],
@@ -31,6 +41,8 @@ const KEYS = {
   down: ['Q', 'LB', ''],
   look: ['B', 'LEFT', 'REAR'],
   act: ['', 'UP', ''],
+  menu: ['Esc', 'MENU', 'MENU'],
+  hitch: ['U', 'RIGHT', 'HITCH'],
 };
 
 const wrapPi = (a) => {
@@ -206,7 +218,7 @@ export class CarSchool {
     // the offer, the first time you drive a 4WD on the coast
     const o = el('section', 'tut-offer');
     o.hidden = true;
-    o.innerHTML = `<b>NEW TO 4WDs?</b><p>4WD School teaches you tyres, low range, lockers, mud, water and hills in 7 short lessons. It pays <b>$${SCHOOL_PAY.toLocaleString()}</b> the first time.</p><div><button class="tut-go" type="button">START 4WD SCHOOL</button><button class="tut-later" type="button">Not now</button></div>`;
+    o.innerHTML = `<b>NEW TO 4WDs?</b><p>4WD School teaches you the garage, trailers, tyres, low range, lockers, mud, water and hills in 9 short lessons. It pays <b>$${SCHOOL_PAY.toLocaleString()}</b> the first time.</p><div><button class="tut-go" type="button">START 4WD SCHOOL</button><button class="tut-later" type="button">Not now</button></div>`;
     hud.appendChild(o);
     o.querySelector('.tut-go').addEventListener('click', () => {
       this.hideOffer();
@@ -215,6 +227,108 @@ export class CarSchool {
     o.querySelector('.tut-later').addEventListener('click', () => this.hideOffer());
     o.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.offer = o;
+    // the garage lesson: a bubble beside what to tap (the card is hidden in the garage)
+    const gb = el('section', 'tut-gb');
+    gb.hidden = true;
+    gb.setAttribute('aria-live', 'polite');
+    gb.innerHTML = `<div class="tut-gb-head"><span class="tut-kick">4WD SCHOOL</span><span class="tut-gb-n"></span></div><b class="tut-gb-title"></b><p class="tut-gb-text"></p><p class="tut-gb-st" hidden></p><div class="tut-gb-foot"><button class="tut-skip" type="button">Skip this step</button><button class="tut-skip tut-gb-x" type="button">Leave 4WD School</button></div><i class="tut-gb-arrow" aria-hidden="true"></i>`;
+    document.body.appendChild(gb);
+    gb.querySelector('.tut-skip').addEventListener('click', () => this.skip(true));
+    gb.querySelector('.tut-gb-x').addEventListener('click', () => this.stop(true));
+    this.gb = { el: gb, n: gb.querySelector('.tut-gb-n'), title: gb.querySelector('.tut-gb-title'), text: gb.querySelector('.tut-gb-text'), st: gb.querySelector('.tut-gb-st'), arrow: gb.querySelector('.tut-gb-arrow') };
+    // taps in the garage that the garage lesson watches for
+    this.clicks = { list: 0, cat: 0, tow: 0 };
+    document.addEventListener(
+      'click',
+      (e) => {
+        const t = e.target && e.target.closest ? e.target : null;
+        if (!t) return;
+        if (t.closest('#skiList .ski-opt')) this.clicks.list++;
+        if (t.closest('#skiCats button')) this.clicks.cat++;
+        if (t.closest('#btnTow')) this.clicks.tow++;
+      },
+      true
+    );
+    this.hlEls = [];
+  }
+
+  // light up what the step is about (a CSS selector, or none)
+  setHl(sel) {
+    for (const e of this.hlEls) e.classList.remove('tut-hl');
+    this.hlEls = sel ? [...document.querySelectorAll(sel)] : [];
+    for (const e of this.hlEls) e.classList.add('tut-hl');
+  }
+
+  // the garage bubble: shown in the garage during the garage lesson
+  showGb(on) {
+    const b = this.gb;
+    if (!on) {
+      if (!b.el.hidden) b.el.hidden = true;
+      return;
+    }
+    const Ls = this.L[this.li];
+    const key = this.li + ':' + this.si;
+    if (b.key !== key) {
+      b.key = key;
+      b.n.textContent = `LESSON ${this.li + 1} · STEP ${this.si + 1}/${Ls.steps.length}`;
+      b.title.textContent = this.cur.title;
+      b.text.innerHTML = this.cur.text();
+    }
+    const st = this._status || '';
+    if (b._st !== st) {
+      b._st = st;
+      b.st.textContent = st;
+      b.st.hidden = !st;
+    }
+    if (b.el.hidden) b.el.hidden = false;
+    // beside the first lit-up thing that's on screen
+    const tgt = this.hlEls.find((e) => e.offsetParent !== null && e.getBoundingClientRect().width > 0);
+    const W = innerWidth, H = innerHeight;
+    const w = b.el.offsetWidth, h = b.el.offsetHeight;
+    let x, y, side = 'down', ax = w / 2, ay = 24;
+    if (tgt) {
+      const r = tgt.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      // beside it (the middle of the garage is free), else under, over, or to the left
+      if (r.right + 16 + w < W - 8) {
+        side = 'right';
+        x = r.right + 16;
+        y = Math.max(8, Math.min(H - h - 8, r.top + Math.min(r.height / 2, 40) - 24));
+        ay = Math.max(14, Math.min(h - 14, r.top + Math.min(r.height / 2, 40) - y));
+      } else if (r.bottom + 14 + h < H) {
+        y = r.bottom + 14;
+      } else if (r.top - 14 - h > 0) {
+        side = 'up';
+        y = r.top - 14 - h;
+      } else if (r.left - 16 - w > 8) {
+        side = 'left';
+        x = r.left - 16 - w;
+        y = Math.max(8, Math.min(H - h - 8, r.top + 16 - 24));
+        ay = Math.max(14, Math.min(h - 14, r.top + 16 - y));
+      } else {
+        side = 'none';
+        y = H - h - 8;
+      }
+      if (x === undefined) x = Math.max(8, Math.min(W - w - 8, cx - w / 2));
+      ax = Math.max(16, Math.min(w - 16, cx - x));
+    } else {
+      side = 'none';
+      x = (W - w) / 2;
+      y = H - h - 24;
+    }
+    b.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    if (b.side !== side) {
+      b.el.classList.remove('up', 'right', 'left', 'noarrow');
+      b.el.classList.add(side === 'down' ? 'down' : side === 'none' ? 'noarrow' : side);
+      b.side = side;
+    }
+    if (side === 'right' || side === 'left') {
+      b.arrow.style.left = '';
+      b.arrow.style.top = Math.round(ay) + 'px';
+    } else {
+      b.arrow.style.top = '';
+      b.arrow.style.left = Math.round(ax) + 'px';
+    }
   }
 
   // a key, button or pad glyph for the control `name`
@@ -295,7 +409,79 @@ export class CarSchool {
     const surfWord = { sand: 'SOFT SAND', beach: 'FIRM SAND', track: 'TRACK', heath: 'SCRUB', mud: 'MUD', bank: 'CREEK BANK', rock: 'ROCK', clay: 'CLAY', seal: 'BITUMEN' };
     const L = [];
 
-    // 1. the basics, in the car park
+    // 1. the garage: where you pick your craft (and the boat you tow)
+    const owned4wd = () => !!g.spec.car && g.career.owns(g.spec.id);
+    const inMenu = () => g.state === 'menu';
+    const needMenu = () => (inMenu() ? null : `Open the garage (${K('menu')}) to carry on.`);
+    const towable = g.towChoices().length > 0;
+    L.push({
+      id: 'garage',
+      name: 'THE GARAGE',
+      garage: true,
+      place: park,
+      intro: 'Everything starts in the garage: it is where you pick what you ride, from jet skis to boats to 4WDs. A quick look round, then out on the dirt.',
+      steps: [
+        {
+          title: 'Open the garage',
+          text: () => `Press ${K('menu')} to open the garage. You can open it any time you're riding.`,
+          hl: '#btnPause',
+          check: (t) => {
+            if (!inMenu()) return false;
+            t.carCat = g.skiCat;
+            return true;
+          },
+        },
+        {
+          title: 'Kinds of craft',
+          text: () => 'Along the top of the list are the kinds of craft: <b>jet skis, stand-ups, boats and 4WDs</b>. Tap another kind to look through it.',
+          hl: '#skiCats',
+          coach: needMenu,
+          check: (t) => inMenu() && !!g.skiCat && g.skiCat !== (t.carCat || 'car'),
+        },
+        {
+          title: 'Look at one',
+          text: () => 'Tap any craft in the list. Its speed, handling, price and colours show next to it. You can only ride the ones you own: the others have a <b>BUY</b> button and a price.',
+          hl: '#skiList',
+          coach: needMenu,
+          start: (t) => (t.data.n0 = t.clicks.list),
+          check: (t) => inMenu() && t.clicks.list > t.data.n0,
+        },
+        {
+          title: 'Pick your 4WD',
+          text: () => 'Now tap <b>4WDS</b> and pick a 4WD you own. Whatever is picked when you press RIDE is what you ride.',
+          hl: '#skiCats, #skiList',
+          coach: needMenu,
+          check: (t) => {
+            t.status(owned4wd() ? g.spec.name : g.spec.car ? 'NOT YOURS YET' : 'NOT A 4WD');
+            return inMenu() && owned4wd();
+          },
+        },
+        ...(towable
+          ? [
+              {
+                title: 'Pick a boat to tow',
+                text: () => `With a 4WD picked there's a <b>TOW</b> row: the boat or ski that goes on your trailer. Tap <b>CHANGE</b> until you see one you like. You'll tow it in the next lessons.`,
+                hl: '#towRow',
+                coach: needMenu,
+                start: (t) => (t.data.n0 = t.clicks.tow),
+                check: (t) => {
+                  const s = g.towSpec();
+                  t.status(s ? 'ON THE TRAILER: ' + s.name : t.clicks.tow > t.data.n0 ? 'NOTHING: TAP CHANGE AGAIN' : '');
+                  return inMenu() && t.clicks.tow > t.data.n0 && !!s;
+                },
+              },
+            ]
+          : []),
+        {
+          title: 'Back on the road',
+          text: () => 'Press <b>RIDE</b> to get back in your 4WD.',
+          hl: '#btnRide',
+          check: () => g.state === 'ride' && owned4wd(),
+        },
+      ],
+    });
+
+    // 2. the basics, in the car park
     L.push({
       id: 'basics',
       name: 'THE BASICS',
@@ -329,7 +515,154 @@ export class CarSchool {
       ],
     });
 
-    // 2. tyres and soft sand, on the way to the beach
+    // 3. trailers: hitch up, tow, back it straight, into a bay, down the ramp
+    const TR_AT = { x: CAR_PARK.x - 14, z: CAR_PARK.z + 8, yaw: 0 }; // facing east, along the bottom of the car park
+    const bay = TRAILER_BAYS[2];
+    const rg = land.rampGeom();
+    const trl = () => g.trailer;
+    const ball = (t) => g.hitchPoint(t._ball || (t._ball = new THREE.Vector3()));
+    const hitchAng = () => {
+      const tr = trl();
+      return tr && tr.hitched ? wrapPi(tr.yaw - g.phys.yaw) : 0;
+    };
+    const deg = (a) => Math.round(Math.abs(a) * 57.3) + '°';
+    const hitchBtn = (label) => ({ label, main: true, fn: () => g.carHitch() });
+    const jackCoach = (t) => {
+      const a = Math.abs(hitchAng());
+      if (a > 0.9 && t.T.u < -0.2 && !t.data.jack) {
+        t.data.jack = true;
+        t.fault('Jackknifed');
+      }
+      if (a > 0.75) return `Jackknifing! Stop, drive forward a little to straighten the trailer, then back up again with smaller steering.`;
+      return null;
+    };
+    const axleDist = (t, goal) => {
+      const tr = trl();
+      return tr ? Math.hypot(goal.x - tr.ax, goal.z - tr.az) : 99;
+    };
+    const inBay = (tr) =>
+      TRAILER_BAYS.some((b) => Math.abs(tr.ax - b.x) < b.w / 2 - 0.25 && tr.az > b.z - b.l / 2 + 0.8 && tr.az < b.z + b.l / 2 - 3.2);
+    L.push({
+      id: 'trailer',
+      name: 'TRAILERS',
+      place: TR_AT,
+      setup: () => g.schoolTrailer(TR_AT.x - 8.6, TR_AT.z, TR_AT.yaw),
+      intro: 'To get a boat to the water you tow it on a trailer. Backing a trailer is the hardest thing in 4WDing: it turns the <b>opposite way</b> to the steering wheel.',
+      steps: [
+        {
+          title: 'Back up to the trailer',
+          back: true,
+          text: () => `A boat on its trailer is parked behind you. Reverse slowly with ${K('brake')} until the tow ball is under the glowing ring on the drawbar, then press ${K('hitch')}.${mob ? '' : ` ${K('look')} looks behind you.`}`,
+          goal: { x: TR_AT.x - 8.6, z: TR_AT.z, r: 1.4 },
+          dist: (t) => {
+            const tr = trl(), b = ball(t);
+            return tr ? Math.hypot(tr.H.x - b.x, tr.H.z - b.z) : 99;
+          },
+          acts: () => [hitchBtn('HITCH UP')],
+          check: (t) => {
+            const tr = trl();
+            if (!tr) return false;
+            t.status(tr.hitched ? 'HITCHED' : t.dist < 1.6 ? 'CLOSE ENOUGH' : '');
+            return tr.hitched;
+          },
+          coach: (t) => {
+            if (t.dist < 1.6 && !trl()?.hitched) return t.T.speed > 1.2 ? 'Stop! You\'re right there.' : `Close enough: press ${K('hitch')} to hitch on.`;
+            if (t.dist < 5 && t.T.speed > 2.5) return 'Slow down: creep the last few metres.';
+            return null;
+          },
+        },
+        {
+          title: 'Tow it',
+          text: () => 'Drive forward to the ring. The trailer follows inside your line on corners, so <b>swing wide</b> and take it gently: the boat is heavy.',
+          goal: { x: CAR_PARK.x + 12, z: CAR_PARK.z + 9, r: 4.5 },
+          check: (t) => t.dist < t.goal.r,
+          coach: (t) => (t.kmh > 30 ? 'Easy! Not so fast with a boat behind you.' : null),
+        },
+        {
+          title: 'Back it straight',
+          text: () => `Stop, then reverse <b>10 metres in a straight line</b>. The trick: steer the <b>opposite way</b> to where you want the trailer to go, and make small corrections early. Hands at the bottom of the wheel helps: move them the way you want the trailer to go.`,
+          check: (t, dt) => {
+            const a = hitchAng();
+            if (t.T.u < -0.2) t.data.back = (t.data.back || 0) + -t.T.u * dt;
+            const b = t.data.back || 0;
+            t.progress(b / 10);
+            t.status((b > 0.1 ? b.toFixed(1) + ' / 10 m · ' : '') + 'ANGLE ' + deg(a));
+            return b >= 10 && Math.abs(a) < 0.35;
+          },
+          coach: (t) => {
+            const j = jackCoach(t);
+            if (j) return j;
+            const a = hitchAng();
+            if (t.T.u < -0.2 && Math.abs(a) > 0.3) return `The trailer is swinging ${a > 0 ? 'left' : 'right'}: steer ${a > 0 ? 'left' : 'right'} a little to bring the car round behind it.`;
+            if ((t.data.back || 0) >= 10) return 'Nearly: get the trailer straight behind you.';
+            return null;
+          },
+        },
+        {
+          title: 'Into a parking bay',
+          back: true,
+          text: () => `Now back the trailer <b>into a parking bay</b>, trailer first. Pull forward past the bays, swing the car out, then reverse in, steering the opposite way. Stop with the trailer inside the lines.`,
+          goal: { x: bay.x, z: bay.z - 2.2, r: 2.2, stop: true },
+          dist: (t) => axleDist(t, t.goal),
+          check: (t, dt) => {
+            const tr = trl();
+            if (!tr) return false;
+            const ok = inBay(tr) && -Math.sin(tr.yaw) > 0.93;
+            if (ok && t.T.speed < 0.5) t.data.held = (t.data.held || 0) + dt;
+            else t.data.held = 0;
+            t.status(ok ? (t.T.speed < 0.5 ? 'IN THE BAY' : 'STOP!') : 'ANGLE ' + deg(hitchAng()));
+            return t.data.held > 0.6;
+          },
+          coach: (t) => {
+            const j = jackCoach(t);
+            if (j) return j;
+            const tr = trl();
+            if (tr && inBay(tr) && -Math.sin(tr.yaw) <= 0.93) return 'In the bay but crooked: pull forward a little and straighten up.';
+            return null;
+          },
+        },
+        {
+          title: 'Down the ramp',
+          back: true,
+          text: () => `The boat ramp runs down to the water from the car park. Line up with the trailer pointing down the ramp, then <b>back down slowly</b> until the boat floats off the bunks.`,
+          goal: { x: RAMP.x, z: rg.shore + 2, r: 3 },
+          dist: (t) => axleDist(t, t.goal),
+          check: (t) => {
+            const tr = trl();
+            if (!tr) return false;
+            const fl = tr.floats(g.trailerWater());
+            t.status(fl ? 'FLOATING' : Math.abs(tr.ax - RAMP.x) < RAMP.hw ? 'ON THE RAMP' : '');
+            return fl && t.T.speed < 1.5;
+          },
+          coach: (t) => {
+            const j = jackCoach(t);
+            if (j) return j;
+            if (t.T.depth > 0.75) return 'Too deep! Drive forward: the 4WD is going in too.';
+            const tr = trl();
+            if (tr && tr.floats(g.trailerWater()) && t.T.speed >= 1.5) return 'It floats! Stop there.';
+            return null;
+          },
+        },
+        {
+          title: 'Pull it out',
+          text: () => `Floating! When you go boating for real, ${mob ? 'the <b>LAUNCH</b> button' : '<kbd>Tab</kbd>'} slides the boat off here. For now, drive back up the ramp to the ring: a wet trailer is heavy, so give it a bit of gas.`,
+          goal: { x: RAMP.x, z: rg.zA - 8, r: 4.5 },
+          check: (t) => t.dist < t.goal.r,
+        },
+        {
+          title: 'Unhitch',
+          text: () => `Stop and press ${K('hitch')} to unhitch the trailer. It's yours to use any time: ${K('hitch')} in a 4WD on the coast brings it out.`,
+          acts: () => [hitchBtn('UNHITCH')],
+          check: (t) => {
+            const tr = trl();
+            return !!tr && !tr.hitched;
+          },
+          coach: (t) => (t.T.speed > 1 ? 'Stop first.' : null),
+        },
+      ],
+    });
+
+    // 4. tyres and soft sand, on the way to the beach
     const beachA = { x: -36, z: land.shoreZ(-36) - 9, r: 6 };
     const beachB = { x: 70, z: land.shoreZ(70) - 4, r: 6 };
     L.push({
@@ -394,7 +727,7 @@ export class CarSchool {
       ],
     });
 
-    // 3. low range and lockers, on the axle twisters
+    // 5. low range and lockers, on the axle twisters
     const T0 = F.twist.s - 58, T1 = F.twist.s + 52;
     L.push({
       id: 'twist',
@@ -453,7 +786,7 @@ export class CarSchool {
       ],
     });
 
-    // 4. the mud bog
+    // 6. the mud bog
     const B0 = F.bog.s - 58, B1 = F.bog.s + 50;
     L.push({
       id: 'mud',
@@ -486,7 +819,7 @@ export class CarSchool {
       ],
     });
 
-    // 5. the creek
+    // 7. the creek
     const W0 = F.creek.s - 50, W1 = F.creek.s + 42;
     L.push({
       id: 'creek',
@@ -514,7 +847,7 @@ export class CarSchool {
       ],
     });
 
-    // 6. a hill climb and the way back down
+    // 8. a hill climb and the way back down
     const len = (RIDGE_H + 2) / Math.tan((green.deg * Math.PI) / 180);
     const zTop = RIDGE_TOP - 18;
     const zFoot = zTop + len + 26;
@@ -585,7 +918,7 @@ export class CarSchool {
       ],
     });
 
-    // 7. home: back to road mode and park
+    // 9. home: back to road mode and park
     L.push({
       id: 'home',
       name: 'HOME AGAIN',
@@ -637,7 +970,7 @@ export class CarSchool {
     this.L = this.build();
     this.carId = g.spec.id;
     let li = from;
-    if (li === undefined) li = Math.max(0, Math.min(this.L.length - 1, +g.storeGet(SAVE, '0') || 0));
+    if (li === undefined) li = Math.max(0, Math.min(this.L.length - 1, savedLesson(g)));
     this.resumed = li > 0;
     this.on = true;
     this.skips = 0;
@@ -659,6 +992,9 @@ export class CarSchool {
     this.beacon.set(null);
     this.guide.visible = false;
     this.mark = null;
+    this.setHl(null);
+    this.showGb(false);
+    this.dropTrailer();
     this.g.schoolChanged();
     if (byUser) this.g.showHint('4WD School paused. Pick it up again from the garage: <b>4WD SCHOOL</b>.', 3.5);
   }
@@ -672,8 +1008,14 @@ export class CarSchool {
     this.phase = 'move';
     this.phaseT = quick ? 0.35 : 0;
     this.fade.classList.add('on');
+    this.setHl(null);
     this.pending = () => {
+      this.dropTrailer();
       this.g.teleport({ x: Ls.place.x, z: Ls.place.z, yaw: Ls.place.yaw });
+      if (Ls.setup) {
+        Ls.setup();
+        this.ownTrailer = !!this.g.trailer;
+      }
       this.phase = 'intro';
       this.phaseT = 0;
       this.fade.classList.remove('on');
@@ -697,7 +1039,16 @@ export class CarSchool {
     else this.beacon.set(null);
     this.mark = this.goal ? { x: this.goal.x, z: this.goal.z, c: '#ffb21f', label: 'GO' } : null;
     this.guideYaw = null;
+    if (this.cur.start) this.cur.start(this);
+    this.setHl(this.cur.hl || null);
     this.renderStep();
+  }
+
+  // the trailer lesson's trailer goes when the lesson's over
+  dropTrailer() {
+    if (!this.ownTrailer) return;
+    this.ownTrailer = false;
+    if (this.g.trailer) this.g.dropTrailer();
   }
 
   groundY(x, z) {
@@ -721,6 +1072,7 @@ export class CarSchool {
 
   skip() {
     if (!this.on || this.phase !== 'step') return;
+    this.setHl(null);
     this.skips++;
     this.skipped[this.li]++;
     this.next();
@@ -771,6 +1123,8 @@ export class CarSchool {
     this.guide.visible = false;
     this.mark = null;
     g.storeSet(SAVE, '0');
+    this.setHl(null);
+    this.showGb(false);
     const first = g.career.complete(SCHOOL_ID);
     let pay = 0;
     if (first) {
@@ -818,19 +1172,27 @@ export class CarSchool {
       }
       return;
     }
-    // left the 4WD (a ski, a boat, another map): school's out
-    if (!g.isCar || !g.coastScene) return this.stop(false);
-    // (another 4WD picked in the garage: the lessons fit the new one)
-    if (g.spec.id !== this.carId && g.state === 'ride') {
-      this.carId = g.spec.id;
-      this.L = this.build();
-      return this.lesson(this.li);
-    }
     const riding = g.state === 'ride';
+    const Lg = this.L[this.li];
     if (!riding) {
       this.beacon.group.visible = false;
       this.guide.visible = false;
+      // (the garage lesson carries on in the garage)
+      if (Lg.garage && this.phase === 'step' && g.state === 'menu') this.garageTick(dt);
+      else this.showGb(false);
       return;
+    }
+    this.showGb(false);
+    // left the 4WD (a ski, a boat, another map): school's out
+    if (!g.isCar || !g.coastScene) return this.stop(false);
+    // (another 4WD picked in the garage: the lessons fit the new one)
+    if (g.spec.id !== this.carId) {
+      this.carId = g.spec.id;
+      this.L = this.build();
+      if (!this.L[this.li].garage) return this.lesson(this.li);
+      // (in the garage lesson that's the point: carry on where you were)
+      this.si = Math.min(this.si, this.L[this.li].steps.length - 1);
+      this.cur = this.L[this.li].steps[this.si];
     }
     if (this.goal && this.phase === 'step') this.beacon.group.visible = true;
     this.beacon.update(dt);
@@ -880,7 +1242,7 @@ export class CarSchool {
     this.T = T;
     this.kmh = T.speed * KMH;
     const goal = this.goal;
-    this.dist = goal ? Math.hypot(goal.x - px, goal.z - pz) : 0;
+    this.dist = goal ? (this.cur.dist ? this.cur.dist(this) : Math.hypot(goal.x - px, goal.z - pz)) : 0;
     const q = g.coastScene.land.nearestTrack(px, pz, 30, this._q || (this._q = {}));
     this.s = q && q.t === g.coastScene.land.loop ? q.s : null;
     let done = false;
@@ -896,7 +1258,7 @@ export class CarSchool {
         else this.data.gstuck = Math.max(0, (this.data.gstuck || 0) - dt * 2);
         if (!say && this.data.gstuck > 3) say = `Stuck? Back up a little and try another line, rock it back and forth, or ${this.K('reset')}.`;
       }
-      if (!say && goal && this.dist > 16) {
+      if (!say && goal && this.dist > 16 && !this.cur.back) {
         const rel = this.relAngle(px, pz, goal);
         if (Math.abs(rel) > 2.0 && T.speed < 8) say = 'The marker is behind you: turn around and follow the arrow.';
       }
@@ -922,6 +1284,22 @@ export class CarSchool {
       this.beacon.set(null);
       this.guide.visible = false;
       this.renderTick();
+    }
+  }
+
+  // a garage lesson step, while the garage is open
+  garageTick(dt) {
+    this.stepT += dt;
+    this._status = '';
+    const done = this.cur.check(this, dt) === true;
+    this.showGb(true);
+    if (done && this.stepT > 0.4) {
+      this.g.audio.chime && this.g.audio.chime('step');
+      this.gb.el.classList.remove('ok');
+      void this.gb.el.offsetWidth;
+      this.gb.el.classList.add('ok');
+      this.setHl(null);
+      this.next();
     }
   }
 
@@ -1104,7 +1482,7 @@ export class CarSchool {
     u.card.hidden = false;
     u.card.classList.remove('intro', 'ok', 'bad', 'between');
     u.card.classList.add('end');
-    u.lesson.textContent = 'ALL 7 LESSONS DONE';
+    u.lesson.textContent = `ALL ${this.L.length} LESSONS DONE`;
     u.pips.textContent = '';
     for (let i = 0; i < this.L.length; i++) u.pips.appendChild(el('i', 'done'));
     u.num.textContent = '✓';

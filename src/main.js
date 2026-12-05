@@ -50,7 +50,7 @@ import { dayNow, msToNextDay, SWEEP_PAY } from './daily.js';
 import { Boards, thisWeek } from './boards.js';
 import { MISSIONS, checkMissions } from './missions.js';
 import { Race, clock, QUEUE_S } from './races.js';
-import { CarSchool, SCHOOL_ID } from './tutorial.js';
+import { CarSchool, SCHOOL_ID, savedLesson } from './tutorial.js';
 import { Rain } from './rain.js';
 import { Traffic } from './traffic.js';
 import { MiniMap } from './minimap.js';
@@ -768,11 +768,28 @@ class Game {
       if (d < 40) return this.showHint('Back the tow ball up to the trailer (' + d.toFixed(1) + ' m away) and press <kbd>U</kbd>.', 2.4);
       // a long way off: fetch it here
     }
-    const boat = tr ? tr.spec || this.towSpec() : this.towSpec();
+    const boat = (tr ? tr.spec || this.towSpec() : this.towSpec()) || (this.school && this.school.on ? this.loanBoat() : null);
     if (!boat) return this.showHint('Pick a boat to tow under <b>TOW</b> in the garage.', 2.4);
     if (p.tele.speed > 1) return this.showHint('Stop first to hook up a trailer.', 1.6);
     this.makeTrailer(boat);
     this.showHint('<b>' + boat.name + '</b> on the trailer. Head for the boat ramp by the car park, back it down into the water and press <kbd>Tab</kbd> to launch.', 4.5);
+  }
+
+  // 4WD School's boat when you have none to tow: the cheapest one that fits
+  loanBoat() {
+    return this.towSpec() || SKIS.filter((s) => canTrailer(s) && !s.admin).sort((a, b) => (a.price || 0) - (b.price || 0))[0] || null;
+  }
+
+  // 4WD School: a boat on its trailer, unhitched, its tow ball at (x, z) pointing along yaw
+  schoolTrailer(x, z, yaw) {
+    const boat = this.loanBoat();
+    if (!boat || !this.isCar) return;
+    this.makeTrailer(boat);
+    const tr = this.trailer;
+    tr.hitched = false;
+    this.phys.tow = null;
+    this._tow = null;
+    tr.place(new THREE.Vector3(x, this.world.groundAt(x, z) + 0.42, z), yaw, this.groundFn);
   }
 
   makeTrailer(boat) {
@@ -1425,7 +1442,7 @@ class Game {
     const show = !!s.car && this.career.owns(s.id);
     if (b.hidden === show) b.hidden = !show;
     if (!show) return;
-    const li = +store.get('tut4-lesson', '0') || 0;
+    const li = savedLesson(this);
     const done = this.career.done(SCHOOL_ID);
     const txt = li > 0 ? '4WD SCHOOL · LESSON ' + (li + 1) : done ? '4WD SCHOOL ✓' : '4WD SCHOOL';
     if (b.textContent !== txt) b.textContent = txt;

@@ -1032,3 +1032,24 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
 #hud:has(.tut:not([hidden])) .score, #hud:has(.tut-offer:not([hidden])) .score { visibility: hidden; }
 /* the trim buttons sit over the school card on a phone; nothing in the school needs them */
 body:has(#hud .tut:not([hidden])) #touch .t-mid { visibility: hidden; }
+
+/* 4WD School in the garage: a bubble beside what to tap, and the thing lit up */
+.tut-gb { position: fixed; left: 0; top: 0; z-index: 60; width: min(320px, calc(100vw - 16px)); background: rgba(6, 18, 26, 0.95); border: 1px solid #ffb21f; border-radius: 12px; padding: 10px 13px; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5); display: grid; gap: 5px; color: var(--foam); font-family: var(--text); pointer-events: auto; transition: transform 0.18s ease-out; }
+.tut-gb[hidden] { display: none; }
+.tut-gb-head { display: flex; align-items: center; gap: 8px; font-family: var(--display); letter-spacing: 0.1em; font-size: 11px; }
+.tut-gb-n { color: var(--mist); font-weight: 700; }
+.tut-gb-title { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 22px; line-height: 1; text-transform: uppercase; color: #ffb21f; }
+.tut-gb-text { margin: 0; font-size: 13.5px; line-height: 1.4; color: #dfe9ee; }
+.tut-gb-text b { color: var(--foam); }
+.tut-gb-st { margin: 0; font-family: var(--display); font-weight: 700; letter-spacing: 0.08em; font-size: 13px; color: var(--mist); }
+.tut-gb-st[hidden] { display: none; }
+.tut-gb-foot { display: flex; justify-content: space-between; gap: 8px; }
+.tut-gb-arrow { position: absolute; top: -8px; width: 14px; height: 14px; margin-left: -7px; background: rgba(6, 18, 26, 0.95); border-left: 1px solid #ffb21f; border-top: 1px solid #ffb21f; transform: rotate(45deg); }
+.tut-gb.up .tut-gb-arrow { top: auto; bottom: -8px; transform: rotate(225deg); }
+.tut-gb.noarrow .tut-gb-arrow { display: none; }
+.tut-gb.ok { animation: tutGbOk 0.5s; }
+@keyframes tutGbOk { 30% { border-color: #39d36a; box-shadow: 0 0 0 3px rgba(57, 211, 106, 0.45), 0 12px 34px rgba(0, 0, 0, 0.5); } }
+.tut-hl { outline: 3px solid #ffb21f !important; outline-offset: 3px; border-radius: 8px; animation: tutHl 1.1s ease-in-out infinite alternate; position: relative; z-index: 5; }
+@keyframes tutHl { from { box-shadow: 0 0 0 0 rgba(255, 178, 31, 0.55); } to { box-shadow: 0 0 0 8px rgba(255, 178, 31, 0); } }
+.tut-gb.right .tut-gb-arrow { top: 24px; left: -8px !important; margin: -7px 0 0; transform: rotate(-45deg); }
+.tut-gb.left .tut-gb-arrow { top: 24px; left: auto !important; right: -8px; margin: -7px 0 0; transform: rotate(135deg); }
