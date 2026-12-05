@@ -2460,6 +2460,14 @@ class Game {
       const c = new EffectComposer(this.renderer, rt);
       c.addPass(new RenderPass(this.scene, this.camera));
       this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.3, 0.45, 1.05);
+      // a single NaN or infinite pixel (a bad shader on one GPU) would smear
+      // through the bloom blur into a big black box, so drop those pixels here
+      const hp = this.bloom.materialHighPassFilter;
+      hp.fragmentShader = hp.fragmentShader.replace(
+        'vec4 texel = texture2D( tDiffuse, vUv );',
+        'vec4 texel = texture2D( tDiffuse, vUv );\n\t\t\tif ( !( texel.r <= 60000.0 && texel.g <= 60000.0 && texel.b <= 60000.0 && texel.a <= 60000.0 ) ) texel = vec4( 0.0 );'
+      );
+      hp.needsUpdate = true;
       c.addPass(this.bloom);
       c.addPass(new ShaderPass(GradeShader));
       c.addPass(new OutputPass());

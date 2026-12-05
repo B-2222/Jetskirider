@@ -64,9 +64,11 @@ class Beacon {
         uniform float uTime; uniform vec3 uCol;
         varying vec2 vU;
         void main() {
-          float fade = pow(1.0 - vU.y, 1.6);
+          // clamp first: pow() of a hair below zero is NaN on some GPUs (Apple), and
+          // bloom smears one NaN pixel into a big black box
+          float fade = pow(clamp(1.0 - vU.y, 0.0, 1.0), 1.6);
           float band = 0.5 + 0.5 * sin(vU.y * 18.0 - uTime * 5.0);
-          float a = fade * (0.55 + 0.35 * band);
+          float a = clamp(fade * (0.55 + 0.35 * band), 0.0, 1.0);
           gl_FragColor = vec4(uCol * (1.0 + 0.4 * band), a);
         }`,
     });
@@ -95,7 +97,7 @@ class Beacon {
       fragmentShader: /* glsl */ `
         uniform vec3 uCol;
         varying float vY;
-        void main() { gl_FragColor = vec4(uCol, 0.55 * pow(1.0 - vY, 1.3)); }`,
+        void main() { gl_FragColor = vec4(uCol, 0.55 * pow(clamp(1.0 - vY, 0.0, 1.0), 1.3)); }`,
     });
     const bg = new THREE.CylinderGeometry(0.32, 0.32, 70, 12, 1, true);
     bg.translate(0, 35, 0);
