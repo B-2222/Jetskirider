@@ -9,7 +9,7 @@ export class Input {
   constructor(touchRoot) {
     this.keys = new Set();
     this.pressed = new Set(); // edge-triggered this frame
-    this.state = { throttle: 0, brake: 0, steer: 0, lean: 0, trimCmd: 0, trick: 0 };
+    this.state = { throttle: 0, brake: 0, steer: 0, lean: 0, trimCmd: 0, trick: 0, boost: 0, handbrake: 0 };
     this.steerSmooth = 0;
     this.touch = { active: false, steer: 0, throttle: 0, brake: 0, lean: 0, trim: 0 };
     this.usingGamepad = false;
@@ -29,6 +29,7 @@ export class Input {
     });
 
     addEventListener('keydown', (e) => {
+      if (e.code === 'Tab' && this.grabTab) e.preventDefault();
       if (e.repeat) return;
       if (this.usingGamepad) {
         this.usingGamepad = false;
@@ -170,7 +171,13 @@ export class Input {
     let lean = (down('ShiftLeft', 'ShiftRight') ? 1 : 0) - (down('Space') ? 1 : 0);
     let trim = (down('KeyE', 'PageUp') ? 1 : 0) - (down('KeyQ', 'PageDown') ? 1 : 0);
     let trick = down('KeyX') ? 1 : 0;
+    // (in a 4WD: Shift is the boost, Space the handbrake)
+    let boost = down('ShiftLeft', 'ShiftRight') ? 1 : 0;
+    let handbrake = down('Space') ? 1 : 0;
     let analog = false;
+    // on foot: which way to walk (x right, y forward), straight from the keys
+    // or the left stick, and whether to run
+    let walkX = steerT, walkY = throttle - brake, walkRun = boost > 0;
 
     // ---- Xbox / standard-mapping gamepad ---------------------------------
     // RT gas, LT brake/reverse, left stick steer (and lean), A slide,
@@ -230,8 +237,9 @@ export class Input {
         brake = Math.max(brake, lt);
         // A slides, B pulls back; the stick leans too (forward only nudges,
         // so it never starts a slide by accident)
-        if (down(P.A)) lean = 1;
+        if (down(P.A)) lean = boost = 1;
         else if (down(P.B)) lean = -1;
+        if (down(P.B)) handbrake = 1;
         else if (ly > 0.3) lean = -Math.min(1, (ly - 0.3) / 0.6);
         else if (ly < -0.3) lean = Math.min(1, (-ly - 0.3) / 0.6) * 0.45;
         trim += (down(P.RB) ? 1 : 0) - (down(P.LB) ? 1 : 0);
@@ -239,6 +247,11 @@ export class Input {
         if (down(P.X)) trick = 1;
         this.camStick.x = rx;
         this.camStick.y = ry;
+        if (lx || ly) {
+          walkX = lx;
+          walkY = -ly;
+        }
+        if (rt > 0.5 || down(10)) walkRun = true;
       }
     }
 
@@ -252,10 +265,16 @@ export class Input {
       if (T.lean) lean = T.lean;
       if (T.trim) trim = T.trim;
       if (T.trick) trick = 1;
+      if (T.steer || T.throttle || T.brake) {
+        walkX = T.steer;
+        walkY = T.throttle - T.brake;
+      }
     }
 
     if (!this.enabled) {
-      throttle = brake = steerT = lean = trim = 0;
+      throttle = brake = steerT = lean = trim = boost = handbrake = 0;
+      walkX = walkY = 0;
+      walkRun = false;
     }
 
     // Keys are on/off, handlebars are not: ramp toward full lock, slower at
@@ -273,6 +292,11 @@ export class Input {
     s.lean = lean;
     s.trimCmd = clamp(trim, -1, 1);
     s.trick = this.enabled ? trick : 0;
+    s.boost = boost;
+    s.handbrake = handbrake;
+    s.walkX = walkX;
+    s.walkY = walkY;
+    s.walkRun = walkRun;
     return s;
   }
 }

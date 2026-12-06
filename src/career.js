@@ -10,6 +10,7 @@ import { dailyFor, dailyStep, SWEEP_PAY, streakPay } from './daily.js';
 import { itemOf } from './cosmetics.js';
 import { masteryOf, masteryPay, masteryCrate, MASTERY_XP, MASTERY_MAX, rollCrate, DUPE_PAY, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY } from './progress.js';
 import { kv } from './storage.js';
+import { cleanChar } from './look.js';
 
 const KEY = 'jetski-rider-career';
 export const START_SKI = 'trixx';
@@ -28,9 +29,20 @@ const REFUNDS = { 'jet:rainbow': 40000, 'tag:rainbow': 25000 };
 // Where money came from (data.src): t tricks, r races, s soaks, m missions,
 // b trick book, c challenges, d daily and streaks, l level-ups, x mastery,
 // k crates, g gifts from the admin, a the admin's own cash, v watching ads
-// (CrazyGames rewarded ads), o anything else, old = earned before this was
-// kept.
-export const SOURCES = ['t', 'r', 's', 'm', 'b', 'c', 'd', 'l', 'x', 'k', 'g', 'a', 'v', 'o', 'old'];
+// (CrazyGames rewarded ads), j jobs (taxi fares, police jobs, lost cargo),
+// h ski hire (the shacks' takings), o anything else, old = earned before
+// this was kept.
+export const SOURCES = ['t', 'r', 's', 'm', 'b', 'c', 'd', 'l', 'x', 'k', 'g', 'a', 'v', 'j', 'h', 'o', 'old'];
+
+// Ski hire: buy a hire shack on a map and it takes money while you ride
+// (on any map). rate: $ a minute at each level; cost: to open it (level 1)
+// and each upgrade after; the till holds CAP minutes of takings, then it's
+// full until you collect.
+export const HIRE = {
+  rate: [0, 120, 260, 480, 800, 1250],
+  cost: [12000, 30000, 70000, 150000, 320000],
+  cap: 45,
+};
 
 // The seal: every save the game writes carries a short check (z) worked out
 // from everything in it. Change the save by hand (browser storage, the
@@ -131,11 +143,17 @@ export class Career {
     const fresh = {
       v: 1, cash: START_CASH, earned: 0, owned: [START_SKI], trimx: {}, missions: {}, races: {}, stats: { maps: {}, sprays: 0, races: 0, golds: 0 },
       lv: 1, xp: 0, pr: 0, // level, XP into it, prestige stars
+      jobs: { fares: 0, stars5: 0, cargo: 0 }, // taxi fares, five-star fares, cargo picked up
       daily: { day: 0, prog: {}, done: {}, sweep: false },
       streak: { last: 0, n: 0 },
       cos: [], // style items bought, as 'kind:id'
       eq: {}, // style items worn: { wrap, jet, dec, glow, fit, tag }
+      char: cleanChar(null), // your character: skin, hair, hat, shades, beard
       wk: { w: 0, tricks: 0, race: {} }, // this week's bests (leaderboards)
+      drag: {}, // drag strip, per craft: [best ET (s), km/h on that run, wins]
+      cops: {}, // police missions, per map: [best getaway (s), best delivery (s), MOST WANTED survived]
+      hire: {}, // ski hire shacks, per map: level (1-5)
+      till: 0, // what the shacks have taken since you last collected
       mast: {}, // mastery XP per ski
       book: [], // trick book entries ticked, as 'map:entry'
       chal: [], // challenges done
@@ -168,6 +186,24 @@ export class Career {
       for (const k of ['sprays', 'races', 'golds']) if (Number.isFinite(s[k])) out.stats[k] = s[k];
     }
     const int = (v, lo, hi, d) => (Number.isInteger(v) && v >= lo && v <= hi ? v : d);
+    if (d.drag && typeof d.drag === 'object') {
+      for (const [k, v] of Object.entries(d.drag)) {
+        if (!SKIS.some((s) => s.id === k) || !Array.isArray(v) || v.length !== 3 || !v.every(Number.isFinite)) continue;
+        if (v[0] < 1 || v[0] > 120) continue;
+        out.drag[k] = [Math.round(v[0] * 1000) / 1000, Math.round(Math.min(Math.max(v[1], 0), 999)), int(v[2], 0, 1e6, 0)];
+      }
+    }
+    if (d.cops && typeof d.cops === 'object') {
+      for (const [k, v] of Object.entries(d.cops)) {
+        if (!/^[a-z]{2,12}$/.test(k) || !Array.isArray(v) || v.length !== 3 || !v.every(Number.isFinite)) continue;
+        const t = (x) => (x >= 1 && x <= 600 ? Math.round(x * 10) / 10 : 0);
+        out.cops[k] = [t(v[0]), t(v[1]), int(v[2], 0, 1e6, 0)];
+      }
+    }
+    // (a level that isn't a whole number is dropped, not turned into a free shack)
+    if (d.hire && typeof d.hire === 'object') for (const [k, v] of Object.entries(d.hire)) if (/^[a-z]{2,12}$/.test(k) && Number.isInteger(v) && v >= 1) out.hire[k] = Math.min(v, HIRE.rate.length - 1);
+    out.till = Number.isFinite(d.till) ? Math.max(0, Math.min(1e7, Math.floor(d.till))) : 0;
+    if (d.jobs && typeof d.jobs === 'object') for (const k of ['fares', 'stars5', 'cargo']) out.jobs[k] = int(d.jobs[k], 0, 1e7, 0);
     out.lv = int(d.lv, 1, MAX_LEVEL, 1);
     out.xp = int(d.xp, 0, 1e7, 0);
     out.pr = int(d.pr, 0, MAX_PRESTIGE, 0);
@@ -185,6 +221,7 @@ export class Career {
       out.cos = [...new Set(d.cos.filter((k) => typeof k === 'string' && itemOf(...k.split(':'))))];
     }
     if (d.eq && typeof d.eq === 'object') for (const k of ['wrap', 'jet', 'dec', 'glow', 'fit', 'tag']) if (typeof d.eq[k] === 'string' && itemOf(k, d.eq[k])) out.eq[k] = d.eq[k];
+    out.char = cleanChar(d.char);
     if (d.mast && typeof d.mast === 'object') for (const [k, v] of Object.entries(d.mast)) if (SKIS.some((sk) => sk.id === k) && Number.isFinite(v)) out.mast[k] = Math.max(0, Math.min(MASTERY_XP[MASTERY_MAX] + 1e6, Math.floor(v)));
     if (Array.isArray(d.book)) out.book = [...new Set(d.book.filter((k) => typeof k === 'string' && k.length < 40))];
     if (Array.isArray(d.chal)) out.chal = [...new Set(d.chal.filter((k) => typeof k === 'string' && k.length < 24))];
@@ -266,6 +303,8 @@ export class Career {
     // the admin's own skis come with the admin code, never from a save
     const sk = SKIS.find((s) => s.id === id);
     if (sk && sk.admin) return !!this.isAdmin;
+    // (the old 80 series is free: everyone has one)
+    if (sk && sk.car && !sk.price) return true;
     return this.data.owned.includes(id);
   }
 
@@ -316,6 +355,97 @@ export class Career {
     if (medal === 2) this.data.stats.golds++;
     this.save();
     return best;
+  }
+
+  // a drag run to the finish: returns whether it was this craft's best ET
+  finishDrag(id, et, kmh, win) {
+    const r = this.data.drag[id];
+    const best = !r || et < r[0];
+    this.data.drag[id] = [best ? Math.round(et * 1000) / 1000 : r[0], best ? Math.round(kmh) : r[1], (r ? r[2] : 0) + (win ? 1 : 0)];
+    this.save();
+    return best;
+  }
+
+  // a police job done: (getaway and delivery keep the best time, MOST WANTED
+  // a count) returns whether it was a new best
+  finishCop(mapId, job, t) {
+    const r = this.data.cops[mapId] || (this.data.cops[mapId] = [0, 0, 0]);
+    const i = ['getaway', 'delivery', 'wanted'].indexOf(job);
+    if (i < 0) return false;
+    let best = false;
+    if (i === 2) r[2]++;
+    else if (!r[i] || t < r[i]) {
+      r[i] = Math.round(t * 10) / 10;
+      best = true;
+    }
+    this.save();
+    return best;
+  }
+
+  // a fine (the police): never below zero; returns how much went
+  fine(n) {
+    const t = Math.min(this.data.cash, Math.max(0, Math.round(n)));
+    if (!t) return 0;
+    this.data.cash -= t;
+    this.data.spent += t;
+    this.save();
+    return t;
+  }
+
+  // ------------------------------------------------------------ ski hire
+  // $ a minute from every shack you own
+  hireRate() {
+    let r = 0;
+    for (const lv of Object.values(this.data.hire)) r += HIRE.rate[lv] || 0;
+    return r;
+  }
+
+  tillCap() {
+    return Math.round(this.hireRate() * HIRE.cap);
+  }
+
+  // the shacks take money while you ride (saved now and then)
+  hireTick(dt) {
+    const r = this.hireRate();
+    if (!r) return;
+    const cap = this.tillCap();
+    if (this.data.till >= cap) return;
+    this.tillF = (this.tillF || 0) + (r / 60) * dt;
+    const n = Math.floor(this.tillF);
+    if (n > 0) {
+      this.tillF -= n;
+      this.data.till = Math.min(cap, this.data.till + n);
+    }
+    this.tillSave = (this.tillSave || 0) + dt;
+    if (this.tillSave > 20) {
+      this.tillSave = 0;
+      this.save();
+    }
+  }
+
+  // open (or upgrade) the shack on this map: returns the new level, or 0
+  buyHire(mapId) {
+    const lv = this.data.hire[mapId] || 0;
+    const cost = HIRE.cost[lv];
+    if (cost === undefined || !this.spend(cost)) return 0;
+    this.data.hire[mapId] = lv + 1;
+    this.save();
+    return lv + 1;
+  }
+
+  // empty the till into your cash: returns how much
+  collect() {
+    const n = this.data.till;
+    if (!n) return 0;
+    this.data.till = 0;
+    return this.earn(n, 'h');
+  }
+
+  // a job done: 'fares', 'stars5' or 'cargo'; returns the new count
+  job(k, n = 1) {
+    this.data.jobs[k] = (this.data.jobs[k] || 0) + n;
+    this.save();
+    return this.data.jobs[k];
   }
 
   visit(mapId) {

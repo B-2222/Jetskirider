@@ -67,6 +67,11 @@ export class SkiPhysics {
   constructor(spec, world) {
     this.world = world;
     this.setSpec(spec);
+    // a line out: { kind: 'anchor', x, z, rode } holds the bow on an anchor;
+    // { kind: 'raft', x, z, yaw } holds the hull alongside another boat
+    this.moor = null;
+    // a push (m/s² world x/z) while the hull sits on the sand: shoving off
+    this.shove = null;
     this.px = 0;
     this.py = 0;
     this.pz = 0;
@@ -896,6 +901,46 @@ export class SkiPhysics {
       }
     }
     this.wasAir = air;
+
+    // --- lines and shoving off ---------------------------------------------
+    const mo = this.moor;
+    if (mo) {
+      const kh = 0.15 + 0.85 * Math.min(1, wet * 3); // a line only holds a floating hull
+      if (mo.kind === 'anchor') {
+        // the rode is made fast at the bow eye; slack until it comes tight
+        const bl = sp.L * 0.47;
+        const ox = fx * bl, oy = fy * bl, oz = fz * bl;
+        const dx = mo.x - (this.px + ox), dz = mo.z - (this.pz + oz);
+        const d = Math.hypot(dx, dz);
+        if (d > mo.rode && d > 1e-3) {
+          const nx2 = dx / d, nz2 = dz / d;
+          const bvx = this.vx + this.wy * oz - this.wz * oy, bvz = this.vz + this.wx * oy - this.wy * ox;
+          const away = -(bvx * nx2 + bvz * nz2);
+          const f = Math.min(m * (3.2 * (d - mo.rode) + 2.4 * Math.max(0, away)), m * 9) * kh;
+          addForce(ox, oy, oz, nx2 * f, 0, nz2 * f);
+        }
+        // a breeze to stream back on the rode (the hull swings bow to wind)
+        if (mo.wx !== undefined) {
+          Fx += m * mo.wx * kh;
+          Fz += m * mo.wz * kh;
+        }
+      } else if (mo.kind === 'raft') {
+        // tied alongside: fenders and lines hold it there, parallel
+        const dx = mo.x - this.px, dz = mo.z - this.pz;
+        const k = Math.min(1, Math.hypot(dx, dz) / 6);
+        Fx += m * (2.6 * dx - 2.2 * (this.vx - (mo.vx || 0))) * kh * (1 - 0.5 * k);
+        Fz += m * (2.6 * dz - 2.2 * (this.vz - (mo.vz || 0))) * kh * (1 - 0.5 * k);
+        let e = Math.atan2(-fhz, fhx) - mo.yaw;
+        while (e > Math.PI) e -= 2 * Math.PI;
+        while (e < -Math.PI) e += 2 * Math.PI;
+        const ty = -this.Iy * (2.4 * e + 2.0 * this.wy) * kh;
+        Ty += ty;
+      }
+    }
+    if (this.shove && groundN > 0.02) {
+      Fx += m * this.shove.x;
+      Fz += m * this.shove.z;
+    }
 
     // --- integrate ----------------------------------------------------------
     const ax = Fx / m, ay = Fy / m, az = Fz / m;

@@ -182,6 +182,11 @@ export class MiniMap {
     for (const a of s.animals || []) dot(a.x, a.z, 2.2 * this.scale, a.c || '#9fb3c2');
     // other riders
     for (const r of s.riders || []) dot(r.x, r.z, 4 * this.scale, '#ffd21f', '#10223a');
+    // yours: the parked 4WD, the boat you left, the trailer bays
+    for (const m of s.mine || []) {
+      if (m.bay) dot(m.x, m.z, 2.4 * this.scale, m.c);
+      else dot(m.x, m.z, 5 * this.scale, m.c, '#ffffff');
+    }
     g.restore();
     // you, in the middle, always pointing up
     g.save();

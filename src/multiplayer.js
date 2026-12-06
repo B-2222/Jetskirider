@@ -12,14 +12,19 @@ import { mapById } from './maps.js';
 import * as THREE from 'three';
 import { JetskiModel } from './jetski.js';
 import { BoatModel } from './boatmodels.js';
+import { CarModel } from './carmodel.js';
+import { Trailer, canTrailer } from './trailer.js';
+import { applyTune, lookTune, tuneLook } from './tune.js';
 import { Rider } from './rider.js';
+import { poseWalker } from './walker.js';
+import { packChar, unpackChar } from './look.js';
 import { skiById } from './specs.js';
 import { clamp, smoothstep } from './util.js';
 import { makeFakeRoom } from './fakeroom.js';
 import { FIREBASE_CONFIG } from './firebase-config.js';
 import { firebase } from './fbapp.js';
 import { JetStream } from './jetstream.js';
-import { SkiEffects } from './effects.js';
+import { SkiEffects, jetParticles, washParticles, streamVel } from './effects.js';
 import { itemOf, skiLook, applyFinish, riderLook } from './cosmetics.js';
 import { addFlair } from './flair.js';
 import { applyPaint } from './paint.js';
@@ -85,14 +90,18 @@ class Remote {
     // their jet and pump wash, the same real streams of water as your own
     const u = mp.game.spray.uniforms;
     // their stream a touch fuller than your own (you see it from further away)
-    this.jet = new JetStream(u, { wide: 1.2, thick: 2.7, bold: 1.9 });
-    this.wash = new JetStream(u, { wide: 1.7, sheath: 1.45 });
+    // (followed but not drawn: it is drawn as spray particles, as your own)
+    this.jet = new JetStream(u, { wide: 1.2, thick: 2.7, bold: 1.9, draw: false });
+    this.wash = new JetStream(u, { wide: 1.7, sheath: 1.45, draw: false });
     mp.game.scene.add(this.jet.mesh, this.wash.mesh);
   }
 
   // their ski, colourway and style (wrap, outfit, jet colour)
-  setLook(skiId, cw, cs) {
-    const spec = skiById(skiId);
+  setLook(skiId, cw, cs, tu, ch) {
+    const base = skiById(skiId);
+    // a 4WD: their lift kit and tyres
+    const tune = base.car ? lookTune(base, tu) : null;
+    const spec = tune ? applyTune(base, tune) : base;
     const cwI = clamp(cw | 0, 0, spec.colorways.length - 1);
     const st = cs && typeof cs === 'object' ? cs : {};
     const wrap = typeof st.wrap === 'string' && itemOf('wrap', st.wrap) ? st.wrap : '';
@@ -108,17 +117,21 @@ class Remote {
     this.tagColor = tag ? tag.color : '';
     const dec = typeof st.dec === 'string' && itemOf('dec', st.dec) ? st.dec : '';
     const glow = typeof st.glow === 'string' && itemOf('glow', st.glow) ? st.glow : '';
-    const key = spec.id + '|' + cwI + '|' + wrap + '|' + fit + '|' + dec + '|' + glow;
+    const char = unpackChar(ch);
+    const key = spec.id + '|' + cwI + '|' + wrap + '|' + fit + '|' + dec + '|' + glow + '|' + (tune ? tune.lift + '/' + tune.tyre : '') + '|' + (char ? packChar(char).join('') : '');
     if (key === this.lookKey) return;
     this.lookKey = key;
     this.dispose(true);
     this.skiId = spec.id;
     this.cw = cwI;
     this.spec = spec;
-    const look = skiLook(spec, cwI, wrap);
+    const look = skiLook(spec, cwI, spec.car ? '' : wrap);
     if (this.flair) this.flair.dispose();
     this.flair = null;
-    if (spec.boat) {
+    if (spec.car) {
+      this.model = new CarModel(spec, look.cw);
+      this.carW = [0, 1, 2, 3].map(() => ({ d: spec.car.bump, steer: 0, ang: 0 }));
+    } else if (spec.boat) {
       this.model = new BoatModel(spec);
     } else {
       this.model = new JetskiModel(spec, look.cw);
@@ -126,9 +139,95 @@ class Remote {
       applyPaint(this.model.group, look.paint, THREE);
       this.flair = addFlair(this.model, look, spec, this.mp.game.scene, { dec, glow });
     }
-    this.rider = new Rider(riderLook(look.cw, fit));
+    this.riderLk = { ...riderLook(look.cw, fit), char };
+    this.rider = new Rider(this.riderLk);
     this.group.add(this.model.group, this.rider.group);
+    this.dropWalker();
     this.applyEnv();
+  }
+
+  // their trailer, tw: [x, y, z, yaw, pitch, roll, boat on it, boat it's
+  // for, colourway], and the 4WD they left on it at the ramp, pk: [car,
+  // colourway, x, y, z, qx, qy, qz, qw, lift, tyre]
+  setRig(tw, pk) {
+    const scene = this.mp.game.scene;
+    const okT = Array.isArray(tw) && tw.length === 9 && tw.slice(0, 6).every((v) => Number.isFinite(v) && Math.abs(v) < 4000) && typeof tw[6] === 'string' && typeof tw[7] === 'string';
+    const fitIn = (id) => (id && canTrailer(skiById(id)) && skiById(id).id === id ? skiById(id) : null);
+    const forS = okT ? fitIn(tw[7]) : null, onS = okT ? fitIn(tw[6]) : null;
+    const cwI = okT ? clamp(tw[8] | 0, 0, 7) : 0;
+    const tKey = okT ? (forS ? forS.id : '') + '|' + (onS ? onS.id : '') + '|' + cwI : '';
+    if (tKey !== this.twKey) {
+      this.twKey = tKey;
+      this.dropRig(true, false);
+      if (okT) {
+        const cw = onS && !onS.boat ? onS.colorways[Math.min(cwI, onS.colorways.length - 1)] : null;
+        this.trailer = new Trailer(forS || onS, cw);
+        if (onS !== (forS || onS)) this.trailer.setBoat(onS, cw);
+        scene.add(this.trailer.group);
+      }
+    }
+    if (this.trailer && okT) this.trailer.pose(tw[0], tw[1], tw[2], tw[3], tw[4], tw[5]);
+    const okP = Array.isArray(pk) && pk.length === 11 && typeof pk[0] === 'string' && pk.slice(1).every((v) => Number.isFinite(v)) && Math.abs(pk[2]) < 4000 && Math.abs(pk[4]) < 4000;
+    const base = okP ? skiById(pk[0]) : null;
+    const car = base && base.car && base.id === pk[0] ? base : null;
+    const pKey = car ? car.id + '|' + (pk[1] | 0) + '|' + pk[9] + '|' + pk[10] : '';
+    if (pKey !== this.pkKey) {
+      this.pkKey = pKey;
+      this.dropRig(false, true);
+      if (car) {
+        const tune = lookTune(car, [pk[9], pk[10]]);
+        const spec = tune ? applyTune(car, tune) : car;
+        const cw = spec.colorways[clamp(pk[1] | 0, 0, spec.colorways.length - 1)];
+        this.parked = new CarModel(spec, cw);
+        this.parked.update({ wheels: null }, 1);
+        scene.add(this.parked.group);
+      }
+    }
+    if (this.parked && car) {
+      this.parked.group.position.set(pk[2], pk[3], pk[4]);
+      this.parked.group.quaternion.set(pk[5], pk[6], pk[7], pk[8]).normalize();
+    }
+  }
+
+  // the boat they left on the water, pb: [boat, colourway, x, y, z, qx, qy, qz, qw]
+  setParkedBoat(pb) {
+    const ok = Array.isArray(pb) && pb.length === 9 && typeof pb[0] === 'string' && pb.slice(1).every((v) => Number.isFinite(v)) && Math.abs(pb[2]) < 4000 && Math.abs(pb[4]) < 4000;
+    const base = ok ? skiById(pb[0]) : null;
+    const spec = base && base.id === pb[0] && !base.car && canTrailer(base) ? base : null;
+    const key = spec ? spec.id + '|' + (pb[1] | 0) : '';
+    if (key !== this.pbKey) {
+      this.pbKey = key;
+      this.dropParkedBoat();
+      if (spec) {
+        const cw = spec.colorways[clamp(pb[1] | 0, 0, spec.colorways.length - 1)];
+        this.pboat = spec.boat ? new BoatModel(spec) : new JetskiModel(spec, cw);
+        this.mp.game.scene.add(this.pboat.group);
+      }
+    }
+    if (this.pboat && spec) {
+      this.pboat.group.position.set(pb[2], pb[3], pb[4]);
+      this.pboat.group.quaternion.set(pb[5], pb[6], pb[7], pb[8]).normalize();
+    }
+  }
+
+  dropParkedBoat() {
+    if (!this.pboat) return;
+    this.pboat.group.removeFromParent();
+    this.pboat.dispose();
+    this.pboat = null;
+  }
+
+  dropRig(tr = true, pk = true) {
+    if (tr && this.trailer) {
+      this.trailer.group.removeFromParent();
+      this.trailer.dispose();
+      this.trailer = null;
+    }
+    if (pk && this.parked) {
+      this.parked.group.removeFromParent();
+      this.parked.dispose();
+      this.parked = null;
+    }
   }
 
   applyEnv() {
@@ -152,7 +251,9 @@ class Remote {
     const ok = (a, n) => a.length === n && a.every((v) => Number.isFinite(v));
     if (!ok(s.p, 3) || !ok(s.q, 4) || (s.u && !ok(s.u, 3))) return;
     if (Math.abs(s.p[0]) > 3000 || Math.abs(s.p[2]) > 3000 || Math.abs(s.p[1]) > 200) return;
-    this.setLook(typeof s.k === 'string' ? s.k : 'trixx', s.c, s.cs);
+    this.setLook(typeof s.k === 'string' ? s.k : 'trixx', s.c, s.cs, s.tn, s.ch);
+    this.setRig(s.tw, s.pk);
+    this.setParkedBoat(s.pb);
     this.lv = Number.isInteger(s.lv) ? clamp(s.lv, 1, 50) : 0;
     this.pr = Number.isInteger(s.pr) ? clamp(s.pr, 0, 10) : 0;
     this.cr = Number.isInteger(s.cr) ? clamp(s.cr, 0, 3) : 0;
@@ -208,6 +309,7 @@ class Remote {
       const qb = new THREE.Quaternion(sb.q[0], sb.q[1], sb.q[2], sb.q[3]).normalize();
       this.quat.slerp(qb, k);
       if (sa.u && sb.u) this.vel.set(sa.u[0] + (sb.u[0] - sa.u[0]) * k, sa.u[1] + (sb.u[1] - sa.u[1]) * k, sa.u[2] + (sb.u[2] - sa.u[2]) * k);
+      this.sampleWalk(sa.wk, sb.wk, k);
     } else {
       // past the newest sample: carry on along their velocity for a moment
       const ex = clamp(rt - a.t, 0, 0.35);
@@ -215,13 +317,60 @@ class Remote {
       this.vel.set(u[0], u[1], u[2]);
       this.pos.set(sa.p[0] + u[0] * ex, sa.p[1] + u[1] * ex * 0.5, sa.p[2] + u[2] * ex);
       this.quat.set(sa.q[0], sa.q[1], sa.q[2], sa.q[3]).normalize();
+      this.sampleWalk(sa.wk, null, 0);
     }
     return true;
   }
 
+  // out walking: wk = [x, y, z, yaw, speed, mode]
+  sampleWalk(a, b, k) {
+    const ok = (w) => Array.isArray(w) && w.length === 6 && w.every((v) => Number.isFinite(v)) && Math.abs(w[0]) < 3000 && Math.abs(w[2]) < 3000 && Math.abs(w[1]) < 300;
+    this.wkOn = ok(a);
+    if (!this.wkOn) return;
+    const wp = this.wkPos || (this.wkPos = new THREE.Vector3());
+    if (ok(b)) {
+      wp.set(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k);
+      let d = b[3] - a[3];
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      this.wkYaw = a[3] + d * k;
+    } else {
+      wp.set(a[0], a[1], a[2]);
+      this.wkYaw = a[3];
+    }
+    this.wkV = clamp(a[4], -8, 8);
+    this.wkMode = clamp(a[5] | 0, 0, 2);
+  }
+
+  // their walker, posed (a rider of their own, off the craft)
+  walkUpdate(dt, camPos, here) {
+    if (!here || !this.wkOn || !this.riderLk) return this.dropWalker();
+    if (!this.walker) {
+      this.walker = new Rider(this.riderLk);
+      this.mp.game.scene.add(this.walker.group);
+    }
+    const g = this.walker.group;
+    g.position.copy(this.wkPos);
+    g.rotation.set(0, this.wkYaw, 0);
+    const d = this.wkPos.distanceTo(camPos);
+    g.visible = d < 420;
+    this.wkF = (this.wkF || 0) + 1;
+    if (g.visible && (d < 90 || this.wkF % 3 === 0)) poseWalker(this.walker, d < 90 ? dt : dt * 3, { v: this.wkV, mode: this.wkMode, turn: 0 });
+  }
+
+  dropWalker() {
+    if (!this.walker) return;
+    this.walker.group.removeFromParent();
+    this.walker.dispose();
+    this.walker = null;
+  }
+
   update(dt, now, camPos, budget) {
     // riders on another map are in another world: not drawn here
+    const here = !!this.state && (this.state.m || 'bay') === this.mp.game.mapId;
+    if (this.trailer) this.trailer.group.visible = here;
+    if (this.parked) this.parked.group.visible = here;
     if (!this.model || !this.sample(now) || (this.state.m || 'bay') !== this.mp.game.mapId) {
+      this.dropWalker();
       this.group.visible = false;
       this.tag.hidden = true;
       if (this.flair) this.flair.hide();
@@ -234,6 +383,7 @@ class Remote {
     const s = this.state;
     const dist = this.pos.distanceTo(camPos);
     const far = dist > 1800;
+    this.walkUpdate(dt, camPos, true);
     this.group.visible = !far;
     this.group.position.copy(this.pos);
     this.group.quaternion.copy(this.quat);
@@ -251,7 +401,8 @@ class Remote {
     this.frame++;
     if (far) return;
     const wiped = !!s.w;
-    this.rider.group.visible = !wiped && dist < 420;
+    this.rider.group.visible = !wiped && dist < 420 && !this.spec.car && !this.wkOn;
+    if (this.spec.car) return this.carUpdate(dt, s, dist, budget);
     // telemetry-shaped state for the model and rider poses
     const fx = new THREE.Vector3(1, 0, 0).applyQuaternion(this.quat);
     const ux = new THREE.Vector3(0, 1, 0).applyQuaternion(this.quat);
@@ -278,6 +429,26 @@ class Remote {
       this.rider.update(dist < 90 ? dt : dt * 4, this.model, this.group, { steer: s.st || 0, lean: s.ln || 0, tele, sea: 0.5, superman: clamp(s.sm || 0, 0, 1) });
     }
     this.effects(dt, s, tele, dist, speed, budget);
+  }
+
+  // someone's 4WD: its wheels where they say they are (travel, steering),
+  // spinning at road speed, and dust behind it
+  carUpdate(dt, s, dist, budget) {
+    const C = this.spec.car;
+    const fx = new THREE.Vector3(1, 0, 0).applyQuaternion(this.quat);
+    const u = this.vel.x * fx.x + this.vel.z * fx.z;
+    const wd = Array.isArray(s.wd) && s.wd.length === 4 ? s.wd : null;
+    const sa = Number.isFinite(s.sa) ? clamp(s.sa, -0.7, 0.7) : 0;
+    for (let i = 0; i < 4; i++) {
+      const w = this.carW[i];
+      const d = wd && Number.isFinite(wd[i]) ? clamp(wd[i], -0.1, C.bump + C.droop + 0.1) : C.bump;
+      w.d += (d - w.d) * Math.min(1, dt * 12);
+      w.steer = i < 2 ? sa : 0;
+      w.ang += (u / C.R) * dt;
+    }
+    this.model.update({ wheels: this.carW, steerAngle: sa, brakeLight: s.f & 2 ? 1 : 0 }, dt);
+    const g = this.mp.game;
+    if (dist < 260 && g.carFx) g.carFx.remote(dt, this, this.pos.x, this.pos.y, this.pos.z, this.vel.x, this.vel.z, typeof s.sf === 'string' ? s.sf : 'track', budget);
   }
 
   // a light version of the local spray: their jet / rooster tail, wake foam
@@ -340,8 +511,8 @@ class Remote {
         fsw *= 1.5 + R;
       }
       this.jet.feed(dt, exit.x, Math.max(exit.y, wy + 0.02), exit.z, this.vel.x, this.vel.y, this.vel.z, fdx, fdy, fdz, fsp, fam, fsw);
-      // the droplets and mist round their stream (as on your own ski, within
-      // the shared spray budget): this is what makes a rooster tail a wall
+      // their jet as a mass of little water particles, the same as your own
+      // (within the shared spray budget), and the mist round it
       // (a jet boat's are its fan, from boatSpray)
       if (dist < 220 && jo > 0.03 && !this.spec.boat) {
         const e = clamp(jo / Math.max(power, 0.05), 0, 1);
@@ -350,24 +521,16 @@ class Remote {
         const vjet = vj * (0.5 + 0.5 * e);
         const spr = 0.045 + 0.1 * (1 - e) + 0.03 * power + trimK * 0.06 * (1 - e * 0.5);
         const boost = 1 + trimK * 1.15 + trimLift;
-        const rate = 5600 * Math.pow(Math.min(1, jo * 1.3), 0.75) * (1 + trimK * 0.9) * (1 + e * 0.6) * budget * 0.24;
         const ex = exit.x, ey = Math.max(exit.y, wy + 0.02), ez = exit.z;
         const vx0 = this.vel.x, vy0 = this.vel.y, vz0 = this.vel.z;
-        this.dropAcc = (this.dropAcc || 0) + rate * dt;
-        let n = Math.min(260, this.dropAcc | 0);
-        this.dropAcc -= this.dropAcc | 0;
-        for (let i = 0; i < n; i++) {
-          const sp = spr * (0.3 + rnd() * rnd() * 2.2);
-          const dx = jd.x + rs() * sp, dy = jd.y * boost + rs() * sp * 0.8 + sp * 0.25, dz = jd.z + rs() * sp;
-          const sv = vjet * (0.62 + rnd() * 0.52);
-          const core = rnd() < 0.68;
-          const grow = 1 + trimK * 0.4;
-          g.spray.emit(ex + rs() * 0.06, ey + rs() * 0.04, ez + rs() * 0.06, vx0 + dx * sv, vy0 + dy * sv, vz0 + dz * sv,
-            (1.5 + rnd() * 1.6) * (1 + trimK * 0.4), core ? 0.09 + rnd() * 0.06 : 0.13 + rnd() * 0.1, (core ? 0.36 + rnd() * 0.38 : 0.55 + rnd() * 0.65) * grow,
-            1, core ? 0.09 : 0.36, core ? 1.0 : 0.72, 0.12);
-        }
+        const outV = Math.max(e, 0.6 * clamp((speed - 3) / 7, 0, 1));
+        this.pAcc = this.pAcc || {};
+        const sv = streamVel(fdx, fdy, fdz, fsp, speed, power, this._sv || (this._sv = {}));
+        jetParticles(g.spray, dt, this.pAcc, ex, ey, ez, vx0, vy0, vz0, sv.x, sv.y, sv.z, sv.s, Math.min(1, power * outV), Math.max(trimK, 0.55),
+          budget * (dist < 90 ? 1 : dist < 160 ? 0.75 : 0.5) * (1 + (rx - 1) * trimN * 0.6), (spr + 0.03) * 1.3, this.jet.tint);
+        const rate = 5600 * Math.pow(Math.min(1, jo * 1.3), 0.75) * (1 + trimK * 0.9) * (1 + e * 0.6) * budget * 0.24;
         this.mistAcc = (this.mistAcc || 0) + rate * (0.035 + e * 0.04) * dt;
-        n = Math.min(40, this.mistAcc | 0);
+        const n = Math.min(40, this.mistAcc | 0);
         this.mistAcc -= this.mistAcc | 0;
         for (let i = 0; i < n; i++) {
           const sv = vjet * (0.35 + rnd() * 0.4);
@@ -382,6 +545,11 @@ class Remote {
       const wl = Math.hypot(wv, up) || 1;
       this.wash.feed(dt, exit.x - (jd.x / hl) * 0.25, wy + 0.04, exit.z - (jd.z / hl) * 0.25, this.vel.x * 0.55, 0, this.vel.z * 0.55,
         ((jd.x / hl) * wv) / wl, up / wl, ((jd.z / hl) * wv) / wl, wl, jw, 1);
+      if (dist < 160) {
+        this.wAcc = this.wAcc || {};
+        washParticles(g.spray, dt, this.wAcc, exit.x - (jd.x / hl) * 0.25, wy + 0.04, exit.z - (jd.z / hl) * 0.25, this.vel.x * 0.55, this.vel.z * 0.55,
+          ((jd.x / hl) * wv) / wl, up / wl, ((jd.z / hl) * wv) / wl, wl, jw, budget * (dist < 90 ? 1 : 0.6));
+      }
     } else {
       this.jet.last = null;
       this.wash.last = null;
@@ -418,6 +586,7 @@ class Remote {
     }
     const fx = this.fx, T = this.fakeT, P = this.fakeP;
     P.spec = sp;
+    fx.jetTint = this.jet.tint; // (their jet colour on their jet boat's fan)
     fx.jetOffsets = this.model.offsets || [0];
     fx.density = budget * (dist < 90 ? 1 : dist < 160 ? 0.7 : 0.45);
     const q = this.quat;
@@ -478,9 +647,13 @@ class Remote {
       this.rider.dispose();
       this.rider = null;
     }
+    if (!keepTag) this.dropWalker();
     if (!keepTag) {
       this.tag.remove();
       this.group.removeFromParent();
+      this.dropRig();
+      this.dropParkedBoat();
+      this.pbKey = '';
     }
   }
 }
@@ -1415,6 +1588,7 @@ export class Multiplayer {
       lv: g.career.data.lv,
       pr: g.career.data.pr,
       cs: g.lookEq ? g.lookEq() : g.career.data.eq,
+      ch: packChar(g.career.data.char),
       cr: g.crown || 0,
       a: T.airborne ? 1 : 0,
       w: g.wipe.on ? 1 : 0,
@@ -1425,6 +1599,29 @@ export class Multiplayer {
     // a boat: engine power, how hard the prop bites and how deep it runs
     // (what everyone else needs to draw its rooster tail and standing blast)
     if (g.spec.boat) st.bp = [r2(T.power || 0), r2(T.pumpLoad || 0), r2(T.nozzleDepth || 0)];
+    // a 4WD: how far each wheel is up or down, the steering, the brake lights
+    // and what it's driving on (for the dust)
+    if (g.isCar && T.wheels) {
+      st.wd = T.wheels.map((w) => r2(w.d));
+      st.sa = r2(T.steerAngle || 0);
+      st.sf = T.surface || 'track';
+      if (T.brakeLight) st.f |= 2;
+    }
+    // (presence merges: always sent, null clears it)
+    st.tn = g.isCar && g.spec.tune ? tuneLook(g.spec.tune) : null;
+    // a trailer (on the car, or left at the ramp) and the 4WD parked on it
+    st.tw = g.trailer ? g.trailer.look(g.trailerFor, g.trailerCwI) : null;
+    st.pk = g.parked ? g.parkedLook() : null;
+    // and the boat left on the water while they drive the 4WD
+    st.pb = g.parkedBoat ? g.parkedBoatLook() : null;
+    // out walking: where, which way, how fast, walking / swimming / in the air
+    st.wk = g.walker ? g.walker.pack() : null;
+    // anchored (and where the anchor is), rafted up (and to whom) or beached
+    // (presence merges, so these are always sent: null clears a key)
+    const mo = g.mooring ? g.mooring.code() : 0;
+    st.mo = mo;
+    st.ma = mo === 1 ? [r2(g.mooring.anchor.x), r2(g.mooring.anchor.z), r2(g.mooring.anchor.depth)] : null;
+    st.rp = mo === 2 ? g.mooring.peer : null;
     if (this.lastTrick) st.tk = this.lastTrick;
     // racing: waiting in the race circle, or how far round the course I am
     if (g.raceQ) st.rq = g.raceQ;
@@ -1486,7 +1683,7 @@ export class Multiplayer {
         r.tag.hidden = true;
         continue;
       }
-      v.copy(r.pos);
+      v.copy(r.wkOn && r.walker ? r.wkPos : r.pos);
       v.y += 2.1;
       const d = v.distanceTo(camera.position);
       v.project(camera);

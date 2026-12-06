@@ -8,6 +8,74 @@ import { NOZZLE_SWING } from './jetski.js';
 const rnd = Math.random;
 const rs = () => rnd() * 2 - 1;
 
+// The jet drawn as a mass of little water particles (the look of a jet
+// boat's rooster tail): a dense core that follows the jet's arc and a looser
+// fringe of spray round it. From the nozzle (x, y, z) moving at nv, along the
+// stream (d, unit) at speed sp. k: how much water (0..1); big: heftier
+// (trimmed up, 0..1); scale: more or fewer (spray density, admin mega
+// spray); spread: how fast it fans out; tint: the jet colour or null.
+// acc carries the part-particle between frames. Your own ski, other riders'
+// skis and every jet boat use this, so they all look the same.
+// The way the jet's particles leave (unit x, y, z and speed s, relative to
+// the nozzle): along the stream, but always back at least as fast as the
+// ski is going (so the water stays behind it, as it does on a jet boat) and
+// up off the water at a few metres a second at least.
+export function streamVel(dx, dy, dz, sp, speed, flow, o) {
+  const hl = Math.hypot(dx, dz) || 1;
+  const hs = Math.max(sp * hl, speed * 0.9 + 3);
+  const us = Math.max(sp * dy, 3 + 4 * flow);
+  const s = Math.hypot(hs, us) || 1;
+  o.x = ((dx / hl) * hs) / s;
+  o.z = ((dz / hl) * hs) / s;
+  o.y = us / s;
+  o.s = s;
+  return o;
+}
+
+// The pump wash as particles: white water boiling up behind the stern and
+// thrown a little way back (k: how much, 0..1).
+export function washParticles(S, dt, acc, x, y, z, nvx, nvz, dx, dy, dz, sp, k, scale) {
+  acc.v = (acc.v || 0) + 2600 * Math.pow(Math.max(k, 0), 0.7) * scale * dt;
+  let n = acc.v | 0;
+  acc.v -= n;
+  if (n > 120) n = 120;
+  for (let i = 0; i < n; i++) {
+    const a = 0.25 + rnd() * 0.45;
+    const ex = dx + rs() * a, ey = dy * (0.5 + rnd() * 0.8), ez = dz + rs() * a;
+    const sv = sp * (0.45 + rnd() * 0.6);
+    const vx = nvx + ex * sv, vy = ey * sv, vz = nvz + ez * sv;
+    const t = rnd() * dt;
+    S.emit(x + vx * t + rs() * 0.25, y + rnd() * 0.08, z + vz * t + rs() * 0.25, vx, vy, vz,
+      0.7 + rnd() * 0.7, 0.09 + rnd() * 0.06, 0.4 + rnd() * 0.45, 1, 0.9, 0.95, 0.2);
+  }
+  return n;
+}
+
+export function jetParticles(S, dt, acc, x, y, z, nvx, nvy, nvz, dx, dy, dz, sp, k, big, scale, spread, tint) {
+  acc.v = (acc.v || 0) + (4600 + 2600 * big) * Math.pow(Math.max(k, 0), 0.6) * scale * dt;
+  let n = acc.v | 0;
+  acc.v -= n;
+  if (n > 320) n = 320;
+  if (n <= 0) return 0;
+  S.setTint(tint);
+  const grow = 1 + big * 0.3;
+  for (let i = 0; i < n; i++) {
+    const core = rnd() < 0.62;
+    const a = spread * (core ? 0.15 + rnd() * 0.6 : 0.5 + rnd() * rnd() * 2.4);
+    const ex = dx + rs() * a, ey = dy + rs() * a * 0.8 + a * 0.2, ez = dz + rs() * a;
+    const sv = sp * (core ? 0.8 + rnd() * 0.3 : 0.6 + rnd() * 0.45);
+    const vx = nvx + ex * sv, vy = nvy + ey * sv, vz = nvz + ez * sv;
+    const t = rnd() * dt; // (spread through the frame so the stream is continuous)
+    S.emit(x + vx * t + rs() * 0.07, y + vy * t + rs() * 0.05, z + vz * t + rs() * 0.07, vx, vy, vz,
+      (1.7 + rnd() * 1.2) * grow,
+      core ? 0.07 + rnd() * 0.05 : 0.1 + rnd() * 0.06,
+      (core ? 0.3 + rnd() * 0.28 : 0.48 + rnd() * 0.5) * grow,
+      1, core ? 0.55 : 0.95, 1, 0.1);
+  }
+  S.setTint(null);
+  return n;
+}
+
 export class SkiEffects {
   constructor(spray, foam, world) {
     this.spray = spray;
@@ -23,6 +91,8 @@ export class SkiEffects {
     this.jet = null;
     this.wash = null;
     this.mega = 1; // admin extra: mega spray
+    this.pAcc = {}; // the jet's particles (see jetParticles)
+    this.wAcc = {}; // and the pump wash's
     this.jetOut = 0; // how much jet is out in the air, and how much wash (shared online)
     this.washAmt = 0;
   }
@@ -129,27 +199,20 @@ export class SkiEffects {
           jets[k].feed(dt, nx + rhx * o, ny, nz + rhz * o, nv.x, nv.y, nv.z, fdx, fdy, fdz, fsp, fam, fsw);
         }
         this.jetOut = flow * out;
-      }
-      // the droplets are now only the fringe of the stream (a jet boat's
-      // spray and mist are its fan, thrown in updateBoat round the stream)
-      n = phys.spec.boat ? 0 : Math.round(n * 0.16 * this.mega);
-      for (let i = 0; i < n; i++) {
-        const sp = spread * (0.3 + rnd() * rnd() * 2.2);
-        const dx = jd.x + rs() * sp, dy = jd.y * boost + rs() * sp * 0.8 + sp * 0.25, dz = jd.z + rs() * sp;
-        // a wide spread of exit speeds fills the arch from the nozzle to the top
-        const sv = vjet * (0.62 + rnd() * 0.52);
-        const vx = nv.x + dx * sv, vy = nv.y + dy * sv, vz = nv.z + dz * sv;
-        const k = rnd() * dt; // sub-frame spread so the stream is continuous
-        const core = rnd() < 0.68;
-        const grow = 1 + trimK * 0.4;
-        S.emit(
-          nx + vx * k + rs() * 0.06, ny + vy * k + rs() * 0.04, nz + vz * k + rs() * 0.06,
-          vx, vy, vz,
-          (1.5 + rnd() * 1.6) * (1 + trimK * 0.4),
-          core ? 0.09 + rnd() * 0.06 : 0.13 + rnd() * 0.1,
-          (core ? 0.36 + rnd() * 0.38 : 0.55 + rnd() * 0.65) * grow,
-          1, core ? 0.09 : 0.36, core ? 1.0 : 0.72, 0.12
-        );
+        // What you see of the jet: a mass of little water particles along
+        // the stream (the streams above are not drawn; they are what sprays
+        // other riders and leaves the foam). Every ski's is as thick and
+        // solid as a Trixx trimmed right up (where the water goes is still
+        // this ski's own trim). A jet boat's is its fan, from updateBoat.
+        if (!phys.spec.boat) {
+          // (at speed the nozzle is always throwing water, however it sits)
+          const outV = Math.max(out, 0.6 * smoothstep(3, 10, T.speed));
+          // (and always thrown back and up out of the water: a jet that left
+          // slower than the ski goes would fall straight back in under it)
+          const v = streamVel(fdx, fdy, fdz, fsp, T.speed, flow, this._sv || (this._sv = {}));
+          jetParticles(S, dt, this.pAcc, nx, ny, nz, nv.x, nv.y, nv.z, v.x, v.y, v.z, v.s, Math.min(1, flow * outV), Math.max(trimK, 0.55),
+            dn * mg * (1 + (rx - 1) * trimN * 0.6), (spread + 0.03) * 1.3 * Math.sqrt(mg), this.jet.tint);
+        }
       }
       // hanging mist around the tail
       if (!phys.spec.boat) this.acc.mist += rate * (0.035 + e * 0.04) * dt;
@@ -196,6 +259,9 @@ export class SkiEffects {
         this.washAmt = Math.min(1, flow * shallow * clamp(flow * 1.6, 0, 1) * 0.85 * this.mega);
         this.wash.feed(dt, nx - (hx / hl) * 0.25, T.waterAtNozzle + 0.04, nz - (hz / hl) * 0.25, nv.x * 0.55, 0, nv.z * 0.55,
           ((hx / hl) * wv) / wl, up / wl, ((hz / hl) * wv) / wl, wl, this.washAmt, 1);
+        // (drawn as particles too: a low boil of white water off the stern)
+        washParticles(S, dt, this.wAcc, nx - (hx / hl) * 0.25, T.waterAtNozzle + 0.04, nz - (hz / hl) * 0.25, nv.x * 0.55, nv.z * 0.55,
+          ((hx / hl) * wv) / wl, up / wl, ((hz / hl) * wv) / wl, wl, this.washAmt, dn);
       }
       // prop wash on the surface right behind the pump
       if (T.wet > 0.05 || d > 0) {
@@ -261,7 +327,7 @@ export class SkiEffects {
     const vx = phys.vx, vz = phys.vz;
     const fwd = T.speed;
     // the plume, per drive
-    this.acc.jet += (jetDrive ? 320 + 3200 * R : 220 + 1700 * R) * nOff * dn * dt * (pw > 0.03 ? 1 : 0.15) * (sub > 0 || jetDrive ? 1 : 0);
+    this.acc.jet += (jetDrive ? 420 + 4200 * R : 220 + 1700 * R) * nOff * dn * dt * (pw > 0.03 ? 1 : 0.15) * (sub > 0 || jetDrive ? 1 : 0);
     let n = this.acc.jet | 0;
     this.acc.jet -= n;
     if (n > 700) n = 700;
@@ -276,6 +342,8 @@ export class SkiEffects {
       // (thrown the way the nozzle points: it swings with the wheel)
       const jl = Math.hypot(T.jetDir.x, T.jetDir.z) || 1;
       const jhx = T.jetDir.x / jl, jhz = T.jetDir.z / jl;
+      // (in the rider's jet colour, if they have one)
+      S.setTint(this.jetTint !== undefined ? this.jetTint : this.jet ? this.jet.tint : null);
       for (let i = 0; i < n; i++) {
         const px = T.nozzle.x, pz = T.nozzle.z;
         const core = rnd() < 0.55;
@@ -287,8 +355,9 @@ export class SkiEffects {
         // (big and slow to fade, so the fan reads as one white curtain)
         S.emit(px + ex * k + rs() * 0.15, wy + rnd() * 0.25, pz + ez * k + rs() * 0.15, ex, up, ez,
           (core ? 3.2 + rnd() * 1.4 : 3.8 + rnd() * 1.6) * (0.6 + 0.4 * R), core ? 0.3 + rnd() * 0.2 : 0.5 + rnd() * 0.4, (core ? 1.6 + rnd() * 1.4 : 2.8 + rnd() * 1.8) * (0.7 + 0.5 * R),
-          1, core ? 0.06 : 0.18, core ? 1 : 0.62, 0.25);
+          1, core ? 0.06 : 0.18, core ? 1 : 0.84, 0.25);
       }
+      S.setTint(null);
       n = 0;
     }
     for (let i = 0; i < n; i++) {

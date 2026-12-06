@@ -14,6 +14,7 @@ import { ISLANDS, SANDBARS, TERRAIN } from './terrain.js';
 import { Gorge } from './gorge.js';
 import { Beach } from './beach.js';
 import { Harbour, KICKERS, HARBOUR_RACE } from './harbour.js';
+import { CoastLand } from './coastland.js';
 
 const PI = Math.PI;
 
@@ -38,6 +39,9 @@ export const MAPS = [
     // medals: bronze, silver, gold times (s), set from autopilot laps: bronze
     // on the Spark Trixx, silver on a GTI, gold on an RXP-X 325
     race: { name: 'Lagoon Loop', circle: [40, -190], gates: [[-60, -160], [180, -170], [420, 40], [350, 380], [60, 330], [-220, 360], [-300, 120], [-200, -120]], medals: [113, 99, 77] },
+    // the drag strip: its start line [x, z] and the way the lanes run (yaw),
+    // on open water clear of the shore, the boat routes and the buoy race
+    drag: [-568, -494, 4.123],
   },
   {
     id: 'reef',
@@ -66,6 +70,7 @@ export const MAPS = [
     ramps: [],
     veg: { palms: 180, canopy: 1700, rocks: 420 },
     race: { name: 'Volcano Run', circle: [290, 180], gates: [[200, 0], [380, -600], [650, -850], [760, -620], [560, 120], [300, 330]], medals: [141, 123, 96] },
+    drag: [82, 16, 3.731],
   },
   {
     id: 'lake',
@@ -100,6 +105,7 @@ export const MAPS = [
     ],
     veg: { palms: 0, canopy: 3200, rocks: 260, pine: true },
     race: { name: 'Lake Sprint', circle: [50, -190], gates: [[0, -320], [380, -360], [500, -80], [160, 100], [-60, 480], [-420, 160], [-340, -180]], medals: [143, 125, 96] },
+    drag: [-8, -606, PI / 2],
   },
   {
     id: 'storm',
@@ -132,6 +138,7 @@ export const MAPS = [
     veg: { palms: 50, canopy: 900, rocks: 650, dark: true },
     mood: { grey: 0.74, dark: 0.7, sun: 0.26, cloud: 0.95, fog: 1900, exposure: 0.92, water: [0.62, 0.74, 0.76], rain: true },
     race: { name: 'Headland Run', circle: [-150, 300], gates: [[-200, 150], [-600, 320], [-450, 800], [250, 950], [550, 520], [250, 220]], medals: [169, 150, 119] },
+    drag: [-240, -94, 2.945],
   },
   {
     id: 'gorge',
@@ -171,6 +178,7 @@ export const MAPS = [
     ramps: [],
     veg: { palms: 0, canopy: 0, rocks: 0 },
     race: { name: 'Bar Run', circle: [120, 315], gates: [[-420, 610], [0, 650], [420, 610], [640, 430], [380, 330], [0, 320], [-380, 330], [-640, 430]], medals: [140, 127, 99] },
+    drag: [598, 610, 5.694],
   },
   {
     id: 'harbour',
@@ -192,6 +200,31 @@ export const MAPS = [
     // harbour water: greener and darker than the open lagoons
     mood: { grey: 0.05, dark: 1, sun: 1, cloud: 0.5, fog: 6500, exposure: 1, water: [0.62, 0.8, 0.74] },
     race: { ...HARBOUR_RACE },
+    drag: [-120, 608, PI], // (out past the breakwaters)
+  },
+  {
+    id: 'coast',
+    name: 'TURQUOISE COAST',
+    blurb: 'A stretch of the WA coast: white sand tracks through the heath, a limestone rock garden, axle twisters, a mud bog and a creek, orange clay hill climbs, big dunes, and a calm sheltered bay for the skis and boats.',
+    waves: 'Calm and sheltered: glassy most days',
+    bonus: { id: 'land', text: '4WDs welcome: bring the 80 series' },
+    load: 'Letting the tyres down…',
+    land: 'coast', // its own land, tracks and bay (see coastland.js)
+    noZone: true,
+    noArch: true,
+    sea: 0,
+    zone: { x: 99999, z: 99999, rIn: 1, rOut: 2, dir: 0 },
+    spots: ['Start', 'Second spot', 'Race circle'], // (named per craft: see main.js spotNames)
+    // (a ski's second spot: the shallows off the beach)
+    zoneSpot: { x: -120, z: 300, yaw: Math.PI / 2 },
+    spawn: { x: 40, z: 340, yaw: -Math.PI / 2 }, // out in the bay, facing the open water
+    // (the 4WDs' spots, carSpots, come from the land: see applyMap)
+    ramps: [],
+    veg: { palms: 0, canopy: 0, rocks: 0 },
+    // WA light: hard, bright sun and clear air
+    mood: { grey: 0.0, dark: 1, sun: 1.05, cloud: 0.3, fog: 9000, exposure: 1, water: [0.82, 1.08, 1.04] },
+    race: { name: 'Bay Loop', circle: [140, 360], gates: [[-260, 420], [0, 470], [280, 430], [460, 560], [220, 690], [-200, 690], [-460, 560]], medals: [118, 104, 82] },
+    drag: [0, 764, 3.338],
   },
 ];
 
@@ -234,6 +267,14 @@ export function applyMap(map) {
     TERRAIN.size = h.size;
     TERRAIN.res = h.res;
     map.harbour = h;
+  }
+  if (map.land === 'coast') {
+    const c = new CoastLand();
+    TERRAIN.land = c;
+    TERRAIN.size = c.size;
+    TERRAIN.res = c.res;
+    map.coast = c;
+    map.carSpots = c.carSpots();
   }
   if (map.seed) TERRAIN.seed = map.seed;
   if (map.islands) ISLANDS.splice(0, ISLANDS.length, ...map.islands.map((o) => ({ ...o })));

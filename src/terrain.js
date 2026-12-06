@@ -145,7 +145,8 @@ export class World {
   }
 
   groundAt(x, z, o) {
-    let g = this.terrain.heightAt(x, z);
+    // (a land with fine detail gives its exact height, not the grid's)
+    let g = this.land && this.land.groundHeight ? this.land.groundHeight(x, z) : this.terrain.heightAt(x, z);
     let mu = 0.8;
     if (this.land && this.land.rockAt) {
       const r = this.land.rockAt(x, z);
@@ -199,5 +200,34 @@ export class World {
   waterHeight(x, z, t) {
     if (this.river) return this.river.waterLevel(x, z);
     return this.waves.sample(x, z, t, this._g).h;
+  }
+
+  // for the 4WDs: the ground with its grip and drag (a land that knows its
+  // surfaces says what's under the tyre; anywhere else is dirt)
+  carGround(x, z, o) {
+    if (this.land && this.land.carGround) this.land.carGround(x, z, o);
+    else {
+      o.h = this.groundAt(x, z);
+      o.mu = 0.85;
+      o.rr = 0.03;
+      o.kind = 'dirt';
+    }
+    for (let i = 0; i < this.ramps.length; i++) {
+      const rh = this.rampHeight(this.ramps[i], x, z);
+      if (rh > o.h) {
+        o.h = rh;
+        o.mu = 0.7;
+        o.rr = 0.02;
+        o.kind = 'ramp';
+      }
+    }
+    return o;
+  }
+
+  // the sea, a river, or a pond or creek on the land
+  carWater(x, z, t) {
+    const w = this.waterHeight(x, z, t);
+    const p = this.land && this.land.pondAt ? this.land.pondAt(x, z) : -1e9;
+    return p > w ? p : w;
   }
 }

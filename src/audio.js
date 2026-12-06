@@ -16,6 +16,11 @@
 import { clamp, smoothstep, makeRng } from './util.js';
 
 function character(spec) {
+  if (spec.car) {
+    // a big old straight-six diesel: six even-ish fires per two revs, low
+    // and chesty, with the injector clatter on top
+    return { fires: 6, cylOff: [0, 0.012, -0.008, 0.015, -0.01, 0.006], cylAmp: [1, 0.9, 0.95, 0.88, 0.97, 0.92], f: [62, 170, 430, 1250], bw: [40, 90, 210, 900], g: [1.0, 0.7, 0.4, 0.34], noise: 1.25, lump: 0.14, thump: 1.3, seed: 21 };
+  }
   if (spec.twoStroke) {
     // two-stroke twin: fires every revolution on each cylinder, through a
     // ringing expansion chamber: high, raspy and busy ("braap")
@@ -447,7 +452,11 @@ export class Audio {
     this.wind = noise('bandpass', 800, 0.35);
     this.lap = noise('lowpass', 240, 0.4);
     this.surfRoar = noise('lowpass', 500, 0.5); // breaking waves
-    for (const n of [this.rush, this.hiss, this.wind, this.lap, this.surfRoar]) n.g.connect(master);
+    // a tyre squealing on bitumen: narrow bands of noise, a little apart, so
+    // it rings and wavers like rubber does
+    this.squeal = noise('bandpass', 1150, 14);
+    this.squeal2 = noise('bandpass', 1720, 16);
+    for (const n of [this.rush, this.hiss, this.wind, this.lap, this.surfRoar, this.squeal, this.squeal2]) n.g.connect(master);
 
     this.ready = true;
     this.setSpec(spec);
@@ -459,7 +468,7 @@ export class Audio {
     this.spec = spec;
     if (!this.ready) return;
     const ctx = this.ctx;
-    const key = spec.style + (spec.turbo ? 't' : '') + (spec.twoStroke ? '2' : '') + spec.idleRpm + '-' + spec.maxRpm;
+    const key = spec.style + (spec.car ? 'car' : '') + (spec.turbo ? 't' : '') + (spec.twoStroke ? '2' : '') + spec.idleRpm + '-' + spec.maxRpm;
     if (key === this.loopKey) return;
     this.loopKey = key;
     const ch = character(spec);
@@ -570,6 +579,58 @@ export class Audio {
     this.thump(t, 90, 48, 0.12 + s * 0.3, 0.14);
   }
 
+  // a short bright chime (4WD School): 'step' two notes, 'lesson' three
+  // rising, 'fail' two falling
+  chime(kind = 'step') {
+    if (!this.ready || this.silent) return;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime;
+    const notes = kind === 'lesson' ? [784, 988, 1319] : kind === 'fail' ? [392, 262] : [880, 1319];
+    notes.forEach((f, i) => {
+      const t = t0 + i * (kind === 'fail' ? 0.14 : 0.085);
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(f, t);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(kind === 'fail' ? 0.12 : 0.15, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.55);
+      o.connect(g).connect(this.master);
+      o.start(t);
+      o.stop(t + 0.6);
+    });
+  }
+
+  // a police siren: level 0 (off) to 1 (right on you); fast: the yelp, close up
+  siren(level, fast) {
+    if (!this.ready) return;
+    const ctx = this.ctx;
+    if (!this.sir) {
+      if (level <= 0) return;
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = 920;
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = 0.3;
+      const depth = ctx.createGain();
+      depth.gain.value = 320;
+      lfo.connect(depth).connect(o.frequency);
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 2400;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      o.connect(f).connect(g).connect(this.master);
+      o.start();
+      lfo.start();
+      this.sir = { g, lfo };
+    }
+    const t = ctx.currentTime;
+    this.sir.g.gain.setTargetAtTime(Math.max(0, level) * 0.045, t, 0.2);
+    this.sir.lfo.frequency.setTargetAtTime(fast ? 2.8 : 0.3, t, 0.4);
+  }
+
   flutter(amount) {
     const ctx = this.ctx;
     const src = ctx.createBufferSource();
@@ -630,7 +691,8 @@ export class Audio {
 
     // --- engine tone and level ---------------------------------------------------
     // the exhaust is muffled by water; out of the water it opens right up
-    const open = clamp(Math.max(tele.exposure || 0, tele.airborne ? 1 : 0), 0, 1);
+    // (a 4WD's exhaust is always out in the air)
+    const open = sp.car ? 0.7 : clamp(Math.max(tele.exposure || 0, tele.airborne ? 1 : 0), 0, 1);
     const rn = clamp(frac, 0, 1);
     this.tone.frequency.setTargetAtTime(520 + 1500 * L * (0.5 + 0.5 * rn) + 600 * rn + 1700 * open, t, 0.06);
     this.drive.gain.setTargetAtTime(0.75 + 1.1 * L + (sp.turbo ? this.boost * 0.6 : 0), t, 0.05);
@@ -655,7 +717,8 @@ export class Audio {
     this.inDepth.gain.setTargetAtTime(ig * 0.7, t, 0.04);
 
     // --- jet pump ------------------------------------------------------------------
-    const flow = tele.power * tele.pumpLoad;
+    const car = !!sp.car;
+    const flow = car ? 0 : tele.power * tele.pumpLoad;
     this.pumpRoar.f.frequency.setTargetAtTime(220 + 1000 * rn, t, 0.08);
     this.pumpRoar.g.gain.setTargetAtTime(flow * 0.11 * (idle ? 0.4 : 1), t, 0.08);
     const bpf = (rpm / 60) * 3; // impeller blade passing
@@ -663,7 +726,7 @@ export class Audio {
     this.impF.frequency.setTargetAtTime(bpf, t, 0.03);
     this.impG.gain.setTargetAtTime(flow * 0.012, t, 0.08);
     const pl = tele.pumpLoad;
-    this.vent.g.gain.setTargetAtTime(tele.power * 4 * pl * (1 - pl) * 0.07, t, 0.05);
+    this.vent.g.gain.setTargetAtTime(car ? 0 : tele.power * 4 * pl * (1 - pl) * 0.07, t, 0.05);
 
     // --- supercharger ------------------------------------------------------------------
     const scF = rpm * 0.31;
@@ -709,15 +772,33 @@ export class Audio {
 
     // --- water + air ---------------------------------------------------------------------
     const v = clamp(tele.speed / 30, 0, 1.3);
-    this.rush.g.gain.setTargetAtTime(tele.wet * (0.03 + v * 0.3), t, 0.08);
-    this.rush.f.frequency.setTargetAtTime(260 + v * 900, t, 0.1);
-    this.hiss.g.gain.setTargetAtTime(clamp(sprayLevel, 0, 1) * 0.22, t, 0.06);
+    if (car) {
+      // tyres on sand and gravel (a low rumble), and the wash when fording
+      const roll = tele.ground * (0.02 + v * 0.22) * (tele.surface === 'seal' ? 0.45 : 1) + tele.wet * (0.04 + v * 0.4);
+      this.rush.g.gain.setTargetAtTime(roll, t, 0.08);
+      this.rush.f.frequency.setTargetAtTime(160 + v * 520, t, 0.1);
+      this.hiss.g.gain.setTargetAtTime(clamp((tele.wheelSlip || 0) * 0.5, 0, 0.6) * 0.18 + clamp(sprayLevel, 0, 1) * 0.15, t, 0.06);
+      const sq = clamp(tele.squeal || 0, 0, 1);
+      const wob = Math.sin(t * 23) * 40 + Math.sin(t * 9.3) * 60;
+      this.squeal.g.gain.setTargetAtTime(sq * 0.9, t, 0.05);
+      this.squeal.f.frequency.setTargetAtTime(980 + 260 * sq + wob, t, 0.03);
+      this.squeal2.g.gain.setTargetAtTime(sq * 0.45, t, 0.05);
+      this.squeal2.f.frequency.setTargetAtTime(1500 + 300 * sq - wob, t, 0.03);
+    } else {
+      if (this.squeal) {
+        this.squeal.g.gain.setTargetAtTime(0, t, 0.05);
+        this.squeal2.g.gain.setTargetAtTime(0, t, 0.05);
+      }
+      this.rush.g.gain.setTargetAtTime(tele.wet * (0.03 + v * 0.3), t, 0.08);
+      this.rush.f.frequency.setTargetAtTime(260 + v * 900, t, 0.1);
+      this.hiss.g.gain.setTargetAtTime(clamp(sprayLevel, 0, 1) * 0.22, t, 0.06);
+    }
     this.wind.g.gain.setTargetAtTime(v * v * 0.14 + (tele.airborne ? 0.05 : 0), t, 0.1);
     this.wind.f.frequency.setTargetAtTime(450 + v * 1100, t, 0.1);
     const roar = clamp(this.surfLevel || 0, 0, 1);
     this.surfRoar.g.gain.setTargetAtTime(roar * 0.34, t, 0.2);
     this.surfRoar.f.frequency.setTargetAtTime(330 + 600 * roar, t, 0.2);
-    const lapping = (1 - smoothstep(1, 6, tele.speed)) * tele.wet;
+    const lapping = car ? 0 : (1 - smoothstep(1, 6, tele.speed)) * tele.wet;
     this.lap.g.gain.setTargetAtTime(lapping * (0.05 + 0.04 * Math.sin(t * 1.7) * Math.sin(t * 0.63)), t, 0.2);
   }
 }

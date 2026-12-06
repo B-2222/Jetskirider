@@ -5,6 +5,7 @@
 
 import { DEG } from './util.js';
 import { debrandSpecs } from './brand.js';
+import { CARS } from './cars.js';
 
 export const SKIS = [
   {
@@ -748,6 +749,10 @@ SKIS.push(
   }
 );
 
+// the 4WDs ride in the same list (garage, shop, saves and online all work the
+// same); `car` holds what src/carphysics.js runs on
+SKIS.push(...CARS);
+
 // made-up names in the CrazyGames build (brand.js; nothing changes elsewhere)
 debrandSpecs(SKIS);
 
@@ -758,7 +763,7 @@ export const TRIMX = [
   { name: 'TRIM-X STAGE 1', price: 3000, trimUp: 17, rooster: 1.3 },
   { name: 'TRIM-X STAGE 2', price: 9000, trimUp: 25, rooster: 1.75 },
 ];
-export const trimxBase = (spec) => (spec.standup || spec.boat ? -1 : spec.trixx ? 1 : 0);
+export const trimxBase = (spec) => (spec.standup || spec.boat || spec.car ? -1 : spec.trixx ? 1 : 0);
 export function tunedSpec(spec, stage) {
   const base = trimxBase(spec);
   if (base < 0 || stage <= base) return spec;

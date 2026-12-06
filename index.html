@@ -26,6 +26,8 @@
         <div class="hud-prog">
           <div class="mst-chip" id="mstChip" title="Ski mastery: ride this ski to level it up"><b id="mstChipLv">M0</b><span class="mst-pips" id="mstChipPips"></span><small id="mstChipNext"></small></div>
           <div class="crate-chip" id="crateChip" title="Mystery crates: open them in the garage" hidden><span class="crate-icon"><i></i></span><b id="crateChipN">0</b></div>
+          <div class="moor-chip" id="moorChip" hidden></div>
+          <div class="rig-chip" id="rigChip" hidden></div>
           <div class="trial-chip" id="trialChip" hidden><small>TRIAL</small><b id="trialName"></b><span id="trialTime">2:00</span></div>
         </div>
         <div class="mp-panel" id="mpPanel" hidden>
@@ -34,6 +36,7 @@
           <div class="mp-feed" id="mpFeed"></div>
         </div>
       </div>
+      <div class="pointers"><div class="zone-dir" id="zoneDir" hidden><span class="zone-arrow hud-arrow" id="zoneArrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 L22 12.5 H15.5 V22.5 H8.5 V12.5 H2 Z"/></svg></span><span class="lbl" id="zoneLbl">WAVE ZONE</span><span class="zone-dist" id="zoneDist">1.2 km</span><span class="zone-key" id="zoneKey">G</span></div><div class="zone-dir circle-dir" id="circleDir" hidden><span class="zone-arrow hud-arrow" id="circleArrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 L22 12.5 H15.5 V22.5 H8.5 V12.5 H2 Z"/></svg></span><span class="lbl">RACE</span><span class="zone-dist" id="circleDist">300 m</span><span class="zone-key" title="Races and jobs">Z</span></div><div class="zone-dir job-dir" id="jobDir" hidden><span class="zone-arrow hud-arrow" id="jobArrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 L22 12.5 H15.5 V22.5 H8.5 V12.5 H2 Z"/></svg></span><span class="lbl" id="jobLbl">TAXI</span><span class="zone-dist" id="jobDist">300 m</span><span class="zone-key" id="jobKey" title="Money jobs">Z</span></div></div>
       <div class="score">
         <div class="score-row"><span class="lbl">SCORE</span><span class="val" id="score">0</span></div>
         <div class="score-row dim"><span class="lbl">BEST</span><span class="val" id="best">0</span></div>
@@ -44,6 +47,9 @@
         <button class="icon-btn" id="btnChat" title="Chat (Enter)" hidden>CHAT</button>
         <button class="icon-btn" id="btnCam" title="Change camera (C)">CAM</button>
         <button class="icon-btn" id="btnRear" title="Look behind you (B)">REAR</button>
+        <button class="icon-btn" id="btnFoot" title="Get out and walk about, or get back in (O) · beta" hidden>OUT</button>
+        <button class="icon-btn" id="btnSwap" title="Launch, load, or jump between your 4WD and your ski or boat (Tab)" hidden>TO 4WD</button>
+        <button class="icon-btn" id="btnPhoto" title="Photo mode (P)">PHOTO</button>
         <button class="icon-btn" id="btnAls" title="Rolling anti-lag (N)" hidden>ALS</button>
         <button class="icon-btn" id="btnMute" title="Sound on/off (M)">SND</button>
         <button class="icon-btn" id="btnPause" title="Garage / pause (Esc)">MENU</button>
@@ -60,8 +66,9 @@
     <div class="race-results" id="raceResults" hidden><b class="rr-title">RESULTS</b><ol id="raceList"></ol><button class="ad-btn" id="btnDouble" hidden></button></div>
 
     <div class="race-hud" id="race" hidden><span class="race-arrow hud-arrow" id="raceArrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 L22 12.5 H15.5 V22.5 H8.5 V12.5 H2 Z"/></svg></span><div class="race-main"><b id="raceTime">START</b><span id="raceSub"></span></div><span class="race-goal" id="raceGoal"></span></div>
-
-    <div class="pointers"><div class="zone-dir" id="zoneDir" hidden><span class="zone-arrow hud-arrow" id="zoneArrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 L22 12.5 H15.5 V22.5 H8.5 V12.5 H2 Z"/></svg></span><span class="lbl" id="zoneLbl">WAVE ZONE</span><span class="zone-dist" id="zoneDist">1.2 km</span><span class="zone-key" id="zoneKey">G</span></div><div class="zone-dir circle-dir" id="circleDir" hidden><span class="zone-arrow hud-arrow" id="circleArrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 L22 12.5 H15.5 V22.5 H8.5 V12.5 H2 Z"/></svg></span><span class="lbl">RACE</span><span class="zone-dist" id="circleDist">300 m</span></div></div>
+    <div class="drag-hud" id="drag" hidden></div>
+    <div class="cops-hud" id="cops" hidden></div>
+    <div class="cops-hud job-hud" id="job" hidden></div>
 
     <div class="chat" id="chat"><div class="chat-log" id="chatLog"></div><input id="chatInput" maxlength="90" autocomplete="off" spellcheck="false" placeholder="Say something (Enter sends, Esc closes)" hidden></div>
     <div class="cluster left">
@@ -110,31 +117,32 @@
   </div>
 
   <!-- ===================== garage / menu ===================== -->
+  <!-- a bar along the top, the open tab on the left with your ride under it,
+       what's new and the board on the right, you and your craft in the middle -->
   <div id="menu" hidden>
-    <div class="menu-panel">
-      <header class="menu-head">
-        <h1>JETSKI RIDER</h1>
-        <p class="tag">Open-water freestyle. Sea-Doo only.</p>
-        <div class="head-row">
-          <div class="wallet" title="Your cash"><span class="lbl">CASH</span><b id="wallet">$0</b></div>
-          <button class="ad-btn" id="btnFreeCash" hidden></button>
-          <div class="account" id="account" hidden><span id="accountText">Guest</span><button id="btnAccount">SIGN UP / LOG IN</button></div>
-        </div>
-        <div class="level"><b id="mLevel">LV 1 · Grom</b><span class="xpbar"><i id="mXpFill"></i></span><small id="mXpText"></small><button id="btnPrestige" hidden>PRESTIGE</button></div>
-      </header>
-
+    <header class="mbar">
+      <h1 class="brand">JETSKI RIDER</h1>
       <nav class="tabs" id="menuTabs" role="tablist" aria-label="Garage sections">
-        <button role="tab" data-tab="garage">GARAGE</button>
-        <button role="tab" data-tab="style">STYLE</button>
-        <button role="tab" data-tab="map">MAP</button>
-        <button role="tab" data-tab="progress">PROGRESS</button>
-        <button role="tab" data-tab="book">BOOK</button>
-        <button role="tab" data-tab="online">ONLINE</button>
+        <button role="tab" data-tab="garage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 14h12l3-3h4l-3 4.5H3z"/><path d="M8 11l2-3h3"/><path d="M2 19c2.5 1.6 4.5 1.6 7 0s4.5-1.6 7 0 3.5 1.2 6 .5"/></svg><span>GARAGE</span></button>
+        <button role="tab" data-tab="rider"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3.6"/><path d="M5 21c.5-4.6 3.3-7.2 7-7.2s6.5 2.6 7 7.2"/></svg><span>RIDER</span></button>
+        <button role="tab" data-tab="style"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 3.5 12 5.2l3.5-1.7 5 3.8-2.8 3.2-1.9-1.3V21H8.2V9.2l-1.9 1.3-2.8-3.2z"/></svg><span>STYLE</span></button>
+        <button role="tab" data-tab="map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.2 9 4l6 2.2L21 4v13.8L15 20l-6-2.2L3 20z"/><path d="M9 4v13.8M15 6.2V20"/></svg><span>MAP</span></button>
+        <button role="tab" data-tab="progress"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v4.5a5 5 0 0 1-10 0z"/><path d="M7 6H4v1.2A3.3 3.3 0 0 0 7.3 10.5M17 6h3v1.2a3.3 3.3 0 0 1-3.3 3.3"/><path d="M12 13.5V17M8 21h8M9.5 17h5"/></svg><span>PROGRESS</span></button>
+        <button role="tab" data-tab="book"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5h6a2.5 2.5 0 0 1 2.5 2.5V20a2 2 0 0 0-2-2H3.5z"/><path d="M20.5 5h-6A2.5 2.5 0 0 0 12 7.5V20a2 2 0 0 1 2-2h6.5z"/></svg><span>BOOK</span></button>
+        <button role="tab" data-tab="online"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.4-3.7 2.8-6.2 6-6.2s5.6 2.5 6 6.2"/><circle cx="17.2" cy="9" r="2.5"/><path d="M16.8 14c2.5.3 4 2.3 4.3 5.2"/></svg><span>ONLINE</span></button>
       </nav>
+      <div class="mbar-end">
+        <div class="wallet" title="Your cash"><span class="lbl">CASH</span><b id="wallet">$0</b></div>
+        <button class="ad-btn" id="btnFreeCash" hidden></button>
+        <div class="account" id="account" hidden><span id="accountText">Guest</span><button id="btnAccount">SIGN UP / LOG IN</button></div>
+      </div>
+    </header>
 
+    <div class="menu-panel">
       <div class="tab-body">
         <div class="tab" data-tab="garage" role="tabpanel">
         <section class="garage" aria-label="Choose your ski">
+          <div class="ski-cats" id="skiCats" aria-label="What kind"></div>
           <div class="ski-list" id="skiList" role="listbox" aria-label="Sea-Doo models"></div>
           <div class="ski-detail">
             <div class="ski-title"><h2 id="mName">SPARK TRIXX</h2><span id="mTag">Rotax 900 ACE · 90 hp</span></div>
@@ -148,8 +156,33 @@
             </div>
             <div class="row"><span class="lbl">COLOUR</span><div class="swatches" id="mColors"></div><span class="cw-name" id="mColorName"></span></div>
             <div class="row trimx" id="trimxRow"><span class="lbl">TRIM-X</span><span class="world-val" id="trimxVal">Stock trim</span><button id="btnTrimx">STAGE 1</button></div>
+            <div class="row tune-row" id="tuneRow" hidden><span class="lbl">TUNING</span><span class="world-val" id="tuneVal">Stock</span><button id="btnTune">TUNE</button></div>
+            <div class="row tune-row" id="towRow" hidden><span class="lbl">TOW</span><span class="world-val" id="towVal">Nothing</span><button id="btnTow" title="The boat or ski on your trailer (U hooks it up)">CHANGE</button></div>
+            <div class="tune-panel" id="tunePanel" hidden>
+              <div class="tune-head"><b>SUSPENSION AND TYRES</b><small>Free, saved for this 4WD. Others online see your lift and tyres.</small></div>
+              <label class="tune-sl"><span>RIDE HEIGHT</span><input type="range" id="tuLift" min="-2" max="6" step="0.5"><output id="tuLiftV"></output></label>
+              <label class="tune-sl"><span>SOFTNESS</span><input type="range" id="tuSoft" min="0" max="100" step="5"><output id="tuSoftV"></output></label>
+              <label class="tune-sl"><span>TYRE SIZE</span><input type="range" id="tuTyre" min="29" max="37" step="1"><output id="tuTyreV"></output></label>
+              <label class="tune-sl"><span>PRESSURE</span><input type="range" id="tuPsi" min="10" max="45" step="1"><output id="tuPsiV"></output></label>
+              <div class="tune-sl"><span>GEARBOX</span><div class="seg" id="tuBox"><button type="button" data-v="auto">AUTO</button><button type="button" data-v="manual">MANUAL</button></div><output></output></div>
+              <p class="tune-note" id="tuNote"></p>
+              <div class="tune-actions"><button type="button" id="tuStock">BACK TO STOCK</button><button type="button" class="go small" id="tuDone">DONE</button></div>
+            </div>
             <div class="buy-row" id="buyRow" hidden><button class="buy" id="btnBuy">BUY</button><span id="buyNote"></span></div>
           </div>
+        </section>
+        </div>
+        <div class="tab" data-tab="rider" role="tabpanel" hidden>
+        <section class="rider-edit" aria-label="Your rider">
+          <div class="rider-head"><h2>YOUR RIDER</h2><small>Free, change it any time. Everyone online sees your look.</small></div>
+          <div class="ch-group"><span class="lbl">SKIN</span><div class="ch-swatches" id="chSkin" role="radiogroup" aria-label="Skin"></div></div>
+          <div class="ch-group"><span class="lbl">HAIR</span><div class="ch-chips" id="chHair" role="radiogroup" aria-label="Hair"></div></div>
+          <div class="ch-group"><span class="lbl">HAIR COLOUR</span><div class="ch-swatches" id="chHairC" role="radiogroup" aria-label="Hair colour"></div></div>
+          <div class="ch-group"><span class="lbl">HAT</span><div class="ch-chips" id="chHat" role="radiogroup" aria-label="Hat"></div></div>
+          <div class="ch-group"><span class="lbl">FACE</span><div class="ch-chips" id="chBeard" role="radiogroup" aria-label="Beard"></div></div>
+          <div class="ch-group"><span class="lbl">SHADES</span><div class="ch-chips" id="chShades" role="radiogroup" aria-label="Shades"></div></div>
+          <div class="ch-actions"><button type="button" id="chRandom">SURPRISE ME</button><button type="button" class="link" id="chReset">Back to default</button></div>
+          <p class="dim-note">Outfits, life jackets, jet colours and name tags are in <button type="button" class="link inline" id="chToStyle">STYLE</button>.</p>
         </section>
         </div>
         <div class="tab" data-tab="style" role="tabpanel" hidden>
@@ -225,14 +258,35 @@
       </div>
     </div>
 
-    <!-- always in reach: ride, controls -->
-    <div class="menu-side" id="menuSide">
-      <!-- pinned above RIDE: your name tag as others see it, and this week's board -->
-      <aside class="pin-card" aria-label="Your tag and the weekly leaderboard">
+    <!-- the middle of the screen is left for you and your craft -->
+    <div class="stage" id="stage" aria-hidden="true"></div>
+    <div class="stage-name">
+      <b id="stageNick">RIDER</b>
+      <div class="level"><b id="mLevel">LV 1 · Grom</b><span class="xpbar"><i id="mXpFill"></i></span><small id="mXpText"></small><button id="btnPrestige" hidden>PRESTIGE</button></div>
+    </div>
+
+    <!-- always in reach: your ride and the RIDE button -->
+    <div class="ride-card" id="rideCard">
+      <div class="rc-top"><span class="lbl">YOUR RIDE</span><small id="rcWhere"></small></div>
+      <b class="rc-name" id="rcName"></b>
+      <button class="go" id="btnRide">RIDE</button>
+      <div class="rc-foot"><button class="link" id="btnHelp">Controls</button><button class="school-btn" id="btnSchool" type="button" title="4WD School: 9 short lessons on the garage, trailers and driving a 4WD off road" hidden>4WD SCHOOL</button><p class="credit">Made by <b>Barsa</b></p></div>
+    </div>
+
+    <!-- on the right: what's new, crates and mastery, your tag and the board -->
+    <aside class="menu-side" id="menuSide" aria-label="News, your tag and the weekly leaderboard">
+      <section class="news" id="news" aria-label="What's new">
+        <button class="news-card" id="newsCard" type="button">
+          <span class="news-img" id="newsImg"></span>
+          <span class="news-txt"><small class="news-kick" id="newsKick">WHAT'S NEW</small><b id="newsTitle"></b><span id="newsBody"></span></span>
+        </button>
+        <div class="news-dots" id="newsDots"></div>
+      </section>
         <div class="pin-prog">
           <button class="pin-crates" id="pinCrates"><span class="crate-icon"><i></i></span><span class="pc-txt"><b>MYSTERY CRATES</b><small id="pinCrateNote">Ride 15 min for a free one</small></span><em id="pinCrateN">0</em><span class="pc-open" id="pinCrateOpen">OPEN</span></button>
           <button class="pin-mastery" id="pinMastery"><span class="pm-top"><b id="pinMstLv">MASTERY M0</b><small id="pinMstSki"></small></span><span class="mst-pips" id="pinMstPips"></span><small class="pm-reward" id="pinMstReward"></small></button>
         </div>
+      <div class="pin-card">
         <div class="pin-tag">
           <label class="lbl" for="mpName">NAME TAG</label>
           <div class="tag-edit"><span class="tag-lv" id="tagLv">LV 1</span><input id="mpName" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Your name"><svg class="tag-crown" id="tagCrown" viewBox="0 0 24 18" aria-hidden="true" hidden><path d="M2 16 L4 5 L9 10 L12 2 L15 10 L20 5 L22 16 Z" stroke="#04121a" stroke-width="1.2"/></svg></div>
@@ -242,11 +296,8 @@
           <ol class="board-list" id="boardList"></ol>
           <p class="mp-status" id="boardNote"></p>
         </section>
-      </aside>
-      <button class="go" id="btnRide">RIDE</button>
-      <button class="ghost" id="btnHelp">CONTROLS</button>
-      <p class="credit">Made by <b>Barsa</b></p>
-    </div>
+      </div>
+    </aside>
 
     <!-- pressing RIDE: where to ride -->
     <div id="lobbyPick" hidden>
@@ -293,6 +344,16 @@
     </form>
   </div>
 
+  <!-- Z on the water: the race teleporter -->
+  <div id="raceGo" hidden>
+    <div class="pick-panel" role="dialog" aria-label="Races">
+      <h2>RACES &amp; JOBS</h2>
+      <div class="pick-list" id="raceGoList"></div>
+      <p class="mp-status" id="raceGoNote"></p>
+      <button class="link" id="raceGoClose">Back</button>
+    </div>
+  </div>
+
   <div id="help" hidden>
     <div class="help-panel">
       <h2>CONTROLS</h2>
@@ -308,13 +369,33 @@
         <div><kbd>S</kbd> + <kbd>W</kbd> stopped</div><div>Launch control (RXP-X skis): hold both, let go of <kbd>S</kbd> to launch</div>
         <div><kbd>N</kbd></div><div>Rolling anti-lag on/off (600 turbo)</div>
         <div><kbd>X</kbd></div><div>Superman in the air (sit-down skis)</div>
+        <div><kbd>K</kbd></div><div>Drop or pull up the anchor (slow, in the water). Next to someone anchored, raft up with them</div>
+        <div><kbd>S</kbd> on the sand</div><div>Push off the beach. Run up onto the sand slowly to beach your craft</div>
+        <div><kbd>O</kbd></div><div>Get out and walk about (beta, stopped). <kbd>Shift</kbd> runs, <kbd>Space</kbd> jumps, deep water you swim. <kbd>O</kbd> next to your craft gets you back in. Controller: hold <span class="pb pb-Y">Y</span></div>
+        <div><kbd>P</kbd></div><div>Photo mode: the world holds still. Drag to orbit, wheel to zoom, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> and <kbd>Q</kbd> <kbd>E</kbd> to move, filters, poses, <kbd>Enter</kbd> takes the photo. Controller (on foot): D-pad up</div>
         <div><kbd>R</kbd></div><div>Reset to open water</div>
         <div><kbd>G</kbd></div><div>Go to the wave zone (and back)</div>
+        <div><kbd>Z</kbd></div><div>Races and jobs: jump straight to a buoy race or drag strip on any map, go to a taxi fare or lost cargo, run your ski hire shacks, or start a police job where you are (in a 4WD on the Turquoise Coast: <kbd>K</kbd>)</div>
         <div><kbd>I</kbd></div><div>Show / hide the FPS counter</div>
         <div><kbd>J</kbd></div><div>Mini map: small, big, off</div>
         <div><kbd>Enter</kbd></div><div>Chat with everyone online (Enter sends, Esc closes)</div>
         <div><kbd>T</kbd> / <kbd>V</kbd></div><div>Admin only: move the clock on / change the water (for everyone)</div>
         <div><kbd>M</kbd> · <kbd>Esc</kbd></div><div>Sound · Garage</div>
+      </div>
+      <h3>4WDS</h3>
+      <div class="help-grid">
+        <div><kbd>W</kbd> · <kbd>S</kbd></div><div>Gas · brake (hold it when stopped to back up)</div>
+        <div><kbd>E</kbd> / <kbd>Q</kbd></div><div>Change up / down a gear (switches to manual; set it back to auto under Tuning)</div>
+        <div><kbd>Shift</kbd></div><div>Boost. Empties in a few seconds and fills itself back up</div>
+        <div><kbd>Space</kbd></div><div>Handbrake. Locks the back wheels for fishtails and cyclone skids (best in 2WD)</div>
+        <div><kbd>C</kbd></div><div>2WD / 4WD (below 30 km/h)</div>
+        <div><kbd>Z</kbd></div><div>High / low range (4WD, nearly stopped; the trophy truck has none)</div>
+        <div><kbd>X</kbd></div><div>Diff locks: open, centre, centre + rear, all (some only have a rear locker)</div>
+        <div><kbd>F</kbd></div><div>Change camera</div>
+        <div><kbd>U</kbd></div><div>Hook up the boat trailer (pick the boat under TOW in the garage), unhitch it, or hitch back on</div>
+        <div><kbd>Tab</kbd></div><div>At the boat ramp: launch the boat once it floats, and load it back on (nose first, slow). Anywhere else on the coast: jump between your 4WD and your ski or boat, no walking. Park the 4WD anywhere in the car park while you're out on the water</div>
+        <div>4WD School</div><div>New to 4WDs? Pick one in the garage and press <b>4WD SCHOOL</b> under the drive button: tyres, low range, lockers, mud, water and hills in 7 short lessons</div>
+        <div>Controller</div><div><span class="pb pb-RB">RB</span> <span class="pb pb-LB">LB</span> gears · <span class="pb pb-RIGHT">▶</span> trailer · <span class="pb pb-A">A</span> boost · <span class="pb pb-B">B</span> handbrake · <span class="pb pb-X">X</span> diff locks · <span class="pb pb-VIEW">VIEW</span> low range · click <span class="pb pb-LS">LS</span> 2WD/4WD</div>
       </div>
       <h3>XBOX CONTROLLER</h3>
       <div class="help-grid pad-grid">
@@ -331,10 +412,13 @@
       </div>
       <h3>MONEY, SKIS AND MAPS</h3>
       <ul>
-        <li><b>Cash:</b> every trick pays (bigger tricks and combos pay more). So do buoy races, missions, and spraying other riders online with your jet. Your cash and skis are saved on this device.</li>
+        <li><b>Cash:</b> every trick pays (bigger tricks and combos pay more). So do buoy races, drag races, missions, money jobs, police missions and spraying other riders online with your jet. Your cash and skis are saved on this device.</li>
+        <li><b>Money jobs</b> (<kbd>Z</kbd>): water taxi fares (and a 4WD taxi on the Turquoise Coast) pay by distance, with a tip for a happy passenger. Lost cargo pays for every barrel, crate and gold case you pick up, and more for the lot. Ski hire shacks take money while you ride on any map: collect the takings before the till fills up.</li>
+        <li><b>Police missions</b> (<kbd>Z</kbd>): Getaway, Hot Delivery and Most Wanted, on every map but the Gorge. Lose the police (and the helicopter) and get paid; get busted and you're fined.</li>
+        <li><b>Drag strip:</b> every map with open water has a quarter-mile strip. Ride slowly into a lane box, pointing up the strip, then go on green against a rival.</li>
         <li><b>Garage:</b> you start on the Spark Trixx. Pick a locked ski to see it, then BUY it once you have the cash.</li>
         <li><b>TRIM-X:</b> a kit for each sit-down ski. Stage 1 adds trim range for a proper rooster tail; Stage 2 trims even further for a massive one. Trim up with <kbd>E</kbd>.</li>
-        <li><b>Maps:</b> Palm Bay, Thunder Reef (giant fast surf), Glass Lake (flat water and quick rollers) and Storm Coast (rough, rain, heavy surf). Each one has its own cash bonus.</li>
+        <li><b>Maps:</b> Palm Bay, Thunder Reef (giant fast surf), Glass Lake (flat water and quick rollers), Storm Coast (rough, rain, heavy surf), The Gorge (river drops and chutes), Breaker Beach (clean waves on a sandbar), Harbour City (canals, bridges and big ship wakes) and the Turquoise Coast (4WD tracks and a sheltered bay). Each one has its own cash bonus.</li>
         <li><b>Buoy race:</b> ride into the glowing race circle (follow the green RACE arrow at the top, or pick <i>Race circle</i> in the garage) and stay in it for 10 seconds. Anyone in the circle with you races you. Everyone goes to the start line, then 3, 2, 1, GO: cross the start line, take every gate in order and come back to the finish. Follow the green arrow over your ski. Faster times win better medals, and beating mates pays extra.</li>
         <li><b>Levels:</b> everything you do earns XP. Every level pays cash, every five give you a new title, and some style items unlock free. At level 50 you can PRESTIGE: back to level 1 with a star and +10% cash for good.</li>
         <li><b>Daily:</b> three new challenges every day (the same for everyone, new at midnight Perth time), a bonus for finishing all three, and a streak bonus for riding on days in a row.</li>

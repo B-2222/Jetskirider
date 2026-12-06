@@ -24,6 +24,10 @@ export class Spray {
     this.alpha = new Float32Array(n);
     this.foamAmt = new Float32Array(n);
     this.seed = new Float32Array(n);
+    // a colour over the white water (a rider's jet colour from the style
+    // shop): r, g, b and how much of it (0 = plain white water)
+    this.tint = new Float32Array(n * 4);
+    this.curTint = [0, 0, 0, 0];
     // Droplets that fade out while still in the air keep falling, unseen,
     // until they reach the water and leave their foam where they land (a
     // rooster tail fades out up high but still rains down on the water).
@@ -44,6 +48,7 @@ export class Spray {
     this.aPos = new Float32Array(n * 3);
     this.aVel = new Float32Array(n * 3);
     this.aDat = new Float32Array(n * 4);
+    this.aTint = new Float32Array(n * 4);
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
     g.setIndex([0, 1, 2, 0, 2, 3]);
@@ -53,6 +58,8 @@ export class Spray {
     g.setAttribute('iPos', this.bPos);
     g.setAttribute('iVel', this.bVel);
     g.setAttribute('iDat', this.bDat);
+    this.bTint = new THREE.InstancedBufferAttribute(this.aTint, 4).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('iTint', this.bTint);
     g.instanceCount = 0;
     this.geometry = g;
     this.uniforms = {
@@ -73,7 +80,9 @@ export class Spray {
         attribute vec3 iPos;
         attribute vec3 iVel;
         attribute vec4 iDat; // age01, size, seed, alpha
+        attribute vec4 iTint; // jet colour, and how much of it
         uniform float uStretch;
+        varying vec4 vTint;
         uniform vec3 uSunDir;
         varying vec2 vUv;
         varying float vAlpha;
@@ -97,7 +106,11 @@ export class Spray {
           vUv = c + 0.5;
           // thin out droplets that are stretched so streaks do not over-brighten
           vAlpha = iDat.w * size / (size + st * 0.3);
+          // water flying right past the lens is a blur you never see: a
+          // stretched drop there would streak across the whole screen
+          vAlpha *= smoothstep(0.8 + size * 1.5, 2.6 + size * 4.5, length(iPos - cameraPosition));
           vSeed = iDat.z;
+          vTint = iTint;
         }`,
       fragmentShader: /* glsl */ `
         uniform sampler2D uNoise;
@@ -110,6 +123,7 @@ export class Spray {
         varying float vSeed;
         varying float vGlow;
         varying float vSize;
+        varying vec4 vTint;
         void main() {
           vec2 p = vUv * 2.0 - 1.0;
           float r = dot(p, p);
@@ -138,6 +152,8 @@ export class Spray {
           // backlit by the sun: the spray glows warm and a little brighter
           col += uSunColor * vGlow * (0.9 + 0.8 * (1.0 - d));
           a *= 1.0 + vGlow * 0.35;
+          // a coloured jet (style shop)
+          if (vTint.w > 0.0) col = mix(col, vTint.rgb * (0.5 + 0.7 * l) + uSunColor * vGlow * 0.3, vTint.w);
           gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -166,6 +182,20 @@ export class Spray {
     this.count = 0;
   }
 
+  // the colour of what is emitted from now on: a hex number, or null for
+  // white water (set it back to null when done)
+  setTint(c, k = 0.62) {
+    const t = this.curTint;
+    if (c === null || c === undefined) t[3] = 0;
+    else {
+      const col = (this._tc || (this._tc = new THREE.Color())).setHex(c);
+      t[0] = col.r;
+      t[1] = col.g;
+      t[2] = col.b;
+      t[3] = k;
+    }
+  }
+
   // opts: grav (1), drag (0.3), alpha (0.9), foam (0..1 foam stamped on landing)
   emit(x, y, z, vx, vy, vz, life, s0, s1, grav = 1, drag = 0.3, alpha = 0.9, foam = 0.3) {
     let i = this.count;
@@ -180,6 +210,8 @@ export class Spray {
     this.grav[i] = grav; this.drag[i] = drag; this.alpha[i] = alpha;
     this.foamAmt[i] = foam;
     this.seed[i] = Math.random();
+    const t = this.curTint, i4 = i * 4;
+    this.tint[i4] = t[0]; this.tint[i4 + 1] = t[1]; this.tint[i4 + 2] = t[2]; this.tint[i4 + 3] = t[3];
   }
 
   // surfaceAt(x, z) -> water (or ground) height. bound: nothing is above this.
@@ -219,8 +251,8 @@ export class Spray {
   }
 
   update(dt, surfaceAt, bound, foam) {
-    const { px, py, pz, vx, vy, vz, age, life, s0, s1, grav, drag, alpha, foamAmt, seed } = this;
-    const P = this.aPos, V = this.aVel, D = this.aDat;
+    const { px, py, pz, vx, vy, vz, age, life, s0, s1, grav, drag, alpha, foamAmt, seed, tint } = this;
+    const P = this.aPos, V = this.aVel, D = this.aDat, TT = this.aTint;
     let n = this.count;
     let i = 0;
     while (i < n) {
@@ -257,6 +289,8 @@ export class Spray {
           vx[i] = vx[n]; vy[i] = vy[n]; vz[i] = vz[n];
           age[i] = age[n]; life[i] = life[n]; s0[i] = s0[n]; s1[i] = s1[n];
           grav[i] = grav[n]; drag[i] = drag[n]; alpha[i] = alpha[n]; foamAmt[i] = foamAmt[n]; seed[i] = seed[n];
+          const a4 = i * 4, b4 = n * 4;
+          tint[a4] = tint[b4]; tint[a4 + 1] = tint[b4 + 1]; tint[a4 + 2] = tint[b4 + 2]; tint[a4 + 3] = tint[b4 + 3];
         }
         continue;
       }
@@ -271,13 +305,14 @@ export class Spray {
       const fadeIn = t < 0.05 ? t / 0.05 : 1;
       const fo = 1 - t;
       D[i4 + 3] = alpha[i] * fadeIn * Math.min(1, fo * 1.6) * Math.sqrt(fo);
+      TT[i4] = tint[i4]; TT[i4 + 1] = tint[i4 + 1]; TT[i4 + 2] = tint[i4 + 2]; TT[i4 + 3] = tint[i4 + 3];
       i++;
     }
     this.count = n;
     this.falling(dt, surfaceAt, bound, foam);
     this.geometry.instanceCount = n;
     if (n > 0) {
-      for (const [b, k] of [[this.bPos, 3], [this.bVel, 3], [this.bDat, 4]]) {
+      for (const [b, k] of [[this.bPos, 3], [this.bVel, 3], [this.bDat, 4], [this.bTint, 4]]) {
         b.clearUpdateRanges();
         b.addUpdateRange(0, n * k);
         b.needsUpdate = true;

@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import { BRANDFREE } from './brand.js';
+import { BoatHelm } from './cockpit.js';
 
 const col = (c) => (c instanceof THREE.Color ? c : new THREE.Color(c));
 const DEG = Math.PI / 180;
@@ -526,7 +527,7 @@ export function buildCat37(o = {}) {
   const tt = [];
   const tx = cx - 0.2, ty = cy + 2.6;
   for (const sx of [-0.55, 0.7]) for (const sz of [-0.66, 0.66]) tt.push(tube([tx + sx, cy + 1.0, sz], [tx + sx * 0.9, ty, sz * 0.93], 0.045, 0xe8ebee));
-  tt.push(tube([tx - 0.55, cy + 1.6, -0.66], [tx - 0.55, cy + 1.6, 0.66], 0.035, 0xe8ebee));
+  tt.push(tube([tx - 0.52, ty - 0.18, -0.63], [tx - 0.52, ty - 0.18, 0.63], 0.035, 0xe8ebee)); // (up under the top, clear of your head)
   const top = [soft(2.7, 0.12, 2.0, tx + 0.1, ty + 0.05, 0, deckC, 0.05), soft(2.72, 0.16, 2.02, tx + 0.1, ty - 0.08, 0, 0x2b3a46, 0.02)];
   top.push(cyl(0.34, 0.38, 0.24, tx + 0.15, ty + 0.25, 0, 0xf6f6f4, 18), cyl(0.12, 0.14, 0.14, tx - 0.6, ty + 0.17, 0, 0x2b2f33, 10));
   group.add(mesh(merge(top), MAT.hull));
@@ -1309,7 +1310,9 @@ export function buildCruise(o = {}) {
   decks.push(deckBox(9, deck, B + 4, 44, F + deck * 7.5, 0));
   group.add(mesh(merge(decks), cruiseTex()));
   // bridge windows
-  group.add(mesh(merge([box(0.3, 1.4, B + 3.6, 48.6, F + deck * 7.6, 0, 0x14222c), box(8.6, 1.4, 0.3, 44, F + deck * 7.6, (B + 4) / 2 + 0.01, 0x14222c), box(8.6, 1.4, 0.3, 44, F + deck * 7.6, -(B + 4) / 2 - 0.01, 0x14222c)]), MAT.window));
+  const bw = mesh(merge([box(0.3, 1.4, B + 3.6, 48.6, F + deck * 7.6, 0, 0x14222c), box(8.6, 1.4, 0.3, 44, F + deck * 7.6, (B + 4) / 2 + 0.01, 0x14222c), box(8.6, 1.4, 0.3, 44, F + deck * 7.6, -(B + 4) / 2 - 0.01, 0x14222c)]), MAT.window);
+  bw.userData.fpHide = true; // (from inside the bridge you look out through them)
+  group.add(bw);
   // a curved glass front on the lower decks
   for (let k = 0; k < 6; k++) parts.push(tint(new THREE.CylinderGeometry((B - 0.6) / 2, (B - 0.6) / 2, deck - 0.05, 24, 1, false, 0, Math.PI).rotateY(0).translate(46, F + deck * (k + 0.5), 0), 0xf7f8fa));
   // portholes along the hull
@@ -1365,7 +1368,7 @@ export function buildCruise(o = {}) {
     drives.push(sd);
   }
   navLights(group, h, 0, top + deck + 9);
-  return { group, drives, L, B, hull: h, helm: { x: 43, y: F + deck * 7, z: 0 }, wheel: { x: 47.5, y: F + deck * 7 + 1.1 }, stand: true, deckY: F + deck * 7, mat: cruiseTex() };
+  return { group, drives, L, B, hull: h, helm: { x: 47.0, y: F + deck * 7, z: 0 }, wheel: { x: 47.5, y: F + deck * 7 + 1.0 }, stand: true, deckY: F + deck * 7, mat: cruiseTex() };
 }
 
 // a harbour tug: a short, beamy black and red hull ringed with tyre fenders,
@@ -1415,6 +1418,7 @@ export class BoatModel {
   constructor(spec) {
     const b = TRAFFIC_BUILDERS[spec.boat]({});
     this.b = b;
+    this.spec = spec;
     this.group = new THREE.Group();
     // line the hull's bottom up with the physics hull (about 0.4 m under its origin)
     const dy = -0.4 - b.hull.keelY(0.3);
@@ -1475,8 +1479,25 @@ export class BoatModel {
         };
   }
 
+  // first person: your own hands on a proper wheel, gauges and a throttle
+  // (built the first time you look from the helm)
+  setFirstPerson(on, rider) {
+    if (on === !!this.fpOn) return;
+    this.fpOn = on;
+    if (on && !this.helm) {
+      this.helm = new BoatHelm(this, this.spec, rider);
+      this.b.group.add(this.helm.group);
+    }
+    if (this.helm) this.helm.group.visible = on;
+    this.wheel.parent.visible = !on;
+    this.b.group.traverse((o) => {
+      if (o.userData.fpHide) o.visible = !on;
+    });
+  }
+
   update(T, dt) {
     const trim = T.trimAngle || 0, steer = T.steerAngle || 0;
+    if (this.fpOn) this.helm.update(T, dt);
     for (const d of this.drives) {
       // trimmed out the lower unit swings up and aft
       d.pivot.rotation.z = -trim;
@@ -1487,6 +1508,10 @@ export class BoatModel {
   }
 
   dispose() {
+    if (this.helm) {
+      this.helm.dispose();
+      this.helm.group.removeFromParent();
+    }
     this.group.traverse((o) => {
       if (o.geometry) o.geometry.dispose();
     });
