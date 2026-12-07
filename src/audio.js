@@ -1,42 +1,29 @@
-// Synthesised Sea-Doo sound. No audio files.
+// Synthesised engine sound for every craft. No audio files.
 //
-// Engine: like a sample-based racing game. At start-up we synthesise short,
-// seamlessly looping recordings of a three-cylinder four-stroke at several
+// Engine: like a sample-based racing game. Whenever you change craft we
+// synthesise short, seamlessly looping recordings of its engine at several
 // rpm points, on throttle and off throttle. Each loop is a train of firing
 // pulses (with the uneven, lumpy cylinder-to-cylinder spacing of a real
-// triple) run through fixed exhaust and hull resonances. Live, the two loops
-// nearest the current rpm are crossfaded and nudged in pitch, so the
-// resonances stay put while the firing note sweeps, which is what makes it
-// sound like an engine rather than a tape speeding up.
+// engine: a triple's lope, a cross-plane V8's burble, a V12's evenness) run
+// through fixed exhaust resonances, with a diesel's clatter on top. Live, the
+// two loops nearest the current rpm are crossfaded and nudged in pitch, so
+// the resonances stay put while the firing note sweeps, which is what makes
+// it sound like an engine rather than a tape speeding up. Boats with two or
+// more engines play the loops more than once, each a touch off the others,
+// so they drift in and out of step like real ones.
 //
-// On top: the wet exhaust gurgle, jet pump whine and water roar, supercharger
-// whine, turbo spool and compressor flutter, a rev limiter that bounces off
-// the cut when the pump runs dry, and hull slaps, splashes, spray and wind.
+// On top, depending on the craft (src/enginesounds.js says which): the wet
+// exhaust gurgle, jet pump whine and water roar, outboard and gearbox whine,
+// Roots and screw blower whine, turbo whistle, compressor flutter and
+// blow-off, overrun crackle, anti-lag bangs, gas turbine whine and roar, a
+// rev limiter, and hull slaps, splashes, spray, tyres and wind.
 
 import { clamp, smoothstep, makeRng } from './util.js';
+import { engineVoice } from './enginesounds.js';
 
-function character(spec) {
-  if (spec.car) {
-    // a big old straight-six diesel: six even-ish fires per two revs, low
-    // and chesty, with the injector clatter on top
-    return { fires: 6, cylOff: [0, 0.012, -0.008, 0.015, -0.01, 0.006], cylAmp: [1, 0.9, 0.95, 0.88, 0.97, 0.92], f: [62, 170, 430, 1250], bw: [40, 90, 210, 900], g: [1.0, 0.7, 0.4, 0.34], noise: 1.25, lump: 0.14, thump: 1.3, seed: 21 };
-  }
-  if (spec.twoStroke) {
-    // two-stroke twin: fires every revolution on each cylinder, through a
-    // ringing expansion chamber: high, raspy and busy ("braap")
-    return { fires: 4, cylOff: [0, 0.012, 0.004, 0.016], cylAmp: [1, 0.86, 0.97, 0.9], f: [160, 440, 1020, 2450], bw: [85, 170, 360, 1000], g: [0.8, 0.8, 0.52, 0.3], noise: 0.95, lump: 0.15, thump: 0.7, seed: 13 };
-  }
-  if (spec.style === 'spark') {
-    // 900 ACE: smaller, raspier, higher resonances
-    return { f: [124, 350, 840, 1950], bw: [70, 140, 300, 900], g: [1.0, 0.62, 0.36, 0.16], noise: 0.55, lump: 0.1, thump: 0.9, seed: 3 };
-  }
-  if (spec.turbo) {
-    // built motor with a big cam: deeper, lumpier, more bark
-    return { f: [82, 240, 560, 1320], bw: [52, 110, 240, 700], g: [1.0, 0.72, 0.44, 0.22], noise: 0.75, lump: 0.17, thump: 1.15, seed: 9 };
-  }
-  // 1630 ACE
-  return { f: [92, 272, 645, 1540], bw: [58, 120, 260, 760], g: [1.0, 0.64, 0.38, 0.18], noise: 0.6, lump: 0.11, thump: 1.0, seed: 5 };
-}
+// how the jet skis' turbos have always sounded (their boost comes from the
+// physics; other turbos work theirs out here)
+const SKI_TURBO = { gain: 0.026, f0: 650, f1: 4150, whoosh: 0.08, lift: 0.35, curve: 1.5, flutter: true };
 
 // One seamless loop of engine sound at roughly `rpm`.
 function synthLoop(sr, rpm, ch, onLoad) {
@@ -47,9 +34,10 @@ function synthLoop(sr, rpm, ch, onLoad) {
   const spc = len / cycles;
   const rng = makeRng(ch.seed * 7919 + Math.round(rpm) * 3 + (onLoad ? 1 : 0));
   const ex = new Float32Array(len);
-  // a triple fires every 240 degrees, but real ones are never perfectly even
-  // a triple four-stroke fires 3 times per two revolutions; a twin
-  // two-stroke 4 times. Real engines are never perfectly even.
+  // a diesel's clatter: a sharp click at every firing that rings the block
+  const kx = ch.knock ? new Float32Array(len) : null;
+  // a triple four-stroke fires 3 times per two revolutions, a twin
+  // two-stroke 4, a V8 8. Real engines are never perfectly even.
   const fires = ch.fires || 3;
   const cylOff = ch.cylOff || [0, 0.02, -0.014];
   const cylAmp = ch.cylAmp || [1, 0.84, 0.93];
@@ -64,33 +52,39 @@ function synthLoop(sr, rpm, ch, onLoad) {
         a *= 0.32 + rng() * 0.22;
         if (rng() < 0.07) a *= 0.15; // the odd weak, lazy fire on overrun
       }
+      if (ch.miss && rng() < ch.miss) a *= 0.06; // a cylinder that didn't light (nitro)
       const pos = Math.floor((c + (k + cylOff[k] + (rng() - 0.5) * 0.025) / fires) * spc);
       for (let i = 0; i < pw; i++) ex[(pos + i) % len] += a * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / pw));
       const na = a * ch.noise * (onLoad ? 1 : 0.45);
       for (let i = 0; i < nlen; i++) ex[(pos + i) % len] += na * (rng() * 2 - 1) * Math.exp(-i / nd) * 0.6;
+      if (kx) {
+        const ka = a * (0.6 + rng() * 0.8);
+        kx[(pos + 2) % len] += ka;
+        kx[(pos + 3) % len] -= ka * 0.6;
+      }
     }
   }
   const out = new Float32Array(len);
-  const loadG = onLoad ? [1, 1, 1, 1] : [1, 0.75, 0.42, 0.22];
-  for (let j = 0; j < 4; j++) {
-    const w = (2 * Math.PI * ch.f[j]) / sr;
-    const r = Math.exp((-Math.PI * ch.bw[j]) / sr);
+  // a two-pole resonator, run twice round the loop so the join is seamless
+  const ring = (src, f, bw, gain) => {
+    const w = (2 * Math.PI * f) / sr;
+    const r = Math.exp((-Math.PI * bw) / sr);
     const a1 = 2 * r * Math.cos(w);
     const a2 = -r * r;
-    const g = ch.g[j] * loadG[j] * (1 - r) * 2 * Math.sin(w) * 6;
+    const g = gain * (1 - r) * 2 * Math.sin(w) * 6;
     let y1 = 0;
     let y2 = 0;
-    // two passes: the second starts with the tail of the first, so the loop
-    // point is seamless
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < len; i++) {
-        const y = ex[i] + a1 * y1 + a2 * y2;
+        const y = src[i] + a1 * y1 + a2 * y2;
         y2 = y1;
         y1 = y;
         if (pass) out[i] += y * g;
       }
     }
-  }
+  };
+  const loadG = onLoad ? [1, 1, 1, 1] : [1, 0.75, 0.42, 0.22];
+  for (let j = 0; j < 4; j++) ring(ex, ch.f[j], ch.bw[j], ch.g[j] * loadG[j]);
   // the pressure pulse itself: a soft low thump on every firing. It gives
   // idle its putt-putt but would drone at high rpm, so it fades as revs rise.
   const thumpG = ch.thump * (onLoad ? 1 : 0.7) * clamp(1.45 - rpm / 6500, 0.3, 1);
@@ -106,6 +100,13 @@ function synthLoop(sr, rpm, ch, onLoad) {
       }
     }
   }
+  if (kx) {
+    // diesel knock: the sudden pressure rise rings the block and head, most
+    // at idle and light load, a gravelly rattle under it all higher up
+    const kg = 9 * ch.knock * (onLoad ? 1 : 0.75) * clamp(1.4 - rpm / 2600, 0.25, 1.2);
+    ring(kx, ch.knockF[0], 420, kg);
+    ring(kx, ch.knockF[1], 650, kg * 0.7);
+  }
   let mean = 0;
   for (let i = 0; i < len; i++) mean += out[i];
   mean /= len;
@@ -118,6 +119,35 @@ function synthLoop(sr, rpm, ch, onLoad) {
   const k = (onLoad ? 0.26 : 0.17) / rms;
   for (let i = 0; i < len; i++) out[i] = Math.tanh(out[i] * k * 1.1) / 1.1;
   return { data: out, rpm: realRpm };
+}
+
+// A blow-off valve dumping boost when you lift: "pssshh". A sharp hiss with
+// a little whistle as the valve slams open, then dying away.
+function synthBov(sr, seed) {
+  const rng = makeRng(seed);
+  const len = Math.round(sr * 0.7);
+  const d = new Float32Array(len);
+  const f0 = 1700 + rng() * 500;
+  const hold = 0.05 + rng() * 0.03;
+  const ah = Math.exp((-2 * Math.PI * 1300) / sr);
+  const al = 1 - Math.exp((-2 * Math.PI * 7000) / sr);
+  let hp = 0;
+  let prev = 0;
+  let lp = 0;
+  let pk = 0;
+  for (let i = 0; i < len; i++) {
+    const tt = i / sr;
+    const env = Math.min(1, tt / 0.004) * (tt < hold ? 1 : Math.exp(-(tt - hold) / 0.15));
+    const n = rng() * 2 - 1;
+    hp = ah * (hp + n - prev);
+    prev = n;
+    lp += (hp - lp) * al;
+    const whistle = Math.sin(2 * Math.PI * f0 * tt * (1 - 0.35 * tt)) * Math.exp(-tt / 0.06) * 0.3;
+    d[i] = (lp + whistle) * env;
+    pk = Math.max(pk, Math.abs(d[i]));
+  }
+  for (let i = 0; i < len; i++) d[i] = (d[i] / (pk || 1)) * 0.85;
+  return d;
 }
 
 // Compressor surge after a hard lift: "chu-tu-tu-tu-tu". Each pulse is air
@@ -221,12 +251,38 @@ export class Audio {
     // setting): the in-game sound button cannot turn this back on
     this.forced = false;
     this.ready = false;
+    this.voice = null;
     this.limiter = 0;
     this.boost = 0;
     this.shaft = 0;
     this.prevThr = 0;
     this.flutterCool = 0;
     this.slapCool = 0;
+    this.crackleT = 0;
+    this.nextPop = 0;
+    this.prevGear = 1;
+    this.cutT = 0;
+    this.turb = null;
+    this.voiceDet = [0];
+    this.voiceGain = [1];
+    this.voiceRates = [1];
+  }
+
+  // looping white noise through a filter, into a gain (not yet connected)
+  mkNoise(type, freq, q) {
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.value = freq;
+    f.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    src.connect(f).connect(g);
+    src.start(0, Math.random() * 2.5);
+    return { f, g };
   }
 
   start(spec) {
@@ -261,6 +317,7 @@ export class Audio {
     comp.release.value = 0.2;
     master.connect(shelf).connect(comp).connect(ctx.destination);
     this.master = master;
+    this.out = comp;
 
     // --- shared noise ------------------------------------------------------
     const nb = ctx.createBuffer(1, sr * 3, sr);
@@ -285,20 +342,7 @@ export class Audio {
       for (let i = 0; i < gd.length; i++) pk = Math.max(pk, Math.abs(gd[i]));
       for (let i = 0; i < gd.length; i++) gd[i] /= pk || 1;
     }
-    const noise = (type, freq, q) => {
-      const src = ctx.createBufferSource();
-      src.buffer = nb;
-      src.loop = true;
-      const f = ctx.createBiquadFilter();
-      f.type = type;
-      f.frequency.value = freq;
-      f.Q.value = q;
-      const g = ctx.createGain();
-      g.gain.value = 0;
-      src.connect(f).connect(g);
-      src.start(0, Math.random() * 2.5);
-      return { f, g };
-    };
+    const noise = (type, freq, q) => this.mkNoise(type, freq, q);
 
     // --- engine bus ----------------------------------------------------------
     this.engMix = ctx.createGain();
@@ -356,7 +400,8 @@ export class Audio {
     this.limAmp = limAmp;
     this.limPitch = limPitch;
 
-    // intake roar: broadband air noise pulsing with every firing
+    // intake roar: broadband air noise pulsing with every firing (and a
+    // 4WD's snorkel, right by your ear)
     this.intake = noise('bandpass', 700, 0.7);
     const inGain = ctx.createGain();
     inGain.gain.value = 0;
@@ -392,10 +437,24 @@ export class Audio {
     this.imp = imp;
     this.impF = impF;
     this.impG = impG;
-    this.vent = noise('highpass', 1700, 0.5); // pump sucking air
+    this.vent = noise('highpass', 1700, 0.5); // pump (or prop) sucking air
     this.vent.g.connect(master);
 
+    // --- gear whine: an outboard's gearcase, a race gearbox, a 4WD's diff
+    // and transfer case, a ship's pod motors --------------------------------------
+    const gwO = ctx.createOscillator();
+    gwO.type = 'sawtooth';
+    const gwF = ctx.createBiquadFilter();
+    gwF.type = 'bandpass';
+    gwF.Q.value = 6;
+    const gwG = ctx.createGain();
+    gwG.gain.value = 0;
+    gwO.connect(gwF).connect(gwG).connect(master);
+    gwO.start();
+    this.gw = { o: gwO, f: gwF, g: gwG };
+
     // --- forced induction --------------------------------------------------------
+    // the jet skis' supercharger: a clean, high whine
     const sc1 = ctx.createOscillator();
     const sc2 = ctx.createOscillator();
     sc1.type = sc2.type = 'sine';
@@ -411,6 +470,26 @@ export class Audio {
     this.sc1 = sc1;
     this.sc2 = sc2;
     this.scG = scG;
+    // a big blower: Roots (buzzy) or screw (purer, higher), with the rush of
+    // air through it
+    const blO = ctx.createOscillator();
+    blO.type = 'sawtooth';
+    const blF = ctx.createBiquadFilter();
+    blF.type = 'bandpass';
+    blF.Q.value = 2.5;
+    const blG = ctx.createGain();
+    blG.gain.value = 0;
+    blO.connect(blF).connect(blG).connect(master);
+    const blO2 = ctx.createOscillator();
+    blO2.type = 'sine';
+    const bl2G = ctx.createGain();
+    bl2G.gain.value = 0.5;
+    blO2.connect(bl2G).connect(blG);
+    blO.start();
+    blO2.start();
+    const blAir = noise('bandpass', 800, 10);
+    blAir.g.connect(master);
+    this.blower = { o: blO, o2: blO2, f: blF, g: blG, air: blAir };
     // turbo: compressor whine (three partials with a slow wobble) and the
     // intake whoosh, both following the turbo shaft speed
     const twG = ctx.createGain();
@@ -442,9 +521,13 @@ export class Audio {
       return b;
     };
     this.flutterBufs = [11, 23, 37, 51].map((seed) => mkBuf(synthFlutter(sr, seed)));
+    this.bovBufs = [3, 8, 19].map((seed) => mkBuf(synthBov(sr, seed)));
     this.bangBufs = [1, 2, 3].map((seed) => mkBuf(synthBang(sr, seed, true)));
     this.popBufs = [4, 5, 6, 7].map((seed) => mkBuf(synthBang(sr, seed, false)));
     this.nextBang = 0;
+    // a nitrous shot (the trophy truck's boost button)
+    this.nos = noise('highpass', 3200, 0.7);
+    this.nos.g.connect(master);
 
     // --- water + air -------------------------------------------------------------
     this.rush = noise('lowpass', 420, 0.4);
@@ -463,52 +546,109 @@ export class Audio {
     master.gain.linearRampToValueAtTime(this.silent ? 0 : 0.85, ctx.currentTime + 0.8);
   }
 
-  // (Re)build the engine loops for this ski.
+  // A gas turbine (made the first time a turbine boat is picked): the
+  // compressor's whine (a blade-passing tone with a lower shaft howl and an
+  // upper partial), a second set a hair off it for the other engine of a
+  // twin, a breathy howl and the low roar of the exhaust.
+  buildTurbine() {
+    if (this.turb) return;
+    const ctx = this.ctx;
+    const out = ctx.createGain();
+    out.gain.value = 0;
+    out.connect(this.master);
+    const whine = [];
+    for (let s = 0; s < 2; s++) {
+      const set = [];
+      for (const [mult, g] of [[1, 1], [0.47, 0.6], [1.93, 0.25]]) {
+        const o = ctx.createOscillator();
+        o.type = 'sine';
+        const og = ctx.createGain();
+        og.gain.value = g;
+        o.connect(og).connect(out);
+        o.start();
+        set.push({ o, og, mult, g });
+      }
+      whine.push(set);
+    }
+    const howl = this.mkNoise('bandpass', 900, 3);
+    howl.g.connect(this.master);
+    const roar = this.mkNoise('lowpass', 300, 0.6);
+    roar.g.connect(this.master);
+    this.turb = { out, whine, howl, roar, N: 0.55 };
+  }
+
+  // (Re)build the engine loops for this craft.
   setSpec(spec) {
     this.spec = spec;
     if (!this.ready) return;
     const ctx = this.ctx;
-    const key = spec.style + (spec.car ? 'car' : '') + (spec.turbo ? 't' : '') + (spec.twoStroke ? '2' : '') + spec.idleRpm + '-' + spec.maxRpm;
+    const v = engineVoice(spec);
+    const key = v.name + '|' + spec.idleRpm + '-' + spec.maxRpm;
     if (key === this.loopKey) return;
     this.loopKey = key;
-    const ch = character(spec);
+    this.voice = v;
+    const t = ctx.currentTime;
     if (this.loops) {
-      const t = ctx.currentTime;
       for (const l of this.loops) {
         l.g.gain.setTargetAtTime(0, t, 0.05);
         l.src.stop(t + 0.4);
       }
     }
-    const lo = spec.idleRpm * 0.9;
-    const hi = spec.maxRpm * 1.06;
-    const n = Math.max(5, Math.ceil(Math.log(hi / lo) / Math.log(1.33)) + 1);
     this.points = [];
     this.loops = [];
+    this.boost = this.shaft = 0;
+    this.crackleT = 0;
+    // more than one engine: each a little off the others' pitch, and
+    // together about as loud as one
+    const nv = clamp(v.voices || 1, 1, 3);
+    const sp = v.spread || 0;
+    this.voiceDet = [0, sp, -sp * 0.8].slice(0, nv);
+    const gv = [1, 0.85, 0.75].slice(0, nv);
+    const norm = 1 / Math.sqrt(gv.reduce((a, b) => a + b * b, 0));
+    this.voiceGain = gv.map((g) => g * norm);
+    this.voiceRates = this.voiceDet.map(() => 1);
+    this.blower.o.type = v.blower && v.blower.type === 'screw' ? 'triangle' : 'sawtooth';
+    if (v.turbine) {
+      this.buildTurbine();
+      this.turb.N = v.turbine.idle;
+      for (const w of this.turb.whine[1]) w.og.gain.value = v.turbine.twin ? w.g : 0;
+      return; // no pistons, no loops
+    }
+    if (this.turb) {
+      this.turb.out.gain.setTargetAtTime(0, t, 0.05);
+      this.turb.howl.g.gain.setTargetAtTime(0, t, 0.05);
+      this.turb.roar.g.gain.setTargetAtTime(0, t, 0.05);
+    }
+    const lo = v.loopRpm ? v.loopRpm[0] : spec.idleRpm * 0.9;
+    const hi = v.loopRpm ? v.loopRpm[1] : spec.maxRpm * 1.06;
+    const n = Math.max(v.loopRpm ? 3 : 5, Math.ceil(Math.log(hi / lo) / Math.log(1.33)) + 1);
     for (let i = 0; i < n; i++) {
       const rpm = lo * Math.pow(hi / lo, i / (n - 1));
-      const pt = { rpm: 0, on: null, off: null };
+      const pt = { rpm: 0, loops: [] };
       for (const onLoad of [true, false]) {
-        const L = synthLoop(ctx.sampleRate, rpm, ch, onLoad);
+        const L = synthLoop(ctx.sampleRate, rpm, v, onLoad);
         const b = ctx.createBuffer(1, L.data.length, ctx.sampleRate);
         b.getChannelData(0).set(L.data);
-        const src = ctx.createBufferSource();
-        src.buffer = b;
-        src.loop = true;
-        const g = ctx.createGain();
-        g.gain.value = 0;
-        src.connect(g).connect(this.engMix);
-        this.limPitch.connect(src.playbackRate);
-        this.wobble.connect(src.playbackRate);
-        src.start(0, Math.random() * b.duration);
-        const loop = { src, g, rpm: L.rpm };
-        this.loops.push(loop);
+        for (let vi = 0; vi < nv; vi++) {
+          const src = ctx.createBufferSource();
+          src.buffer = b;
+          src.loop = true;
+          const g = ctx.createGain();
+          g.gain.value = 0;
+          src.connect(g).connect(this.engMix);
+          this.limPitch.connect(src.playbackRate);
+          this.wobble.connect(src.playbackRate);
+          src.start(0, Math.random() * b.duration);
+          const loop = { src, g, rpm: L.rpm, on: onLoad, vi, w: 0 };
+          this.loops.push(loop);
+          pt.loops.push(loop);
+        }
         pt.rpm = L.rpm;
-        if (onLoad) pt.on = loop;
-        else pt.off = loop;
       }
       this.points.push(pt);
     }
   }
+
 
   get silent() {
     return this.muted || this.forced;
@@ -654,88 +794,185 @@ export class Audio {
     src.start(at);
   }
 
+  // a turbo's blow-off valve venting as you lift
+  bov(amount) {
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this.bovBufs[(Math.random() * this.bovBufs.length) | 0];
+    src.playbackRate.value = 0.9 + Math.random() * 0.2;
+    const g = ctx.createGain();
+    g.gain.value = 0.12 + amount * 0.22;
+    src.connect(g).connect(this.master);
+    src.start();
+  }
+
   // tele: physics telemetry, ctrl: rider controls, idle: menu (quieter)
   update(tele, ctrl, sprayLevel, idle, dt = 1 / 60) {
-    if (!this.ready || !this.points) return;
+    if (!this.ready || !this.voice) return;
     const sp = this.spec;
+    const v = this.voice;
     const ctx = this.ctx;
     const t = ctx.currentTime;
     const thr = clamp(ctrl ? ctrl.throttle : 0, 0, 1);
+    const car = !!sp.car;
     this.slapCool -= dt;
 
-    // --- rpm + limiter ---------------------------------------------------------
+    // --- rpm, load + limiter ------------------------------------------------------
     const frac = (tele.rpmN - 0.11) / 0.89;
-    const lim = tele.lcArmed ? 1 : smoothstep(1.005, 1.035, tele.rpmN) * smoothstep(0.4, 0.7, thr);
-    if (sp.turbo) this.boost = tele.boost || 0;
+    const rn = clamp(frac, 0, 1);
+    const lim = v.turbine || v.genRpm ? 0 : tele.lcArmed ? 1 : smoothstep(1.005, 1.035, tele.rpmN) * smoothstep(0.4, 0.7, thr);
     this.limiter = lim;
-    const rpm = sp.idleRpm + (sp.maxRpm - sp.idleRpm) * clamp(frac, 0, 1);
-    this.rpm = rpm;
-    const load = clamp(thr * (0.35 + 0.65 * tele.pumpLoad) + tele.power * 0.25, 0, 1);
+    // how hard the engine is working (a car's wheels load it unless they
+    // are off the ground)
+    const pl = car ? (tele.ground > 0 ? 1 : 0.25) : tele.pumpLoad;
+    const load = clamp(thr * (0.35 + 0.65 * pl) + tele.power * 0.25, 0, 1);
     this.loadS = this.loadS === undefined ? load : this.loadS + (load - this.loadS) * Math.min(1, dt * 10);
     const L = this.loadS;
+    let rpm = sp.idleRpm + (sp.maxRpm - sp.idleRpm) * rn;
+    // a ship's generators hold their speed and just work harder
+    if (v.genRpm) rpm = v.genRpm[0] + (v.genRpm[1] - v.genRpm[0]) * clamp(0.6 * L + 0.4 * rn, 0, 1);
+    this.rpm = rpm;
 
-    // pick the two loops either side of the current rpm and crossfade them
+    // a gear change with your foot in it: the power cuts for a moment (and
+    // a race motor pops)
+    const gear = tele.gear || 0;
+    if (car && gear > this.prevGear && this.prevGear > 0 && thr > 0.5 && !idle) {
+      this.cutT = 0.09;
+      if (v.crackle) this.bang(t + 0.02, false, 0.5 * v.crackle);
+    }
+    this.prevGear = gear;
+    this.cutT = Math.max(0, this.cutT - dt);
+    const cut = this.cutT > 0 ? v.shiftCut || 0 : 0;
+
+    // turbo boost: the skis' comes from the physics; the rest build it from
+    // load and revs, with lag, and a 4WD's boost button winds it right up
+    const tb = sp.turbo ? SKI_TURBO : v.turbo || null;
+    if (sp.turbo) this.boost = tele.boost || 0;
+    else if (tb) {
+      const want = clamp(L * smoothstep(tb.from, tb.from + 0.4, rn) * 0.85 + (tele.boosting ? 0.5 : 0), 0, 1);
+      this.boost += (want - this.boost) * Math.min(1, dt / (want > this.boost ? tb.up : tb.down));
+    }
+
+    // pick the two loops either side of the current rpm and crossfade them;
+    // each engine of a twin or triple wanders round its own pitch
     const P = this.points;
-    let i = 0;
-    while (i < P.length - 2 && rpm > P[i + 1].rpm) i++;
-    const x = clamp(Math.log(rpm / P[i].rpm) / Math.log(P[i + 1].rpm / P[i].rpm), 0, 1);
-    const wOn = Math.sqrt(L);
-    const wOff = Math.sqrt(1 - L);
-    for (let k = 0; k < P.length; k++) {
-      const w = k === i ? Math.cos((x * Math.PI) / 2) : k === i + 1 ? Math.sin((x * Math.PI) / 2) : 0;
-      for (const [loop, lw] of [[P[k].on, wOn], [P[k].off, wOff]]) {
-        loop.src.playbackRate.setTargetAtTime(clamp(rpm / loop.rpm, 0.5, 2), t, 0.025);
-        loop.g.gain.setTargetAtTime(w * lw, t, 0.03);
+    if (P.length) {
+      let i = 0;
+      while (i < P.length - 2 && rpm > P[i + 1].rpm) i++;
+      const x = clamp(Math.log(rpm / P[i].rpm) / Math.log(P[i + 1].rpm / P[i].rpm), 0, 1);
+      const wOn = Math.sqrt(L);
+      const wOff = Math.sqrt(1 - L);
+      for (let vi = 0; vi < this.voiceRates.length; vi++) {
+        const d = this.voiceDet[vi];
+        this.voiceRates[vi] = 1 + d * (0.55 + 0.45 * Math.sin(t * (0.21 + vi * 0.17) + vi * 2.1)) * (1 - 0.55 * rn);
+      }
+      for (let k = 0; k < P.length; k++) {
+        const w = k === i ? Math.cos((x * Math.PI) / 2) : k === i + 1 ? Math.sin((x * Math.PI) / 2) : 0;
+        for (const loop of P[k].loops) {
+          const target = w * (loop.on ? wOn : wOff) * this.voiceGain[loop.vi];
+          if (target === 0 && loop.w === 0) continue;
+          const rate = clamp((rpm * this.voiceRates[loop.vi]) / loop.rpm, 0.5, 2);
+          if (loop.w === 0) loop.src.playbackRate.setValueAtTime(rate, t);
+          else loop.src.playbackRate.setTargetAtTime(rate, t, 0.025);
+          loop.g.gain.setTargetAtTime(target, t, 0.03);
+          loop.w = target;
+        }
       }
     }
 
     // --- engine tone and level ---------------------------------------------------
-    // the exhaust is muffled by water; out of the water it opens right up
-    // (a 4WD's exhaust is always out in the air)
-    const open = sp.car ? 0.7 : clamp(Math.max(tele.exposure || 0, tele.airborne ? 1 : 0), 0, 1);
-    const rn = clamp(frac, 0, 1);
-    this.tone.frequency.setTargetAtTime(520 + 1500 * L * (0.5 + 0.5 * rn) + 600 * rn + 1700 * open, t, 0.06);
-    this.drive.gain.setTargetAtTime(0.75 + 1.1 * L + (sp.turbo ? this.boost * 0.6 : 0), t, 0.05);
-    let base = (0.2 + 0.24 * L + 0.1 * rn) * (1 + 0.3 * open) * (idle ? 0.45 : 1);
+    // a jet ski's exhaust is muffled by water; out of the water it opens
+    // right up. An outboard's goes out through the prop, under water, once
+    // it is moving (at rest it burbles out of the idle relief). Straight
+    // pipes are always open, a road car's silencer always half shut.
+    const air = clamp(Math.max(tele.exposure || 0, tele.airborne ? 1 : 0), 0, 1);
+    let open;
+    let sub = 0;
+    if (v.exhaust === 'wet') open = air;
+    else if (v.exhaust === 'under') {
+      open = Math.max(air * 0.85, (1 - smoothstep(2, 7, tele.speed)) * 0.4);
+      sub = (1 - open) * smoothstep(3, 10, tele.speed);
+    } else open = v.open ?? 1;
+    this.tone.frequency.setTargetAtTime((520 + 1500 * L * (0.5 + 0.5 * rn) + 600 * rn + 1700 * open + (v.bright || 0)) * (1 - 0.4 * sub), t, 0.06);
+    this.drive.gain.setTargetAtTime((0.75 + 1.1 * L + (sp.turbo ? this.boost * 0.6 : tb ? this.boost * 0.3 : 0)) * (v.drive || 1), t, 0.05);
+    let base = (0.2 + 0.24 * L + 0.1 * rn) * (1 + 0.3 * open) * (idle ? 0.45 : 1) * (v.level || 1) * (1 - 0.3 * sub);
     if (sp.turbo) base *= 1 + this.boost * 0.25;
+    else if (tb) base *= 1 + this.boost * 0.1;
+    if (v.nos && tele.boosting) base *= 1.15;
     // limiter: the ignition cut takes most of the sound away for a moment
     const cutDepth = lim * 0.42;
-    this.engGain.gain.setTargetAtTime(base * (1 - cutDepth), t, 0.03);
+    this.engGain.gain.setTargetAtTime(base * (1 - cutDepth) * (1 - cut), t, cut ? 0.01 : 0.03);
     this.limAmp.gain.setTargetAtTime(base * cutDepth, t, 0.03);
     this.limPitch.gain.setTargetAtTime(lim * 0.035, t, 0.03);
     // the launch two-step stutters faster than the top-end limiter
     this.lfo.frequency.setTargetAtTime(tele.lcArmed ? 15 + Math.random() * 2 : 10.5 + Math.random() * 1.5, t, 0.08);
     // more gurgle at idle and when sitting deep, almost none flat out
-    this.gurAmp.gain.setTargetAtTime(base * (0.32 * (1 - rn) + 0.06) * (1 - open * 0.8), t, 0.1);
+    this.gurAmp.gain.setTargetAtTime(base * (0.32 * (1 - rn) + 0.06) * (1 - open * 0.8) * (v.gurgle ?? 1), t, 0.1);
 
     // intake roar, strongest on load at high rpm
-    const fire = (rpm / 60) * (sp.twoStroke ? 2 : 1.5);
-    const ig = base * (0.05 + 0.5 * L * rn * rn) * (1 - lim * 0.5);
+    const fire = (rpm / 60) * ((v.fires || 3) / 2);
+    const ig = base * (0.05 + 0.5 * L * rn * rn) * (1 - lim * 0.5) * (v.intake ?? 1);
     this.intake.f.frequency.setTargetAtTime(520 + 900 * rn, t, 0.06);
     this.inLfo.frequency.setTargetAtTime(fire, t, 0.03);
     this.inGain.gain.setTargetAtTime(ig, t, 0.04);
     this.inDepth.gain.setTargetAtTime(ig * 0.7, t, 0.04);
 
     // --- jet pump ------------------------------------------------------------------
-    const car = !!sp.car;
-    const flow = car ? 0 : tele.power * tele.pumpLoad;
+    const flow = v.pump ? tele.power * tele.pumpLoad : 0;
     this.pumpRoar.f.frequency.setTargetAtTime(220 + 1000 * rn, t, 0.08);
     this.pumpRoar.g.gain.setTargetAtTime(flow * 0.11 * (idle ? 0.4 : 1), t, 0.08);
     const bpf = (rpm / 60) * 3; // impeller blade passing
     this.imp.frequency.setTargetAtTime(bpf, t, 0.03);
     this.impF.frequency.setTargetAtTime(bpf, t, 0.03);
     this.impG.gain.setTargetAtTime(flow * 0.012, t, 0.08);
-    const pl = tele.pumpLoad;
-    this.vent.g.gain.setTargetAtTime(car ? 0 : tele.power * 4 * pl * (1 - pl) * 0.07, t, 0.05);
+    const pLoad = tele.pumpLoad;
+    this.vent.g.gain.setTargetAtTime(car ? 0 : tele.power * 4 * pLoad * (1 - pLoad) * 0.07, t, 0.05);
 
-    // --- supercharger ------------------------------------------------------------------
+    // --- gear whine ------------------------------------------------------------------
+    const gr = v.gear;
+    if (gr) {
+      let f;
+      let gg;
+      if (gr.by === 'speed') {
+        // a 4WD's diff and transfer case: pitch from the road speed, and a
+        // lot more of it in low range
+        const s = Math.abs(tele.u ?? tele.speed);
+        f = Math.max(30, s * gr.k * (tele.low ? gr.low || 1 : 1));
+        gg = gr.gain * Math.min(1, s / 4) * (0.5 + 0.5 * Math.min(1, s / 25)) * (tele.low ? 2.2 : 1) * (0.6 + 0.4 * L) * (tele.ground > 0 ? 1 : 0.4);
+      } else {
+        f = (rpm / 60) * gr.k;
+        gg = gr.gain * (0.3 + 0.7 * rn) * (0.4 + 0.6 * L);
+      }
+      this.gw.o.frequency.setTargetAtTime(f, t, 0.03);
+      this.gw.f.frequency.setTargetAtTime(f, t, 0.03);
+      this.gw.g.gain.setTargetAtTime(gg * (idle ? 0.3 : 1), t, 0.05);
+    } else this.gw.g.gain.setTargetAtTime(0, t, 0.05);
+
+    // --- superchargers -----------------------------------------------------------------
     const scF = rpm * 0.31;
     this.sc1.frequency.setTargetAtTime(scF, t, 0.04);
     this.sc2.frequency.setTargetAtTime(scF * 2.01, t, 0.04);
-    this.scG.gain.setTargetAtTime(sp.supercharged ? 0.014 * Math.pow(rn, 2.2) * (0.35 + 0.65 * L) * (idle ? 0.3 : 1) : 0, t, 0.06);
+    this.scG.gain.setTargetAtTime(sp.supercharged && v.kind === 'ski' ? 0.014 * Math.pow(rn, 2.2) * (0.35 + 0.65 * L) * (idle ? 0.3 : 1) : 0, t, 0.06);
+    const bl = v.blower;
+    const B = this.blower;
+    if (bl) {
+      // a Roots blower pushes six pockets of air per turn and spins faster
+      // than the crank: a whine that climbs with the revs
+      const f = (rpm / 60) * bl.k;
+      B.o.frequency.setTargetAtTime(f, t, 0.03);
+      B.o2.frequency.setTargetAtTime(f * 2, t, 0.03);
+      B.f.frequency.setTargetAtTime(f * 1.5, t, 0.03);
+      B.air.f.frequency.setTargetAtTime(f, t, 0.03);
+      const bg = bl.gain * (0.25 + 0.75 * Math.pow(rn, 1.5)) * (0.4 + 0.6 * L) * (idle ? 0.35 : 1);
+      B.g.gain.setTargetAtTime(bg, t, 0.05);
+      B.air.g.gain.setTargetAtTime(bg * 8, t, 0.05);
+    } else {
+      B.g.gain.setTargetAtTime(0, t, 0.05);
+      B.air.g.gain.setTargetAtTime(0, t, 0.05);
+    }
 
     // --- turbo ---------------------------------------------------------------------------
-    if (sp.turbo) {
+    if (tb) {
       const boost = this.boost;
       // shaft speed follows boost up and coasts down slowly
       const prevShaft = this.shaft;
@@ -743,16 +980,24 @@ export class Audio {
       const rising = Math.max(0, (this.shaft - prevShaft) / Math.max(dt, 1e-3));
       this.flutterCool -= dt;
       if (this.prevThr > 0.55 && thr < 0.3 && boost > 0.3 && this.flutterCool <= 0) {
-        this.flutter(tele.als ? boost * 0.45 : boost);
-        this.flutterCool = 0.6;
+        // a jet ski's compressor surges ("chu-tu-tu"); a race boat's blow-off
+        // valve dumps it ("pssh"); a diesel just whistles down
+        if (tb.flutter) {
+          this.flutter(tele.als ? boost * 0.45 : boost);
+          this.flutterCool = 0.6;
+        } else if (tb.bov && !idle) {
+          this.bov(boost);
+          this.flutterCool = 0.6;
+        }
       }
       const sh = this.shaft;
-      const f1 = 650 + 3500 * Math.pow(sh, 1.3);
+      const f1 = tb.f0 + (tb.f1 - tb.f0) * Math.pow(sh, 1.3);
       for (const { o, mult } of this.tw) o.frequency.setTargetAtTime(f1 * mult, t, 0.04);
       const spool = clamp(rising * 0.8, 0, 1);
-      this.twG.gain.setTargetAtTime((0.026 * Math.pow(sh, 1.5) * (0.35 + 0.65 * L) + 0.012 * spool) * (idle ? 0.3 : 1), t, 0.04);
+      const lift = tb.lift ?? 0.35;
+      this.twG.gain.setTargetAtTime((tb.gain * Math.pow(sh, tb.curve ?? 1.5) * (lift + (1 - lift) * L) + tb.gain * 0.46 * spool) * (idle ? 0.3 : 1), t, 0.04);
       this.whoosh.f.frequency.setTargetAtTime(700 + 2400 * sh, t, 0.05);
-      this.whoosh.g.gain.setTargetAtTime((0.08 * boost * (0.3 + 0.7 * L) + 0.07 * spool) * (idle ? 0.3 : 1), t, 0.05);
+      this.whoosh.g.gain.setTargetAtTime((tb.whoosh * boost * (0.3 + 0.7 * L) + tb.whoosh * 0.875 * spool) * (idle ? 0.3 : 1), t, 0.05);
       // anti-lag (two-step on the line, rolling ALS off throttle): bangs and pops
       if (tele.als && !idle) {
         const amt = 0.5 + 0.5 * boost;
@@ -768,15 +1013,35 @@ export class Audio {
       this.twG.gain.setTargetAtTime(0, t, 0.05);
       this.whoosh.g.gain.setTargetAtTime(0, t, 0.05);
     }
+    this.nos.g.gain.setTargetAtTime(v.nos && tele.boosting && !idle ? v.nos : 0, t, 0.05);
+
+    // --- overrun crackle: unburnt fuel lighting off in hot pipes when you
+    // lift at high revs (and a nitro motor pops even at idle) ---------------------------
+    if (v.crackle && !idle) {
+      if (this.prevThr > 0.5 && thr < 0.2 && rn > 0.4) this.crackleT = 0.5 + 0.7 * rn;
+      if (thr > 0.4) this.crackleT = 0;
+      if (v.idlePops && thr < 0.15 && rn < 0.2 && Math.random() < v.idlePops * dt) this.bang(t + 0.01, Math.random() < 0.25, 0.4);
+      if (this.crackleT > 0) {
+        this.crackleT -= dt;
+        const k = clamp(this.crackleT, 0.15, 1);
+        if (this.nextPop < t) this.nextPop = t + 0.01;
+        while (this.nextPop < t + 0.1) {
+          this.bang(this.nextPop, Math.random() < 0.1 * v.crackle, 0.4 * Math.min(1, v.crackle) * k);
+          this.nextPop += (0.035 + Math.random() * 0.15) / Math.min(1.5, 0.5 + v.crackle * 0.5);
+        }
+      }
+    } else this.crackleT = 0;
     this.prevThr = thr;
 
+    if (v.turbine) this.updateTurbine(v.turbine, tele, thr, rn, L, idle, dt, t);
+
     // --- water + air ---------------------------------------------------------------------
-    const v = clamp(tele.speed / 30, 0, 1.3);
+    const spd = clamp(tele.speed / 30, 0, 1.3);
     if (car) {
       // tyres on sand and gravel (a low rumble), and the wash when fording
-      const roll = tele.ground * (0.02 + v * 0.22) * (tele.surface === 'seal' ? 0.45 : 1) + tele.wet * (0.04 + v * 0.4);
+      const roll = tele.ground * (0.02 + spd * 0.22) * (tele.surface === 'seal' ? 0.45 : 1) + tele.wet * (0.04 + spd * 0.4);
       this.rush.g.gain.setTargetAtTime(roll, t, 0.08);
-      this.rush.f.frequency.setTargetAtTime(160 + v * 520, t, 0.1);
+      this.rush.f.frequency.setTargetAtTime(160 + spd * 520, t, 0.1);
       this.hiss.g.gain.setTargetAtTime(clamp((tele.wheelSlip || 0) * 0.5, 0, 0.6) * 0.18 + clamp(sprayLevel, 0, 1) * 0.15, t, 0.06);
       const sq = clamp(tele.squeal || 0, 0, 1);
       const wob = Math.sin(t * 23) * 40 + Math.sin(t * 9.3) * 60;
@@ -789,16 +1054,38 @@ export class Audio {
         this.squeal.g.gain.setTargetAtTime(0, t, 0.05);
         this.squeal2.g.gain.setTargetAtTime(0, t, 0.05);
       }
-      this.rush.g.gain.setTargetAtTime(tele.wet * (0.03 + v * 0.3), t, 0.08);
-      this.rush.f.frequency.setTargetAtTime(260 + v * 900, t, 0.1);
+      this.rush.g.gain.setTargetAtTime(tele.wet * (0.03 + spd * 0.3), t, 0.08);
+      this.rush.f.frequency.setTargetAtTime(260 + spd * 900, t, 0.1);
       this.hiss.g.gain.setTargetAtTime(clamp(sprayLevel, 0, 1) * 0.22, t, 0.06);
     }
-    this.wind.g.gain.setTargetAtTime(v * v * 0.14 + (tele.airborne ? 0.05 : 0), t, 0.1);
-    this.wind.f.frequency.setTargetAtTime(450 + v * 1100, t, 0.1);
+    this.wind.g.gain.setTargetAtTime(spd * spd * 0.14 + (tele.airborne ? 0.05 : 0), t, 0.1);
+    this.wind.f.frequency.setTargetAtTime(450 + spd * 1100, t, 0.1);
     const roar = clamp(this.surfLevel || 0, 0, 1);
     this.surfRoar.g.gain.setTargetAtTime(roar * 0.34, t, 0.2);
     this.surfRoar.f.frequency.setTargetAtTime(330 + 600 * roar, t, 0.2);
     const lapping = car ? 0 : (1 - smoothstep(1, 6, tele.speed)) * tele.wet;
     this.lap.g.gain.setTargetAtTime(lapping * (0.05 + 0.04 * Math.sin(t * 1.7) * Math.sin(t * 0.63)), t, 0.2);
+  }
+
+  // A gas turbine: the gas generator idles at about 55% and takes a couple
+  // of seconds to wind up and longer to wind down; the whine climbs with it
+  // and the exhaust roar grows with power. A twin's second engine runs a
+  // hair off the first, so the whine beats slowly.
+  updateTurbine(tv, tele, thr, rn, L, idle, dt, t) {
+    const T = this.turb;
+    const want = tv.idle + (1 - tv.idle) * clamp(Math.max(thr * 0.9, rn), 0, 1);
+    T.N += (want - T.N) * Math.min(1, dt / (want > T.N ? tv.up : tv.down));
+    const n = clamp((T.N - tv.idle) / (1 - tv.idle), 0, 1);
+    const f = tv.whine[0] + (tv.whine[1] - tv.whine[0]) * n;
+    const off = 1.0005 + 0.0004 * Math.sin(t * 0.31);
+    for (let s = 0; s < T.whine.length; s++) {
+      for (const w of T.whine[s]) w.o.frequency.setTargetAtTime(f * w.mult * (s ? off : 1), t, 0.05);
+    }
+    const ik = idle ? 0.4 : 1;
+    T.out.gain.setTargetAtTime(tv.gain * (0.45 + 0.55 * n) * ik, t, 0.08);
+    T.howl.f.frequency.setTargetAtTime(600 + 1400 * n, t, 0.1);
+    T.howl.g.gain.setTargetAtTime(tv.howl * (0.3 + 0.7 * n) * ik, t, 0.1);
+    T.roar.f.frequency.setTargetAtTime(200 + 600 * n * (0.5 + 0.5 * L), t, 0.1);
+    T.roar.g.gain.setTargetAtTime(tv.roar * (0.15 + 0.85 * n * n) * (0.5 + 0.5 * L) * ik, t, 0.1);
   }
 }
