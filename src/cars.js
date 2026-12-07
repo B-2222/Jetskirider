@@ -3,8 +3,9 @@
 // numbers that src/carphysics.js runs on. Body frame: +X forward, +Y up,
 // +Z right, origin at the centre of mass.
 
-// A 1HZ-style 4.2 litre non-turbo diesel: slow, unkillable, all its pull
-// down low. Nm against rpm.
+// A 1HZ-style 4.2 litre diesel: slow, unkillable, all its pull down low.
+// Nm against rpm. (It has a little bolt-on turbo you can hear whistle:
+// src/enginesounds.js. The numbers here are the engine as it pulls.)
 const DIESEL_42 = [
   [600, 150],
   [1000, 215],
@@ -48,7 +49,7 @@ export const LC80 = {
   price: 0,
   name: 'LAND CRUISER 80',
   tagline: '400,000 km and still going',
-  blurb: 'A tired old 80 series on its third diesel pump. Solid axles front and rear, all three diff locks, low range. Slow on the road, unstoppable off it.',
+  blurb: 'A tired old 80 series on its third diesel pump, with a little bolt-on turbo that whistles when you lean on it. Solid axles front and rear, all three diff locks, low range. Slow on the road, unstoppable off it.',
   L: 4.82,
   B: 1.93,
   mass: 2350,
@@ -114,7 +115,8 @@ LC80.car = {
   lockers: 3, // centre, rear and front
 };
 
-// A TD42-style 4.2 litre non-turbo diesel: the one that never dies
+// A TD42-style 4.2 litre diesel: the one that never dies (with a bolt-on
+// turbo you can hear: src/enginesounds.js)
 const DIESEL_TD42 = [
   [600, 140],
   [1000, 198],
@@ -134,8 +136,8 @@ export const GQ = {
   style: 'car',
   price: 18000,
   name: 'PATROL GQ',
-  tagline: 'TD42 · part-time 4WD · snorkel',
-  blurb: 'A square old GQ wagon with the TD42: no turbo, all torque, and it will not die. Part-time 4WD (2H, 4H, 4L), a rear locker and coils that flex forever. The snorkel is on, so it wades deep.',
+  tagline: 'TD42 turbo · part-time 4WD · snorkel',
+  blurb: 'A square old GQ wagon with a turbo TD42: all torque, a big whistle, and it will not die. Part-time 4WD (2H, 4H, 4L), a rear locker and coils that flex forever. The snorkel is on, so it wades deep.',
   L: 4.87,
   B: 1.93,
   mass: 2250,
