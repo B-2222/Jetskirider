@@ -13,6 +13,8 @@ import * as THREE from 'three';
 import { JetskiModel } from './jetski.js';
 import { BoatModel } from './boatmodels.js';
 import { CarModel } from './carmodel.js';
+import { BikeModel } from './bikemodel.js';
+import { isBike, motoKit } from './bikes.js';
 import { Trailer, canTrailer } from './trailer.js';
 import { applyTune, lookTune, tuneLook } from './tune.js';
 import { Rider } from './rider.js';
@@ -128,7 +130,13 @@ class Remote {
     const look = skiLook(spec, cwI, spec.car ? '' : wrap);
     if (this.flair) this.flair.dispose();
     this.flair = null;
-    if (spec.car) {
+    this.bike = isBike(spec);
+    if (this.bike) {
+      // a dirt bike: two wheels on their forks and swingarm, rider on top
+      const C = spec.car;
+      this.model = new BikeModel(spec, look.cw);
+      this.carW = [C.travelF - C.sagF, C.travelR - C.sagR].map((d) => ({ d, dv: 0, steer: 0, ang: 0, rest: d }));
+    } else if (spec.car) {
       this.model = new CarModel(spec, look.cw);
       this.carW = [0, 1, 2, 3].map(() => ({ d: spec.car.bump, steer: 0, ang: 0 }));
     } else if (spec.boat) {
@@ -141,6 +149,7 @@ class Remote {
     }
     this.riderLk = { ...riderLook(look.cw, fit), char };
     this.rider = new Rider(this.riderLk);
+    if (this.bike) this.rider.setMoto(motoKit(look.cw));
     this.group.add(this.model.group, this.rider.group);
     this.dropWalker();
     this.applyEnv();
@@ -401,7 +410,8 @@ class Remote {
     this.frame++;
     if (far) return;
     const wiped = !!s.w;
-    this.rider.group.visible = !wiped && dist < 420 && !this.spec.car && !this.wkOn;
+    this.rider.group.visible = !wiped && dist < 420 && (!this.spec.car || this.bike) && !this.wkOn;
+    if (this.bike) return this.bikeUpdate(dt, s, dist, budget);
     if (this.spec.car) return this.carUpdate(dt, s, dist, budget);
     // telemetry-shaped state for the model and rider poses
     const fx = new THREE.Vector3(1, 0, 0).applyQuaternion(this.quat);
@@ -449,6 +459,47 @@ class Remote {
     this.model.update({ wheels: this.carW, steerAngle: sa, brakeLight: s.f & 2 ? 1 : 0 }, dt);
     const g = this.mp.game;
     if (dist < 260 && g.carFx) g.carFx.remote(dt, this, this.pos.x, this.pos.y, this.pos.z, this.vel.x, this.vel.z, typeof s.sf === 'string' ? s.sf : 'track', budget);
+  }
+
+  // someone's dirt bike: its forks and shock where they say they are, the
+  // bars turned, the wheels spinning, the rider leaning with it (the lean
+  // comes from how the bike is tilted), and dust
+  bikeUpdate(dt, s, dist, budget) {
+    const C = this.spec.car;
+    const fx = (this._bf || (this._bf = new THREE.Vector3())).set(1, 0, 0).applyQuaternion(this.quat);
+    const rx = (this._br || (this._br = new THREE.Vector3())).set(0, 0, 1).applyQuaternion(this.quat);
+    const u = this.vel.x * fx.x + this.vel.z * fx.z;
+    const speed = Math.hypot(this.vel.x, this.vel.z);
+    const wd = Array.isArray(s.wd) && s.wd.length === 2 ? s.wd : null;
+    const sa = Number.isFinite(s.sa) ? clamp(s.sa, -0.7, 0.7) : 0;
+    for (let i = 0; i < 2; i++) {
+      const w = this.carW[i];
+      const top = i === 0 ? C.travelF : C.travelR;
+      const d = wd && Number.isFinite(wd[i]) ? clamp(wd[i], -0.05, top + 0.05) : w.rest;
+      const was = w.d;
+      w.d += (d - w.d) * Math.min(1, dt * 12);
+      w.dv = dt > 0 ? (w.d - was) / dt : 0;
+      w.steer = i === 0 ? sa : 0;
+      w.ang += (u / (i === 0 ? C.Rf : C.Rr)) * dt;
+    }
+    const tele = {
+      wheels: this.carW,
+      steerAngle: sa,
+      u,
+      speed,
+      pitch: Math.asin(clamp(fx.y, -1, 1)),
+      lean: Math.asin(clamp(-rx.y, -1, 1)),
+      rider: clamp(s.ln || 0, -1, 1),
+      airborne: !!s.a,
+      slip: 0,
+    };
+    this.model.update(tele, dt);
+    if (this.rider.group.visible && (dist < 90 || this.frame % 4 === 0)) {
+      this.group.updateMatrixWorld(true);
+      this.rider.update(dist < 90 ? dt : dt * 4, this.model, this.group, { steer: s.st || 0, lean: s.ln || 0, tele, sea: 0.5, superman: 0 });
+    }
+    const g = this.mp.game;
+    if (dist < 260 && g.carFx) g.carFx.remote(dt, this, this.pos.x, this.pos.y, this.pos.z, this.vel.x, this.vel.z, typeof s.sf === 'string' ? s.sf : 'dirt', budget);
   }
 
   // a light version of the local spray: their jet / rooster tail, wake foam

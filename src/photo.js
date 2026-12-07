@@ -291,7 +291,7 @@ export class PhotoMode {
     if (g.walker) g.walker.group.visible = vis;
     else {
       g.skiGroup.visible = vis;
-      if (g.rider) g.rider.group.visible = vis && !g.spec.car;
+      if (g.rider) g.rider.group.visible = vis && g.riderShown(g.spec);
     }
   }
 

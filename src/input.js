@@ -11,7 +11,10 @@ export class Input {
     this.pressed = new Set(); // edge-triggered this frame
     this.state = { throttle: 0, brake: 0, steer: 0, lean: 0, trimCmd: 0, trick: 0, boost: 0, handbrake: 0 };
     this.steerSmooth = 0;
-    this.touch = { active: false, steer: 0, throttle: 0, brake: 0, lean: 0, trim: 0 };
+    this.touch = { active: false, steer: 0, throttle: 0, brake: 0, lean: 0, trim: 0, rbrake: 0 };
+    // on a dirt bike the keys mean something else: Space is the back
+    // brake, Shift leans back and X leans forward (the game sets this)
+    this.bike = false;
     this.usingGamepad = false;
     this.enabled = true;
     this._padPrev = [];
@@ -89,6 +92,7 @@ export class Input {
         else if (name === 'trimUp') T.trim = v ? 1 : T.trim === 1 ? 0 : T.trim;
         else if (name === 'trimDown') T.trim = v ? -1 : T.trim === -1 ? 0 : T.trim;
         else if (name === 'trick') T.trick = v ? 1 : 0;
+        else if (name === 'rbrake') T.rbrake = v ? 1 : 0;
       };
       b.addEventListener('pointerdown', (e) => {
         b.setPointerCapture(e.pointerId);
@@ -174,6 +178,12 @@ export class Input {
     // (in a 4WD: Shift is the boost, Space the handbrake)
     let boost = down('ShiftLeft', 'ShiftRight') ? 1 : 0;
     let handbrake = down('Space') ? 1 : 0;
+    // (on a bike: Shift back for wheelies and big jumps' faces, X forward
+    // to keep the front down; Space the back brake; no boost, no tricks)
+    if (this.bike) {
+      lean = (down('KeyX') ? 1 : 0) - (down('ShiftLeft', 'ShiftRight') ? 1 : 0);
+      trick = boost = 0;
+    }
     let analog = false;
     // on foot: which way to walk (x right, y forward), straight from the keys
     // or the left stick, and whether to run
@@ -237,14 +247,23 @@ export class Input {
         brake = Math.max(brake, lt);
         // A slides, B pulls back; the stick leans too (forward only nudges,
         // so it never starts a slide by accident)
-        if (down(P.A)) lean = boost = 1;
-        else if (down(P.B)) lean = -1;
-        if (down(P.B)) handbrake = 1;
-        else if (ly > 0.3) lean = -Math.min(1, (ly - 0.3) / 0.6);
-        else if (ly < -0.3) lean = Math.min(1, (-ly - 0.3) / 0.6) * 0.45;
+        if (this.bike) {
+          // (a bike: A leans back, B is the back brake, the stick leans
+          // either way, all the way)
+          if (down(P.A)) lean = -1;
+          else if (ly > 0.3) lean = -Math.min(1, (ly - 0.3) / 0.6);
+          else if (ly < -0.3) lean = Math.min(1, (-ly - 0.3) / 0.6);
+          if (down(P.B)) handbrake = 1;
+        } else {
+          if (down(P.A)) lean = boost = 1;
+          else if (down(P.B)) lean = -1;
+          if (down(P.B)) handbrake = 1;
+          else if (ly > 0.3) lean = -Math.min(1, (ly - 0.3) / 0.6);
+          else if (ly < -0.3) lean = Math.min(1, (-ly - 0.3) / 0.6) * 0.45;
+        }
         trim += (down(P.RB) ? 1 : 0) - (down(P.LB) ? 1 : 0);
         this.padLook = down(P.X);
-        if (down(P.X)) trick = 1;
+        if (down(P.X) && !this.bike) trick = 1;
         this.camStick.x = rx;
         this.camStick.y = ry;
         if (lx || ly) {
@@ -265,6 +284,7 @@ export class Input {
       if (T.lean) lean = T.lean;
       if (T.trim) trim = T.trim;
       if (T.trick) trick = 1;
+      if (T.rbrake) handbrake = 1;
       if (T.steer || T.throttle || T.brake) {
         walkX = T.steer;
         walkY = T.throttle - T.brake;

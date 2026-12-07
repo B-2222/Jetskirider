@@ -20,6 +20,8 @@
 //            fast it spools, and whether it has a blow-off valve
 //   crackle  pops and bangs on the overrun
 //   turbine  a gas turbine instead of pistons: compressor whine and jet roar
+//   pipe     a two-stroke's expansion chamber: between these revs it comes
+//            "on the pipe" and the upper resonances ring out (pipeG louder)
 
 // a straight six: six even-ish fires per two revs
 const I6_OFF = [0, 0.012, -0.008, 0.015, -0.01, 0.006];
@@ -59,6 +61,37 @@ function skiVoice(spec) {
 }
 
 const VOICES = {
+  // ---- dirt bikes (singles: one fire per two revs for the four-stroke,
+  // one per rev for the two-strokes; a chain whir from the road speed)
+  // The 125: a little two-stroke that's all top end. A tinny ring-ding at
+  // idle, then it comes on the pipe near 9,000 and screams.
+  db125: {
+    kind: 'bike', fires: 2, cylOff: [0, 0.006], cylAmp: [1, 0.94],
+    f: [230, 660, 1500, 3400], bw: [110, 220, 420, 1200], g: [0.7, 0.85, 0.62, 0.36],
+    noise: 1.15, lump: 0.24, thump: 0.5, seed: 101, pipe: [7600, 10600], pipeG: 1.3,
+    exhaust: 'open', open: 1, bright: 520, gurgle: 0.1, intake: 0.8, level: 1.0, drive: 1.35,
+    gear: { by: 'speed', k: 24, gain: 0.005 }, shiftCut: 0.7,
+  },
+  // The 250: the wild one. Lazy and burbly down low, then the expansion
+  // chamber kicks in with a hard, raspy "braaap".
+  db250: {
+    kind: 'bike', fires: 2, cylOff: [0, 0.008], cylAmp: [1, 0.92],
+    f: [170, 500, 1120, 2700], bw: [90, 190, 380, 1050], g: [0.85, 0.85, 0.6, 0.34],
+    noise: 1.1, lump: 0.26, thump: 0.65, seed: 103, pipe: [5600, 7800], pipeG: 1.5,
+    exhaust: 'open', open: 1, bright: 440, gurgle: 0.12, intake: 0.9, level: 1.12, drive: 1.4,
+    gear: { by: 'speed', k: 24, gain: 0.005 }, shiftCut: 0.7,
+  },
+  // The 450: a big four-stroke thumper. A lumpy, popping idle, a deep bark
+  // that pulls from nothing, the airbox honking under the seat and pops on
+  // the overrun.
+  db450: {
+    kind: 'bike', fires: 1, cylOff: [0], cylAmp: [1],
+    f: [105, 290, 680, 1650], bw: [60, 130, 280, 850], g: [1.0, 0.8, 0.46, 0.26],
+    noise: 0.95, lump: 0.2, thump: 1.6, seed: 105,
+    exhaust: 'open', open: 0.9, bright: 260, gurgle: 0.15, intake: 1.6, level: 1.15, drive: 1.25,
+    gear: { by: 'speed', k: 24, gain: 0.005 }, crackle: 0.6, shiftCut: 0.6,
+  },
+
   // ---- 4WDs
   // Land Cruiser: a 4.2 straight-six diesel with a little bolt-on turbo.
   // Clatter at idle, a soft chug, and the turbo whistling in from 1500 rpm

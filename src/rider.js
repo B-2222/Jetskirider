@@ -467,6 +467,8 @@ export class Rider {
     const mCapUnder = M({ color: 0x15171a, roughness: 0.8, side: THREE.DoubleSide });
     const mLens = M({ color: 0x0a0c10, metalness: 0.9, roughness: 0.08, clearcoat: 1, side: THREE.DoubleSide });
     const mEye = M({ color: 0x1a1210, roughness: 0.3 });
+    // (what a motocross kit goes over: see setMoto)
+    this._kitM = { suit: mSuit, vest: mVest, shorts: mShorts, M };
 
     const mk = (geo, mat, parent = this.group) => {
       const m = new THREE.Mesh(geo, mat);
@@ -511,6 +513,7 @@ export class Rider {
     collar.rotation.x = Math.PI / 2;
     collar.scale.set(1.15, 1.35, 0.8);
     collar.position.set(0, T + 0.035, 0);
+    this._collar = collar;
     // board shorts over the hips
     mk(
       bodyLoft([
@@ -529,6 +532,7 @@ export class Rider {
     this.group.add(this.head);
     const neck = mk(new THREE.CylinderGeometry(0.046, 0.054, 0.12, 16), mSkin, this.head);
     neck.position.y = -0.055;
+    this._neck = neck;
     // skull, cheeks and jaw as one shape: an egg that narrows to the chin
     const eggify = (g, grow = 1) => {
       const pa = g.attributes.position;
@@ -829,6 +833,7 @@ export class Rider {
     a.sleeve.set(sh, el, wr);
     a.cuff.set(sh, el, wr);
     a.shoulder.position.copy(sh);
+    if (this.moto && this.moto.on) this.moto.sleeve[i].set(sh, el, wr);
   }
 
   setLeg(i, hj, kn, an) {
@@ -836,6 +841,10 @@ export class Rider {
     l.tube.set(hj, kn, an);
     l.shorts.set(hj, kn, an);
     l.hipJ.position.copy(hj);
+    if (this.moto && this.moto.on) {
+      this.moto.pants[i].set(hj, kn, an);
+      this.moto.boot[i].set(hj, kn, an);
+    }
   }
 
   // hands round the grips (riding) or relaxed (on foot)
@@ -857,6 +866,364 @@ export class Rider {
       a.shoulder.visible = !on;
       a.sleeve.mesh.visible = !on;
       a.tube.clip = on ? 0.5 : 0;
+    }
+    if (this.moto) for (const s of this.moto.sleeve) s.clip = on ? 0.5 : 0;
+  }
+
+  // a motocross kit for the dirt bikes: a helmet and goggles, a long-sleeved
+  // jersey and gloves, pants, tall boots. It goes on over the beach kit and
+  // comes off again (setMoto(null)) back on the water.
+  // c: { jersey, pants, accent, helmet, boots, gloves }
+  setMoto(c) {
+    if (c && !this.moto) this.buildMoto(c);
+    const mo = this.moto;
+    if (!mo) return;
+    const on = !!c;
+    mo.on = on;
+    if (on) {
+      mo.mJersey.color.set(c.jersey);
+      mo.mPants.color.set(c.pants);
+      mo.mBoot.color.set(c.boots);
+      mo.mGlove.color.set(c.gloves);
+      mo.mShell.color.set(c.helmet);
+      mo.mAccent.color.set(c.accent);
+    }
+    const K = this._kitM;
+    K.suit.color.set(on ? c.jersey : mo.suitC);
+    mo.helmet.visible = on;
+    this.head.children.forEach((o, i) => {
+      if (o !== mo.helmet && o !== this._neck) o.visible = on ? false : mo.headVis[i];
+    });
+    for (const o of this.torso.children) if (o.material === K.vest || o.material === K.shorts) o.visible = !on;
+    if (this._collar) this._collar.visible = !on;
+    for (let i = 0; i < 2; i++) {
+      const a = this.arm[i], l = this.leg[i];
+      a.sleeve.mesh.visible = !on;
+      a.cuff.mesh.visible = !on;
+      mo.sleeve[i].mesh.visible = on;
+      l.shorts.mesh.visible = !on;
+      mo.pants[i].mesh.visible = on;
+      mo.boot[i].mesh.visible = on;
+      a.glove.traverse((o) => {
+        if (o.isMesh) o.material = on ? mo.mGlove : mo.gloveM.get(o);
+      });
+      // (and the relaxed hand, on foot)
+      a.hand.traverse((o) => {
+        if (o.isMesh) o.material = on ? mo.mGlove : mo.gloveM.get(o);
+      });
+      for (const o of l.foot.children) o.visible = o.userData.moto ? on : !on;
+    }
+  }
+
+  buildMoto(c) {
+    const M = this._kitM.M;
+    const mo = (this.moto = { on: false });
+    mo.suitC = this._kitM.suit.color.clone();
+    mo.headVis = this.head.children.map((o) => o.visible);
+    mo.mJersey = M({ color: c.jersey, roughness: 0.8, sheen: 0.25, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.7 });
+    mo.mPants = M({ color: c.pants, roughness: 0.75, sheen: 0.2, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.7 });
+    mo.mBoot = M({ color: c.boots, roughness: 0.45, clearcoat: 0.4 });
+    mo.mGlove = M({ color: c.gloves, roughness: 0.75 });
+    mo.mShell = M({ color: c.helmet, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08 });
+    mo.mAccent = M({ color: c.accent, roughness: 0.35, clearcoat: 0.8 });
+    const mBlack = M({ color: 0x0d0e10, roughness: 0.6 });
+    const mLens = M({ color: 0xd88a2a, metalness: 0.95, roughness: 0.08, clearcoat: 1 });
+    const mk = (geo, mat, parent) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      parent.add(m);
+      return m;
+    };
+    // the helmet (head space: +X forward): a shell, the chin bar out front,
+    // a peak, goggles on the strap, a stripe over the top
+    const h = (mo.helmet = new THREE.Group());
+    this.head.add(h);
+    const shell = mk(new THREE.SphereGeometry(0.142, 32, 22), mo.mShell, h);
+    shell.scale.set(1.08, 1.0, 0.94);
+    shell.position.set(-0.01, 0.022, 0);
+    const chin = mk(new THREE.SphereGeometry(0.075, 22, 14), mo.mAccent, h);
+    chin.scale.set(1.4, 0.72, 1.06);
+    chin.position.set(0.105, -0.068, 0);
+    const vent = mk(new THREE.BoxGeometry(0.02, 0.03, 0.06), mBlack, h);
+    vent.position.set(0.205, -0.07, 0);
+    const peak = mk(new THREE.BoxGeometry(0.17, 0.012, 0.2), mo.mAccent, h);
+    peak.rotation.z = 0.32;
+    peak.position.set(0.155, 0.118, 0);
+    const stripe = mk(new THREE.TorusGeometry(0.144, 0.008, 6, 28, Math.PI), mo.mAccent, h);
+    stripe.scale.set(1.08, 1.0, 4.0);
+    stripe.position.set(-0.01, 0.022, 0);
+    const frame = mk(new THREE.BoxGeometry(0.04, 0.064, 0.178), mBlack, h);
+    frame.position.set(0.14, 0.018, 0);
+    const lens = mk(new THREE.BoxGeometry(0.008, 0.05, 0.158), mLens, h);
+    lens.position.set(0.161, 0.018, 0);
+    const strap = mk(new THREE.TorusGeometry(0.145, 0.011, 6, 32), mo.mAccent, h);
+    strap.rotation.x = Math.PI / 2;
+    strap.scale.set(1.07, 0.95, 1);
+    strap.position.set(-0.01, 0.018, 0);
+    h.visible = false;
+    // jersey sleeves, pants, boot shafts over the limbs
+    const ARM = [[0, 0.064], [0.08, 0.066], [0.24, 0.064], [0.42, 0.055], [0.517, 0.052], [0.6, 0.056], [0.76, 0.05], [0.9, 0.042], [1, 0.04]];
+    const LEG = [[0, 0.104], [0.12, 0.104], [0.3, 0.094], [0.44, 0.078], [0.5, 0.074], [0.58, 0.076], [0.67, 0.078], [0.83, 0.066], [0.95, 0.06], [1, 0.06]];
+    const BOOT = [[0.6, 0.066], [0.68, 0.072], [0.8, 0.068], [0.92, 0.062], [1, 0.064]];
+    mo.sleeve = [];
+    mo.pants = [];
+    mo.boot = [];
+    mo.gloveM = new Map();
+    for (let i = 0; i < 2; i++) {
+      const add = (t) => {
+        // (a Tube's triangles face inwards, which only shows when one goes
+        // over another: turn these round so they hide what's under them)
+        const ix = t.mesh.geometry.index.array;
+        for (let k = 0; k < ix.length; k += 3) {
+          const tmp = ix[k + 1];
+          ix[k + 1] = ix[k + 2];
+          ix[k + 2] = tmp;
+        }
+        t.mesh.visible = false;
+        this.group.add(t.mesh);
+        return t;
+      };
+      mo.sleeve.push(add(new Tube(ARM, 22, 14, mo.mJersey, 0, 0.92)));
+      mo.pants.push(add(new Tube(LEG, 24, 16, mo.mPants, 0, 0.72)));
+      mo.boot.push(add(new Tube(BOOT, 8, 16, mo.mBoot, 0.64, 1)));
+      this.arm[i].glove.traverse((o) => {
+        if (o.isMesh) mo.gloveM.set(o, o.material);
+      });
+      this.arm[i].hand.traverse((o) => {
+        if (o.isMesh) mo.gloveM.set(o, o.material);
+      });
+      // the boot's foot: a thick sole, a squared toe, buckles up the side
+      const foot = this.leg[i].foot;
+      const parts = [];
+      const sole = mk(new THREE.BoxGeometry(0.3, 0.03, 0.115), mBlack, foot);
+      sole.position.set(0.012, -0.036, 0);
+      parts.push(sole);
+      const up = mk(new THREE.CapsuleGeometry(0.052, 0.17, 4, 14), mo.mBoot, foot);
+      up.rotation.z = Math.PI / 2;
+      up.scale.set(0.78, 1, 1.08);
+      up.position.set(0.015, 0.0, 0);
+      parts.push(up);
+      const heel = mk(new THREE.SphereGeometry(0.058, 14, 10), mo.mBoot, foot);
+      heel.scale.set(1, 0.95, 1.05);
+      heel.position.set(-0.075, 0.025, 0);
+      parts.push(heel);
+      const toe = mk(new THREE.BoxGeometry(0.07, 0.03, 0.1), mBlack, foot);
+      toe.position.set(0.13, -0.012, 0);
+      parts.push(toe);
+      for (let k = 0; k < 2; k++) {
+        const bk = mk(new THREE.BoxGeometry(0.03, 0.012, 0.124), mBlack, foot);
+        bk.position.set(-0.02 + k * 0.06, 0.035 - k * 0.012, 0);
+        parts.push(bk);
+      }
+      for (const p of parts) {
+        p.userData.moto = true;
+        p.visible = false;
+      }
+    }
+  }
+
+  // on a dirt bike: sat down through the corners (the inside leg out when
+  // it's tight and slow), up on the pegs on the straights, through the rough
+  // and over the jumps, weight back for a wheelie and forward over the bars,
+  // a boot down on the ground when it's stopped
+  updateBike(dt, model, skiGroup, s) {
+    const T = s.tele;
+    const A = model.anchors;
+    const u = T.u || 0;
+    const air = !!T.airborne;
+    const lean = T.lean || 0; // (the bike's lean, + right)
+    const rIn = T.rider || 0; // (the rider's weight: + forward, - back)
+    const ws = T.wheels;
+    let rough = 0;
+    if (ws && ws[0] && ws[1]) rough = clamp((Math.abs(ws[0].dv || 0) + Math.abs(ws[1].dv || 0)) * 0.3, 0, 1);
+    this.bRough = damp(this.bRough || 0, rough, rough > (this.bRough || 0) ? 0.04 : 0.7, dt);
+    const fast = smoothstep(7, 12, u);
+    const corner = smoothstep(0.16, 0.38, Math.abs(lean));
+    const moving = u > 1.5 || air ? 1 : 0;
+    const standT = moving * clamp((air ? 1 : 0) + this.bRough * 1.3 + fast * (1 - corner) * 0.9 + (rIn > 0.2 ? 0.5 : 0) - (rIn < -0.2 ? 0.9 : 0), 0, 1);
+    this.stand = damp(this.stand, standT, standT > this.stand ? 0.1 : 0.28, dt);
+    this.leanBack = damp(this.leanBack, rIn < 0 ? -rIn : 0, 0.12, dt);
+    this.leanFwd = damp(this.leanFwd, rIn > 0 ? rIn : 0, 0.12, dt);
+    const stopT = !air && Math.abs(u) < 0.6 && T.speed < 0.8 ? 1 : 0;
+    this.stopK = damp(this.stopK || 0, stopT, 0.1, dt);
+    // the inside leg out: sat down, leaned over, not too fast
+    if (Math.abs(lean) > 0.12) this.legSide = lean > 0 ? 1 : -1;
+    const outT = air ? 0 : corner * smoothstep(1.5, 3.5, u) * (1 - smoothstep(13, 19, u)) * (1 - this.stand);
+    this.legOutK = damp(this.legOutK || 0, outT, outT > (this.legOutK || 0) ? 0.12 : 0.2, dt);
+    this.headYaw = damp(this.headYaw, clamp(-s.steer * 0.35 - (T.slip || 0) * 0.4, -0.8, 0.8), 0.15, dt);
+    const st = this.stand, lb = this.leanBack, lf = this.leanFwd, lo = this.legOutK, sk = this.stopK;
+    const side = this.legSide || 1;
+
+    // hips: on the seat (slid up to the tank in a corner), or stood over
+    // the pegs with the knees bent
+    const hip = this.hip;
+    const seat = A.seat, peg = A.footR;
+    const sitX = seat.x + 0.03 + lf * 0.15 - lb * 0.2 + lo * 0.15;
+    const sitY = seat.y + 0.09;
+    const upX = peg.x - 0.03 - lb * 0.18 + lf * 0.1;
+    const upY = peg.y + 0.7 - this.bRough * 0.1 - (air ? 0.05 : 0);
+    hip.set(sitX + (upX - sitX) * st, sitY + (upY - sitY) * st, -sk * 0.04 + lo * side * 0.03);
+    // the body: forward over the bars (more when stood up), back for a
+    // wheelie, nearer upright than the bike in a corner
+    let tl = 0.48 + st * 0.26 + lf * 0.32 - lb * 0.35 + clamp(T.pitch || 0, -0.4, 0.9) * 0.55;
+    tl = clamp(tl, -0.1, 1.2);
+    const rollIn = clamp(-lean * 0.3, -0.3, 0.3);
+    const chest = this.chest;
+    _c.set(Math.sin(tl), Math.cos(tl) * Math.cos(rollIn), Math.cos(tl) * Math.sin(rollIn));
+    chest.copy(hip).addScaledVector(_c, DIM.torso);
+
+    // hands on the grips (model space)
+    const hl = this._hl, hr = this._hr;
+    model.gripL.getWorldPosition(hl);
+    model.gripR.getWorldPosition(hr);
+    skiGroup.worldToLocal(hl);
+    skiGroup.worldToLocal(hr);
+    // (if the bars are out of reach, fold the torso forward toward them)
+    const reach = DIM.upper + DIM.fore - 0.04;
+    _a.addVectors(hl, hr).multiplyScalar(0.5);
+    for (let it = 0; it < 3; it++) {
+      const dx = _a.distanceTo(chest);
+      const want = Math.sqrt(Math.max(reach * reach - DIM.shoulder * DIM.shoulder * 0.8, 0.01));
+      if (dx > want) {
+        _b.subVectors(_a, chest).normalize();
+        chest.addScaledVector(_b, dx - want);
+        _b.subVectors(chest, hip).normalize();
+        chest.copy(hip).addScaledVector(_b, DIM.torso);
+      }
+    }
+    const up = _c.subVectors(chest, hip).normalize();
+    const right = new THREE.Vector3(Math.sin(-s.steer * 0.18), 0, Math.cos(s.steer * 0.18));
+    right.addScaledVector(up, -right.dot(up)).normalize();
+    const fwd = new THREE.Vector3().crossVectors(up, right).normalize();
+    _m.makeBasis(fwd, up, right);
+    this.torso.position.copy(hip);
+    this.torso.quaternion.setFromRotationMatrix(_m);
+    // head: up, eyes on where it's going
+    this.head.position.copy(chest).addScaledVector(up, DIM.neck + 0.03).addScaledVector(fwd, 0.02);
+    {
+      const headPitch = clamp(tl * 0.6 - clamp(T.pitch || 0, -0.4, 1.0) * 0.5, -0.3, 0.7);
+      const hq = this.head.quaternion;
+      hq.setFromRotationMatrix(_m);
+      _q.setFromAxisAngle(UP, this.headYaw);
+      hq.multiply(_q);
+      _q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), headPitch);
+      hq.multiply(_q);
+      // (and level with the horizon, not the bike, in a corner)
+      _q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), clamp(-lean * 0.45, -0.4, 0.4));
+      hq.multiply(_q);
+    }
+    // arms: elbows up and out
+    model.gripR.parent.getWorldQuaternion(this._barQ);
+    this._skiQi.copy(skiGroup.quaternion).invert();
+    this._barQ.premultiply(this._skiQi);
+    for (let i = 0; i < 2; i++) {
+      const sgn = i === 0 ? -1 : 1;
+      const arm = this.arm[i];
+      const sh = new THREE.Vector3().copy(chest).addScaledVector(right, sgn * DIM.shoulder).addScaledVector(up, -0.045);
+      const grip = i === 0 ? hl : hr;
+      const hand = new THREE.Vector3(-0.07, 0.035, 0).applyQuaternion(this._barQ).add(grip);
+      const pole = new THREE.Vector3(-0.2, 0.35, sgn * 0.9);
+      const el = new THREE.Vector3();
+      this.ik(sh, hand, DIM.upper, DIM.fore, pole, el);
+      _a.subVectors(hand, el).normalize();
+      const wrist = new THREE.Vector3().copy(el).addScaledVector(_a, DIM.fore);
+      this.setArm(i, sh, el, wrist);
+      arm.glove.position.copy(grip);
+      arm.glove.quaternion.copy(this._barQ);
+    }
+    // legs: boots on the pegs (on the balls of the feet stood up); the
+    // inside one out in a corner; stopped, the left one down
+    for (let i = 0; i < 2; i++) {
+      const sgn = i === 0 ? -1 : 1;
+      const leg = this.leg[i];
+      const hj = new THREE.Vector3().copy(hip).addScaledVector(right, sgn * DIM.hip).addScaledVector(up, -0.02);
+      const f0 = i === 0 ? A.footL : A.footR;
+      const f1 = i === 0 ? A.footBackL : A.footBackR;
+      const foot = new THREE.Vector3().lerpVectors(f0, f1, clamp(st * 0.6 + lb, 0, 1));
+      let pole = new THREE.Vector3(0.8, 0.45, sgn * 0.5);
+      if (sgn === side && lo > 0.01) {
+        const out = new THREE.Vector3(A.legOut.x, A.legOut.y, sgn * A.legOut.z);
+        foot.lerp(out, lo);
+        pole.set(0.5, 0.8, sgn * 0.9);
+      }
+      if (i === 0 && sk > 0.01) {
+        foot.lerp(A.footDown, sk);
+        pole.lerp(new THREE.Vector3(0.6, 0.3, -0.9), sk);
+      }
+      const ankle = new THREE.Vector3(foot.x - 0.05, foot.y + 0.07, foot.z);
+      const kn = new THREE.Vector3();
+      this.ik(hj, ankle, DIM.thigh, DIM.shin, pole, kn);
+      _a.subVectors(ankle, kn).normalize();
+      const an = new THREE.Vector3().copy(kn).addScaledVector(_a, DIM.shin);
+      this.setLeg(i, hj, kn, an);
+      leg.foot.position.set(an.x + 0.06, an.y - 0.045, an.z);
+      leg.foot.rotation.set(0, 0, 0);
+    }
+  }
+
+  // thrown off in a crash: arms and legs flung out and flailing while
+  // they fly, going limp as they come to rest. t: seconds since the crash,
+  // k: 1 flying, down to 0 lying still. (Hip at the origin, the body along
+  // +Y, facing +X: the game tumbles and lays down the whole group.)
+  sprawl(t, k) {
+    const S = this._sp || (this._sp = { up: new THREE.Vector3(), right: new THREE.Vector3(), fwd: new THREE.Vector3(), sh: new THREE.Vector3(), hand: new THREE.Vector3(), el: new THREE.Vector3(), wr: new THREE.Vector3(), pole: new THREE.Vector3(), dir: new THREE.Vector3(), gz: new THREE.Vector3(), gy: new THREE.Vector3(), hj: new THREE.Vector3(), ank: new THREE.Vector3(), kn: new THREE.Vector3(), an: new THREE.Vector3(), m: new THREE.Matrix4() });
+    this.setHands(false);
+    const hip = this.hip.set(0, 0, 0);
+    const tl = 0.2 + 0.3 * Math.sin(t * 7.3) * k;
+    const up = S.up.set(Math.sin(tl), Math.cos(tl), 0.12 * Math.sin(t * 6.1 + 2.1) * k).normalize();
+    const chest = this.chest.copy(hip).addScaledVector(up, DIM.torso);
+    const right = S.right.set(0, 0, 1);
+    right.addScaledVector(up, -right.dot(up)).normalize();
+    const fwd = S.fwd.crossVectors(up, right).normalize();
+    S.m.makeBasis(fwd, up, right);
+    this.torso.position.copy(hip);
+    this.torso.quaternion.setFromRotationMatrix(S.m);
+    this.head.position.copy(chest).addScaledVector(up, DIM.neck + 0.03);
+    this.head.quaternion.setFromRotationMatrix(S.m);
+    _q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.25 * Math.sin(t * 5.3) * k);
+    this.head.quaternion.multiply(_q);
+    for (let i = 0; i < 2; i++) {
+      const sgn = i === 0 ? -1 : 1;
+      const arm = this.arm[i];
+      const sh = S.sh.copy(chest).addScaledVector(right, sgn * DIM.shoulder).addScaledVector(up, -0.045);
+      // (out to the side, up by the head, waving about in the air)
+      const hand = S.hand.copy(sh)
+        .addScaledVector(right, sgn * (0.36 + 0.08 * Math.sin(t * 6.3 + i)))
+        .addScaledVector(up, 0.16 + 0.28 * Math.sin(t * 8.7 + i * 2.4) * k)
+        .addScaledVector(fwd, 0.1 + 0.22 * Math.sin(t * 7.9 + i * 1.7) * k);
+      S.pole.set(0, 0, 0).addScaledVector(up, -0.5).addScaledVector(right, sgn * 0.6).addScaledVector(fwd, -0.3);
+      this.ik(sh, hand, DIM.upper, DIM.fore, S.pole, S.el);
+      S.dir.subVectors(hand, S.el).normalize();
+      S.wr.copy(S.el).addScaledVector(S.dir, DIM.fore);
+      this.setArm(i, sh, S.el, S.wr);
+      // (a clenched glove on the end of it)
+      S.gz.copy(fwd).multiplyScalar(-sgn);
+      S.gz.addScaledVector(S.dir, -S.gz.dot(S.dir));
+      if (S.gz.lengthSq() < 1e-4) S.gz.copy(right);
+      S.gz.normalize();
+      S.gy.crossVectors(S.gz, S.dir).normalize();
+      S.gz.crossVectors(S.dir, S.gy);
+      _m.makeBasis(S.dir, S.gy, S.gz);
+      arm.glove.quaternion.setFromRotationMatrix(_m);
+      arm.glove.position.copy(S.wr).addScaledVector(S.dir, 0.07);
+    }
+    for (let i = 0; i < 2; i++) {
+      const sgn = i === 0 ? -1 : 1;
+      const leg = this.leg[i];
+      const hj = S.hj.copy(hip).addScaledVector(right, sgn * DIM.hip).addScaledVector(up, -0.02);
+      // (apart, knees bent, kicking)
+      const ank = S.ank.copy(hj)
+        .addScaledVector(up, -0.74 + 0.1 * Math.sin(t * 8.3 + i * 3.1) * k)
+        .addScaledVector(right, sgn * (0.2 + 0.1 * Math.sin(t * 6.7 + i * 2) * k))
+        .addScaledVector(fwd, 0.14 + 0.3 * Math.sin(t * 7.1 + i * 3.1) * k);
+      S.pole.set(0, 0, 0).addScaledVector(fwd, 1).addScaledVector(right, sgn * 0.3);
+      this.ik(hj, ank, DIM.thigh, DIM.shin, S.pole, S.kn);
+      S.dir.subVectors(ank, S.kn).normalize();
+      S.an.copy(S.kn).addScaledVector(S.dir, DIM.shin);
+      this.setLeg(i, hj, S.kn, S.an);
+      leg.foot.position.copy(S.an).addScaledVector(fwd, 0.06).addScaledVector(up, -0.045);
+      leg.foot.quaternion.setFromRotationMatrix(S.m);
     }
   }
 
@@ -898,6 +1265,7 @@ export class Rider {
     this.setHands(false);
     const T = s.tele;
     const A = model.anchors;
+    if (A.bike) return this.updateBike(dt, model, skiGroup, s);
     const speedK = smoothstep(4, 14, Math.abs(T.u));
     // pose targets
     const rough = clamp(Math.abs(T.impact || 0) * 0.08, 0, 1);

@@ -1,0 +1,1031 @@
+// Dirt bike physics. It extends the 4WD's (so the camera, the HUD, online
+// play and everything that asks "is this a car?" work with it unchanged)
+// but runs its own step. Pure JS, no three.js.
+//
+// Body frame (as for everything else): +X forward, +Y up, +Z right, origin
+// at the centre of mass of the bike and its rider together.
+//
+// What it models
+//  - A rigid body on two wheels, each on its own suspension (the forks and
+//    the shock), with progressive springs, valved damping and a hydraulic
+//    bottoming cone at the end of the stroke.
+//  - Thin tyres with a round profile: as the bike leans the contact patch
+//    rolls round onto the side of the tyre, so leaning over really does
+//    move the bike's weight off its wheels' line, and the tyres have to
+//    push sideways to hold it up (that is what makes a bike turn).
+//  - The rider balancing it. You steer by asking for a lean: the rider
+//    leans the bike over towards the lean the corner needs for its speed
+//    and grip, and the front wheel turns as far as that lean asks for (at
+//    walking pace you just turn the bars). They countersteer into slides,
+//    put a foot down when stopped, and can't save a front wheel that has
+//    washed out (that's a lowside).
+//  - Tyres that grip harder the more they slip, up to a peak, then slide
+//    (longways and sideways share the same grip: spin the back tyre and it
+//    steps out). Knobblies dig into loose ground.
+//  - The engine: a torque curve, a clutch that slips below its bite point
+//    (so you can launch it without stalling), five or six gears, a rev
+//    limiter and engine braking. The back wheel and the crank spin up
+//    together, so in the air the throttle lifts the nose and the back
+//    brake drops it, like the real thing.
+//  - Front and back brakes: the front stops you (and can stand you on the
+//    nose), the back locks up and slides.
+//  - The rider's weight: lean back to wheelie or lift the nose in the air,
+//    forward to keep the front down or nose it over.
+//  - Crashes: landing crooked, nose first or on the back fender, casing a
+//    jump flat, lean past what the tyres can hold, looping a wheelie,
+//    going over the bars, hitting something hard, the bars or the rider
+//    touching down. The rider is thrown off and the bike falls over and
+//    slides along on its bars, pegs and plastics.
+
+import { clamp, damp } from './util.js';
+import { CarPhysics, HARD } from './carphysics.js';
+
+const G = 9.81;
+const RPM = 60 / (2 * Math.PI); // rad/s -> rpm
+
+// knobblies: how much better (or worse) they grip than a 4WD's tyres on
+// each surface (the world's grip is for 4WD tyres)
+const KNOB = { sand: 1.22, beach: 1.12, track: 1.3, heath: 1.22, clay: 1.18, rock: 0.95, lime: 0.95, mud: 1.55, bank: 1.22, seal: 0.95, ramp: 1.05, dirt: 1.2 };
+// what a sliding tyre keeps of its peak grip, per surface
+const SLIDE = { seal: 0.72, ramp: 0.72, rock: 0.8, lime: 0.8, clay: 0.8, dirt: 0.8, track: 0.82, heath: 0.86, beach: 0.86, bank: 0.88, mud: 0.9, sand: 0.94 };
+
+// a stop's spring force given how fast it is being pushed in (as for the 4WD)
+// (a bike's: the tyre and the rider's legs soak up most of a big hit)
+function stopForce(spring, pv, c, cMax) {
+  if (pv >= 0) return spring + Math.min(cMax, c * pv);
+  const back = spring * (1 - 0.85 * Math.min(1, -pv / 0.4));
+  return Math.max(0, back + Math.max(-0.5 * back, c * pv));
+}
+
+function torqueAt(curve, rpm) {
+  if (rpm <= curve[0][0]) return curve[0][1];
+  for (let i = 1; i < curve.length; i++) {
+    if (rpm <= curve[i][0]) {
+      const [r0, t0] = curve[i - 1], [r1, t1] = curve[i];
+      return t0 + ((t1 - t0) * (rpm - r0)) / (r1 - r0);
+    }
+  }
+  return curve[curve.length - 1][1];
+}
+
+export class BikePhysics extends CarPhysics {
+  // (CarPhysics's constructor calls setSpec before this class's own fields
+  // could be set, so everything of the bike's own is made in here)
+  setSpec(spec) {
+    this.spec = spec;
+    const c = spec.car;
+    if (!this.bk) {
+      this.bk = true;
+      this.down = 0; // seconds since the rider came off (0: riding)
+      this.crashed = ''; // why, for the game to read (it clears it)
+      this.contactsWas = 2;
+      this.airWas = 0;
+      this.muSeen = 0.9;
+      this.backT = 0;
+      this.landFirst = -1;
+      this.vWas = 0;
+      this.decel = 0;
+      this.wheelie = 0;
+      this.wheels = [];
+    }
+    this.m = spec.mass;
+    this.Ix = c.Ix;
+    this.Iy = c.Iy;
+    this.Iz = c.Iz;
+    this.R = c.Rr;
+    this.cgH = c.cgH;
+    this.top = spec.top;
+    this.psi = c.psi;
+    this.awd = false;
+    this.low = false;
+    this.lock = 0;
+    const m = this.m;
+    for (let i = 0; i < 2; i++) {
+      const front = i === 0;
+      const w = this.wheels[i] || (this.wheels[i] = { d: 0, dv: 0, om: 0, ang: 0, contact: false, fz: 0, slip: 0, steer: 0, cx: 0, cy: 0, cz: 0, hx: 0, hy: 0, hz: 0, mud: 0, surf: 'dirt', sink: 0, water: 0, fl: 0, ft: 0, pen: 0 });
+      const W = m * G * (front ? c.frontShare : 1 - c.frontShare); // static load
+      const ms = (W / G) * 0.86; // (the wheel itself isn't sprung)
+      const hz = front ? c.hzF : c.hzR;
+      const k = ms * Math.pow(2 * Math.PI * hz, 2);
+      const travel = front ? c.travelF : c.travelR;
+      const sag = front ? c.sagF : c.sagR;
+      const R = front ? c.Rf : c.Rr;
+      const yRest = -(c.cgH - R); // the hub at rest
+      w.i = i;
+      w.axle = i;
+      w.side = 0;
+      w.front = front;
+      w.x = front ? c.a : -c.b;
+      w.z = 0;
+      w.R = R;
+      w.bump = travel - sag; // (from rest up to full compression)
+      w.yTop = yRest + w.bump; // the hub at full compression
+      w.dMax = travel; // fully extended
+      w.dRest = w.bump;
+      w.d0 = w.dRest + W / k; // spring free length (its preload holds the bike up at rest)
+      w.k = k;
+      w.kp = (14 * k) / travel; // the progressive end of the stroke (air in the forks, the linkage)
+      w.c = 2 * c.zeta * Math.sqrt(k * ms);
+      w.W = W;
+      w.Tb = front ? c.brakeF : c.brakeR;
+      w.Iw = front ? c.IwF : c.IwR;
+      w.steers = front;
+    }
+  }
+
+  // ---------------------------------------------------------------- controls
+  // (a bike has none of the 4WD's levers)
+  toggleLow() {
+    return false;
+  }
+
+  cycleLock() {
+    return false;
+  }
+
+  toggleDrive() {
+    return false;
+  }
+
+  shiftUp() {
+    this.manual = true;
+    if (this.gear >= this.spec.car.gears.length) return false;
+    this.gear++;
+    this.shiftT = 0.09;
+    return true;
+  }
+
+  shiftDown() {
+    this.manual = true;
+    const C = this.spec.car;
+    if (this.gear <= 1) return false;
+    const rpmLower = Math.max(0, this.wheels[1].om) * C.gears[this.gear - 2] * RPM;
+    if (rpmLower > C.redline * 1.05) return false;
+    this.gear--;
+    this.shiftT = 0.09;
+    return true;
+  }
+
+  // up on both wheels, square to the slope under them, rider back on
+  reset(x, z, yaw = 0) {
+    const C = this.spec.car;
+    const hx = Math.cos(yaw), hz = -Math.sin(yaw);
+    const hf = this.ground(x + hx * C.a, z + hz * C.a).h;
+    const hr = this.ground(x - hx * C.b, z - hz * C.b).h;
+    const pitch = Math.atan2(hf - hr, C.wb);
+    // yaw about Y, then pitch about the new Z (no roll: upright)
+    const cy = Math.cos(yaw / 2), sy = Math.sin(yaw / 2), cp = Math.cos(pitch / 2), spp = Math.sin(pitch / 2);
+    this.qx = sy * spp;
+    this.qy = sy * cp;
+    this.qz = cy * spp;
+    this.qw = cy * cp;
+    this.px = x;
+    this.pz = z;
+    // high enough that neither tyre starts in the ground
+    const { qx, qy, qz, qw } = this;
+    const fx = 1 - 2 * (qy * qy + qz * qz), fy = 2 * (qx * qy + qz * qw), fz = 2 * (qx * qz - qy * qw);
+    const ux = 2 * (qx * qy - qz * qw), uy = 1 - 2 * (qx * qx + qz * qz), uz = 2 * (qy * qz + qx * qw);
+    const rl = Math.hypot(fx, fz) || 1;
+    let py = -1e9;
+    for (const w of this.wheels) {
+      const by = w.yTop - w.bump;
+      const wx = x + fx * w.x + ux * by, wz = z + fz * w.x + uz * by;
+      const off = fy * w.x + uy * by;
+      for (let k = -4; k <= 4; k++) {
+        const s = k * 0.2 * w.R;
+        const need = this.ground(wx + (fx / rl) * s, wz + (fz / rl) * s).h + Math.sqrt(w.R * w.R - s * s);
+        py = Math.max(py, need - off);
+      }
+    }
+    this.py = py + 0.01;
+    this.vx = this.vy = this.vz = 0;
+    this.wx = this.wy = this.wz = 0;
+    for (const w of this.wheels) {
+      w.d = w.bump;
+      w.dv = 0;
+      w.om = 0;
+      w.contact = false;
+      w.pen = 0;
+      w.anc = false;
+    }
+    this.gear = 1;
+    this.shiftT = 0;
+    this.drowned = false;
+    this.steerAngle = 0;
+    this.down = 0;
+    this.crashed = '';
+    this.contactsWas = 2;
+    this.airWas = 0;
+    this.decel = 0;
+    this.vWas = 0;
+    this.wheelie = 0;
+    this.tele.airTime = 0;
+    this.tele.impact = 0;
+    this.frozen = false;
+  }
+
+  // the rider comes off (the game reads `crashed` and throws them clear)
+  crash(why) {
+    if (this.down > 0) return;
+    this.down = 1e-6;
+    this.crashed = why;
+  }
+
+  // ---------------------------------------------------------------- step
+  step(dt) {
+    this.time += dt;
+    if (this.frozen) return;
+    const sp = this.spec, C = sp.car, c = this.ctrl, T = this.tele, m = this.m;
+    const { qx, qy, qz, qw } = this;
+    // body axes in the world
+    const fx = 1 - 2 * (qy * qy + qz * qz), fy = 2 * (qx * qy + qz * qw), fz = 2 * (qx * qz - qy * qw);
+    const ux = 2 * (qx * qy - qz * qw), uy = 1 - 2 * (qx * qx + qz * qz), uz = 2 * (qy * qz + qx * qw);
+    const rx = 2 * (qx * qz + qy * qw), ry = 2 * (qy * qz - qx * qw), rz = 1 - 2 * (qx * qx + qy * qy);
+    const toW = (bx, by, bz, o) => {
+      o.x = this.px + fx * bx + ux * by + rx * bz;
+      o.y = this.py + fy * bx + uy * by + ry * bz;
+      o.z = this.pz + fz * bx + uz * by + rz * bz;
+      return o;
+    };
+    const P = this._p || (this._p = { x: 0, y: 0, z: 0 });
+    let Fx = 0, Fy = -m * G, Fz = 0;
+    let Tx = 0, Ty = 0, Tz = 0;
+    const addF = (x, y, z, ax, ay, az) => {
+      Fx += ax;
+      Fy += ay;
+      Fz += az;
+      const dx = x - this.px, dy = y - this.py, dz = z - this.pz;
+      Tx += dy * az - dz * ay;
+      Ty += dz * ax - dx * az;
+      Tz += dx * ay - dy * ax;
+    };
+    const velAt = (x, y, z, o) => {
+      const dx = x - this.px, dy = y - this.py, dz = z - this.pz;
+      o.x = this.vx + this.wy * dz - this.wz * dy;
+      o.y = this.vy + this.wz * dx - this.wx * dz;
+      o.z = this.vz + this.wx * dy - this.wy * dx;
+      return o;
+    };
+    const V = this._v || (this._v = { x: 0, y: 0, z: 0 });
+    const hl = Math.hypot(fx, fz) || 1;
+    const fhx = fx / hl, fhz = fz / hl;
+    this.fhx = fhx;
+    this.fhz = fhz;
+    const vFwd = this.vx * fhx + this.vz * fhz;
+    const vLat = this.vx * -fhz + this.vz * fhx; // (+: sliding to the right)
+    const speed = Math.hypot(this.vx, this.vz);
+    const ws = this.wheels;
+    const wf = ws[0], wr = ws[1];
+    const grounded = this.contactsWas > 0;
+    if (this.down > 0) this.down += dt;
+    const down = this.down > 0;
+
+    // --- the rider's hands and feet ------------------------------------------
+    let gas = down || this.drowned ? 0 : clamp(c.throttle, 0, 1);
+    let fb = down ? 0.15 : clamp(c.brake, 0, 1); // front brake (the lever)
+    let rb = down ? 0.3 : clamp(c.handbrake || 0, 0, 1); // back brake (the pedal)
+    const leanIn = down ? 0 : clamp(c.lean || 0, -1, 1); // the rider's weight: + forward, - back
+    const pitch = Math.asin(clamp(fy, -1, 1));
+    // the rider's wrist: with the front coming up they roll off the gas
+    // (leaning back, they hold it up at the balance point instead; push it
+    // past that and it loops). A keyboard's gas is all or nothing: this is
+    // what a real rider's hand does with it.
+    // (where it's heading in a quarter of a second: they feel it coming)
+    const pRate = this.wx * rx + this.wy * ry + this.wz * rz;
+    const pAhead = pitch + clamp(pRate, -3, 3) * 0.3;
+    const bal = leanIn < -0.2 ? 0.36 + 0.14 * -leanIn : leanIn > 0.2 ? -0.02 : 0.14;
+    const lofted = !wf.contact && wr.contact && grounded && !down;
+    // the back stepping out: they steer it with the gas, easing off as it
+    // comes round so a slide doesn't become a spin
+    const slideA = speed > 3 ? Math.abs(Math.atan2(vLat, Math.max(1, Math.abs(vFwd)))) : 0;
+    if (wr.sliding && slideA > 0.18) gas *= 1 - 0.85 * clamp((slideA - 0.18) / 0.3, 0, 1);
+    // leaned over, only as much gas as the tyres have grip to spare for.
+    // The back tyre is holding its share of the corner already, and every
+    // bit of drive takes load off the front (which is holding the rest):
+    // too much and the back steps out or the front pushes wide. They allow
+    // a touch more than that, since a little slide is how you steer a dirt
+    // bike on the gas. Upright you can spin it all you like.
+    {
+      const leanNow = Math.min(1.1, Math.abs(Math.asin(clamp(-ry, -1, 1))));
+      const lk = clamp((leanNow - 0.1) / 0.2, 0, 1);
+      if (lk > 0 && wr.contact && wr.N > 0 && grounded && !down) {
+        const ay = G * Math.tan(leanNow); // (the corner this lean is holding)
+        const muR = Math.max(0.2, wr.mu || 0.9), muF = Math.max(0.2, wf.mu || muR);
+        const needR = (m * ay * C.a) / C.wb, needF = (m * ay * C.b) / C.wb;
+        const limR = muR * wr.N;
+        const flR = Math.sqrt(Math.max(0, limR * limR - needR * needR)) * 1.08 + 40;
+        const flF = Math.max(0, (m * C.frontShare * (G - ay / (muF * 1.06)) * C.wb) / C.cgH) + 60;
+        const rpmNow = Math.max(C.idle, Math.max(0, wr.om) * C.gears[this.gear - 1] * RPM);
+        const full = (torqueAt(C.torque, rpmNow) * C.gears[this.gear - 1] * C.eff) / wr.R;
+        const gMax = full > 1 ? Math.pow(clamp(Math.min(flR, flF) / full, 0, 1), 1 / 0.85) : 1;
+        gas = gas * (1 - lk) + Math.min(gas, gMax) * lk;
+      }
+    }
+    // in the air the rider keeps the back wheel from screaming (or it
+    // lands spinning far faster than the bike's going and fires it off);
+    // leaning back, they rev it on purpose to lift the nose
+    if (!grounded && leanIn > -0.2 && wr.om * wr.R > Math.max(0, vFwd) * 1.05 + 1) gas = 0;
+    if (lofted) {
+      gas *= 1 - 0.95 * clamp((pAhead - bal) / 0.18, 0, 1);
+      // and a dab of the back brake brings it down if it's going over
+      rb = Math.max(rb, 0.9 * clamp((pAhead - bal - 0.1) / 0.2, 0, 1));
+    }
+    // stopped, holding the brake: feet down, walk it backwards
+    if (!down && fb > 0.3 && gas < 0.1 && vFwd < 0.6 && grounded) this.backT += dt;
+    else this.backT = 0;
+    const paddle = this.backT > 0.35;
+    if (paddle) fb = 0;
+
+    // --- gearbox, clutch and engine ------------------------------------------
+    const gears = C.gears;
+    const omR = wr.om;
+    if (!this.manual && this.shiftT <= 0) {
+      const rpmW = Math.max(0, omR) * gears[this.gear - 1] * RPM;
+      const up = gas > 0.5 ? C.shiftUp : C.shiftUp * 0.8;
+      if (this.gear < gears.length && rpmW > up && wr.contact) {
+        this.gear++;
+        this.shiftT = 0.11;
+      } else if (this.gear > 1) {
+        const lower = (rpmW * gears[this.gear - 2]) / gears[this.gear - 1];
+        const dn = gas > 0.8 ? C.shiftDown * 1.12 : C.shiftDown * 0.85;
+        if (rpmW < dn && lower < C.shiftUp * 0.93) {
+          this.gear--;
+          this.shiftT = 0.09;
+        }
+      }
+      if (speed < 1.2 && this.gear > 1) this.gear = 1;
+    }
+    if (this.shiftT > 0) this.shiftT -= dt;
+    const shifting = this.shiftT > 0;
+    const ratio = gears[this.gear - 1];
+    // the clutch bites at idle off the gas, higher up the more gas you give
+    // it, so a flat-out launch slips it at the top of the torque
+    const bite = C.idle * 1.3 + (C.clutchRpm - C.idle * 1.3) * Math.pow(gas, 0.7);
+    const engine = (om) => {
+      if (this.drowned) return { T: 0, rpmE: 0, locked: false };
+      const rT = om * ratio * RPM;
+      // (slipping, the engine runs at the clutch's bite: idle off the gas)
+      const rE = rT >= bite ? rT : gas > 0.02 ? bite : C.idle;
+      let Te;
+      if (gas > 0.02) {
+        Te = torqueAt(C.torque, rE) * Math.pow(gas, 0.85) * this.fun.turbo;
+        Te *= clamp((C.redline * 1.01 - rE) / (C.redline * 0.035), 0, 1); // the limiter
+      } else if (rT > C.idle * 1.1) {
+        // off the gas the engine holds you back (a four-stroke much more)
+        Te = -C.engineBrake * (clamp((rT - C.idle * 1.1) / 700, 0, 1) * 0.6 + 0.4 * (rT / C.redline));
+      } else Te = 0; // (the clutch slips at idle: no creep, no stall)
+      if (shifting) Te *= 0.12;
+      // (rolling backwards off the gas: the clutch is in. On the gas the
+      // engine's turning forwards and the slipping clutch drives the wheel
+      // forwards, so it pulls away up a hill or after paddling back)
+      if (om < 0 && gas <= 0.02) Te = 0;
+      return { T: Te * ratio * C.eff, rpmE: rE, locked: rT >= bite };
+    };
+    const e0 = engine(omR);
+    const eps = 0.05;
+    const kE = Math.max(0, -(engine(omR + eps).T - e0.T) / eps);
+    this.rpm = this.drowned ? 0 : clamp(e0.rpmE, C.idle * 0.95, C.redline * 1.02);
+    // (it revs up and down at its own pace while the clutch slips)
+    this.rpmShown = damp(this.rpmShown, this.rpm, e0.locked ? 0.025 : 0.06, dt);
+    // the crank spins with the back wheel once the clutch bites
+    const IwR = wr.Iw + (e0.locked ? C.Ie * ratio * ratio * 0.6 : 0);
+
+    // --- lean, balance and steering ------------------------------------------
+    const lean = Math.asin(clamp(-ry, -1, 1)); // (+: leaned to the right)
+    const wRoll = this.wx * fx + this.wy * fy + this.wz * fz;
+    const st = down ? 0 : clamp(c.steer, -1, 1); // (+: right)
+    const v = Math.max(0, vFwd);
+    const kHi = clamp((v - 2.5) / 4.5, 0, 1); // 0 at walking pace, 1 from 25 km/h
+    // the corner this speed and grip allow: as tight as the bars let it at
+    // low speed, as hard as the tyres hold at speed
+    const mu = clamp(this.muSeen, 0.35, 1.2);
+    const rMin = C.wb / Math.tan(C.steerMax * 0.85);
+    // (they leave grip spare for the gas: on it, they stand it up a little
+    // and drive out; and with the back stepping out a long way they stand
+    // it up some more, so the tyres catch again instead of letting go)
+    const gasIn = down ? 0 : clamp(c.throttle, 0, 1);
+    const slideK = grounded && (wr.sliding || wf.sliding) ? clamp((slideA - 0.12) / 0.35, 0, 1) : 0;
+    const aMax = Math.min(G * mu * 0.88 * (1 - 0.22 * gasIn) * (1 - 0.35 * slideK), (v * v) / rMin);
+    let leanT = Math.atan2(st * aMax, G);
+    // at walking pace: the lean the bars' turn needs, no more
+    const dDirect = -st * C.steerMax;
+    const leanSlow = Math.atan2((v * v * Math.tan(-dDirect)) / C.wb, G);
+    leanT = leanSlow + (leanT - leanSlow) * kHi;
+    // the steering: at speed the front wheel turns as far as the lean asks
+    // for (a bike in a steady corner is balanced: its lean and its turn
+    // agree); slow, you turn the bars
+    const dLean = -Math.atan((C.wb * G * Math.tan(lean)) / Math.max(v * v, 4));
+    let dWant = dDirect + (dLean - dDirect) * kHi;
+    // countersteer into a slide (the back steps out: the bars turn into it)
+    const beta = speed > 3 ? Math.atan2(vLat, Math.max(1, Math.abs(vFwd))) : 0;
+    dWant += clamp(-beta, -0.45, 0.45) * 0.75 * kHi;
+    if (!grounded) dWant = dDirect * 0.35;
+    if (paddle) dWant = dDirect;
+    dWant = clamp(dWant, -C.steerMax, C.steerMax);
+    this.steerAngle = damp(this.steerAngle, dWant, 0.035, dt);
+    const dl = this.steerAngle;
+
+    // the rider holding it up: a push towards the lean they want, much
+    // weaker in the air, a foot down when stopped; a front tyre that has
+    // washed out can't be saved
+    const mgh = m * G * C.cgH;
+    if (!down) {
+      let Kp = 6 * mgh, Kd = 1.1 * mgh;
+      if (!grounded) {
+        Kp *= 0.05;
+        Kd *= 0.2;
+      } else if (v < 1.5) {
+        // (a foot down)
+        Kp *= 2.2;
+        Kd *= 1.4;
+      }
+      const wash = wf.sliding && wf.contact ? clamp((wf.slideV || 0) / 2.5, 0, 0.85) : 0;
+      Kp *= 1 - wash;
+      Kd *= 1 - wash * 0.6;
+      let tq = Kp * (leanT - lean) - Kd * wRoll;
+      const cap = (grounded ? 1.6 : 0.25) * mgh;
+      tq = clamp(tq, -cap, cap);
+      Tx += fx * tq;
+      Ty += fy * tq;
+      Tz += fz * tq;
+    }
+    // a slide held on the gas and the bars: the rider keeps the bike's
+    // turning to what its lean says, so the back steps out and comes back
+    // instead of coming all the way round
+    if (!down && grounded && v > 4 && (wr.sliding || wf.sliding)) {
+      const yr = this.wx * ux + this.wy * uy + this.wz * uz;
+      const yEq = -(G * Math.tan(clamp(lean, -1.1, 1.1))) / v;
+      const ty = clamp(-(yr - yEq) * 900, -900, 900);
+      Tx += ux * ty;
+      Ty += uy * ty;
+      Tz += uz * ty;
+    }
+    // the rider's weight: back lifts the front (and the nose in the air),
+    // forward holds it down. On the ground it shifts the load between the
+    // wheels; in the air, throwing it about turns the bike.
+    if (!down) {
+      let pt;
+      if (grounded) {
+        // (back: only so far, once the front's up it's the gas that holds it)
+        pt = -leanIn * 75 * G * (leanIn > 0 ? 0.3 : 0.2) * (leanIn < 0 && lofted ? clamp((bal - pitch) / 0.15, 0, 1) : 1);
+        // (with no lean asked for, a wheelie you didn't mean gets the rider
+        // forward over the bars)
+        if (leanIn === 0 && !wf.contact && wr.contact && pitch > 0.35) pt -= (pitch - 0.35) * 600;
+      } else {
+        pt = -leanIn * 430;
+        // (left alone, the rider lines it up with the ground where it's
+        // going to come down, a touch nose-up, back wheel first)
+        if (Math.abs(leanIn) < 0.2) {
+          const gH = this.ground(this.px, this.pz).h;
+          const above = Math.max(0, this.py - C.cgH - gH);
+          const tl = clamp((this.vy + Math.sqrt(this.vy * this.vy + 2 * G * above)) / G, 0, 3);
+          const lx = this.px + this.vx * tl, lz = this.pz + this.vz * tl;
+          const sA = this.ground(lx + fhx * 1.2, lz + fhz * 1.2).h, sB = this.ground(lx - fhx * 1.2, lz - fhz * 1.2).h;
+          const want = clamp(Math.atan2(sA - sB, 2.4) + 0.06, -0.6, 0.45);
+          pt += clamp((want - pitch) * 280 - pRate * 110, -300, 300);
+        }
+      }
+      // (on the ground the rider's legs soak up the pitching)
+      if (grounded) pt -= pRate * 140;
+      Tx += rx * pt;
+      Ty += ry * pt;
+      Tz += rz * pt;
+    }
+
+    // --- wheels: contact and suspension travel --------------------------------
+    const H = this._h || (this._h = { x: 0, y: 0, z: 0 });
+    let contacts = 0, wetWheels = 0, slipSum = 0, scrape = 0, squeal = 0;
+    const NS = 9, STEP = 0.2;
+    const hs = this._hs || (this._hs = new Float64Array(NS));
+    const rc = C.crown;
+    for (const w of ws) {
+      const R = w.R, Rp = R - rc;
+      const sa = w.steers ? dl : 0;
+      w.steer = sa;
+      const cs = Math.cos(sa), sn = Math.sin(sa);
+      // the wheel's forward and its axle
+      const wfx = fx * cs - rx * sn, wfy = fy * cs - ry * sn, wfz = fz * cs - rz * sn;
+      const ax = rx * cs + fx * sn, ay = ry * cs + fy * sn, az = rz * cs + fz * sn;
+      // straight down in the wheel's plane (where the bottom of the tyre is)
+      let dx = ax * ay, dy = -1 + ay * ay, dz = az * ay;
+      const cphi = Math.sqrt(Math.max(0.0025, 1 - ay * ay)); // (the wheel's lean, cos)
+      dx /= cphi;
+      dy /= cphi;
+      dz /= cphi;
+      toW(w.x, w.yTop, 0, P);
+      const dPrev = w.d;
+      const hx0 = P.x - ux * dPrev, hz0 = P.z - uz * dPrev;
+      const bx0 = hx0 + dx * Rp, bz0 = hz0 + dz * Rp; // under the tyre (leaned: off to the side)
+      const rl = Math.hypot(wfx, wfz) || 1;
+      const rdx = wfx / rl, rdz = wfz / rl;
+      let need = -1e9, kBest = 0;
+      const gBest = w.gs || (w.gs = { h: 0, mu: 0, rr: 0, kind: 'dirt' });
+      for (let k = 0; k < NS; k++) {
+        const s = (k - (NS - 1) / 2) * STEP * Rp;
+        const g = this.ground(bx0 + rdx * s, bz0 + rdz * s);
+        const hh = (hs[k] = g.h + Math.sqrt(Rp * Rp - s * s) * cphi + rc);
+        if (hh > need) {
+          need = hh;
+          kBest = k;
+          gBest.h = g.h;
+          gBest.mu = g.mu;
+          gBest.rr = g.rr;
+          gBest.kind = g.kind;
+        }
+      }
+      let sBest = (kBest - (NS - 1) / 2) * STEP * Rp;
+      if (kBest > 0 && kBest < NS - 1) {
+        const y0 = hs[kBest - 1], y1 = hs[kBest], y2 = hs[kBest + 1];
+        const den = y0 - 2 * y1 + y2;
+        if (den < -1e-9) {
+          const dk = clamp((0.5 * (y0 - y2)) / den, -0.5, 0.5);
+          sBest += dk * STEP * Rp;
+          need = Math.min(y1 + 0.01, y1 - 0.25 * (y0 - y2) * dk);
+        }
+      }
+      const upY = Math.max(0.15, uy);
+      let dC = (P.y - need) / upY;
+      let pen = 0;
+      w.contact = dC < w.dMax && !this.drownedBody;
+      if (dC < 0) {
+        pen = -dC;
+        dC = 0;
+      }
+      w.d = w.contact ? dC : Math.min(w.dMax, dPrev + (w.dMax - dPrev) * Math.min(1, dt * 40));
+      w.dv = (w.d - dPrev) / dt;
+      w.penV = (pen - (w.pen || 0)) / dt;
+      H.x = P.x - ux * w.d;
+      H.y = P.y - uy * w.d;
+      H.z = P.z - uz * w.d;
+      w.hx = H.x;
+      w.hy = H.y;
+      w.hz = H.z;
+      w.surf = w.contact ? gBest.kind : 'air';
+      w.wfx = wfx;
+      w.wfy = wfy;
+      w.wfz = wfz;
+      if (!w.contact) {
+        w.fz = 0;
+        w.C = 0;
+        w.Cy = 0;
+        w.pen = 0;
+        w.N = 0;
+        continue;
+      }
+      contacts++;
+      // the ground's slope under the tyre, and the tyre's own edge contact
+      const e = 0.2;
+      const cx0 = H.x + dx * Rp + rdx * sBest, cz0 = H.z + dz * Rp + rdz * sBest;
+      const gx = (this.ground(cx0 + e, cz0).h - this.ground(cx0 - e, cz0).h) / (2 * e);
+      const gz = (this.ground(cx0, cz0 + e).h - this.ground(cx0, cz0 - e).h) / (2 * e);
+      const latx = -rdz, latz = rdx;
+      const slopeL = gx * latx + gz * latz;
+      const edge = Math.abs(sBest) > 0.06 * Rp;
+      const slopeF = edge ? sBest / Math.sqrt(Math.max(1e-4, Rp * Rp - sBest * sBest)) : gx * rdx + gz * rdz;
+      let nx = -slopeF * rdx - slopeL * latx, ny = 1, nz = -slopeF * rdz - slopeL * latz;
+      const nl = 1 / Math.hypot(nx, ny, nz);
+      nx *= nl;
+      ny *= nl;
+      nz *= nl;
+      w.nx = nx;
+      w.ny = ny;
+      w.nz = nz;
+      // the contact patch: round the tyre's profile, then its crown
+      w.cx = cx0 - nx * rc;
+      w.cy = H.y + dy * Rp - ny * rc;
+      w.cz = cz0 - nz * rc;
+      w.pen = pen;
+      w.g = gBest;
+      const wl = this.waterAt(H.x, H.z);
+      w.water = clamp((wl - w.cy) / (2 * R), 0, 1.5);
+      if (w.water > 0.05) wetWheels++;
+    }
+
+    // --- springs and dampers ----------------------------------------------------
+    for (const w of ws) {
+      if (!w.contact) {
+        w.fz = 0;
+        continue;
+      }
+      const comp = w.dMax - w.d; // how far into its stroke
+      let fs = w.k * (w.d0 - w.d);
+      // (the back: the chain's pull on the swingarm holds it up under power)
+      if (!w.front && w.fl > 0) fs += 0.8 * w.fl * (C.cgH / C.wb);
+      const dv = -w.dv; // (compressing: positive)
+      const pr = comp - 0.62 * w.dMax;
+      // (the end of the stroke gives back less than it took)
+      if (pr > 0) fs += w.kp * pr * pr * (dv < 0 ? 0.55 : 1);
+      // valved: firm for slow movements, blowing off softer for sharp hits
+      const av = Math.abs(dv), KNEE = 1.5;
+      // (rebound has no blow-off: it holds the bike from springing back up)
+      const dvS = av < KNEE || dv < 0 ? dv : KNEE + (av - KNEE) * 0.6;
+      let damper = w.c * (dv > 0 ? 0.9 : 2.6) * dvS;
+      // the hydraulic bottoming cone in the last third of the stroke
+      const zB = clamp(1 - w.d / (0.35 * w.dMax), 0, 1);
+      if (dv > 0) damper *= 1 + 7 * zB * zB;
+      let bump = 0;
+      if (w.pen > 0) {
+        const x = w.pen;
+        bump = stopForce(160000 * x + 4e6 * x * x, w.penV, 9000, 30000);
+      }
+      let F = fs + damper + bump;
+      if (F > 45000) F = 45000;
+      // (springing back faster than the rebound lets it, the shock pulls the
+      // bike down against the wheel's own weight: the ground feels nothing)
+      if (F < 0) addF(w.hx, w.hy, w.hz, ux * Math.max(F, -0.45 * w.W), uy * Math.max(F, -0.45 * w.W), uz * Math.max(F, -0.45 * w.W));
+      w.fz = Math.max(0, F);
+    }
+
+    // --- tyres --------------------------------------------------------------------
+    let muSum = 0, muN = 0;
+    for (const w of ws) {
+      w.fl = 0;
+      w.ft = 0;
+      if (!w.contact || w.fz <= 0) {
+        w.C = 0;
+        w.Cy = 0;
+        w.vl = 0;
+        w.vt = 0;
+        continue;
+      }
+      // the wheel's rolling and sideways directions on the ground
+      let tlx = w.wfx, tly = w.wfy, tlz = w.wfz;
+      const dn = tlx * w.nx + tly * w.ny + tlz * w.nz;
+      tlx -= w.nx * dn;
+      tly -= w.ny * dn;
+      tlz -= w.nz * dn;
+      const tll = 1 / (Math.hypot(tlx, tly, tlz) || 1);
+      tlx *= tll;
+      tly *= tll;
+      tlz *= tll;
+      // sideways: the rolling direction x the normal (points right)
+      const ttx = tly * w.nz - tlz * w.ny, tty = tlz * w.nx - tlx * w.nz, ttz = tlx * w.ny - tly * w.nx;
+      w.tl = w.tl || [0, 0, 0];
+      w.tt = w.tt || [0, 0, 0];
+      w.tl[0] = tlx;
+      w.tl[1] = tly;
+      w.tl[2] = tlz;
+      w.tt[0] = ttx;
+      w.tt[1] = tty;
+      w.tt[2] = ttz;
+      velAt(w.cx, w.cy, w.cz, V);
+      w.vl = V.x * tlx + V.y * tly + V.z * tlz;
+      w.vt = V.x * ttx + V.y * tty + V.z * ttz;
+      const g = w.g;
+      let mu = g.mu * (KNOB[g.kind] ?? 1.15) * (C.grip || 1) * (1 - 0.3 * Math.min(1, w.water));
+      // the ground pushes along its normal: the spring takes the part along
+      // the bike's up, the forks and swingarm the rest
+      w.N = w.fz / Math.max(0.3, w.nx * ux + w.ny * uy + w.nz * uz);
+      addF(w.cx, w.cy, w.cz, w.nx * w.N, w.ny * w.N, w.nz * w.N);
+      // load sensitivity: twice the load grips less than twice as hard
+      mu *= clamp(1 - 0.07 * (w.N / w.W - 1), 0.72, 1.12);
+      w.mu = mu;
+      muSum += mu * w.N;
+      muN += w.N;
+      const sb = SLIDE[g.kind] ?? 0.82;
+      w.kS = sb + (1 - sb) * Math.exp(-(w.slideV || 0) / 2.5);
+      const sRef = 0.18 + 0.05 * Math.abs(w.vl);
+      w.C = (mu * w.N) / sRef;
+      const sLat = Math.max(0.25, 0.1 * Math.abs(w.vl));
+      w.Cy = (mu * w.N) / sLat;
+    }
+    if (muN > 0) this.muSeen += (muSum / muN - this.muSeen) * Math.min(1, dt * 3);
+
+    // --- the wheels' spin: engine, brakes and the tyres' pull ---------------------
+    // Each wheel: Iw (om1 - om0)/dt = drive - brake - R fl, with the tyre
+    // linear until it runs out of grip (then it slides at what it can hold)
+    const spin = (w, tau, kEw, Tb, Iw) => {
+      const R = w.R, om0 = w.om;
+      const Cc = w.C || 0;
+      const A = Iw / dt + kEw + R * R * Cc;
+      const base = (Iw / dt) * om0 + kEw * om0 + tau + R * Cc * (w.vl || 0);
+      let om1 = base / A;
+      if (Tb > 0) {
+        const dir = Math.sign(om1 || w.vl || 1);
+        const ob = (base - dir * Tb) / A;
+        om1 = Math.sign(ob) !== dir ? 0 : ob;
+      }
+      let fl = Cc * (R * om1 - (w.vl || 0));
+      let ft = -(w.Cy || 0) * (w.vt || 0);
+      const lim = (w.mu || 0) * (w.N || 0);
+      const tot = Math.hypot(fl, ft);
+      w.sliding = false;
+      if (Cc > 0 && tot > lim) {
+        // past the peak: the tread slides, and holds less the faster it goes
+        const k = (lim * (w.kS || 0.85)) / tot;
+        fl *= k;
+        ft *= k;
+        w.sliding = true;
+        // the wheel with the tyre only pulling what it can
+        const net = tau - R * fl;
+        if (Tb > 0 && Math.abs(om0) < 0.05 && Math.abs(net) <= Tb) om1 = 0;
+        else {
+          const dir = Math.sign(om0 || net || 1);
+          om1 = om0 + (dt * (net - (Tb > 0 ? dir * Tb : 0))) / (Iw + kEw * dt);
+          if (Tb > 0 && Math.sign(om1) !== dir && Math.abs(om0) > 0) om1 = 0;
+        }
+      }
+      // the frame takes the other side of the wheel's spin-up (in the air
+      // the gas lifts the nose and the brake drops it)
+      const spinUp = (Iw * (om1 - om0)) / dt;
+      w.om = om1;
+      w.fl = fl;
+      w.ft = ft;
+      return spinUp;
+    };
+    const brF = wf.Tb * fb;
+    const brR = wr.Tb * rb;
+    const sF = spin(wf, 0, 0, brF, wf.Iw);
+    const sR = spin(wr, e0.T, kE, brR, IwR);
+    // (the axle points right: a wheel spinning up pushes the frame nose-up)
+    {
+      const cs = Math.cos(dl), sn = Math.sin(dl);
+      const axF = rx * cs + fx * sn, ayF = ry * cs + fy * sn, azF = rz * cs + fz * sn;
+      const k = clamp(sF, -3000, 3000), kr = clamp(sR * (wr.Iw + C.Ie * ratio) / IwR, -3000, 3000);
+      Tx += axF * k + rx * kr;
+      Ty += ayF * k + ry * kr;
+      Tz += azF * k + rz * kr;
+    }
+    for (const w of ws) {
+      if (!w.contact || !(w.C > 0)) {
+        w.slip = 0;
+        w.slideV = 0;
+        w.ang += w.om * dt;
+        continue;
+      }
+      let fl = w.fl;
+      const ft = w.ft;
+      // rolling drag (soft sand and mud)
+      const rr = w.g.rr * (w.g.kind === 'sand' ? 0.9 : 0.75) * w.N * Math.tanh((w.vl || 0) / 0.4);
+      fl -= rr;
+      w.fl = fl;
+      w.slip = Math.abs(w.R * w.om - w.vl);
+      slipSum += w.slip;
+      w.slideV = w.sliding ? Math.hypot(w.R * w.om - w.vl, w.vt) : 0;
+      const hard = HARD[w.g.kind] || 0;
+      if (hard) squeal = Math.max(squeal, hard * clamp((w.slideV - 1.2) / 6, 0, 1));
+      const [tlx, tly, tlz] = w.tl, [ttx, tty, ttz] = w.tt;
+      addF(w.cx, w.cy, w.cz, tlx * fl + ttx * ft, tly * fl + tty * ft, tlz * fl + ttz * ft);
+      w.ang += w.om * dt;
+    }
+
+    // feet down, walking it backwards
+    if (paddle) {
+      const want = -1.1;
+      const f = clamp((want - vFwd) * m * 3, -m * 1.5, m * 1.5);
+      Fx += fhx * f;
+      Fz += fhz * f;
+    }
+
+    // stopped (on the brakes, or stood on a slope): the tyres hold like
+    // rubber does, a little give and then they grip
+    const parked = gas < 0.05 && !paddle && contacts === 2 && speed < 0.4 && (fb + rb > 0.05 || uy < 0.995);
+    for (const w of ws) {
+      if (!parked || !w.contact || !(w.N > 0)) {
+        w.anc = false;
+        continue;
+      }
+      if (!w.anc) {
+        w.anc = true;
+        w.ax = w.cx;
+        w.ay = w.cy;
+        w.az = w.cz;
+      }
+      velAt(w.cx, w.cy, w.cz, V);
+      let ex = w.cx - w.ax, ey = w.cy - w.ay, ez = w.cz - w.az;
+      const en = ex * w.nx + ey * w.ny + ez * w.nz;
+      ex -= w.nx * en;
+      ey -= w.ny * en;
+      ez -= w.nz * en;
+      const vn = V.x * w.nx + V.y * w.ny + V.z * w.nz;
+      const K = 12000, Cd = 1200;
+      let sx = -K * ex - Cd * (V.x - w.nx * vn), sy = -K * ey - Cd * (V.y - w.ny * vn), sz = -K * ez - Cd * (V.z - w.nz * vn);
+      const lim = w.mu * w.N, mag = Math.hypot(sx, sy, sz);
+      if (mag > lim) {
+        const k = lim / mag;
+        sx *= k;
+        sy *= k;
+        sz *= k;
+        const el = Math.hypot(ex, ey, ez);
+        if (el > 1e-6) {
+          const keep = Math.min(1, lim / K / el);
+          w.ax = w.cx - ex * keep;
+          w.ay = w.cy - ey * keep;
+          w.az = w.cz - ez * keep;
+        }
+      }
+      addF(w.cx, w.cy, w.cz, sx, sy, sz);
+    }
+
+    // --- the bike (and the rider) against the ground --------------------------------
+    const pts = C.hull;
+    const hp = this._hullPen && this._hullPen.length === pts.length ? this._hullPen : (this._hullPen = new Float64Array(pts.length));
+    let hit = 0, hitWhat = '';
+    for (let k = 0; k < pts.length; k++) {
+      const pt = pts[k];
+      // (once they're off, the rider's no longer on it)
+      if (down && pt.kind === 'rider') {
+        hp[k] = 0;
+        continue;
+      }
+      const [bx, by, bz] = pt.p;
+      toW(bx, by, bz, P);
+      const g = this.ground(P.x, P.z);
+      const pen = g.h - P.y;
+      if (pen <= 0) {
+        hp[k] = 0;
+        continue;
+      }
+      const e = 0.15;
+      let nx = -(this.ground(P.x + e, P.z).h - this.ground(P.x - e, P.z).h) / (2 * e);
+      let nz = -(this.ground(P.x, P.z + e).h - this.ground(P.x, P.z - e).h) / (2 * e);
+      const sl = Math.hypot(nx, nz);
+      if (sl > 1.33) {
+        nx *= 1.33 / sl;
+        nz *= 1.33 / sl;
+      }
+      const nl = 1 / Math.hypot(nx, 1, nz);
+      nx *= nl;
+      nz *= nl;
+      const ny = nl;
+      const pn = pen * ny;
+      const pv = (pn - hp[k]) / dt;
+      hp[k] = pn;
+      velAt(P.x, P.y, P.z, V);
+      const N = stopForce(40000 * pn + 6e5 * pn * pn, pv, 2600, 9000);
+      const vn = V.x * nx + V.y * ny + V.z * nz;
+      const tx = V.x - nx * vn, ty = V.y - ny * vn, tz = V.z - nz * vn;
+      const vt = Math.hypot(tx, ty, tz);
+      const fr = vt > 1e-3 ? Math.min(0.5 * N, vt * 900) / vt : 0;
+      addF(P.x, P.y, P.z, nx * N - tx * fr, ny * N - ty * fr, nz * N - tz * fr);
+      scrape += N;
+      if ((pt.kind === 'bar' || pt.kind === 'body' || pt.kind === 'rider') && N > hit) {
+        hit = N;
+        hitWhat = pt.kind;
+      }
+    }
+
+    // --- water: drag, and an engine that drowns -------------------------------------
+    let depth = 0;
+    {
+      const wl = this.waterAt(this.px, this.pz);
+      const g0 = this.ground(this.px, this.pz).h;
+      depth = Math.max(0, wl - g0);
+      if (wl > this.py - C.cgH) {
+        const sub = clamp((wl - (this.py - C.cgH)) / 1.1, 0, 1);
+        const kd = 160 * sub;
+        Fx -= this.vx * kd * (1 + Math.abs(this.vx) * 0.5);
+        Fz -= this.vz * kd * (1 + Math.abs(this.vz) * 0.5);
+        Fy += m * G * 0.25 * sub - this.vy * kd * 2;
+        toW(C.intake[0], C.intake[1], C.intake[2], P);
+        if (!this.drowned && this.waterAt(P.x, P.z) > P.y) this.drowned = true;
+      }
+    }
+
+    // --- air ------------------------------------------------------------------------
+    {
+      const v2 = this.vx * this.vx + this.vy * this.vy + this.vz * this.vz;
+      const vv = Math.sqrt(v2);
+      if (vv > 0.1) {
+        const k = 0.5 * 1.2 * C.Cd * C.A * vv;
+        Fx -= k * this.vx;
+        Fy -= k * this.vy;
+        Fz -= k * this.vz;
+      }
+    }
+    if (contacts === 0 && this.fun.lowGrav) Fy += m * G * this.fun.lowGrav;
+
+    // --- integrate ------------------------------------------------------------------
+    const ax_ = Fx / m, ay_ = Fy / m, az_ = Fz / m;
+    const vyWas = this.vy;
+    this.vx += ax_ * dt;
+    this.vy += ay_ * dt;
+    this.vz += az_ * dt;
+    this.px += this.vx * dt;
+    this.py += this.vy * dt;
+    this.pz += this.vz * dt;
+    const tbx = (Tx * fx + Ty * fy + Tz * fz) / this.Ix;
+    const tby = (Tx * ux + Ty * uy + Tz * uz) / this.Iy;
+    const tbz = (Tx * rx + Ty * ry + Tz * rz) / this.Iz;
+    this.wx += (fx * tbx + ux * tby + rx * tbz) * dt;
+    this.wy += (fy * tbx + uy * tby + ry * tbz) * dt;
+    this.wz += (fz * tbx + uz * tby + rz * tbz) * dt;
+    const ad = Math.exp(-dt * (contacts ? 0.6 : 0.25));
+    this.wx *= ad;
+    this.wy *= ad;
+    this.wz *= ad;
+    const wlen = Math.hypot(this.wx, this.wy, this.wz);
+    if (wlen > 14) {
+      const k = 14 / wlen;
+      this.wx *= k;
+      this.wy *= k;
+      this.wz *= k;
+    }
+    const hh = 0.5 * dt;
+    const dqx = (this.wx * qw + this.wy * qz - this.wz * qy) * hh;
+    const dqy = (this.wy * qw + this.wz * qx - this.wx * qz) * hh;
+    const dqz = (this.wz * qw + this.wx * qy - this.wy * qx) * hh;
+    const dqw = -(this.wx * qx + this.wy * qy + this.wz * qz) * hh;
+    const nqx = qx + dqx, nqy = qy + dqy, nqz = qz + dqz, nqw = qw + dqw;
+    const ql = 1 / Math.hypot(nqx, nqy, nqz, nqw);
+    this.qx = nqx * ql;
+    this.qy = nqy * ql;
+    this.qz = nqz * ql;
+    this.qw = nqw * ql;
+
+    // --- did that put you on the ground? -----------------------------------------------
+    const air = contacts === 0;
+    if (!air) this.wheelie = !wf.contact && wr.contact ? this.wheelie + dt : 0;
+    if (!down) {
+      // landing: how square it came down to the slope
+      if (contacts > 0 && this.contactsWas === 0 && this.airWas > 0.25) {
+        const hA = this.ground(this.px + fhx * 1.2, this.pz + fhz * 1.2).h;
+        const hB = this.ground(this.px - fhx * 1.2, this.pz - fhz * 1.2).h;
+        const slope = Math.atan2(hA - hB, 2.4);
+        const rel = pitch - slope;
+        // how hard, square to the slope
+        const sn = 1 / Math.hypot(1, (hA - hB) / 2.4);
+        const vIn = -(vyWas * sn - vFwd * ((hA - hB) / 2.4) * sn);
+        T.landV = vIn;
+        if (vIn > 12.5) this.crash('CASED IT');
+        else if (Math.abs(lean) > 0.62 && vIn > 3) this.crash('CRASHED');
+        else if (rel < -0.62 && wf.contact && !wr.contact) this.crash('OVER THE BARS');
+        else if (rel > 0.95) this.crash('LOOPED OUT');
+      }
+      if (!this.down) {
+        if (contacts > 0 && Math.abs(lean) > 1.15) this.crash('LOWSIDE');
+        else if (pitch > 1.2 && (contacts > 0 || this.airWas < 0.3)) this.crash('LOOPED OUT');
+        else if (pitch < -1.0 && (contacts > 0 || this.airWas < 0.3)) this.crash('OVER THE BARS');
+        else if (uy < 0.15) this.crash('CRASHED');
+        else if (speed > 6 && slideA > 1.2 && contacts > 0) this.crash('LOWSIDE');
+        else if (hit > m * G * (hitWhat === 'rider' ? 0.25 : 0.55)) this.crash(hitWhat === 'bar' ? 'LOWSIDE' : 'CRASHED');
+        else if (this.drowned) this.crash('DROWNED IT');
+      }
+      // a sudden stop (a rock, a tree, a wall)
+      const dec = speed > 0.5 ? -(ax_ * this.vx + az_ * this.vz) / speed : 0;
+      this.decel += (dec - this.decel) * Math.min(1, dt * 25);
+      if (!this.down && this.decel > 42) this.crash('HIT IT');
+    }
+    this.vWas = speed;
+    this.contactsWas = contacts;
+    this.airWas = air ? this.airWas + dt : 0;
+
+    // --- telemetry ------------------------------------------------------------------
+    T.speed = speed;
+    T.u = vFwd;
+    T.v = vLat;
+    T.slip = speed > 1.5 ? Math.atan2(vLat, Math.abs(vFwd)) : 0;
+    T.pitch = pitch;
+    T.roll = lean;
+    T.lean = lean;
+    T.leanT = leanT;
+    T.yawRate = this.wx * ux + this.wy * uy + this.wz * uz;
+    T.airborne = air;
+    T.airTime = air ? T.airTime + dt : 0;
+    T.ground = contacts / 2;
+    T.wet = wetWheels / 2;
+    T.rpmN = clamp(0.11 + (0.89 * (this.rpmShown - C.idle)) / (C.redline - C.idle), 0.05, 1.05);
+    T.brakeLight = fb > 0.05 || rb > 0.05 ? 1 : 0;
+    T.frontBrake = fb;
+    T.rearBrake = rb;
+    T.handbrake = rb;
+    T.awd = false;
+    T.manual = this.manual;
+    T.boostLeft = 0;
+    T.boosting = false;
+    T.boost = 0;
+    T.rpm = this.rpmShown;
+    T.power = this.drowned || down ? 0 : gas;
+    T.thrustN = T.power;
+    T.steerAngle = dl;
+    T.reverse = paddle ? 1 : 0;
+    T.gear = this.gear;
+    T.low = false;
+    T.lock = 0;
+    T.lockName = 'OPEN';
+    T.wheels = ws;
+    T.scrape = scrape;
+    T.depth = depth;
+    T.drowned = this.drowned;
+    T.wheelSlip = slipSum / 2;
+    T.squeal = squeal;
+    T.burnout = 0;
+    T.clutch = e0.locked ? 0 : 1;
+    T.shifting = shifting;
+    T.wheelie = this.wheelie;
+    T.down = this.down;
+    T.lean = lean;
+    T.leanIn = 0;
+    T.rider = leanIn;
+    T.surface = wr.surf === 'air' ? wf.surf : wr.surf;
+    T.fx = fx; T.fy = fy; T.fz = fz; T.ux = ux; T.uy = uy; T.uz = uz; T.rx = rx; T.ry = ry; T.rz = rz;
+    // the end of the exhaust (high on the right, behind the seat)
+    toW(C.exhaust[0], C.exhaust[1], C.exhaust[2], P);
+    T.nozzle.x = P.x; T.nozzle.y = P.y; T.nozzle.z = P.z;
+    T.nozzleVel.x = this.vx; T.nozzleVel.y = this.vy; T.nozzleVel.z = this.vz;
+    T.gLong = (ax_ * fhx + az_ * fhz) / G;
+    T.gLat = (ax_ * -fhz + az_ * fhx) / G;
+    const imp = Math.max(0, -this.vy) * (scrape > 3000 ? 1 : 0);
+    if (imp > T.impact) T.impact = imp;
+  }
+}

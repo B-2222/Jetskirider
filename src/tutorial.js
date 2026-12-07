@@ -410,7 +410,7 @@ export class CarSchool {
     const L = [];
 
     // 1. the garage: where you pick your craft (and the boat you tow)
-    const owned4wd = () => !!g.spec.car && g.career.owns(g.spec.id);
+    const owned4wd = () => !!g.spec.car && !g.spec.car.bike && g.career.owns(g.spec.id);
     const inMenu = () => g.state === 'menu';
     const needMenu = () => (inMenu() ? null : `Open the garage (${K('menu')}) to carry on.`);
     const towable = g.towChoices().length > 0;
@@ -452,7 +452,7 @@ export class CarSchool {
           hl: '#skiCats, #skiList',
           coach: needMenu,
           check: (t) => {
-            t.status(owned4wd() ? g.spec.name : g.spec.car ? 'NOT YOURS YET' : 'NOT A 4WD');
+            t.status(owned4wd() ? g.spec.name : g.spec.car && !g.spec.car.bike ? 'NOT YOURS YET' : 'NOT A 4WD');
             return inMenu() && owned4wd();
           },
         },
@@ -988,7 +988,7 @@ export class CarSchool {
   // ---------------------------------------------------------- running
   canRun() {
     const g = this.g;
-    return !!(g.coastScene && g.isCar && g.spec.car);
+    return !!(g.coastScene && g.isCar && g.spec.car && !g.isBike);
   }
 
   start(from) {
@@ -1187,7 +1187,7 @@ export class CarSchool {
     g.storeSet('tut4-offered', '1');
     this.offerT = 22;
     setTimeout(() => {
-      if (g.state === 'ride' && g.isCar && !this.on) this.offer.hidden = false;
+      if (g.state === 'ride' && g.isCar && !g.isBike && !this.on) this.offer.hidden = false;
     }, 2500);
   }
 
@@ -1200,7 +1200,7 @@ export class CarSchool {
     const g = this.g;
     if (!this.offer.hidden) {
       this.offerT -= dt;
-      if (this.offerT <= 0 || g.state !== 'ride' || !g.isCar) this.hideOffer();
+      if (this.offerT <= 0 || g.state !== 'ride' || !g.isCar || g.isBike) this.hideOffer();
     }
     if (!this.on) {
       if (this.phase === 'end' && g.state === 'ride') {
@@ -1221,7 +1221,7 @@ export class CarSchool {
     }
     this.showGb(false);
     // left the 4WD (a ski, a boat, another map): school's out
-    if (!g.isCar || !g.coastScene) return this.stop(false);
+    if (!g.isCar || g.isBike || !g.coastScene) return this.stop(false);
     // (another 4WD picked in the garage: the lessons fit the new one)
     if (g.spec.id !== this.carId) {
       this.carId = g.spec.id;

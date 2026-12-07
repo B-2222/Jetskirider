@@ -211,10 +211,11 @@ export class CarEffects {
     const C = car.spec.car;
     this.cloud.uniforms.uLight.value = 0.25 + 0.75 * light;
     let wet = 0;
-    for (let i = 0; i < 4; i++) {
+    // (a dirt bike has two wheels, each its own size)
+    for (let i = 0; i < car.wheels.length; i++) {
       const w = car.wheels[i];
       if (!w.contact) continue;
-      const vs = w.om * C.R; // tread speed
+      const vs = w.om * (w.R || C.R); // tread speed
       const v = Math.abs(T.u);
       const slip = Math.abs(vs - T.u);
       this.wheel(dt, i, w, w.cx, w.cy, w.cz, car.vx, car.vz, v, slip, vs, car.fhx, car.fhz, w.surf, w.water);
@@ -229,7 +230,7 @@ export class CarEffects {
       const fx = car.fhx, fz = car.fhz;
       for (let k = 0; k < n; k++) {
         const side = Math.random() < 0.5 ? -1 : 1;
-        const along = 2.3 + Math.random() * 0.4;
+        const along = (C.bike ? C.a + 0.3 : 2.3) + Math.random() * 0.4;
         const x = car.px + fx * along - fz * side * (0.4 + Math.random() * 0.6);
         const z = car.pz + fz * along + fx * side * (0.4 + Math.random() * 0.6);
         const wl = world.carWater(x, z, car.time);
@@ -302,6 +303,18 @@ export class CarEffects {
       this.cloud.emit(w.cx + r() * 0.4, w.cy + 0.12 + Math.random() * 0.2, w.cz + r() * 0.4,
         car.vx * 0.3 + car.fhx * back + r() * 2.2, 0.3 + Math.random() * 0.8, car.vz * 0.3 + car.fhz * back + r() * 2.2,
         1.0 + Math.random() * 0.8, 2.8 + Math.random() * 2.4, SMOKE, -0.04 - Math.random() * 0.03);
+    }
+  }
+
+  // a body hitting the dirt (a rider thrown off a bike): a small puff of
+  // whatever the ground is
+  puff(x, y, z, kind, n, sp) {
+    const tint = TINT[kind] || TINT.dirt;
+    if ((LIFT[kind] ?? 0.5) <= 0) return;
+    n = Math.round(n * this.density);
+    for (let k = 0; k < n; k++) {
+      const a = Math.random() * Math.PI * 2, s = 0.4 + Math.random() * (0.8 + sp * 0.12);
+      this.cloud.emit(x + Math.cos(a) * 0.3, y + 0.15, z + Math.sin(a) * 0.3, Math.cos(a) * s, 0.3 + Math.random() * 0.8, Math.sin(a) * s, 1 + Math.random() * 1.2, 0.8 + Math.random(), tint);
     }
   }
 

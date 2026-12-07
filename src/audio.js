@@ -84,7 +84,10 @@ function synthLoop(sr, rpm, ch, onLoad) {
     }
   };
   const loadG = onLoad ? [1, 1, 1, 1] : [1, 0.75, 0.42, 0.22];
-  for (let j = 0; j < 4; j++) ring(ex, ch.f[j], ch.bw[j], ch.g[j] * loadG[j]);
+  // a two-stroke on the pipe: the chamber's resonances sharpen, rise and
+  // ring out (on load most of all)
+  const pk = ch.pipe ? clamp((rpm - ch.pipe[0]) / (ch.pipe[1] - ch.pipe[0]), 0, 1) * (onLoad ? 1 : 0.5) : 0;
+  for (let j = 0; j < 4; j++) ring(ex, ch.f[j] * (1 + (j ? 0.12 : 0.04) * pk), ch.bw[j] * (1 - 0.3 * pk), ch.g[j] * loadG[j] * (j >= 1 ? 1 + pk * (ch.pipeG || 1) * (j === 1 ? 0.5 : 1) : 1));
   // the pressure pulse itself: a soft low thump on every firing. It gives
   // idle its putt-putt but would drone at high rpm, so it fades as revs rise.
   const thumpG = ch.thump * (onLoad ? 1 : 0.7) * clamp(1.45 - rpm / 6500, 0.3, 1);
@@ -539,7 +542,10 @@ export class Audio {
     // it rings and wavers like rubber does
     this.squeal = noise('bandpass', 1150, 14);
     this.squeal2 = noise('bandpass', 1720, 16);
-    for (const n of [this.rush, this.hiss, this.wind, this.lap, this.surfRoar, this.squeal, this.squeal2]) n.g.connect(master);
+    // metal and plastic dragging on the ground: a dirt bike's footpeg
+    // touching down in a corner, or the whole bike sliding after a crash
+    this.scrape = noise('bandpass', 2600, 2.5);
+    for (const n of [this.rush, this.hiss, this.wind, this.lap, this.surfRoar, this.squeal, this.squeal2, this.scrape]) n.g.connect(master);
 
     this.ready = true;
     this.setSpec(spec);
@@ -707,6 +713,16 @@ export class Audio {
     this.oneShotNoise(t, 500 + s * 2000, 0.25 + s * 0.75, 0.5 + s * 0.8);
     this.oneShotNoise(t + 0.06, 2500, 0.08 + s * 0.2, 0.9 + s * 0.6);
     this.thump(t, 105, 36, 0.4 + s * 0.6, 0.32);
+  }
+
+  // a body (and a bike) hitting the dirt
+  crunch(strength) {
+    if (!this.ready || this.silent) return;
+    const t = this.ctx.currentTime;
+    const s = clamp(strength, 0, 1);
+    this.oneShotNoise(t, 260 + s * 500, 0.3 + s * 0.5, 0.22 + s * 0.25);
+    this.oneShotNoise(t + 0.03, 3200, 0.05 + s * 0.12, 0.3);
+    this.thump(t, 80, 32, 0.45 + s * 0.5, 0.28);
   }
 
   // hull slapping over chop
@@ -1049,10 +1065,15 @@ export class Audio {
       this.squeal.f.frequency.setTargetAtTime(980 + 260 * sq + wob, t, 0.03);
       this.squeal2.g.gain.setTargetAtTime(sq * 0.45, t, 0.05);
       this.squeal2.f.frequency.setTargetAtTime(1500 + 300 * sq - wob, t, 0.03);
+      // (scrape: newtons of the bike's pegs, bars and plastics on the ground)
+      const sc = clamp((tele.scrape || 0) / 2500, 0, 1) * clamp(spd * 4, 0, 1);
+      this.scrape.g.gain.setTargetAtTime(sc * 0.35, t, 0.04);
+      this.scrape.f.frequency.setTargetAtTime(1800 + 1600 * spd + Math.sin(t * 31) * 300, t, 0.03);
     } else {
       if (this.squeal) {
         this.squeal.g.gain.setTargetAtTime(0, t, 0.05);
         this.squeal2.g.gain.setTargetAtTime(0, t, 0.05);
+        this.scrape.g.gain.setTargetAtTime(0, t, 0.05);
       }
       this.rush.g.gain.setTargetAtTime(tele.wet * (0.03 + spd * 0.3), t, 0.08);
       this.rush.f.frequency.setTargetAtTime(260 + spd * 900, t, 0.1);

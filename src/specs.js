@@ -6,6 +6,7 @@
 import { DEG } from './util.js';
 import { debrandSpecs } from './brand.js';
 import { CARS } from './cars.js';
+import { BIKES } from './bikes.js';
 
 export const SKIS = [
   {
@@ -752,6 +753,9 @@ SKIS.push(
 // the 4WDs ride in the same list (garage, shop, saves and online all work the
 // same); `car` holds what src/carphysics.js runs on
 SKIS.push(...CARS);
+// (and the dirt bikes: `car.bike` marks them; src/bikephysics.js and
+// src/bikemodel.js)
+SKIS.push(...BIKES);
 
 // made-up names in the CrazyGames build (brand.js; nothing changes elsewhere)
 debrandSpecs(SKIS);
