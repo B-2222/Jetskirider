@@ -246,12 +246,14 @@ class Game {
     if (MAP.mood) {
       this.sky.uniforms.uCloudCover.value = MAP.mood.cloud;
       this.scene.fog.density = 1 / MAP.mood.fog;
+      // (rain and lightning on the storm map only; everywhere else boltT
+      // stays unset and there's no flashing. A new map reloads the page.)
       if (MAP.mood.rain) {
         this.rain = new Rain();
         this.scene.add(this.rain.mesh);
+        this.boltT = 6 + Math.random() * 10;
+        this.bolt = 0;
       }
-      this.boltT = 6 + Math.random() * 10;
-      this.bolt = 0;
     }
 
     this.spray = new Spray({ max: coarse ? 11000 : 30000, noiseTex: this.noiseTex });
