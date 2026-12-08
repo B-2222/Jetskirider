@@ -17,6 +17,7 @@
 // Axes: +z is out to sea, -z is inland.
 
 import { makeNoise2D, smoothstep, clamp, lerp, makeRng } from './util.js';
+import { MxTrack, MX_WAY } from './mxtrack.js';
 
 const N = makeNoise2D(6117);
 const N2 = makeNoise2D(911);
@@ -45,6 +46,7 @@ export const SURF = {
   mud: { mu: 0.3, rr: 0.15 },
   bank: { mu: 0.6, rr: 0.06 }, // the creek's wet, sandy banks
   seal: { mu: 1.0, rr: 0.012 }, // the car park
+  dirt: { mu: 0.86, rr: 0.03 }, // the MX track: groomed, watered loam
 };
 
 // ---------------------------------------------------------------- tracks
@@ -64,6 +66,8 @@ const TRACKS = [
   // the rock crawl hard line: off the Coast Track and back, west of it
   // through the rock garden (the Coast Track itself is the chicken line)
   { id: 'crawl', name: 'Rock crawl hard line', w: 2.2, crawl: true, pts: [[-546, -24], [-585, -40], [-625, -70], [-640, -120], [-625, -170], [-590, -200], [-566, -206]] },
+  // the way in to the MX track's paddock (see mxtrack.js)
+  { id: 'mxway', name: 'To the MX track', w: 2.6, pts: MX_WAY },
 ];
 // the hard line's set pieces: metres along it
 export const CRAWL = { gates: [26, 58], ledge: [68, 80], pinch: 94, stairs: [106, 136], camber: [146, 174], vee: [184, 216], step: [226, 233] };
@@ -115,6 +119,7 @@ export class CoastLand {
     this.res = 768;
     this.rng = makeRng(4207);
     this.buildTracks();
+    this.mx = new MxTrack(this); // (before the rocks: they keep off it)
     this.buildRocks();
   }
 
@@ -406,7 +411,7 @@ export class CoastLand {
     // scattered limestone through the heath
     for (let i = 0; i < 420; i++) {
       const x = -1000 + R() * 2200, z = -900 + R() * 1050;
-      if (this.duneK(x, z) > 0.2) continue;
+      if (this.duneK(x, z) > 0.2 || this.mx.cleared(x, z) > 0.02) continue;
       const t = this.nearestTrack(x, z, 8, q);
       if (t && t.d < t.w + 3) continue;
       const r = 0.4 + R() * 1.3;
@@ -581,6 +586,8 @@ export class CoastLand {
         h = lerp(h, lerp(bank, h, sm(9, 15, lat)), k);
       }
     }
+    // the MX track: cut and shaped into the heath, with its paddock
+    h = this.mx.heightAt(x, z, h);
     // the car park: a flat sealed pad behind the foredune (the tracks run
     // in level with it: see buildTracks)
     const kp = this.padK(x, z, 10);
@@ -696,6 +703,7 @@ export class CoastLand {
     }
     const F = FEATURES.rock;
     if (Math.hypot(x - F.x, z - F.z) < F.r - 5) return 'rock';
+    if (this.mx.isDirt(x, z)) return 'dirt';
     const q = this.nearestTrack(x, z, 5, this._q2 || (this._q2 = {}));
     if (q && q.d < q.w + 0.6) return q.t.climb && q.t.climb.ledges ? 'rock' : q.t.climb || z < RIDGE_TOP + 90 ? 'clay' : 'track';
     if (z < RIDGE_TOP + 75) return 'clay';
@@ -740,7 +748,9 @@ export class CoastLand {
     let col = mix(wetSand, whiteSand, sm(1, 10, inland));
     // the heath: grey-green scrub over pale sand, patchy
     // (pale sand shows between the shrubs, in patches)
-    const scrubK = sm(80, 150, inland + 25 * N.noise(x / 40, z / 40)) * (1 - this.duneK(x, z)) * (0.9 + 0.1 * sm(-0.35, 0.2, N.fbm(x / 13, z / 13, 2)));
+    // (round the MX track the heath has been cleared: bare sand, a few shrubs)
+    const clr = this.mx.cleared(x, z);
+    const scrubK = sm(80, 150, inland + 25 * N.noise(x / 40, z / 40)) * (1 - this.duneK(x, z)) * (0.9 + 0.1 * sm(-0.35, 0.2, N.fbm(x / 13, z / 13, 2))) * (1 - 0.55 * clr * sm(-0.2, 0.3, N.fbm(x / 9, z / 9, 2)));
     col = mix(col, mix(heath, heathDry, sm(-0.2, 0.7, N.fbm(x / 35, z / 35, 3))), scrubK * 0.95);
     this.heathK = scrubK * (1 - sm(RIDGE_TOP + 95, RIDGE_TOP + 60, z));
     // limestone where it's steep or in the rock garden
@@ -757,6 +767,19 @@ export class CoastLand {
       const base = q.t.climb || z < RIDGE_TOP + 85 ? [0.62, 0.31, 0.13] : track;
       const rut = Math.exp(-(((Math.abs(q.lat) - 0.8) / 0.35) ** 2));
       col = mix(col, mix(base, [base[0] * 0.75, base[1] * 0.75, base[2] * 0.72], rut * 0.6), k);
+    }
+    // the MX track: brown loam, darker where it's packed, the paddock paler;
+    // round it the ground's been worked over, tracked sand and dirt
+    if (clr > 0) {
+      col = mix(col, mix([0.2, 0.152, 0.098], [0.145, 0.105, 0.066], sm(-0.3, 0.4, N.fbm(x / 14, z / 14, 2))), clr * (1 - scrubK * 0.6) * 0.92);
+      const ma = this.mx.attr(x, z, this._ma || (this._ma = {}));
+      // (no scrub on the dirt: the shader would paint it back in)
+      this.heathK *= 1 - Math.max(ma.k, ma.pad);
+      if (ma.pad > 0) col = mix(col, [0.2, 0.155, 0.105], ma.pad * (0.85 + 0.15 * N.noise(x / 3, z / 3)));
+      if (ma.k > 0) {
+        const dirt = mix([0.15, 0.092, 0.05], [0.115, 0.07, 0.038], sm(-0.3, 0.5, N2.fbm(x / 6, z / 6, 2)));
+        col = mix(col, dirt, ma.k);
+      }
     }
     // mud
     const B = FEATURES.bog;
@@ -802,7 +825,14 @@ export class CoastLand {
     o.clay = q.t.climb || z < RIDGE_TOP + 85 ? 1 : 0;
     const F = FEATURES.rock;
     o.rock = q.t.climb && q.t.climb.ledges ? 1 : sm(F.r - 5, F.r - 20, Math.hypot(x - F.x, z - F.z));
+    // (the MX way fades out into the paddock)
+    o.w *= 1 - this.mx.padK(x, z, 3);
     return o;
+  }
+
+  // what the land shader needs to draw the MX track's dirt here
+  mxAttr(x, z, o) {
+    return this.mx.attr(x, z, o);
   }
 
   // a point `s` metres along a track: position, direction and its right side
@@ -814,6 +844,28 @@ export class CoastLand {
     const dx = t.xs[i + 1] - t.xs[i], dz = t.zs[i + 1] - t.zs[i];
     const l = Math.hypot(dx, dz) || 1;
     return { x, z, dx: dx / l, dz: dz / l, rx: -dz / l, rz: dx / l, yaw: Math.atan2(-dz, dx) };
+  }
+
+  // the mini map: the tracks in pale sand, the MX track in brown
+  paintMap(g, N, size) {
+    const px = (v) => (v / size + 0.5) * N;
+    g.lineJoin = 'round';
+    g.lineCap = 'round';
+    g.strokeStyle = 'rgba(232, 218, 182, 0.75)';
+    g.lineWidth = 1.1;
+    for (const t of this.tracks) {
+      g.beginPath();
+      for (let i = 0; i < t.n; i += 2) (i ? g.lineTo : g.moveTo).call(g, px(t.xs[i]), px(t.zs[i]));
+      g.lineTo(px(t.xs[t.n - 1]), px(t.zs[t.n - 1]));
+      g.stroke();
+    }
+    const M = this.mx;
+    g.strokeStyle = '#7a4524';
+    g.lineWidth = 2.2;
+    g.beginPath();
+    for (let i = 0; i <= M.n; i += 2) (i ? g.lineTo : g.moveTo).call(g, px(M.xs[i % M.n]), px(M.zs[i % M.n]));
+    g.closePath();
+    g.stroke();
   }
 
   // where a 4WD can be dropped: the car park, below the climbs, before the rocks
@@ -829,6 +881,11 @@ export class CoastLand {
         const c = this.tracks.find((t) => t.crawl), p = this.trackPoint(c, 6);
         const gl = this.tracks.find((t) => t.climb && t.climb.ledges), q = gl && this.trackPoint(gl, 6);
         return [{ name: 'Rock crawl', x: p.x, z: p.z, yaw: p.yaw }, ...(q ? [{ name: 'Red Gully', x: q.x, z: q.z, yaw: q.yaw }] : [])];
+      })(),
+      // behind the MX track's start gate, facing down the start straight
+      (() => {
+        const p = this.mx.pointAt(this.mx.lineS - 7);
+        return { name: 'MX track', x: p.x, z: p.z, yaw: p.yaw };
       })(),
     ];
   }

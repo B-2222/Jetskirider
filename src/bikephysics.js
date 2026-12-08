@@ -82,6 +82,8 @@ export class BikePhysics extends CarPhysics {
       this.airWas = 0;
       this.muSeen = 0.9;
       this.backT = 0;
+      this.popT = 0; // a clutch pop: the front coming up
+      this.leanWas = 0;
       this.landFirst = -1;
       this.vWas = 0;
       this.decel = 0;
@@ -210,6 +212,8 @@ export class BikePhysics extends CarPhysics {
     }
     this.gear = 1;
     this.shiftT = 0;
+    this.popT = 0;
+    this.leanWas = 0;
     this.drowned = false;
     this.steerAngle = 0;
     this.down = 0;
@@ -339,9 +343,26 @@ export class BikePhysics extends CarPhysics {
     // --- gearbox, clutch and engine ------------------------------------------
     const gears = C.gears;
     const omR = wr.om;
+    // throwing their weight back on the gas: a wheelie. They knock it down
+    // a gear if the engine has the revs for it and pop the clutch, and the
+    // front comes up; once it's up they hold that gear rather than shift
+    const backNow = leanIn < -0.4 && gas > 0.5;
+    if (backNow && this.leanWas > -0.2 && wf.contact && wr.contact && grounded && vFwd > 2) {
+      this.popT = 0.32;
+      if (!this.manual && this.gear > 1) {
+        const rpmL = Math.max(0, omR) * gears[this.gear - 2] * RPM;
+        if (rpmL < C.shiftUp * 0.96) {
+          this.gear--;
+          this.shiftT = 0.05;
+        }
+      }
+    }
+    this.leanWas = leanIn;
+    if (this.popT > 0) this.popT = backNow && grounded ? this.popT - dt : 0;
+    const holdGear = leanIn < -0.2 && gas > 0.5 && !wf.contact && wr.contact;
     if (!this.manual && this.shiftT <= 0) {
       const rpmW = Math.max(0, omR) * gears[this.gear - 1] * RPM;
-      const up = gas > 0.5 ? C.shiftUp : C.shiftUp * 0.8;
+      const up = holdGear ? C.redline * 0.995 : gas > 0.5 ? C.shiftUp : C.shiftUp * 0.8;
       if (this.gear < gears.length && rpmW > up && wr.contact) {
         this.gear++;
         this.shiftT = 0.11;
@@ -405,7 +426,17 @@ export class BikePhysics extends CarPhysics {
     // it up some more, so the tyres catch again instead of letting go)
     const gasIn = down ? 0 : clamp(c.throttle, 0, 1);
     const slideK = grounded && (wr.sliding || wf.sliding) ? clamp((slideA - 0.12) / 0.35, 0, 1) : 0;
-    const aMax = Math.min(G * mu * 0.88 * (1 - 0.22 * gasIn) * (1 - 0.35 * slideK), (v * v) / rMin);
+    // (a berm, the ground banked up into the turn, holds the bike up: they
+    // lean harder on it and carry the speed round; off-camber, less)
+    let tB = 0;
+    if (grounded && Math.abs(c.steer || 0) > 0.05 && v > 4) {
+      const hR = this.ground(this.px - fhz * 0.7, this.pz + fhx * 0.7).h;
+      const hL = this.ground(this.px + fhz * 0.7, this.pz - fhx * 0.7).h;
+      tB = clamp((Math.sign(c.steer) * (hL - hR)) / 1.4, -0.3, 0.45);
+    }
+    const mu0 = mu * 0.88 * (1 - 0.22 * gasIn) * (1 - 0.35 * slideK);
+    const aGrip = G * (tB > 0 ? Math.min(1.5, (mu0 + tB) / (1 - mu0 * tB)) : mu0 * (1 + tB));
+    const aMax = Math.min(aGrip, (v * v) / rMin);
     let leanT = Math.atan2(st * aMax, G);
     // at walking pace: the lean the bars' turn needs, no more
     const dDirect = -st * C.steerMax;
@@ -418,8 +449,14 @@ export class BikePhysics extends CarPhysics {
     let dWant = dDirect + (dLean - dDirect) * kHi;
     // countersteer into a slide (the back steps out: the bars turn into it)
     const beta = speed > 3 ? Math.atan2(vLat, Math.max(1, Math.abs(vFwd))) : 0;
-    dWant += clamp(-beta, -0.45, 0.45) * 0.75 * kHi;
-    if (!grounded) dWant = dDirect * 0.35;
+    // (only with the back wheel down: it's the back that's stepping out)
+    if (wr.contact) dWant += clamp(-beta, -0.45, 0.45) * 0.75 * kHi;
+    // (with the front wheel off the ground, in the air or coming down off a
+    // whoop back wheel first, the rider keeps the bars nearly straight:
+    // landing the front with them turned at speed would snap it sideways)
+    this.fUp = damp(this.fUp || 0, down || wf.contact ? 0 : 1, 0.06, dt);
+    if (!grounded) dWant = dDirect * 0.12;
+    else if (this.fUp > 0.01 && v > 3) dWant += (dDirect * 0.12 - dWant) * this.fUp;
     if (paddle) dWant = dDirect;
     dWant = clamp(dWant, -C.steerMax, C.steerMax);
     this.steerAngle = damp(this.steerAngle, dWant, 0.035, dt);
@@ -432,8 +469,9 @@ export class BikePhysics extends CarPhysics {
     if (!down) {
       let Kp = 6 * mgh, Kd = 1.1 * mgh;
       if (!grounded) {
-        Kp *= 0.05;
-        Kd *= 0.2;
+        // (in the air: weak, but quick enough to square it up for the landing)
+        Kp *= 0.06;
+        Kd *= 0.1;
       } else if (v < 1.5) {
         // (a foot down)
         Kp *= 2.2;
@@ -442,12 +480,32 @@ export class BikePhysics extends CarPhysics {
       const wash = wf.sliding && wf.contact ? clamp((wf.slideV || 0) / 2.5, 0, 0.85) : 0;
       Kp *= 1 - wash;
       Kd *= 1 - wash * 0.6;
-      let tq = Kp * (leanT - lean) - Kd * wRoll;
-      const cap = (grounded ? 1.6 : 0.25) * mgh;
+      // (the rider can only push it over as hard as the tyres push back: over
+      // whoops and bumps, with the wheels skipping light, much less)
+      this.nK = damp(this.nK ?? 1, clamp(((wf.N || 0) + (wr.N || 0)) / (m * G * 0.75), 0.12, 1), 0.05, dt);
+      if (grounded) {
+        Kp *= this.nK;
+        Kd *= 0.4 + 0.6 * this.nK;
+      }
+      // (in the air they bring it upright for the landing, keeping a little
+      // of the lean for the corner they're coming down into)
+      let tq = Kp * ((grounded ? leanT : leanT * 0.3) - lean) - Kd * wRoll;
+      const cap = (grounded ? 1.6 * Math.max(0.3, this.nK) : 0.25) * mgh;
       tq = clamp(tq, -cap, cap);
       Tx += fx * tq;
       Ty += fy * tq;
       Tz += fz * tq;
+      // and they line it up with where it's going, so it lands straight
+      // (hips and a bit of body English: slow, but enough over a jump)
+      if (!grounded && this.airWas > 0.04) {
+        const hv = Math.hypot(this.vx, this.vz);
+        if (hv > 4) {
+          const crs = fhz * this.vx - fhx * this.vz, dot = fhx * this.vx + fhz * this.vz;
+          const yb = Math.atan2(crs, dot);
+          const ty = clamp(yb * 900 - this.wy * 230, -600, 600);
+          Ty += ty;
+        }
+      }
     }
     // a slide held on the gas and the bars: the rider keeps the bike's
     // turning to what its lean says, so the back steps out and comes back
@@ -467,7 +525,10 @@ export class BikePhysics extends CarPhysics {
       let pt;
       if (grounded) {
         // (back: only so far, once the front's up it's the gas that holds it)
-        pt = -leanIn * 75 * G * (leanIn > 0 ? 0.3 : 0.2) * (leanIn < 0 && lofted ? clamp((bal - pitch) / 0.15, 0, 1) : 1);
+        pt = -leanIn * 75 * G * (leanIn > 0 ? 0.3 : 0.26) * (leanIn < 0 && lofted ? clamp((bal - pitch) / 0.15, 0, 1) : 1);
+        // (the clutch pop: the flywheel's spin dumped into the back wheel
+        // in one go, a kick that lifts the front, gone once it's up)
+        if (this.popT > 0) pt += 75 * G * 0.5 * (this.popT / 0.32) * clamp((bal - pitch) / 0.2, 0, 1);
         // (with no lean asked for, a wheelie you didn't mean gets the rider
         // forward over the bars)
         if (leanIn === 0 && !wf.contact && wr.contact && pitch > 0.35) pt -= (pitch - 0.35) * 600;

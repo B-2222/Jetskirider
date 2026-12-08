@@ -69,6 +69,8 @@ export class MiniMap {
       }
     }
     g.putImageData(img, 0, 0);
+    // (a land can draw its own tracks on top)
+    if (this.terrain.land && this.terrain.land.paintMap) this.terrain.land.paintMap(g, N, size);
     return c;
   }
 

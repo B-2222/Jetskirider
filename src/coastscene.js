@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { makeNoise2D, makeRng, smoothstep } from './util.js';
 import { PARK, CAR_PARK, FEATURES, CLIMBS, RIDGE_TOP, RIDGE_H, RAMP, TRAILER_BAYS } from './coastland.js';
+import { buildMx } from './mxscene.js';
 
 const N = makeNoise2D(5150);
 const sm = smoothstep;
@@ -64,14 +65,17 @@ float lvn(vec2 p) {
 // the track's cross-section (metres) and its slope, by distance from the centre
 float trkH(float a) { return -0.09 * exp(-pow((a - 0.8) / 0.3, 2.0)) + 0.035 * exp(-pow(a / 0.4, 2.0)) + 0.06 * exp(-pow((a - 2.05) / 0.32, 2.0)); }
 `;
-function landMaterial() {
+function landMaterial(land) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0, map: grainTexture() });
+  const mx = land.mx;
+  const f = (v) => v.toFixed(3);
+  const MX_GLSL = `\nconst float MXL = ${f(mx.L)};\nconst float MXLINE = ${f(mx.lineS)};\nconst float MXW = ${f(mx.hw)};\n`;
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 trk;\nattribute vec4 tsf;\nvarying vec4 vTrk;\nvarying vec4 vTsf;\nvarying vec2 vWxz;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrk = trk; vTsf = tsf; vWxz = position.xz;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 trk;\nattribute vec4 tsf;\nattribute vec4 mxa;\nvarying vec4 vTrk;\nvarying vec4 vTsf;\nvarying vec4 vMx;\nvarying vec2 vWxz;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrk = trk; vTsf = tsf; vMx = mxa; vWxz = position.xz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec4 vTrk;\nvarying vec4 vTsf;\nvarying vec2 vWxz;' + LAND_GLSL)
+      .replace('#include <common>', '#include <common>\nvarying vec4 vTrk;\nvarying vec4 vTsf;\nvarying vec4 vMx;\nvarying vec2 vWxz;' + LAND_GLSL + MX_GLSL)
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -119,6 +123,45 @@ function landMaterial() {
             vec3 outC = mix(diffuseColor.rgb, loose * 0.8, verge * 0.45);
             diffuseColor.rgb = mix(diffuseColor.rgb, mix(outC, col, edge), tw);
           }
+        }
+        // the MX track: groomed brown loam (the colour's in the vertices),
+        // a darker racing line wandering across it, tyre streaks, loose
+        // dirt and clods out by the edges, the start pad, a chequered
+        // start/finish line and a white line across at each checkpoint
+        {
+          float mk = vMx.w;
+          if (mk > 0.004) {
+            vec2 wp = vWxz;
+            float lat = vMx.x;
+            // (along it: kept as an angle, so it blends across the loop's seam)
+            float s = atan(vMx.z, vMx.y) * (MXL / 6.2831853);
+            if (s < 0.0) s += MXL;
+            float a = abs(lat);
+            float en = lvn(wp * 0.6) - 0.5;
+            vec3 dirt = diffuseColor.rgb;
+            float rl = 1.5 * sin(s * 0.0205 + 0.7) + 0.6 * sin(s * 0.057);
+            float line = exp(-pow((lat - rl) / 1.5, 2.0));
+            dirt *= 1.0 - line * 0.24;
+            float st = lvn(vec2(lat * 6.0 + en * 2.0, s * 0.06));
+            dirt *= 1.0 - smoothstep(0.55, 0.85, st) * 0.18 * (0.5 + line);
+            float edge = smoothstep(MXW - 1.4, MXW + 0.7, a + en * 1.2);
+            vec3 loose = vec3(0.21, 0.145, 0.085) * (0.85 + 0.3 * lvn(wp * 3.7));
+            dirt = mix(dirt, loose, edge * 0.7);
+            // (clods: lumps of darker dirt kicked up, more of them out wide)
+            float cl = lvn(wp * 5.3) * 0.65 + lvn(wp * 13.0 + 3.1) * 0.35;
+            dirt *= 1.0 - smoothstep(0.68, 0.78, cl) * 0.3 * (0.35 + edge);
+            if (a < MXW) {
+              float ds = s - MXLINE;
+              // the start pad behind the gate: concrete, a lane per rider
+              if (ds > -9.0 && ds < -1.5) {
+                float lane = 1.0 - smoothstep(0.02, 0.05, abs(fract(lat + 0.5) - 0.5));
+                dirt = mix(vec3(0.2, 0.195, 0.18) * (0.88 + 0.2 * lvn(wp * 2.3)), vec3(0.62, 0.6, 0.55), lane * 0.75);
+              }
+              if (abs(ds) < 0.9) dirt = mix(vec3(0.025), vec3(0.7, 0.7, 0.67), mod(floor(s / 0.45) + floor((lat + 20.0) / 0.45), 2.0));
+              ${mx.cps.map((c) => `if (abs(s - ${f(c)}) < 0.16) dirt = vec3(0.82, 0.81, 0.76);`).join('\n              ')}
+            }
+            diffuseColor.rgb = mix(diffuseColor.rgb, dirt, mk);
+          }
         }`,
       )
       .replace(
@@ -143,7 +186,7 @@ class Chunks {
     this.land = land;
     this.group = new THREE.Group();
     scene.add(this.group);
-    this.mat = landMaterial();
+    this.mat = landMaterial(land);
     this.nx = Math.ceil((PARK.x1 - PARK.x0) / CH);
     this.nz = Math.ceil((PARK.z1 - PARK.z0) / CH);
     this.chunks = [];
@@ -183,9 +226,11 @@ class Chunks {
     const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3), col = new Float32Array(count * 3), uv = new Float32Array(count * 2);
     // the track and heath data for the land shader (the far level paints the
     // tracks into the colours instead)
-    const trk = new Float32Array(count * 4), tsf = new Float32Array(count * 4);
+    const trk = new Float32Array(count * 4), tsf = new Float32Array(count * 4), mxa = new Float32Array(count * 4);
     const fine = lod < 3;
     const ta = this.ta || (this.ta = {});
+    const ma = this.ma || (this.ma = {});
+    const mxL = L.mx.L;
     const c = this.c;
     for (let j = 0; j < n; j++) {
       for (let i = 0; i < n; i++) {
@@ -214,6 +259,14 @@ class Chunks {
           tsf[o * 4 + 1] = ta.rz;
           tsf[o * 4 + 2] = ta.clay;
           tsf[o * 4 + 3] = ta.rock;
+          L.mxAttr(x, z, ma);
+          if (ma.k > 0) {
+            const th = (ma.s / mxL) * Math.PI * 2;
+            mxa[o * 4] = ma.lat;
+            mxa[o * 4 + 1] = Math.cos(th);
+            mxa[o * 4 + 2] = Math.sin(th);
+            mxa[o * 4 + 3] = ma.k;
+          }
         } else trk[o * 4] = 12;
         trk[o * 4 + 3] = fine ? L.heathK : 0;
         const shade = 0.88 + 0.12 * N.noise(x / 5, z / 5);
@@ -244,6 +297,7 @@ class Chunks {
       for (let a = 0; a < 4; a++) {
         trk[o * 4 + a] = trk[src * 4 + a];
         tsf[o * 4 + a] = tsf[src * 4 + a];
+        mxa[o * 4 + a] = mxa[src * 4 + a];
       }
     });
     const idx = new (count > 65535 ? Uint32Array : Uint16Array)((n - 1) * (n - 1) * 6 + skirt * 6);
@@ -275,6 +329,7 @@ class Chunks {
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     g.setAttribute('trk', new THREE.BufferAttribute(trk, 4));
     g.setAttribute('tsf', new THREE.BufferAttribute(tsf, 4));
+    g.setAttribute('mxa', new THREE.BufferAttribute(mxa, 4));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.computeBoundingSphere();
     return g;
@@ -548,6 +603,7 @@ class Plants {
       if (t && t.d < t.w + gap) return false;
       if (Math.abs(x - CAR_PARK.x) < CAR_PARK.w / 2 + 6 && Math.abs(z - CAR_PARK.z) < CAR_PARK.d / 2 + 6) return false;
       if (land.pondAt(x, z) > -1e8) return false;
+      if (!land.mx.clearOf(x, z, gap)) return false;
       return true;
     };
     // heath: denser in the hollows, thinning on the dunes
@@ -556,7 +612,7 @@ class Plants {
       const inland = land.shoreZ(x) - z;
       if (inland < 95) continue;
       const dune = land.duneK(x, z);
-      const dens = (0.35 + 0.65 * sm(-0.3, 0.4, N.fbm(x / 60, z / 60, 2))) * (1 - dune * 0.95) * (z < RIDGE_TOP + 70 && z > RIDGE_TOP - 10 ? 0.25 : 1);
+      const dens = (0.35 + 0.65 * sm(-0.3, 0.4, N.fbm(x / 60, z / 60, 2))) * (1 - dune * 0.95) * (z < RIDGE_TOP + 70 && z > RIDGE_TOP - 10 ? 0.25 : 1) * (1 - 0.8 * land.mx.cleared(x, z));
       if (R() > dens) continue;
       if (!clearOf(x, z, 1.6)) continue;
       const c = new THREE.Color().setRGB(0.06 + R() * 0.04, 0.08 + R() * 0.04, 0.035 + R() * 0.02);
@@ -569,7 +625,7 @@ class Plants {
       if (land.shoreZ(gx) - gz < 150 || land.duneK(gx, gz) > 0.1) continue;
       for (let k = 0; k < 2 + Math.floor(R() * 6); k++) {
         const x = gx + (R() - 0.5) * 60, z = gz + (R() - 0.5) * 60;
-        if (!clearOf(x, z, 4)) continue;
+        if (!clearOf(x, z, 4) || land.mx.cleared(x, z) > 0.2) continue;
         const c = new THREE.Color().setRGB(0.06 + R() * 0.03, 0.1 + R() * 0.04, 0.04);
         put('tree', x, z, 0.8 + R() * 0.7, R() * 6.28, c);
       }
@@ -661,7 +717,7 @@ class Plants {
       if (x < PARK.x0 + 10 || x > PARK.x1 - 10 || z < PARK.z0 + 10 || z > PARK.z1 - 10) continue;
       const inland = land.shoreZ(x) - z;
       if (inland < 110) continue;
-      const dens = (0.3 + 0.7 * sm(-0.35, 0.2, N.fbm(x / 13, z / 13, 2))) * (1 - land.duneK(x, z)) * (z < RIDGE_TOP + 70 ? 0.2 : 1);
+      const dens = (0.3 + 0.7 * sm(-0.35, 0.2, N.fbm(x / 13, z / 13, 2))) * (1 - land.duneK(x, z)) * (z < RIDGE_TOP + 70 ? 0.2 : 1) * (1 - 0.85 * land.mx.cleared(x, z));
       if (R() > dens) continue;
       const t = land.nearestTrack(x, z, 6, q);
       if (t && t.d < t.w + 0.5) continue;
@@ -723,6 +779,7 @@ class Plants {
     const land = this.land;
     if (Math.abs(x - CAR_PARK.x) < CAR_PARK.w / 2 + 4 && Math.abs(z - CAR_PARK.z) < CAR_PARK.d / 2 + 4) return false;
     if (land.rampK(x, z, 3) > 0) return false;
+    if (!land.mx.clearOf(x, z, 0.5)) return false;
     return !(land.pondAt(x, z) > -1e8 || land.rockAt(x, z) > land.heightAt(x, z) - 0.2);
   }
 }
@@ -744,7 +801,7 @@ function trackPosts(land) {
       const p = land.trackPoint(t, sAt);
       const x = p.x + p.rx * (t.w + 0.9) * side, z = p.z + p.rz * (t.w + 0.9) * side;
       side = -side;
-      if (land.padK(x, z, 6) > 0 || land.rampK(x, z, 3) > 0 || land.pondAt(x, z) > -1e8 || land.creekDist(x, z) < 12) continue;
+      if (land.padK(x, z, 6) > 0 || land.rampK(x, z, 3) > 0 || land.pondAt(x, z) > -1e8 || land.creekDist(x, z) < 12 || !land.mx.clearOf(x, z, 1)) continue;
       const q = land.nearestTrack(x, z, 4);
       if (q && q.d < q.w + 0.5) continue; // (another track runs here)
       list.push([x, land.heightAt(x, z) - 0.15, z, col]);
@@ -1033,6 +1090,12 @@ export class CoastScene {
     buildPonds(land, scene);
     carPark(scene, land);
     lookout(scene, land);
+    // the MX track's stakes, gate, gantry, tower, flags and paddock
+    this.mxRoot = buildMx(scene, land, { sign });
+    {
+      const b = land.mx.box;
+      this.mxAt = { x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2 };
+    }
     // feature signs beside the loop, facing the track
     const q = {};
     for (const [key, f] of Object.entries(FEATURES)) {
@@ -1058,6 +1121,7 @@ export class CoastScene {
   update(camX, camZ) {
     this.chunks.update(camX, camZ, 3);
     this.plants.update(camX, camZ);
+    this.mxRoot.visible = Math.hypot(camX - this.mxAt.x, camZ - this.mxAt.z) < 900;
   }
 
   warm(x, z) {
