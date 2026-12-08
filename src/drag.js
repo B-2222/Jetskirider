@@ -524,6 +524,7 @@ export class DragRace {
       fx.jet = stub;
       fx.jets = (model.offsets || [0]).map(() => stub);
       fx.jetOffsets = model.offsets || [0];
+      fx.props = model.props || null;
     }
     // a touch of trim once it's up and going (where the fastest is varies)
     this.rival = { phys, model, rider, g, fx, lc: !!spec.launchControl, trim: spec.boat || spec.standup ? 0 : 0.15 + Math.random() * 0.2 };

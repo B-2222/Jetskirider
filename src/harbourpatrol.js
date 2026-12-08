@@ -5,6 +5,7 @@
 // seconds) and you are fined; get well clear of it and you get a bonus.
 import * as THREE from 'three';
 import { buildPatrol } from './boatmodels.js';
+import { spinProps } from './boatmotors.js';
 import { NO_WAKE } from './harbour.js';
 
 const KNOT = 0.5144;
@@ -132,7 +133,7 @@ export class HarbourPatrol {
       const f = on ? (Math.sin(this.t * 18) > 0 ? 9 : 0.5) : 0.2;
       this.b.bar.material.emissiveIntensity = f;
     }
-    for (const dr of this.b.drives) dr.prop.rotation.x += (6 + this.v * 4) * dt;
+    spinProps(this.b.drives, 12 + this.v * 9, dt);
   }
 
   // for the mini map and the wakes

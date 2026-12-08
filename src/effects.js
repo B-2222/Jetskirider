@@ -2,8 +2,11 @@
 // bow spray, the wall of water in a powerslide, landing splashes, iBR braking
 // spray, and the foam wake left on the surface.
 
+import * as THREE from 'three';
 import { clamp, smoothstep } from './util.js';
 import { NOZZLE_SWING } from './jetski.js';
+
+const _pv = new THREE.Vector3();
 
 const rnd = Math.random;
 const rs = () => rnd() * 2 - 1;
@@ -321,13 +324,33 @@ export class SkiEffects {
     this.boatR = R;
     this.washAmt = 0;
     const offs = this.jetOffsets || [0];
+    // where each prop is: the props on the boat's model where it has them
+    // (so the water comes off the props you see, wherever they are tilted
+    // to), otherwise the physics prop and each engine's offset
+    const spots = this._spots || (this._spots = []);
+    spots.length = offs.length;
+    for (let k = 0; k < offs.length; k++) {
+      const q = spots[k] || (spots[k] = { x: 0, z: 0 });
+      const pr = this.props && this.props[k];
+      if (pr) {
+        pr.getWorldPosition(_pv);
+        q.x = _pv.x;
+        q.z = _pv.z;
+      } else {
+        q.x = T.nozzle.x + rhx * offs[k];
+        q.z = T.nozzle.z + rhz * offs[k];
+      }
+    }
     // (spray for at most three and a half engines' worth: five outboards
     // share it out, so a big rig does not cost twice the frame)
     const nOff = Math.min(offs.length, 3.5);
     const vx = phys.vx, vz = phys.vz;
     const fwd = T.speed;
     // the plume, per drive
-    this.acc.jet += (jetDrive ? 420 + 4200 * R : 220 + 1700 * R) * nOff * dn * dt * (pw > 0.03 ? 1 : 0.15) * (sub > 0 || jetDrive ? 1 : 0);
+    // (a prop only kicks the water up once the gas is on: at idle it just
+    // boils gently behind the stern)
+    const kick = smoothstep(0.02, 0.35, pw);
+    this.acc.jet += (jetDrive ? 420 + 4200 * R : 220 + 1700 * R) * nOff * dn * dt * (jetDrive ? (pw > 0.03 ? 1 : 0.15) : 0.08 + 0.92 * kick) * (sub > 0 || jetDrive ? 1 : 0);
     let n = this.acc.jet | 0;
     this.acc.jet -= n;
     if (n > 700) n = 700;
@@ -361,11 +384,11 @@ export class SkiEffects {
       n = 0;
     }
     for (let i = 0; i < n; i++) {
-      const o = offs[i % offs.length];
-      const px = T.nozzle.x + rhx * o, pz = T.nozzle.z + rhz * o;
+      const q = spots[i % spots.length];
+      const px = q.x, pz = q.z;
       // the water leaves the prop backwards (relative to the boat) and up
-      const back = 2.5 + 7 * (1 - spdK) * (0.4 + atSurface) * (1 - 0.55 * sK) + 3.5 * R;
-      const up = (1.2 + 11 * R * (0.55 + 0.45 * rnd()) + 6 * sK * R * (0.6 + 0.4 * rnd())) * tall;
+      const back = (2.5 + 7 * (1 - spdK) * (0.4 + atSurface) * (1 - 0.55 * sK)) * (0.3 + 0.7 * kick) + 3.5 * R;
+      const up = (1.2 * (0.5 + 0.5 * kick) + 11 * R * (0.55 + 0.45 * rnd()) + 6 * sK * R * (0.6 + 0.4 * rnd())) * tall;
       const side = rs() * (0.35 + 0.9 * R) * (1 - 0.35 * sK);
       const ex = vx - fhx * back + rhx * side, ez = vz - fhz * back + rhz * side;
       const k = rnd() * dt;
@@ -385,8 +408,8 @@ export class SkiEffects {
       this.acc.col -= c;
       if (c > 400) c = 400;
       for (let i = 0; i < c; i++) {
-        const o = offs[i % offs.length];
-        const px = T.nozzle.x + rhx * o, pz = T.nozzle.z + rhz * o;
+        const q = spots[i % spots.length];
+        const px = q.x, pz = q.z;
         const up = (8 + 10 * col * (0.55 + 0.45 * rnd())) * tall;
         const back = 0.8 + 2.6 * rnd();
         const side = rs() * 1.3;
@@ -400,9 +423,9 @@ export class SkiEffects {
       let cm = this.acc.colMist | 0;
       this.acc.colMist -= cm;
       for (let i = 0; i < cm; i++) {
-        const o = offs[i % offs.length];
+        const q = spots[i % spots.length];
         const up = (6 + 7 * rnd()) * tall * Math.sqrt(col);
-        S.emit(T.nozzle.x + rhx * o + rs() * 0.4, wy + 0.4, T.nozzle.z + rhz * o + rs() * 0.4, vx - fhx * (0.6 + rnd()) + rhx * rs() * 1.2, up, vz - fhz * (0.6 + rnd()) + rhz * rs() * 1.2,
+        S.emit(q.x + rs() * 0.4, wy + 0.4, q.z + rs() * 0.4, vx - fhx * (0.6 + rnd()) + rhx * rs() * 1.2, up, vz - fhz * (0.6 + rnd()) + rhz * rs() * 1.2,
           3.2 + rnd() * 1.8, 0.8 + rnd() * 0.5, 3.4 + rnd() * 2.6, 0.3, 0.55, 0.26, 0.02);
       }
     }
@@ -411,19 +434,19 @@ export class SkiEffects {
     let m = this.acc.mist | 0;
     this.acc.mist -= m;
     for (let i = 0; i < m; i++) {
-      const o = offs[i % offs.length];
+      const q = spots[i % spots.length];
       const up = jetDrive ? (5 + 13 * R) * (0.55 + rnd() * 0.5) : (2 + 9 * R) * tall * (0.6 + rnd() * 0.5);
       const carry = jetDrive ? 0.06 + rnd() * 0.08 : 0.82 + rnd() * 0.1; // (the jet's mist is left behind with it)
       if (jetDrive) S.emit(T.nozzle.x + rs() * 0.3, wy + 0.3, T.nozzle.z + rs() * 0.3, vx * carry + rhx * rs() * 3, up, vz * carry + rhz * rs() * 3, (3.5 + rnd() * 2.5) * (0.7 + R * 0.4), 0.6, 3.5 + rnd() * 3, 0.3, 0.9, 0.26, 0.03);
-      else S.emit(T.nozzle.x + rhx * o + rs() * 0.2, wy + 0.3, T.nozzle.z + rhz * o + rs() * 0.2, vx * carry + rhx * rs(), up, vz * carry + rhz * rs(),
+      else S.emit(q.x + rs() * 0.2, wy + 0.3, q.z + rs() * 0.2, vx * carry + rhx * rs(), up, vz * carry + rhz * rs(),
         (1.6 + rnd() * 1.4) * (0.8 + R * 0.5), 0.35, 1.3 + rnd() * 1.4, 0.35, 1.2, 0.18, 0.03);
     }
     // the prop wash boiling white behind the transom, stretched out at speed
     if (T.wet > 0.05) {
-      for (const o of offs) {
-        const x = T.nozzle.x + rhx * o - fhx * 0.6, z = T.nozzle.z + rhz * o - fhz * 0.6;
+      for (const q of spots) {
+        const x = q.x - fhx * 0.35, z = q.z - fhz * 0.35;
         const mv = clamp(1.6 - fwd / 22, 0.5, 1.6);
-        F.stamp(x, z, 0.7 + 0.5 * pw, (0.3 + pw * 1.4) * dt * 2.4 * mv, (0.4 + pw) * dt * 4);
+        F.stamp(x, z, 0.7 + 0.5 * pw, (0.1 + pw * 1.6) * dt * 2.4 * mv, (0.4 + pw) * dt * 4);
       }
     }
     // a hard shot of gas with the prop at the surface: it coughs out a wall of water
@@ -432,9 +455,9 @@ export class SkiEffects {
       this.burstCool = 0.6;
       const nb = (420 * dn) | 0;
       for (let i = 0; i < nb; i++) {
-        const o = offs[i % offs.length];
+        const q = spots[i % spots.length];
         const sv = 6 + rnd() * 9;
-        S.emit(T.nozzle.x + rhx * o, wy, T.nozzle.z + rhz * o, vx - fhx * sv * 0.8 + rhx * rs() * 2, sv * (0.5 + rnd() * 0.6) * tall, vz - fhz * sv * 0.8 + rhz * rs() * 2, 1.0 + rnd() * 1.4, 0.1 + rnd() * 0.08, 0.4 + rnd() * 0.5, 1, 0.4, 0.9, 0.2);
+        S.emit(q.x, wy, q.z, vx - fhx * sv * 0.8 + rhx * rs() * 2, sv * (0.5 + rnd() * 0.6) * tall, vz - fhz * sv * 0.8 + rhz * rs() * 2, 1.0 + rnd() * 1.4, 0.1 + rnd() * 0.08, 0.4 + rnd() * 0.5, 1, 0.4, 0.9, 0.2);
       }
     }
     this.burstCool -= dt;

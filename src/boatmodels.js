@@ -4,87 +4,17 @@
 // under sail, fishing boat, wakeboard boat, ferry, container ship, patrol).
 //
 // Every boat is a group with the bow along +x, the waterline at y = 0 and the
-// middle of the hull at the origin. A boat's `drives` are its outboards or
-// sterndrives: each has a `pivot` (trim, about z), a `steer` (about y) and a
-// `prop` (spins about x), so the drivable boats show them working.
+// middle of the hull at the origin. A boat's `drives` are its outboards,
+// surface drives, stern legs, pods or jet units (src/boatmotors.js): each has
+// a `pivot` (trim, about z), a `steer` (about y) and a `prop` (spins about
+// x), so the drivable boats show them working.
 
 import * as THREE from 'three';
 import { BRANDFREE } from './brand.js';
 import { BoatHelm } from './cockpit.js';
-
-const col = (c) => (c instanceof THREE.Color ? c : new THREE.Color(c));
-const DEG = Math.PI / 180;
-const sm = (a, b, x) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
-
-// ------------------------------------------------------------------ geometry helpers
-function tint(g, c) {
-  const n = g.getAttribute('position').count;
-  const a = new Float32Array(n * 3);
-  const cc = col(c);
-  for (let i = 0; i < n; i++) a.set([cc.r, cc.g, cc.b], i * 3);
-  g.setAttribute('color', new THREE.BufferAttribute(a, 3));
-  return g;
-}
-function withUv(g) {
-  if (!g.getAttribute('uv')) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count * 2), 2));
-  if (!g.getAttribute('normal')) g.computeVertexNormals();
-  return g;
-}
-export function merge(list) {
-  const geos = list.map((g) => withUv(g.index ? g.toNonIndexed() : g));
-  const out = new THREE.BufferGeometry();
-  for (const a of ['position', 'normal', 'color', 'uv']) {
-    if (!geos.every((g) => g.getAttribute(a))) continue;
-    const size = geos[0].getAttribute(a).itemSize;
-    let n = 0;
-    for (const g of geos) n += g.getAttribute(a).array.length;
-    const arr = new Float32Array(n);
-    let o = 0;
-    for (const g of geos) {
-      arr.set(g.getAttribute(a).array, o);
-      o += g.getAttribute(a).array.length;
-    }
-    out.setAttribute(a, new THREE.BufferAttribute(arr, size));
-  }
-  return out;
-}
-const box = (w, h, d, x, y, z, c) => tint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
-const cyl = (r0, r1, h, x, y, z, c, seg = 12, rx = 0, rz = 0) => tint(new THREE.CylinderGeometry(r0, r1, h, seg).rotateX(rx).rotateZ(rz).translate(x, y, z), c);
-function tube(a, b, r, c, seg = 8) {
-  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
-  const d = B.clone().sub(A);
-  const g = new THREE.CylinderGeometry(r, r, d.length(), seg);
-  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize()));
-  g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
-  return tint(g, c);
-}
-// a soft rounded block (cushions, consoles, hardtops): every edge bevelled
-export function soft(w, h, d, x, y, z, c, r = 0.06) {
-  const rr = Math.min(r, w / 2 - 0.01, h / 2 - 0.01, d / 2 - 0.01);
-  const s = new THREE.Shape();
-  const hw = w / 2 - rr, hh = h / 2 - rr;
-  s.moveTo(-hw, -hh);
-  s.lineTo(hw, -hh);
-  s.lineTo(hw, hh);
-  s.lineTo(-hw, hh);
-  s.closePath();
-  const g = new THREE.ExtrudeGeometry(s, { depth: Math.max(0.01, d - 2 * rr), bevelEnabled: true, bevelThickness: rr, bevelSize: rr, bevelSegments: 3, curveSegments: 4 });
-  g.translate(0, 0, -(d - 2 * rr) / 2);
-  g.computeVertexNormals();
-  g.translate(x, y, z);
-  return tint(g, c);
-}
-// a side profile (x, y points) extruded across the beam, edges rounded
-function profile(pts, width, z, c, r = 0.05) {
-  const s = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
-  const g = new THREE.ExtrudeGeometry(s, { depth: Math.max(0.01, width - 2 * r), bevelEnabled: true, bevelThickness: r, bevelSize: r, bevelSegments: 2, curveSegments: 6 });
-  g.translate(0, 0, z - (width - 2 * r) / 2);
-  g.computeVertexNormals();
-  return tint(g, c);
-}
+import { col, DEG, sm, tint, merge, box, cyl, tube, soft, profile, canvasTex } from './boatgeo.js';
+import { outboard, surfaceDrive, sternLeg, pod, shaftDrive, motorBracket, exhaustTips, engineHatch, spinProp, updateRams, tiltRange, driveAngle } from './boatmotors.js';
+export { merge, soft };
 
 // ------------------------------------------------------------------ hulls
 // A planing hull. o:
@@ -364,81 +294,6 @@ export function windscreen(h, u, height, rake, wrapU, frameC) {
   return { glass: g, frame: merge(frame) };
 }
 
-// ------------------------------------------------------------------ outboards and sterndrives
-// A modern V8 outboard: a sculpted cowl, the lower cowl, the leg, the
-// gearcase with its skeg and an anti-ventilation plate, the prop.
-export function outboard(cowl = 0x9aa1a7, size = 1, lower = 0x2b2f33) {
-  const s = size;
-  const steer = new THREE.Group();
-  const pivot = new THREE.Group();
-  steer.add(pivot);
-  const parts = [];
-  // the cowl: a side profile (rounded back, sloped face toward the boat) extruded and bevelled
-  const cp = new THREE.Shape();
-  const pts = [[0.02, 0.0], [0.02, 0.62], [-0.08, 0.92], [-0.32, 1.05], [-0.62, 1.02], [-0.8, 0.86], [-0.84, 0.45], [-0.8, 0.0]];
-  cp.moveTo(pts[0][0] * s, pts[0][1] * s);
-  for (let i = 1; i < pts.length; i++) cp.lineTo(pts[i][0] * s, pts[i][1] * s);
-  cp.closePath();
-  const cg = new THREE.ExtrudeGeometry(cp, { depth: 0.44 * s, bevelEnabled: true, bevelThickness: 0.07 * s, bevelSize: 0.07 * s, bevelSegments: 4, curveSegments: 8 });
-  cg.translate(0, 0.3 * s, -0.22 * s);
-  cg.computeVertexNormals();
-  parts.push(tint(cg, cowl));
-  // a darker band and the lower cowl
-  parts.push(soft(0.9 * s, 0.32 * s, 0.6 * s, -0.4 * s, 0.18 * s, 0, lower, 0.06 * s));
-  parts.push(soft(0.92 * s, 0.05 * s, 0.62 * s, -0.4 * s, 0.36 * s, 0, 0x14161a, 0.02 * s));
-  // midsection and leg
-  parts.push(soft(0.42 * s, 0.6 * s, 0.32 * s, -0.42 * s, -0.25 * s, 0, lower, 0.05 * s));
-  parts.push(soft(0.34 * s, 0.75 * s, 0.17 * s, -0.42 * s, -0.85 * s, 0, cowl, 0.05 * s));
-  parts.push(soft(0.62 * s, 0.03 * s, 0.4 * s, -0.48 * s, -1.08 * s, 0, cowl, 0.01 * s)); // anti-ventilation plate
-  // gearcase torpedo, nose cone and skeg
-  parts.push(cyl(0.09 * s, 0.09 * s, 0.58 * s, -0.42 * s, -1.3 * s, 0, cowl, 14, 0, Math.PI / 2));
-  parts.push(tint(new THREE.SphereGeometry(0.09 * s, 12, 8).scale(1.4, 1, 1).translate(-0.12 * s, -1.3 * s, 0), cowl));
-  parts.push(profile([[-0.3 * s, -1.36 * s], [-0.6 * s, -1.38 * s], [-0.56 * s, -1.62 * s], [-0.46 * s, -1.62 * s]], 0.035 * s, 0, cowl, 0.008 * s));
-  // transom bracket and the trim rams
-  parts.push(soft(0.16 * s, 0.5 * s, 0.46 * s, -0.05 * s, 0.05 * s, 0, 0x1b1f24, 0.03 * s));
-  parts.push(cyl(0.04 * s, 0.04 * s, 0.45 * s, -0.12 * s, -0.2 * s, 0.14 * s, 0xc9ccd0, 8, 0, 0.5), cyl(0.04 * s, 0.04 * s, 0.45 * s, -0.12 * s, -0.2 * s, -0.14 * s, 0xc9ccd0, 8, 0, 0.5));
-  const body = new THREE.Mesh(merge(parts), MAT.engine);
-  body.castShadow = true;
-  pivot.add(body);
-  const prop = new THREE.Group();
-  prop.position.set(-0.76 * s, -1.3 * s, 0);
-  const blades = [cyl(0.075 * s, 0.085 * s, 0.18 * s, 0, 0, 0, 0xc9ccd0, 12, 0, Math.PI / 2)];
-  for (let i = 0; i < 3; i++) {
-    const bl = new THREE.SphereGeometry(0.15 * s, 10, 6).scale(0.12, 1, 0.75).translate(0, 0.17 * s, 0).rotateY(0.5).rotateX((i * Math.PI * 2) / 3);
-    blades.push(tint(bl, 0xd5d8dc));
-  }
-  prop.add(new THREE.Mesh(merge(blades), MAT.metal));
-  pivot.add(prop);
-  return { group: steer, pivot, steer, prop, kind: 'outboard' };
-}
-
-// a surface-piercing drive (racers, go-fasts): long and low, the prop half out
-export function sterndrive(c = 0x2b2f33, size = 1) {
-  const s = size;
-  const steer = new THREE.Group();
-  const pivot = new THREE.Group();
-  steer.add(pivot);
-  const parts = [
-    soft(0.9 * s, 0.24 * s, 0.3 * s, -0.38 * s, 0.02 * s, 0, c, 0.06 * s),
-    profile([[-0.4 * s, -0.08 * s], [-0.95 * s, -0.08 * s], [-0.9 * s, -0.5 * s], [-0.6 * s, -0.5 * s]], 0.14 * s, 0, c, 0.03 * s),
-    cyl(0.075 * s, 0.075 * s, 0.6 * s, -0.75 * s, -0.42 * s, 0, c, 12, 0, Math.PI / 2),
-    soft(0.7 * s, 0.025 * s, 0.32 * s, -0.75 * s, -0.12 * s, 0, c, 0.01 * s),
-  ];
-  const body = new THREE.Mesh(merge(parts), MAT.engine);
-  body.castShadow = true;
-  pivot.add(body);
-  const prop = new THREE.Group();
-  prop.position.set(-1.1 * s, -0.42 * s, 0);
-  const blades = [cyl(0.07 * s, 0.08 * s, 0.16 * s, 0, 0, 0, 0xd9a441, 12, 0, Math.PI / 2)];
-  for (let i = 0; i < 5; i++) {
-    const bl = new THREE.SphereGeometry(0.16 * s, 10, 6).scale(0.1, 1, 0.65).translate(0, 0.18 * s, 0).rotateY(0.55).rotateX((i * Math.PI * 2) / 5);
-    blades.push(tint(bl, 0xe0b45a));
-  }
-  prop.add(new THREE.Mesh(merge(blades), MAT.metal));
-  pivot.add(prop);
-  return { group: steer, pivot, steer, prop, kind: 'drive' };
-}
-
 // ------------------------------------------------------------------ materials
 export const MAT = {
   hull: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.0, clearcoat: 0.9, clearcoatRoughness: 0.1, side: THREE.DoubleSide }),
@@ -475,16 +330,6 @@ function navLights(group, h, y, mastY) {
   const w = new THREE.Mesh(g, MAT.lightW);
   w.position.set(h.x(0.3), mastY, 0);
   group.add(r, gr, w);
-}
-function canvasTex(w, hh, draw) {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = hh;
-  draw(c.getContext('2d'), w, hh);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
 }
 // a seat: base, cushion and a backrest
 function seat(x, y, z, w, d, c, cushion, back = 0.45) {
@@ -546,13 +391,22 @@ export function buildCat37(o = {}) {
     if (i % 3 === 0) for (const s of [1, -1]) rail.push(tube([h.x(u0), h.sheerY(u0), s * h.halfW(u0) * 0.9], [h.x(u0), h.sheerY(u0) + 0.45, s * h.halfW(u0) * 0.9], 0.018, 0xd0d4d8, 6));
   }
   group.add(mesh(merge([...tt, ...rail]), MAT.metal));
-  // three outboards on the transom
+  // three outboards on a bracket built off the transom, their cavitation
+  // plates level with the keels (the port one turns the other way)
   const drives = [];
-  for (const zz of [-0.78, 0, 0.78]) {
-    const ob = outboard(cowl, 1.0);
-    ob.group.position.set(-L / 2 - 0.08, h.sheerY(0) - 0.3, zz);
-    group.add(ob.group);
-    drives.push(ob);
+  {
+    const sz = 1.0, shaft = 0.78, bd = 0.45;
+    const my = -0.62 - 0.04 + shaft * sz;
+    // (under it: each hull's V, and a pod down into the tunnel for the middle motor)
+    const t22 = Math.tan(22 * DEG);
+    const under = (z) => Math.min(-0.62 + 0.04 + Math.abs(Math.abs(z) - 1.035) * t22, Math.abs(z) < 0.34 ? -0.62 + 0.08 + Math.max(0, Math.abs(z) - 0.2) * 0.8 : 9);
+    group.add(mesh(merge(motorBracket(-L / 2, bd, my + 0.1, 1.25, under, hullC, 0xf3f3f1, 0xdedcd4)), MAT.hull));
+    for (const zz of [-0.78, 0, 0.78]) {
+      const ob = outboard({ cowl, lower: 0x2b2f33, size: sz, shaft, hp: '425', type: 'V8', accent: '#2a2e33', ink: '#15181b', pin: '#f3f3f0', hand: zz < 0 ? -1 : 1 });
+      ob.group.position.set(-L / 2 - bd - 0.09 * sz, my, zz);
+      group.add(ob.group);
+      drives.push(ob);
+    }
   }
   navLights(group, h, 0, ty + 0.7);
   return { group, drives, L, B, hull: h, helm: { x: lx + 0.62, y: cy, z: 0 }, wheel: { x: cx - 0.86, y: cy + 1.12 }, stand: true, deckY: cy };
@@ -604,10 +458,13 @@ export function buildRib50(o = {}) {
   group.add(mesh(soft(2.0, 0.02, 1.6, cx - 0.9, yd + 2.44, 0, 0x14222c, 0.01), MAT.window));
   const w = windscreen(h, 0.62, 0.42, 0.6, 0.05, 0xdfe3e6);
   group.add(new THREE.Mesh(w.glass.translate(0, yd + 0.85 - h.sheerY(0.62), 0), MAT.glass));
+  // twin V12 outboards on the transom, counter-rotating
   const drives = [];
   for (const zz of [-0.58, 0.58]) {
-    const ob = outboard(cowl, 1.05, 0xd8dade);
-    ob.group.position.set(-L * 0.485 - 0.1, h.sheerY(0) - 0.25, zz);
+    const sz = 1.05, shaft = 0.78;
+    const av = -0.78 - 0.04 + 0.15 * Math.abs(zz) * Math.tan(23 * DEG);
+    const ob = outboard({ cowl, lower: 0xd8dade, size: sz, shaft, hp: '600', type: 'V12', accent: '#2a2e33', ink: '#2a2e33', pin: '#9aa1a8', hand: zz < 0 ? -1 : 1, blades: 4 });
+    ob.group.position.set(-L * 0.485 - 0.09 * sz, av + shaft * sz, zz);
     group.add(ob.group);
     drives.push(ob);
   }
@@ -700,11 +557,14 @@ export function buildRacer(o = {}) {
   group.add(new THREE.Mesh(ws.glass, MAT.glass), mesh(ws.frame, MAT.metal));
   const drives = [];
   for (const zz of [-0.42, 0.42]) {
-    const sd = sterndrive(0x1b1f24);
-    sd.group.position.set(-L / 2 - 0.02, -0.02, zz);
+    const by = -0.5 + Math.abs(zz) * Math.tan(24 * DEG) + 0.08;
+    const sd = surfaceDrive({ color: 0x1b1f24, drop: Math.max(0, by + 0.44), blades: 5, hand: zz < 0 ? -1 : 1 });
+    sd.group.position.set(-L / 2, by, zz);
     group.add(sd.group);
     drives.push(sd);
   }
+  // the dry exhausts out through the transom, one over each drive
+  group.add(mesh(merge(exhaustTips(-L / 2, [[0.24, -0.42], [0.24, 0.42]], 0.1, 0x1d1f22)), MAT.metal));
   navLights(group, h, 0, h.sheerY(0.3) + 1.0);
   return { group, drives, L, B, hull: h, helm: { x: h.x(0.31), y: h.sheerY(0.31) - 0.55, z: 0.45 }, stand: false, deckY: h.sheerY(0.31) - 0.55, seated: true };
 }
@@ -722,8 +582,9 @@ export function buildCigarette(o = {}) {
   parts.push(deckGeo(h, 0.47, 1.0, 0.24, deckC));
   parts.push(deckGeo(h, 0.0, 0.24, 0.16, deckC));
   parts.push(cockpitGeo(h, 0.24, 0.47, 0.5, 0.16, 0xf1ece0, deckC, 0x2a2018));
-  // vented hatch over the engines
-  for (let i = 0; i < 7; i++) for (const s of [1, -1]) parts.push(soft(0.55, 0.06, 0.08, h.x(0.1) + i * 0.13 - 0.4, h.sheerY(0.1) + 0.17, s * 0.42, 0x2b2f33, 0.02));
+  // the engine hatch: a raised lid over both engines with a seam round it,
+  // slatted vents either side and flush pulls
+  parts.push(...engineHatch(h.x(0.12), h.sheerY(0.12) + 0.11, 0, h.x(0.21) - h.x(0.03), 1.5, deckC, { h: 0.09, slat: 0x2b2f33 }));
   // the cockpit: bolsters, a big rear sunpad, a dash
   for (const zz of [-0.48, 0.48]) parts.push(...seat(h.x(0.38), h.sheerY(0.38) - 0.5, zz, 0.62, 0.7, 0xf1ece0, 0xf6f2e8, 0.5));
   parts.push(soft(1.4, 0.4, B * 0.62, h.x(0.29), h.sheerY(0.29) - 0.3, 0, 0xf6f2e8, 0.14));
@@ -733,11 +594,14 @@ export function buildCigarette(o = {}) {
   group.add(new THREE.Mesh(ws.glass, MAT.glass), mesh(ws.frame, MAT.metal));
   const drives = [];
   for (const zz of [-0.5, 0.5]) {
-    const sd = sterndrive(0x2b2f33);
-    sd.group.position.set(-L / 2 - 0.02, -0.02, zz);
+    const by = -0.52 + Math.abs(zz) * Math.tan(24 * DEG) + 0.08;
+    const sd = surfaceDrive({ color: 0x2b2f33, drop: Math.max(0, by + 0.44), blades: 5, hand: zz < 0 ? -1 : 1 });
+    sd.group.position.set(-L / 2, by, zz);
     group.add(sd.group);
     drives.push(sd);
   }
+  // two chrome exhaust tips per engine, out through the transom over the drives
+  group.add(mesh(merge(exhaustTips(-L / 2, [[0.16, -0.66], [0.16, -0.34], [0.16, 0.34], [0.16, 0.66]], 0.075)), MAT.metal));
   navLights(group, h, 0, h.sheerY(0.3) + 1.1);
   return { group, drives, L, B, hull: h, helm: { x: h.x(0.38), y: h.sheerY(0.38) - 0.5, z: 0.48 }, stand: false, deckY: h.sheerY(0.38) - 0.5, seated: true };
 }
@@ -765,7 +629,7 @@ function canopy(group, x, y, z, len, wid, hgt, frameC) {
 // black with a red and white interior, five black and red 450 hp outboards,
 // red T-top legs under a black hardtop with an open-array radar, horns and
 // tower speakers, four helm seats, a five-seat bench aft and a bow lounge.
-let MX_LOGO = null, MX_450 = null;
+let MX_LOGO = null;
 function mxDecals() {
   if (MX_LOGO) return;
   const mat = (t) => new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.3, metalness: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
@@ -784,13 +648,6 @@ function mxDecals() {
       g.lineTo(90 + dx, 78);
       g.stroke();
     }
-  }));
-  MX_450 = mat(canvasTex(256, 112, (g, w, hh) => {
-    g.font = 'italic 900 84px Arial, sans-serif';
-    g.textBaseline = 'middle';
-    g.textAlign = 'center';
-    g.fillStyle = '#0c0d0f';
-    g.fillText(BRANDFREE ? '450' : '450R', w / 2, hh / 2 + 4);
   }));
 }
 export function buildMx37(o = {}) {
@@ -885,28 +742,21 @@ export function buildMx37(o = {}) {
   group.add(mesh(merge(parts), MAT.hull));
   const ws = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.42, 1.36).rotateZ(-0.62).translate(cx + 0.32, cy + 1.45, 0), MAT.glass);
   group.add(ws);
-  // five black and red 450s across the transom
+  // five black and red 450s on a bracket across the transom (the outer
+  // ones mounted a little higher, where the V of the bottom is)
   const drives = [];
-  const sz = 1.12;
-  const panel = [[-0.14, 0.44], [-0.1, 0.9], [-0.28, 1.16], [-0.6, 1.2], [-0.74, 1.08], [-0.77, 0.44]].map(([x, y]) => [x * sz, y * sz]);
-  const slash = [[-0.24, 0.44], [-0.13, 0.44], [-0.5, 1.19], [-0.61, 1.19]].map(([x, y]) => [x * sz, y * sz]);
-  for (const zz of [-1.32, -0.66, 0, 0.66, 1.32]) {
-    const ob = outboard(0x111214, sz, 0x16171a);
-    ob.group.position.set(-L / 2 - 0.08, h.sheerY(0) - 0.55, zz);
-    const side = [];
-    for (const sd of [1, -1]) {
-      side.push(profile(panel, 0.012, sd * (0.29 * sz + 0.004), redC, 0.003));
-      side.push(profile(slash, 0.012, sd * (0.29 * sz + 0.008), 0x0c0d0f, 0.003));
-      const t = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.15), MX_450);
-      t.position.set(-0.5 * sz, 0.97 * sz, sd * (0.29 * sz + 0.016));
-      if (sd < 0) t.rotation.y = Math.PI;
-      ob.pivot.add(t);
-    }
-    const sm2 = new THREE.Mesh(merge(side), MAT.engine);
-    sm2.castShadow = true;
-    ob.pivot.add(sm2);
-    group.add(ob.group);
-    drives.push(ob);
+  {
+    const sz = 1.12, shaft = 0.78, bd = 0.42;
+    const zs = [-1.32, -0.66, 0, 0.66, 1.32];
+    const t24 = Math.tan(24 * DEG);
+    const my = zs.map((zz) => -D - 0.04 + 0.15 * Math.abs(zz) * t24 + shaft * sz);
+    group.add(mesh(merge(motorBracket(-L / 2, bd, Math.max(...my) + 0.1, 1.62, (z) => -D + 0.05 + Math.abs(z) * t24, hullC, 0x15171a, 0x1c1d20)), MAT.hull));
+    zs.forEach((zz, i) => {
+      const ob = outboard({ cowl: 0x111214, lower: 0x16171a, size: sz, shaft, hp: '450', type: 'V8', style: 'panel', accent: '#c8141c', ink: '#0c0d0f', hand: zz < 0 ? -1 : 1 });
+      ob.group.position.set(-L / 2 - bd - 0.09 * sz, my[i], zz);
+      group.add(ob.group);
+      drives.push(ob);
+    });
   }
   navLights(group, h, 0, ty + 0.4);
   return { group, drives, L, B, hull: h, helm: { x: lx + 0.02, y: cy, z: 0.31 }, wheel: { x: cx - 0.78, y: cy + 1.0 }, stand: false, seated: true, deckY: cy };
@@ -986,8 +836,9 @@ export function buildTurbineCat(o = {}) {
   canopy(group, h.x(0.46), h.sheerY(0.46) - 0.01, 0, 3.0, 2.3, 0.95, red);
   const drives = [];
   for (const zz of [-1.08, 1.08]) {
-    const sd = sterndrive(0x1b1f24);
-    sd.group.position.set(-L / 2 - 0.02, -0.02, zz);
+    const by = -0.55 + 0.08;
+    const sd = surfaceDrive({ color: 0x1b1f24, drop: Math.max(0, by + 0.44), blades: 6, hand: zz < 0 ? -1 : 1 });
+    sd.group.position.set(-L / 2, by, zz);
     group.add(sd.group);
     drives.push(sd);
   }
@@ -1028,8 +879,10 @@ export function buildHydro(o = {}) {
   parts.push(soft(0.85, 0.08, 2.5, xt - 0.17, yt + 1.33, 0, red, 0.03), soft(0.2, 0.25, 0.06, xt - 0.3, yt + 1.18, 0, navy, 0.02));
   group.add(mesh(merge(parts), MAT.hull));
   canopy(group, h.x(0.71), h.sheerY(0.71) - 0.01, 0, 1.7, 1.06, 0.95, red);
-  const sd = sterndrive(0x1b1f24);
-  sd.group.position.set(-L / 2 - 0.02, 0.02, 0);
+  // the turbine's exhaust out the back of its cowl
+  group.add(mesh(merge(exhaustTips(h.x(0.45) - 1.5, [[ys + 0.2, 0]], 0.17, 0x8a9096)), MAT.metal));
+  const sd = surfaceDrive({ color: 0x1b1f24, drop: 0.26, blades: 5 });
+  sd.group.position.set(-L / 2, -0.14, 0);
   group.add(sd.group);
   navLights(group, h, 0, yt + 1.5);
   return { group, drives: [sd], L, B, hull: h, helm: { x: h.x(0.7), y: yd, z: 0 }, stand: false, seated: true, deckY: yd };
@@ -1049,11 +902,24 @@ export function buildSpeedboat(o = {}) {
   group.add(mesh(merge(parts), MAT.hull));
   const ws = windscreen(h, 0.68, 0.36, 0.7, 0.06, 0xdfe3e6);
   group.add(new THREE.Mesh(ws.glass, MAT.glass), mesh(ws.frame, MAT.metal));
-  const ob = outboard(0x1b1f24, 0.8, 0x1b1f24);
-  ob.group.position.set(-L / 2 - 0.06, h.sheerY(0) - 0.3, 0);
-  group.add(ob.group);
+  let drv;
+  if (o.inboard) {
+    // a wakeboard boat: the engine inside under a hatch at the stern, the
+    // prop under the hull with its strut and rudder, the exhausts out the
+    // transom and a swim platform over them
+    const sb = [soft(0.62, 0.55, 1.5, h.x(0.035), y0 + 0.28, 0, 0xf1f1ee, 0.08), ...engineHatch(h.x(0.035), y0 + 0.55, 0, 0.56, 1.4, 0xf1f1ee, { h: 0.05 })];
+    sb.push(soft(0.62, 0.08, B * 0.82, -L / 2 - 0.3, 0.3, 0, 0xd8d2c4, 0.03));
+    group.add(mesh(merge(sb), MAT.hull));
+    group.add(mesh(merge(exhaustTips(-L / 2, [[0.16, -0.32], [0.16, 0.32]], 0.05)), MAT.metal));
+    drv = shaftDrive({ len: 1.1, rise: 0.2, R: 0.19, hullY: 0.25 });
+    drv.group.position.set(-L / 2 + 0.95, -0.45 - 0.24, 0);
+  } else {
+    drv = outboard({ cowl: 0x1b1f24, lower: 0x1b1f24, size: 0.8, hp: '250', type: 'V8', accent: '#8a9199', ink: '#e8ebee', pin: '#c9ccd0' });
+    drv.group.position.set(-L / 2 - 0.09 * 0.8, -0.45 - 0.04 + 0.78 * 0.8, 0);
+  }
+  group.add(drv.group);
   navLights(group, h, 0, h.sheerY(0.3) + 1.2);
-  return { group, drives: [ob], L, B, hull: h };
+  return { group, drives: [drv], L, B, hull: h };
 }
 
 export function buildCruiser(o = {}) {
@@ -1064,8 +930,21 @@ export function buildCruiser(o = {}) {
   const y0 = h.sheerY(0.5);
   group.add(mesh(merge([deckGeo(h, 0, 1, 0.08, 0xe9e4d8), profile([[h.x(0.18), y0], [h.x(0.68), y0], [h.x(0.6), y0 + 1.3], [h.x(0.25), y0 + 1.4], [h.x(0.18), y0 + 1.4]], 3.0, 0, 0xf6f6f4, 0.2), profile([[h.x(0.22), y0 + 1.4], [h.x(0.5), y0 + 1.4], [h.x(0.45), y0 + 2.2], [h.x(0.22), y0 + 2.2]], 2.4, 0, 0xf6f6f4, 0.15)]), MAT.hull));
   group.add(mesh(merge([box(L * 0.4, 0.5, 3.05, h.x(0.42), y0 + 0.85, 0, 0x14222c), box(L * 0.22, 0.4, 2.45, h.x(0.36), y0 + 1.8, 0, 0x14222c)]), MAT.window));
+  // twin sterndrives: the hatch over the engines in the aft deck, the
+  // exhausts out the transom, and the legs under the swim platform
+  const aft = [...engineHatch(h.x(0.085), h.sheerY(0.085) + 0.06, 0, 1.3, 1.9, 0xe9e4d8, { h: 0.05 })];
+  aft.push(soft(0.95, 0.1, B * 0.86, -L / 2 - 0.42, 0.44, 0, 0xc9a77a, 0.03));
+  group.add(mesh(merge(aft), MAT.hull));
+  group.add(mesh(merge(exhaustTips(-L / 2, [[0.2, -1.2], [0.2, -0.98], [0.2, 0.98], [0.2, 1.2]], 0.06)), MAT.metal));
+  const drives = [];
+  for (const zz of [-0.62, 0.62]) {
+    const sl = sternLeg({ color: 0x24272b, size: 1.2, hand: zz < 0 ? -1 : 1 });
+    sl.group.position.set(-L / 2, -0.8 + 0.06 + 0.63 * 1.2, zz);
+    group.add(sl.group);
+    drives.push(sl);
+  }
   navLights(group, h, 0, y0 + 3.0);
-  return { group, drives: [], L, B, hull: h };
+  return { group, drives, L, B, hull: h };
 }
 
 export function buildSailboat(o = {}) {
@@ -1103,7 +982,7 @@ export function buildFishing(o = {}) {
 }
 
 export function buildWakeboat(o = {}) {
-  const b = buildSpeedboat({ color: o.color ?? 0xd9a441 });
+  const b = buildSpeedboat({ color: o.color ?? 0xd9a441, inboard: true });
   const dy = b.hull.sheerY(0.45);
   b.group.add(mesh(merge([tube([0.6, dy, 1.1], [-0.2, dy + 2.0, 0.9], 0.05, 0x2b2f33), tube([0.6, dy, -1.1], [-0.2, dy + 2.0, -0.9], 0.05, 0x2b2f33), soft(0.9, 0.12, 2.0, -0.25, dy + 2.05, 0, 0x2b2f33, 0.04)]), MAT.metal));
   b.tow = { x: -0.25, y: dy + 2.05 };
@@ -1161,8 +1040,8 @@ export function buildPatrol() {
   const bar = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.4, 0.7), new THREE.MeshStandardMaterial({ color: 0x2a5cff, emissive: 0x2a6cff, emissiveIntensity: 4 }));
   bar.position.set(0.2, y0 + 2.2, 0);
   group.add(bar);
-  const ob = outboard(0x1b1f24, 0.9, 0x1b1f24);
-  ob.group.position.set(-L / 2 - 0.06, h.sheerY(0) - 0.3, 0);
+  const ob = outboard({ cowl: 0x1b1f24, lower: 0x1b1f24, size: 0.9, hp: '300', type: 'V8', accent: '#ff6a13', ink: '#e8ebee' });
+  ob.group.position.set(-L / 2 - 0.09 * 0.9, -0.6 - 0.04 + 0.78 * 0.9, 0);
   group.add(ob.group);
   navLights(group, h, 0, y0 + 2.4);
   return { group, drives: [ob], L, B, hull: h, bar };
@@ -1359,13 +1238,13 @@ export function buildCruise(o = {}) {
     m.rotation.y = zz > 0 ? 0 : Math.PI;
     group.add(m);
   }
-  // twin pods under the stern
+  // twin azimuth pods under the stern, each with a pulling prop
   const drives = [];
   for (const zz of [-4.5, 4.5]) {
-    const sd = sterndrive(0x2b2f33, 4.2);
-    sd.group.position.set(-L / 2 + 10, -4.2, zz);
-    group.add(sd.group);
-    drives.push(sd);
+    const pd = pod({ color: 0x2b2f33, size: 3.6, hand: zz < 0 ? -1 : 1 });
+    pd.group.position.set(-L / 2 + 10, -6 + Math.abs(zz) * Math.tan(5 * DEG), zz);
+    group.add(pd.group);
+    drives.push(pd);
   }
   navLights(group, h, 0, top + deck + 9);
   return { group, drives, L, B, hull: h, helm: { x: 47.0, y: F + deck * 7, z: 0 }, wheel: { x: 47.5, y: F + deck * 7 + 1.0 }, stand: true, deckY: F + deck * 7, mat: cruiseTex() };
@@ -1426,12 +1305,18 @@ export class BoatModel {
     this.group.add(b.group);
     this.group.traverse((o) => {
       if (o.isMesh) {
-        o.castShadow = true;
+        o.castShadow = !o.userData.noShadow;
         o.receiveShadow = true;
       }
     });
     this.drives = b.drives;
     this.offsets = b.drives.map((d) => d.group.position.z);
+    // how far each drive tilts at the top of the trim range (so the prop you
+    // see comes up as far as the physics lifts it), and where the props are
+    // (the spray comes off them: effects.js)
+    for (const d of b.drives) d.tiltMax = tiltRange(d, spec);
+    const props = b.drives.filter((d) => d.kind !== 'jet').map((d) => d.prop);
+    this.props = props.length ? props : null;
     // for other players' view of this boat (multiplayer.js aims its spray from here)
     const mid = b.drives[Math.floor(b.drives.length / 2)];
     this.nozzleExit = mid.prop;
@@ -1498,11 +1383,18 @@ export class BoatModel {
   update(T, dt) {
     const trim = T.trimAngle || 0, steer = T.steerAngle || 0;
     if (this.fpOn) this.helm.update(T, dt);
+    // the shaft turns with the revs (slowly at idle, astern in reverse)
+    const rn = Math.min(1, Math.max(0, ((T.rpmN ?? 0.11) - 0.11) / 0.89));
+    const rate = (T.reverse > 0.05 ? -1 : 1) * (12 + 240 * rn);
+    const tU = this.spec.trimUp || 0;
     for (const d of this.drives) {
-      // trimmed out the lower unit swings up and aft
-      d.pivot.rotation.z = -trim;
+      // trimmed out the lower unit swings up and aft (and on up through the
+      // tilt range at the top of it)
+      d.pivot.rotation.z = -(d.kind === 'jet' ? trim : driveAngle(d, trim, tU));
       d.steer.rotation.y = steer * 1.15;
-      d.prop.rotation.x += (8 + 140 * (T.rpmN || 0)) * dt;
+      if (d.kind === 'jet') d.prop.rotation.x += (8 + 140 * (T.rpmN || 0)) * dt;
+      else spinProp(d, rate, dt);
+      if (d.rams) updateRams(d);
     }
     this.wheel.rotation.x = steer * 5; // (seen from the helm: clockwise for a right turn)
   }

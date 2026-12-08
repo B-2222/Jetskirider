@@ -17,6 +17,7 @@
 
 import * as THREE from 'three';
 import { buildPatrol } from './boatmodels.js';
+import { spinProps } from './boatmotors.js';
 import { waterField } from './routes.js';
 
 export const COP_JOBS = [
@@ -200,7 +201,7 @@ class CopBoat {
     const g = this.group;
     g.position.set(this.x, this.heave, this.z);
     g.rotation.set(this.roll, this.yaw, this.pitch);
-    for (const dr of this.b.drives) dr.prop.rotation.x += (6 + this.v * 4) * dt;
+    spinProps(this.b.drives, 12 + this.v * 9, dt);
     const ph = Math.floor(this.t * 7) % 2;
     this.red.material.emissiveIntensity = ph ? 7 : 0.3;
     this.blue.material.emissiveIntensity = ph ? 0.3 : 7;

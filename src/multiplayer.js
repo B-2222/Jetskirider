@@ -421,6 +421,8 @@ class Remote {
       steerAngle: (s.st || 0) * this.spec.steerMax,
       trimAngle: s.tr || 0,
       reverse: s.f & 1 ? 1 : 0,
+      // (the revs, from the throttle they send: a boat's props spin with it)
+      rpmN: 0.11 + 0.89 * Math.pow(clamp(Number.isFinite(s.pw) ? s.pw : 0, 0, 1), 0.6),
       u: this.vel.x * fx.x + this.vel.z * fx.z,
       pitch: Math.asin(clamp(fx.y, -1, 1)),
       slip: 0,
@@ -639,6 +641,7 @@ class Remote {
     P.spec = sp;
     fx.jetTint = this.jet.tint; // (their jet colour on their jet boat's fan)
     fx.jetOffsets = this.model.offsets || [0];
+    fx.props = this.model.props || null;
     fx.density = budget * (dist < 90 ? 1 : dist < 160 ? 0.7 : 0.45);
     const q = this.quat;
     const f = (this._bf || (this._bf = new THREE.Vector3())).set(1, 0, 0).applyQuaternion(q);

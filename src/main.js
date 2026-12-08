@@ -1410,6 +1410,8 @@ class Game {
       this.effects.jets = null;
       this.effects.jetOffsets = null;
     }
+    // (a prop boat's spray comes off the props on its model)
+    this.effects.props = (spec.boat && this.model.props) || null;
   }
 
   applyEnv() {

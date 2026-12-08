@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { TRAFFIC, BOAT_KIND, buildRoute, routeAt, obstaclesFor } from './routes.js';
 import { makeSlot, prepareSlot, TRAIL } from './wakes.js';
 import { TRAFFIC_BUILDERS, setBoatNight, MAT } from './boatmodels.js';
+import { spinProps } from './boatmotors.js';
 
 const PALETTE = [0x1f5a8a, 0x8a2f2a, 0x24436b, 0x3b5f3a, 0xd9a441, 0x1b1f24];
 
@@ -79,7 +80,7 @@ export class Traffic {
       g.rotation.set(b.roll, Math.atan2(-b.dz, b.dx), b.pitch);
       g.visible = near < 6000;
       // spin the props
-      for (const d of b.model.drives) d.prop.rotation.x += dt * 40;
+      spinProps(b.model.drives, 30 + b.route.v * 9, dt);
       // the patrol's light bar flashes
       if (b.model.bar) b.model.bar.material.emissive.setHex(Math.floor(this.flash * 3) % 2 ? 0x2a6cff : 0xff2a3a);
       // its wake is left on the water behind it: the trail is where its bow
@@ -125,6 +126,18 @@ export class Traffic {
         const bx = b.x + b.dx * L * 0.15, bz = b.z + b.dz * L * 0.15;
         const ox = -b.dz * sd, oz = b.dx * sd;
         this.spray.emit(bx + ox * B * 0.5, b.heave + 0.15, bz + oz * B * 0.5, b.dx * b.v * 0.4 + ox * (2 + Math.random() * 3), 1.5 + Math.random() * 2.5, b.dz * b.v * 0.4 + oz * (2 + Math.random() * 3), 0.7 + Math.random() * 0.5, 0.25, 0.9, 1, 0.4, 0.75, 0.4);
+      }
+    }
+    // the props kick up white water behind the stern as they drive it along
+    const drv = b.model.drives;
+    if (this.spray && !big && b.v > 2 && drv.length && drv[0].kind !== 'jet') {
+      b.propT = (b.propT || 0) + dt * Math.min(40, b.v * 3) * drv.length;
+      const P = this._pp || (this._pp = new THREE.Vector3());
+      while (b.propT > 1) {
+        b.propT -= 1;
+        drv[(Math.random() * drv.length) | 0].prop.getWorldPosition(P);
+        const k = 0.3 + Math.random() * 0.25; // (left behind: slower than the boat)
+        this.spray.emit(P.x + (Math.random() - 0.5) * 0.4, b.heave + 0.05, P.z + (Math.random() - 0.5) * 0.4, b.dx * b.v * k + (Math.random() - 0.5) * 1.5, 1.2 + Math.random() * 2.2, b.dz * b.v * k + (Math.random() - 0.5) * 1.5, 0.6 + Math.random() * 0.5, 0.18, 0.7, 1, 0.5, 0.7, 0.35);
       }
     }
   }
