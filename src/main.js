@@ -51,7 +51,7 @@ import { QUAY as HQUAY, CANAL_W, BRIDGES as HBRIDGES, BRIDGE_W } from './harbour
 import { firebase } from './fbapp.js';
 import { MAX_LEVEL, xpFor, trickXp, titleFor, PRESTIGE_BONUS } from './levels.js';
 import { dayNow, msToNextDay, SWEEP_PAY } from './daily.js';
-import { Boards, thisWeek } from './boards.js';
+import { Boards, thisWeek, MX_BOARDS } from './boards.js';
 import { MISSIONS, checkMissions } from './missions.js';
 import { Race, clock, QUEUE_S } from './races.js';
 import { DragRace, DRAG_PAY, DRAG_MAX_L } from './drag.js';
@@ -85,7 +85,7 @@ import { RenderPass } from '../vendor/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from '../vendor/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from '../vendor/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from '../vendor/addons/postprocessing/OutputPass.js';
-import { MxLaps } from './mxlaps.js';
+import { MxLaps, lapClock, mxBoard } from './mxlaps.js';
 
 // Final grade before tone mapping: a touch more colour and a soft vignette.
 const GradeShader = {
@@ -177,6 +177,8 @@ const RIG_LIMIT = 120;
 // the garage's kinds of craft
 const SKI_CATS = [['ski', 'JET SKIS'], ['standup', 'STAND-UPS'], ['boat', 'BOATS'], ['car', '4WDS'], ['bike', 'DIRT BIKES']];
 const skiCat = (s) => (isBike(s) ? 'bike' : s.car ? 'car' : s.boat ? 'boat' : s.standup ? 'standup' : 'ski');
+// this map's name, in title case (Turquoise Coast)
+const mapTitle = () => MAP.name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ');
 
 class Game {
   constructor() {
@@ -1894,22 +1896,38 @@ class Game {
     this.boards.submit('race-' + MAP.id, time, this.mp.nick);
   }
 
+  // the leaderboard in the menu: the best trick, this map's race lap, or the
+  // MX track (bikes or 4WDs, this week or all time)
   async refreshBoardUi() {
     const kind = this.boardKind || 'tricks';
-    const board = kind === 'tricks' ? 'tricks' : 'race-' + MAP.id;
+    const mx = kind === 'mx';
+    const cls = this.boardMx || (this.spec && this.spec.car ? mxBoard(this.spec) : 'mx-bike');
+    const all = mx && !!this.boardAll;
+    const board = kind === 'tricks' ? 'tricks' : mx ? cls : 'race-' + MAP.id;
+    const tok = (this.boardTok = (this.boardTok || 0) + 1);
     for (const b of $('boardTabs').children) b.setAttribute('aria-pressed', b.dataset.b === kind ? 'true' : 'false');
+    $('boardMxRow').hidden = !mx;
+    for (const b of $('boardMxCls').children) b.setAttribute('aria-pressed', b.dataset.c === cls ? 'true' : 'false');
+    for (const b of $('boardSpan').children) b.setAttribute('aria-pressed', (b.dataset.s === 'all') === all ? 'true' : 'false');
+    $('boardLbl').textContent = all ? 'ALL TIME' : 'WEEKLY';
     const note = $('boardNote');
     if (this.accounts.state === 'off') {
       note.textContent = 'Leaderboards are on the web version of the game.';
       $('boardList').textContent = '';
       return;
     }
-    note.textContent = this.accounts.state === 'in' ? 'Resets every Monday. Top 3 wear a crown online.' : this.accounts.state === 'cg' ? 'The top riders this week. Resets every Monday.' : 'Sign up to get on the leaderboard. Resets every Monday.';
-    const rows = await this.boards.top(board, 8000);
-    const fmt = (v) => (kind === 'tricks' ? Math.round(v).toLocaleString() : clock(v));
+    const when = all ? 'Your best lap ever. Never resets.' : 'Resets every Monday.';
+    note.textContent = (kind === 'race' ? mapTitle() + ' buoy race. ' : '') + (this.accounts.state === 'in' ? (all ? when : 'Resets every Monday. Top 3 wear a crown online.') : this.accounts.state === 'cg' ? (all ? 'The fastest laps ever.' : 'The top riders this week. Resets every Monday.') : 'Sign up to get on the leaderboard. ' + when);
+    const rows = await this.boards.top(board, 8000, all);
+    if (tok !== this.boardTok) return;
+    const fmt = (v) => (kind === 'tricks' ? Math.round(v).toLocaleString() : mx ? lapClock(v) : clock(v));
+    // (an MX lap says what it was ridden on)
+    const rode = (k) => {
+      const s = mx && k ? SKIS.find((x) => x.id === k) : null;
+      return s ? ' <small>' + s.name.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()) + '</small>' : '';
+    };
     const ol = $('boardList');
-    if ((this.boardKind || 'tricks') !== kind) return;
-    ol.innerHTML = rows.length ? rows.map((r, i) => `<li class="${r.me ? 'me' : ''}${i < 3 ? ' top' + (i + 1) : ''}"><span>${i + 1}. ${r.name}</span><b>${fmt(r.v)}</b></li>`).join('') : '<li class="empty">Nobody yet this week. Be first!</li>';
+    ol.innerHTML = rows.length ? rows.map((r, i) => `<li class="${r.me ? 'me' : ''}${i < 3 ? ' top' + (i + 1) : ''}"><span>${i + 1}. ${r.name}${rode(r.k)}</span><b>${fmt(r.v)}</b></li>`).join('') : `<li class="empty">${all ? 'Nobody yet. Be first!' : 'Nobody yet this week. Be first!'}</li>`;
     // a crown on the pinned tag (checked once here, then every 90 s riding)
     if (this.accounts.state === 'in' && !this.crownSeen) {
       this.crownSeen = true;
@@ -1919,7 +1937,7 @@ class Game {
 
   // a crown online if I am top 3 this week (checked now and then)
   async checkCrown() {
-    this.crown = await this.boards.crown(['tricks', 'race-' + MAP.id]);
+    this.crown = await this.boards.crown(['tricks', 'race-' + MAP.id, ...(MAP.coast && MAP.coast.mx ? MX_BOARDS : [])]);
     this.refreshTagUi();
   }
 
@@ -3159,6 +3177,18 @@ class Game {
         this.refreshBoardUi();
       });
     }
+    for (const b of $('boardMxCls').children) {
+      b.addEventListener('click', () => {
+        this.boardMx = b.dataset.c;
+        this.refreshBoardUi();
+      });
+    }
+    for (const b of $('boardSpan').children) {
+      b.addEventListener('click', () => {
+        this.boardAll = b.dataset.s === 'all';
+        this.refreshBoardUi();
+      });
+    }
     this.refreshStyleUi();
     this.refreshLevelUi();
     this.refreshDailyUi();
@@ -3897,7 +3927,7 @@ class Game {
     this.refreshMasteryUi();
     this.refreshBookUi();
     this.refreshPlaySide();
-    $('boardTabs').children[1].textContent = 'Race lap · ' + MAP.name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ');
+    $('boardTabs').children[1].title = 'The fastest buoy race lap on ' + mapTitle();
     if (!this.boardAt || performance.now() - this.boardAt > 20000) {
       this.boardAt = performance.now();
       this.refreshBoardUi();

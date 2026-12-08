@@ -67,7 +67,7 @@
 
     <div class="race-hud" id="race" hidden><span class="race-arrow hud-arrow" id="raceArrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 L22 12.5 H15.5 V22.5 H8.5 V12.5 H2 Z"/></svg></span><div class="race-main"><b id="raceTime">START</b><span id="raceSub"></span></div><span class="race-goal" id="raceGoal"></span></div>
     <div class="drag-hud" id="drag" hidden></div>
-    <div class="mx-hud" id="mxlap" hidden><div class="mx-main"><b id="mxTime">0:00.000</b><span id="mxSub"></span></div><div class="mx-rows"><span>LAST <b id="mxLast">—</b></span><span>BEST <b id="mxBest">—</b></span></div><div class="mx-split" id="mxSplit" hidden></div></div>
+    <div class="mx-hud" id="mxlap" hidden><div class="mx-main"><b id="mxTime">0:00.000</b><span id="mxSub"></span></div><div class="mx-rows"><span>LAST <b id="mxLast">—</b></span><span>BEST <b id="mxBest">—</b></span><span id="mxTopW" hidden>TOP <b id="mxTop">—</b></span></div><div class="mx-split" id="mxSplit" hidden></div></div>
     <div class="cops-hud" id="cops" hidden></div>
     <div class="cops-hud job-hud" id="job" hidden></div>
 
@@ -293,8 +293,9 @@
           <label class="lbl" for="mpName">NAME TAG</label>
           <div class="tag-edit"><span class="tag-lv" id="tagLv">LV 1</span><input id="mpName" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Your name"><svg class="tag-crown" id="tagCrown" viewBox="0 0 24 18" aria-hidden="true" hidden><path d="M2 16 L4 5 L9 10 L12 2 L15 10 L20 5 L22 16 Z" stroke="#04121a" stroke-width="1.2"/></svg></div>
         </div>
-        <section class="boards" aria-label="Weekly leaderboard">
-          <div class="row"><span class="lbl">WEEKLY</span><div class="seg" id="boardTabs"><button data-b="tricks">Best trick</button><button data-b="race">Race lap</button></div></div>
+        <section class="boards" aria-label="Leaderboards">
+          <div class="row"><span class="lbl" id="boardLbl">WEEKLY</span><div class="seg" id="boardTabs"><button data-b="tricks" title="The biggest single trick">Trick</button><button data-b="race">Race</button><button data-b="mx" title="The fastest lap of the MX track (Turquoise Coast)">MX lap</button></div></div>
+          <div class="row board-mx" id="boardMxRow" hidden><div class="seg" id="boardMxCls"><button data-c="mx-bike">Bikes</button><button data-c="mx-4wd">4WD</button></div><div class="seg" id="boardSpan"><button data-s="week">This week</button><button data-s="all">All time</button></div></div>
           <ol class="board-list" id="boardList"></ol>
           <p class="mp-status" id="boardNote"></p>
         </section>

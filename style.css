@@ -117,6 +117,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .mx-split { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 20px; line-height: 1.1; font-variant-numeric: tabular-nums; color: #f1f7f9; }
 .mx-split.up { color: #ff5a4a; }
 .mx-rows b.void { color: #ff5a4a; text-decoration: line-through; }
+.mx-rows b.me { color: #ffd54a; }
 .mx-split.down { color: #39ff6a; }
 /* the drag strip: its light tree, the clock, then the results */
 .drag-hud { position: absolute; left: 50%; top: max(56px, calc(env(safe-area-inset-top, 0px) + 50px)); transform: translateX(-50%); display: grid; justify-items: center; gap: 5px; min-width: 210px; background: var(--panel); border: 1px solid #ff8a1f; border-radius: 6px; padding: 7px 14px 8px; text-shadow: none; }
@@ -934,6 +935,10 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
 .pin-card .seg button { font-size: 12px; padding: 5px 8px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; border-radius: 6px; }
 .pin-card .board-list { flex: 1; min-height: 60px; overflow-y: auto; overscroll-behavior: contain; align-content: start; }
 .pin-card .board-list li { font-size: 12px; }
+.pin-card .boards .row.board-mx { justify-content: space-between; }
+.pin-card .boards .row[hidden] { display: none; }
+.board-list li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-list li small { color: var(--mist); font-size: 10px; letter-spacing: 0.03em; margin-left: 3px; }
 .pin-card .mp-status { margin: 0; font-size: 11px; }
 .pin-crates, .pin-mastery { border-radius: 12px; background: rgba(4, 18, 26, 0.8); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 

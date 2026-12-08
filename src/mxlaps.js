@@ -9,6 +9,12 @@
 // round here) in this browser's storage. The clock runs on the game's own
 // time, the same steps the physics takes, so a slow frame rate doesn't
 // change your times.
+//
+// Signed in, a lap that counts goes on the MX leaderboards (boards.js): one
+// for the bikes, one for the 4WDs, this week's and all time, your best on
+// each. Only a fair lap: nothing faster than the bike or 4WD can go (a
+// speed or teleport cheat) and none of the admin's fun modes. The card shows
+// this week's fastest lap in your class (TOP), gold when it's yours.
 
 import * as THREE from 'three';
 import { BikeModel } from './bikemodel.js';
@@ -27,11 +33,17 @@ const WIDE = 11; // a line or checkpoint only counts this close to the middle (m
 const MAX_LAP = 600;
 const KEY_BEST = 'jetski-mx-best';
 const KEY_GHOST = 'jetski-mx-ghost-';
+const TOP_EVERY = 60000; // look up this week's fastest lap this often (ms)
+
+// the leaderboard a bike or 4WD laps on
+export const mxBoard = (spec) => (isBike(spec) ? 'mx-bike' : 'mx-4wd');
 
 // 1:04.213
 export const lapClock = (t) => {
-  const m = Math.floor(t / 60);
-  const s = t - m * 60;
+  // (to the thousandth first, so 9.9996 s is 0:10.000, not 0:010.000)
+  const ms = Math.max(0, Math.round(t * 1000));
+  const m = Math.floor(ms / 60000);
+  const s = (ms - m * 60000) / 1000;
   return m + ':' + (s < 10 ? '0' : '') + s.toFixed(3);
 };
 const dClock = (d) => (d < 0 ? '−' : '+') + Math.abs(d).toFixed(2);
@@ -190,8 +202,12 @@ export class MxLaps {
       sub: document.getElementById('mxSub'),
       last: document.getElementById('mxLast'),
       best: document.getElementById('mxBest'),
+      top: document.getElementById('mxTop'),
+      topW: document.getElementById('mxTopW'),
       split: document.getElementById('mxSplit'),
     };
+    this.tops = {}; // board -> this week's fastest { name, v, me } (or null)
+    this.topAt = {}; // board -> when it was looked up
     this.cache = {};
     this.q = {};
     this.on = false; // on the track: the card is up
@@ -295,6 +311,10 @@ export class MxLaps {
     this.cpNext = 0;
     this.cps = [];
     this.ok = true;
+    this.fair = true; // (for the leaderboards: see update)
+    this.unfair = '';
+    this.winT = 0; // (how far it went in the last second or so)
+    this.winD = 0;
     this.nw = isBike(spec) ? 2 : 4;
     this.frames = [];
     this.recT = 0;
@@ -343,6 +363,46 @@ export class MxLaps {
       this.flashSplit(dClock(gain), 'up');
     }
     this.game.input?.rumble?.(0.3, 0.5, 160);
+    if (this.fair) this.post(t, spec).catch((e) => console.warn('jetski: MX leaderboard', e));
+    else if (this.unfair === 'fun' && !this.funSaid) {
+      this.funSaid = true;
+      this.game.showHint('The admin’s fun modes are on: laps don’t go on the leaderboard.', 3);
+    }
+  }
+
+  // A lap that counted: onto the MX leaderboards (this week's and all time)
+  // wherever it beats what you have there, then a word on where it put you.
+  async post(t, spec) {
+    const G = this.game;
+    const A = G.accounts;
+    if (spec.admin || !G.boards || !A) return;
+    if (A.state !== 'in') {
+      if (A.state === 'guest' && !this.signSaid) {
+        this.signSaid = true;
+        G.showHint('Sign up in the garage to put your laps on the MX leaderboard.', 3);
+      }
+      return;
+    }
+    const board = mxBoard(spec);
+    const res = await G.boards.submitLap(board, t, G.mp && G.mp.nick, spec.id);
+    if (!res.week && !res.all) return;
+    const [wk, all] = await Promise.all([G.boards.top(board, 0), G.boards.top(board, 0, true)]);
+    this.tops[board] = wk[0] || null;
+    this.topAt[board] = performance.now();
+    const iw = wk.findIndex((r) => r.me);
+    const ia = all.findIndex((r) => r.me);
+    const bits = [];
+    if (iw >= 0) bits.push('#' + (iw + 1) + ' this week');
+    if (ia >= 0) bits.push('#' + (ia + 1) + ' all time');
+    if (!bits.length) bits.push(res.all ? 'your best ever is on the board' : 'your best this week is on the board');
+    G.toast(board === 'mx-bike' ? 'MX BIKES LEADERBOARD' : 'MX 4WD LEADERBOARD', lapClock(t) + ' · ' + bits.join(' · '), 0);
+  }
+
+  // this week's fastest lap on a board, for the card
+  async fetchTop(board) {
+    this.topAt[board] = performance.now();
+    const rows = await this.game.boards.top(board, 30000);
+    this.tops[board] = rows[0] || null;
   }
 
   // every frame: dt is the game time the physics just took
@@ -361,13 +421,30 @@ export class MxLaps {
     if (!this.on) this.showCard(spec);
     if (spec.id !== this.lapId && this.state === 'run') this.cancelLap('');
     // (moved further than it could ride in a frame: a teleport or a respawn)
-    if (this.px !== undefined && Math.hypot(p.px - this.px, p.pz - this.pz) > 12) this.jumped();
+    const hop = this.px !== undefined ? Math.hypot(p.px - this.px, p.pz - this.pz) : 0;
+    if (hop > 12) this.jumped();
     this.px = p.px;
     this.pz = p.pz;
     if (this.state === 'run') {
       this.lapT += dt;
       this.record(p);
       if (this.lapT > MAX_LAP) this.cancelLap('');
+      // (a lap for the leaderboards: none of the admin's fun modes, and
+      // never faster than it can go, a second at a time: a speed cheat, or
+      // teleports in short hops. A crash put back where it fell is a small
+      // hop once, nowhere near enough.)
+      this.winT += dt;
+      this.winD += hop;
+      const f = p.fun;
+      let why = f && (f.turbo !== 1 || f.lowGrav) ? 'fun' : '';
+      if (this.winT >= 1) {
+        if (this.winD / this.winT > Math.max(45, (spec.top || 40) * 1.6)) why = why || 'fast';
+        this.winT = this.winD = 0;
+      }
+      if (why && this.fair) {
+        this.fair = false;
+        this.unfair = why;
+      }
     }
     if (q && this.sPrev !== undefined) {
       const L = mx.L;
@@ -488,5 +565,27 @@ export class MxLaps {
     }
     const b = this.best(spec.id);
     this.set('best', this.ui.best, b ? lapClock(b.t) : '—');
+    // this week's fastest in your class (online only; looked up now and then)
+    const A = this.game.accounts;
+    const online = !!this.game.boards && !!A && (A.state === 'in' || A.state === 'guest' || A.state === 'cg');
+    if (this.cache.online !== online) {
+      this.cache.online = online;
+      if (this.ui.topW) this.ui.topW.hidden = !online;
+    }
+    if (!online || !this.ui.top) return;
+    const board = mxBoard(spec);
+    if (!(performance.now() - (this.topAt[board] ?? -1e9) < TOP_EVERY)) this.fetchTop(board).catch(() => {});
+    const r = this.tops[board];
+    this.set('top', this.ui.top, r ? lapClock(r.v) : '—');
+    const me = !!(r && r.me);
+    if (this.cache.topMe !== me) {
+      this.cache.topMe = me;
+      this.ui.top.classList.toggle('me', me);
+    }
+    const who = r ? 'Fastest this week: ' + r.name : 'Nobody on the board this week yet';
+    if (this.cache.topWho !== who) {
+      this.cache.topWho = who;
+      this.ui.topW.title = who;
+    }
   }
 }

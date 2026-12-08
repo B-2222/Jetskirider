@@ -1,34 +1,57 @@
-// Weekly leaderboards (Firebase): the biggest single trick of the week and
-// the fastest lap of each map's buoy race. They run Monday to Sunday, Perth
-// time. You need an account to be on them (the rules only let you write your
-// own entry); everyone can read them. The top three wear a crown online.
+// Weekly leaderboards (Firebase): the biggest single trick of the week, the
+// fastest lap of each map's buoy race, and the fastest lap of the MX track
+// (one board for the bikes, one for the 4WDs). They run Monday to Sunday,
+// Perth time. The MX boards have an all-time board too, which never resets.
+// You need an account to be on them (the rules only let you write your own
+// entry); everyone can read them. The top three this week wear a crown online.
 //
 // Data: boards/w<week>/<board>/<uid> = { n: name, v: score or time, t }
-// boards: 'tricks' (higher is better), 'race-<map>' (lower is better)
+//       boardsAll/<board>/<uid> = { n, v, k, t } (the MX boards only)
+// boards: 'tricks' (higher is better), 'race-<map>', 'mx-bike' and 'mx-4wd'
+// (lower is better). An MX entry also says what it was ridden on (k: the
+// bike's or 4WD's id). One entry each: your best.
 //
 // Cheats: the database rules only take scores the game can really make (a
-// trick up to 500,000, a lap of 14 s to 6 min), and nothing from a banned
-// account (bans/<uid>). The game hides anything outside that too, so old
-// entries from before the rules vanish at once. The admin, signed in to an
-// account listed under admins/<uid> in the database (set by hand in the
-// Firebase console), can remove entries and ban accounts.
+// trick up to 500,000, a race lap of 14 s to 6 min, an MX lap of at least
+// 40 s on a bike or 45 s in a 4WD and at most 10 min), and nothing from a
+// banned account (bans/<uid>). An MX entry can only ever get faster. The
+// game hides anything outside that too, so old entries from before the
+// rules vanish at once. The game only posts an MX lap that really counted:
+// every checkpoint in order, no cutting, no teleports, nothing faster than
+// the bike can go, and none of the admin's fun modes (turbo, moon gravity).
+// The admin, signed in to an account listed under admins/<uid> in the
+// database (set by hand in the Firebase console), can remove entries and
+// ban accounts.
 
 import { firebase } from './fbapp.js';
 import { dayNow, weekOf } from './daily.js';
 import { cleanWords, renamed } from './filter.js';
 
 export const thisWeek = () => weekOf(dayNow());
-const low = (board) => board.startsWith('race-');
+const low = (board) => board.startsWith('race-') || board.startsWith('mx-');
 export const TRICK_MAX = 500000;
 export const RACE_MIN = 14;
 export const RACE_MAX = 360;
-const possible = (board, v) => (low(board) ? v >= RACE_MIN && v <= RACE_MAX : v > 0 && v <= TRICK_MAX);
-export const BOARDS = ['tricks', 'race-bay', 'race-reef', 'race-lake', 'race-storm', 'race-gorge', 'race-beach', 'race-harbour'];
+// The MX track is 918 m round. The quickest scripted laps are about a minute
+// on the 450 and 72 s in the trophy truck flat out over the jumps; these
+// leave room to ride better than the script, but nothing like twice as fast.
+export const MX_BOARDS = ['mx-bike', 'mx-4wd'];
+export const MX_MIN = { 'mx-bike': 40, 'mx-4wd': 45 };
+export const MX_MAX = 600;
+export const possible = (board, v) => {
+  if (!Number.isFinite(v)) return false;
+  if (board.startsWith('mx-')) return v >= (MX_MIN[board] || Infinity) && v <= MX_MAX;
+  return low(board) ? v >= RACE_MIN && v <= RACE_MAX : v > 0 && v <= TRICK_MAX;
+};
+export const BOARDS = ['tricks', 'race-bay', 'race-reef', 'race-lake', 'race-storm', 'race-gorge', 'race-beach', 'race-harbour', ...MX_BOARDS];
+// (what an MX lap was ridden on: a bike's or 4WD's id)
+const cleanKind = (k) => (typeof k === 'string' && /^[a-z0-9]{1,12}$/.test(k) ? k : '');
 
 export class Boards {
   constructor(accounts) {
     this.accounts = accounts;
-    this.cache = new Map(); // board -> { at, rows }
+    this.cache = new Map(); // board (+ '|all') -> { at, rows }
+    this.mine = new Map(); // my own MX entries (uid|board|week or all) -> v, or null for none
     this.bans = { at: 0, set: new Set(), names: new Map() };
   }
 
@@ -36,8 +59,14 @@ export class Boards {
     return this.accounts.state === 'in' && this.accounts.F;
   }
 
-  ref(F, board, uid) {
-    return F.fb.ref(F.db, 'boards/w' + thisWeek() + '/' + board + (uid ? '/' + uid : ''));
+  // this week's board, or (all) the all-time one
+  ref(F, board, uid, all) {
+    const root = all ? 'boardsAll/' : 'boards/w' + thisWeek() + '/';
+    return F.fb.ref(F.db, root + board + (uid ? '/' + uid : ''));
+  }
+
+  key(board, all) {
+    return all ? board + '|all' : board;
   }
 
   // post my best if it beats what I have this week
@@ -54,28 +83,66 @@ export class Boards {
     }
   }
 
-  // the top ten: [{ uid, name, v, me }]
-  async top(board, maxAge = 30000) {
-    const c = this.cache.get(board);
+  // An MX lap: onto this week's board and the all-time one, wherever it
+  // beats what I have there (the rules turn down anything slower). Which
+  // went on: { week, all }
+  async submitLap(board, time, name, kind) {
+    const out = { week: false, all: false };
+    if (!this.ok() || !MX_BOARDS.includes(board) || !possible(board, time)) return out;
+    const F = this.accounts.F;
+    const { fb } = F;
+    const uid = this.accounts.user.uid;
+    const v = Math.round(time * 1000) / 1000;
+    const entry = { n: String(name || 'Rider').slice(0, 16), v, t: fb.serverTimestamp() };
+    const k = cleanKind(kind);
+    if (k) entry.k = k;
+    for (const all of [false, true]) {
+      const ref = this.ref(F, board, uid, all);
+      const mk = uid + '|' + board + '|' + (all ? 'all' : thisWeek());
+      try {
+        // (what I have there: looked up once, then remembered)
+        let had = this.mine.get(mk);
+        if (had === undefined) {
+          const s = (await fb.get(ref)).val();
+          had = s && Number.isFinite(s.v) ? s.v : null;
+          this.mine.set(mk, had);
+        }
+        if (had !== null && had <= v) continue;
+        await fb.set(ref, entry);
+        this.mine.set(mk, v);
+        out[all ? 'all' : 'week'] = true;
+        this.cache.delete(this.key(board, all));
+      } catch (e) {
+        this.mine.delete(mk); // (look again next time)
+        console.warn('jetski: MX leaderboard', e);
+      }
+    }
+    return out;
+  }
+
+  // the top ten: [{ uid, name, v, k, me }] (all: the all-time board)
+  async top(board, maxAge = 30000, all = false) {
+    const key = this.key(board, all);
+    const c = this.cache.get(key);
     if (c && Date.now() - c.at < maxAge) return c.rows;
     const F = this.accounts.F || (this.accounts.state === 'off' ? null : await firebase());
     if (!F) return [];
     const { fb } = F;
     try {
       // (a few more than ten, in case some are cheats to leave out)
-      const q = fb.query(this.ref(F, board), fb.orderByChild('v'), low(board) ? fb.limitToFirst(30) : fb.limitToLast(30));
+      const q = fb.query(this.ref(F, board, null, all), fb.orderByChild('v'), low(board) ? fb.limitToFirst(30) : fb.limitToLast(30));
       const [snap, bans] = await Promise.race([Promise.all([fb.get(q), this.banned(F)]), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 8000))]);
       let rows = [];
       snap.forEach((ch) => {
         const v = ch.val();
         if (!v || !Number.isFinite(v.v) || typeof v.n !== 'string' || !possible(board, v.v) || bans.has(ch.key)) return;
-        rows.push({ uid: ch.key, name: renamed(cleanWords(v.n.replace(/[<>&"'`]/g, '').slice(0, 16))), v: v.v });
+        rows.push({ uid: ch.key, name: renamed(cleanWords(v.n.replace(/[<>&"'`]/g, '').slice(0, 16))), v: v.v, k: cleanKind(v.k) });
       });
       rows.sort((a, b) => (low(board) ? a.v - b.v : b.v - a.v));
       rows = rows.slice(0, 10);
       const me = this.accounts.user && this.accounts.user.uid;
       for (const r of rows) r.me = r.uid === me;
-      this.cache.set(board, { at: Date.now(), rows });
+      this.cache.set(key, { at: Date.now(), rows });
       return rows;
     } catch (e) {
       console.warn('jetski: leaderboard read', e);
@@ -116,13 +183,13 @@ export class Boards {
     }
   }
 
-  // take one entry off a board this week
-  async remove(board, uid) {
-    if (!this.ok() || !BOARDS.includes(board)) return false;
+  // take one entry off a board this week (all: off an all-time board)
+  async remove(board, uid, all) {
+    if (!this.ok() || !BOARDS.includes(board) || (all && !MX_BOARDS.includes(board))) return false;
     const F = this.accounts.F;
     try {
-      await F.fb.remove(this.ref(F, board, uid));
-      this.cache.delete(board);
+      await F.fb.remove(this.ref(F, board, uid, all));
+      this.cache.delete(this.key(board, all));
       return true;
     } catch (e) {
       console.warn('jetski: leaderboard remove', e);
@@ -131,6 +198,7 @@ export class Boards {
   }
 
   // ban an account from the boards, and take its entries off this week's
+  // (and the all-time MX boards)
   async ban(uid, name) {
     if (!this.ok() || !uid || uid === this.accounts.user.uid) return false;
     const F = this.accounts.F;
@@ -141,7 +209,7 @@ export class Boards {
       return false;
     }
     this.bans.set.add(uid);
-    await Promise.all(BOARDS.map((b) => this.remove(b, uid)));
+    await Promise.all([...BOARDS.map((b) => this.remove(b, uid)), ...MX_BOARDS.map((b) => this.remove(b, uid, true))]);
     return true;
   }
 
@@ -170,6 +238,8 @@ export class Boards {
   }
 
   // everyone on this week's boards (for the admin's list): [{ uid, name, board, v }]
+  // (the all-time MX boards stay off it: the panel removes by board and
+  // week. A ban clears them too; one entry alone, in the Firebase console.)
   async everyone() {
     const out = [];
     for (const b of BOARDS) for (const r of await this.top(b, 0)) out.push({ ...r, board: b });
