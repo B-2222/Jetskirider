@@ -86,6 +86,7 @@ import { UnrealBloomPass } from '../vendor/addons/postprocessing/UnrealBloomPass
 import { ShaderPass } from '../vendor/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from '../vendor/addons/postprocessing/OutputPass.js';
 import { MxLaps, lapClock, mxBoard } from './mxlaps.js';
+import { MxRace, MX_BOX, MX_LAPS } from './mxrace.js';
 
 // Final grade before tone mapping: a touch more colour and a soft vignette.
 const GradeShader = {
@@ -1995,6 +1996,8 @@ class Game {
     const now = this.mp.worldClock();
     const free = this.state === 'ride' && !this.wipe.on && (r.state === 'idle' || r.state === 'done') && !this.cops.active && !this.taxi.carrying;
     const inside = free && r.inCircle(p.px, p.pz);
+    // (the wait just ended: still shared until GO, see below)
+    if (this.raceQClosed && (r.state !== 'grid' || now - this.raceQClosed.s > 8)) this.raceQClosed = null;
     if (inside && !this.raceQ) this.raceQ = { t: Math.round(now * 100) / 100 };
     if (!inside && this.raceQ) this.raceQ = null;
     if (!this.raceQ) {
@@ -2003,20 +2006,24 @@ class Game {
       return;
     }
     if (r.state === 'done') this.endRace();
-    // mates waiting in the circle with me
+    // mates waiting in the circle with me. (A wait that has just ended is
+    // still shared until GO, with when it ended, `s`: a game that gets there
+    // a moment after the others still lines up in the same race. It only
+    // counts for whoever was in the circle before it ended.)
     const mates = [];
     for (const m of this.mp.remotes.values()) {
       const q = m.state && m.state.rq;
-      if (m.group.visible && q && Number.isFinite(q.t) && now - q.t < 40) mates.push(m);
+      if (!q || !Number.isFinite(q.t) || now - q.t >= 40 || (Number.isFinite(q.s) && !(this.raceQ.t < q.s))) continue;
+      if (m.group.visible) mates.push(m);
     }
-    const t0 = Math.min(this.raceQ.t, ...mates.map((m) => m.state.rq.t));
-    const startAt = t0 + QUEUE_S;
-    r.setQueue(Math.min(1, (now - t0) / QUEUE_S), true);
+    const startAt = Math.min(this.raceQ.t + QUEUE_S, ...mates.map((m) => (Number.isFinite(m.state.rq.s) ? m.state.rq.s : m.state.rq.t + QUEUE_S)));
+    r.setQueue(Math.min(1, 1 - (startAt - now) / QUEUE_S), true);
     this.queueInfo = { left: startAt - now, names: mates.map((m) => plain(m.name)) };
     if (now < startAt) return;
     // go: everyone in the circle lines up, in the same order on every game
     const me = this.mp.myId();
     const ids = [me, ...mates.map((m) => m.peer)].sort();
+    this.raceQClosed = { t: this.raceQ.t, s: startAt };
     this.raceQ = null;
     this.queueInfo = null;
     this.startRace(Math.round(startAt * 10), ids.indexOf(me), ids.length, startAt + 5);
@@ -2419,13 +2426,24 @@ class Game {
     const r = this.race;
     const p = this.phys;
     const el = this.ui.circleDir;
-    const c = r.circle;
+    // (the buoy race is on the water: not for a 4WD. A bike or a 4WD on the
+    // coast gets the MX race box instead, until it's on the MX track: the box
+    // is beside it, in sight)
+    const R = this.isCar ? this.mxRace : null;
+    const c = R ? MX_BOX : r.circle;
     const dx = c.x - p.px, dz = c.z - p.pz;
     const d = Math.hypot(dx, dz);
-    // (the buoy race is on the water: not for a 4WD)
-    const show = this.state === 'ride' && !this.isCar && !this.wipe.on && r.state !== 'grid' && r.state !== 'run' && !this.raceQ && d > 25 && this.drag.state === 'idle' && !this.cops.active && !this.taxi.carrying;
+    const free = this.state === 'ride' && !this.wipe.on && d > 25 && this.drag.state === 'idle' && !this.cops.active && !this.taxi.carrying;
+    const show = free && (R ? !R.hush && !(this.mxLaps && this.mxLaps.on) && !this.walker && !(this.school && this.school.on) : !this.isCar && r.state !== 'grid' && r.state !== 'run' && !this.raceQ);
     if (el.hidden === show) el.hidden = !show;
     if (!show) return;
+    const mx = !!R;
+    if (this.uiCache.circleMx !== mx) {
+      this.uiCache.circleMx = mx;
+      el.classList.toggle('mx', mx);
+      this.ui.circleLbl.textContent = mx ? 'MX RACE' : 'RACE';
+      this.ui.circleKey.textContent = mx ? 'K' : 'Z';
+    }
     this.camera.getWorldDirection(this._v);
     const ang = Math.atan2(dx * this._v.z - dz * this._v.x, dx * this._v.x + dz * this._v.z);
     this.ui.circleArrow.style.transform = `rotate(${(ang * 180) / Math.PI}deg)`;
@@ -2443,7 +2461,7 @@ class Game {
     const el = this.ui.jobDir;
     const r = this.race;
     let tg = null, lbl = '', dmin = Infinity;
-    const free = this.state === 'ride' && !this.wipe.on && !this.taxi.carrying && !this.cops.active && this.drag.state === 'idle' && r.state !== 'grid' && r.state !== 'run' && !this.raceQ && !(this.school && this.school.on);
+    const free = this.state === 'ride' && !this.wipe.on && !this.taxi.carrying && !this.cops.active && this.drag.state === 'idle' && r.state !== 'grid' && r.state !== 'run' && !this.raceQ && !(this.school && this.school.on) && !(this.mxRace && this.mxRace.hush);
     if (free) {
       const tx = this.taxi.mark();
       if (tx) {
@@ -3063,7 +3081,7 @@ class Game {
       speed: $('speed'), rpmFill: $('rpmFill'), rpmVal: $('rpmVal'), trimVal: $('trimVal'), pumpVal: $('pumpVal'), modeVal: $('modeVal'), boostVal: $('boostVal'),
       score: $('score'), best: $('best'), cash: $('cash'), live: $('live'),
       race: $('race'), raceTime: $('raceTime'), raceSub: $('raceSub'), raceGoal: $('raceGoal'), raceArrow: $('raceArrow'), drag: $('drag'), cops: $('cops'), job: $('job'), jobDir: $('jobDir'), jobArrow: $('jobArrow'), jobLbl: $('jobLbl'), jobDist: $('jobDist'), jobKey: $('jobKey'),
-      raceResults: $('raceResults'), raceList: $('raceList'), circleDir: $('circleDir'), circleArrow: $('circleArrow'), circleDist: $('circleDist'), liveName: $('liveName'), livePts: $('livePts'), combo: $('combo'), pops: $('pops'),
+      raceResults: $('raceResults'), raceList: $('raceList'), circleDir: $('circleDir'), circleArrow: $('circleArrow'), circleDist: $('circleDist'), circleLbl: $('circleLbl'), circleKey: $('circleKey'), liveName: $('liveName'), livePts: $('livePts'), combo: $('combo'), pops: $('pops'),
       banner: $('banner'), hint: $('hint'), flash: $('flash'),
       zoneDir: $('zoneDir'), zoneArrow: $('zoneArrow'), zoneDist: $('zoneDist'), zoneLbl: $('zoneLbl'), zoneKeyTip: $('zoneKey'),
     };
@@ -5968,7 +5986,9 @@ class Game {
       // on the start line until GO, and on the drag strip until you go
       // (there throttle and brake pass only to arm launch control)
       const dh = this.drag.control(ctl, this.spec);
-      const held = this.race.state === 'grid' || dh === 'hold';
+      // (and on the MX race grid until GO, brakes on)
+      const mxHeld = !!this.mxRace && this.mxRace.state === 'grid';
+      const held = this.race.state === 'grid' || dh === 'hold' || mxHeld;
       p.ctrl.throttle = held ? 0 : ctl.throttle;
       p.ctrl.brake = held ? 0 : ctl.brake;
       p.ctrl.steer = ctl.steer;
@@ -5984,7 +6004,7 @@ class Game {
       if (this.isCar) {
         p.ctrl.trimCmd = 0;
         p.ctrl.boost = held ? 0 : ctl.boost;
-        p.ctrl.handbrake = ctl.handbrake;
+        p.ctrl.handbrake = mxHeld ? 1 : ctl.handbrake;
       }
     } else {
       p.ctrl.throttle = 0;
@@ -6120,10 +6140,13 @@ class Game {
     this.race.update(dt, time, p, this.state === 'ride' && !this.wipe.on, this.mp.worldClock());
     this.updateRaceQueue();
     this.drag.update(dt, p, this.spec, this.state === 'ride' && !this.wipe.on && !this.walker && !this.watching && !(this.photo && this.photo.on), this.dragOk(), this.cwIndex[this.spec.id] || 0);
-    // the MX track's lap timer, and your best lap's ghost
+    // the MX track's lap timer, and your best lap's ghost; and MX races
     if (MAP.coast && MAP.coast.mx) {
       if (!this.mxLaps) this.mxLaps = new MxLaps(this, MAP.coast.mx);
-      this.mxLaps.update(dt, p, this.spec, this.state === 'ride' && this.isCar && !this.walker && !this.watching && !this.showcaseOn && !(this.photo && this.photo.on) && !(this.school && this.school.on), this.camera.position);
+      if (!this.mxRace) this.mxRace = new MxRace(this, MAP.coast.mx);
+      const onBike = this.state === 'ride' && this.isCar && !this.walker && !this.watching && !this.showcaseOn && !(this.photo && this.photo.on) && !(this.school && this.school.on);
+      this.mxLaps.update(dt, p, this.spec, onBike, this.camera.position);
+      this.mxRace.update(dt, p, this.spec, onBike && !this.wipe.on && !this.cops.active && !this.taxi.carrying && this.drag.state === 'idle');
     }
     if (this.cops.active) {
       if (this.cops.busy && (this.spec.id !== this.copSpecId || this.isCar)) this.cops.cancel('swap');
@@ -6135,7 +6158,7 @@ class Game {
       const riding = !this.wipe.on && !this.walker;
       if (this.taxi.carrying && (this.walker ? 'walk' : this.spec.id !== this.taxiSpecId ? 'swap' : '')) this.taxi.cancel(this.walker ? 'walk' : 'swap');
       // (no fares on a dirt bike: nowhere for a passenger to sit)
-      const busy = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || !!(this.school && this.school.on) || !!this.isBike;
+      const busy = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || !!(this.school && this.school.on) || !!this.isBike || !!(this.mxRace && (this.mxRace.busy() || this.mxRace.q));
       this.taxi.update(dt, time, p, this.spec, riding, this.isCar, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: 0 }, this.model, this.skiGroup, busy);
       this.taxi.tick(time, this.camera.position);
       this.salvage.update(dt, time, p, this.spec, riding && !(this.school && this.school.on), this.isCar);
@@ -6596,8 +6619,10 @@ class Game {
     const r = this.career.race(MAP.id);
     const medal = r ? ['Bronze', 'Silver', 'Gold'][r.medal] : '';
     if (car) {
-      const b = big('BUOY RACE', 'Races are on the water: Tab back to your ski or boat first', () => {}, true);
-      b.classList.add('best');
+      // the MX race box (Turquoise Coast): bikes and 4WDs race together
+      const lb = this.mxLaps && this.mxLaps.best(this.spec.id);
+      big('MX RACE', MX_LAPS + ' laps of the MX track against whoever stops in the orange box with you · ' + (lb ? 'best lap ' + lapClock(lb.t) + ' on this one' : 'no lap on this one yet'), () => this.goMxRace(), !!this.walker).classList.add('best');
+      big('BUOY RACE', 'Races are on the water: Tab back to your ski or boat first', () => {}, true);
     } else big('BUOY RACE', MAP.race.name + (r ? ' · best ' + clock(r.best) + (medal ? ' · ' + medal : '') : ' · no time yet'), () => this.goRace('circle')).classList.add('best');
     if (this.drag.on && !car) {
       const d = this.career.data.drag[this.spec.id];
@@ -6669,6 +6694,14 @@ class Game {
     if (el && !el.hidden) el.hidden = true;
   }
 
+  // the races list: into the MX race box, ready to line up
+  goMxRace() {
+    this.closeRaces();
+    if (!this.mxRace) return;
+    this.teleport(this.mxRace.boxSpot());
+    if (this.state === 'menu') this.refreshMenu();
+  }
+
   // to a race on this map: 'circle' (the buoy race) or 'drag'
   goRace(kind) {
     if (kind === 'drag' && !this.drag.on) kind = 'circle';
@@ -6688,6 +6721,8 @@ class Game {
     if (this.drag && !this.dragSnap) this.drag.cancel();
     if (this.cops) this.cops.cancel('teleport');
     if (this.taxi) this.taxi.cancel('teleport');
+    // (out of an MX race, unless it's the race putting you on its grid)
+    if (this.mxRace && !this.mxRace.placing) this.mxRace.cancel('teleport');
     let spot = own ? where : where === 'zone' ? ZONE_IN : where === 'race' ? gridSpot : where === 'circle' ? this.race.startSpot() : where === 'drag' && this.drag.on ? this.drag.entry(this.spec.L) : SPAWN;
     if (this.isCar && MAP.carSpots && where !== 'race' && !own) spot = MAP.carSpots[typeof where === 'number' ? where : where === 'zone' ? 1 : where === 'circle' ? 2 : 0] || MAP.carSpots[0];
     if (where !== 'race') {
@@ -6708,6 +6743,11 @@ class Game {
     for (const j of this.effects.jets || [this.effects.jet]) j.clear();
     this.effects.wash.clear();
     this.tricks.lastYaw = null;
+    // (settle where it's put, off the gas: holding it as you picked the spot
+    // would drive you off it, out of a race box, before you'd seen it)
+    const c = this.phys.ctrl;
+    c.throttle = c.brake = c.steer = 0;
+    if (this.isCar) c.boost = 0;
     for (let i = 0; i < 120; i++) this.phys.step(FIXED);
     this.syncSki();
     this.snapCamera();

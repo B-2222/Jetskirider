@@ -1675,8 +1675,15 @@ export class Multiplayer {
     st.rp = mo === 2 ? g.mooring.peer : null;
     if (this.lastTrick) st.tk = this.lastTrick;
     // racing: waiting in the race circle, or how far round the course I am
-    if (g.raceQ) st.rq = g.raceQ;
-    if (g.raceRun) st.rr = g.raceRun;
+    // (always sent: null clears them, or I'd still be in the circle, or the
+    // race, on everyone else's game after I'd gone)
+    st.rq = g.raceQ || g.raceQClosed || null;
+    st.rr = g.raceRun || null;
+    // an MX race: waiting in the race box (or just lined up from it), or how
+    // far round I am
+    const R = g.mxRace;
+    st.mq = R ? R.q || R.closed || null : null;
+    st.mr = R && R.run ? R.run : null;
     this.lobby.presence(st).catch(() => {});
   }
 

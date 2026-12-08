@@ -31,6 +31,7 @@ const LEAVE_T = 2.5; // off the track this long and the timer packs up
 const CUT_DS = 14; // the nearest bit of track jumping this far in a frame: a cut
 const WIDE = 11; // a line or checkpoint only counts this close to the middle (m)
 const MAX_LAP = 600;
+const BACK_MAX = 300; // put back up to this far along the track (a rollover, R): the lap goes on
 const KEY_BEST = 'jetski-mx-best';
 const KEY_GHOST = 'jetski-mx-ghost-';
 const TOP_EVERY = 60000; // look up this week's fastest lap this often (ms)
@@ -284,6 +285,14 @@ export class MxLaps {
     if (why) this.game.showHint(why, 2.4);
   }
 
+  // a distance along the track, the short way round (-L/2..L/2)
+  wrap(ds) {
+    const L = this.mx.L;
+    if (ds > L / 2) ds -= L;
+    if (ds < -L / 2) ds += L;
+    return ds;
+  }
+
   // has s gone forwards over x (between s0 and s1)? How far through, 0..1
   crossing(x, s0, s1, ds) {
     if (!(ds > 0)) return -1;
@@ -420,9 +429,18 @@ export class MxLaps {
     }
     if (!this.on) this.showCard(spec);
     if (spec.id !== this.lapId && this.state === 'run') this.cancelLap('');
-    // (moved further than it could ride in a frame: a teleport or a respawn)
-    const hop = this.px !== undefined ? Math.hypot(p.px - this.px, p.pz - this.pz) : 0;
-    if (hop > 12) this.jumped();
+    // (moved further than it could ride in a frame: a teleport or a respawn.
+    // Put back a little way along the track after a rollover, or R, the lap
+    // goes on: that never helps. Anywhere else, it's over.)
+    let hop = this.px !== undefined ? Math.hypot(p.px - this.px, p.pz - this.pz) : 0;
+    if (hop > 12) {
+      const back = onTrack && this.sPrev !== undefined ? this.wrap(q.s - this.sPrev) : NaN;
+      if (back <= 0 && back > -BACK_MAX) {
+        this.sPrev = q.s;
+        this.latPrev = q.lat;
+        hop = 0;
+      } else this.jumped();
+    }
     this.px = p.px;
     this.pz = p.pz;
     if (this.state === 'run') {
@@ -447,10 +465,7 @@ export class MxLaps {
       }
     }
     if (q && this.sPrev !== undefined) {
-      const L = mx.L;
-      let ds = q.s - this.sPrev;
-      if (ds > L / 2) ds -= L;
-      if (ds < -L / 2) ds += L;
+      const ds = this.wrap(q.s - this.sPrev);
       const inside = Math.abs(q.lat) < WIDE && Math.abs(this.latPrev) < WIDE;
       if (Math.abs(ds) > CUT_DS) {
         // (the nearest bit of track jumped: across the infield)
@@ -481,14 +496,20 @@ export class MxLaps {
         const f = this.crossing(mx.lineS, this.sPrev, q.s, ds);
         if (f >= 0) {
           const over = (1 - f) * dt; // (how long ago it crossed, this frame)
-          if (this.state === 'run') {
-            if (this.cpNext === mx.cps.length) this.finishLap(this.lapT - over, p, spec);
-            else {
-              this.last = { t: this.lapT - over, ok: false };
+          const run = this.state === 'run';
+          const lapT = this.lapT - over;
+          const valid = run && this.cpNext === mx.cps.length && this.ok;
+          if (run) {
+            if (this.cpNext === mx.cps.length) this.finishLap(lapT, p, spec);
+            else if (this.cpNext > 0) {
+              // (back over the line before the first checkpoint: just a new start)
+              this.last = { t: lapT, ok: false };
               if (this.ok) this.game.showHint('Missed a checkpoint: that lap didn’t count.', 2.4);
               this.game.banner('LAP DOESN’T COUNT', 1.6);
             }
           }
+          // (an MX race counts its laps here too: mxrace.js)
+          if (this.game.mxRace) this.game.mxRace.line(valid, over, lapT);
           this.startLap(over, p, spec);
         }
       }
@@ -498,7 +519,8 @@ export class MxLaps {
       this.latPrev = q.lat;
     }
     // the ghost: your best lap, at this lap's time
-    const gl = this.showGhost && this.state === 'run' ? this.loadGhost(spec.id) : null;
+    // (not in an MX race: the others are the ones to beat)
+    const gl = this.showGhost && this.state === 'run' && !this.racing ? this.loadGhost(spec.id) : null;
     if (gl) {
       this.ghost.setSpec(spec, this.game.spec === spec ? this.ghostCw(spec) : spec.colorways[0]);
       if (!this.ghost.pose(gl, this.lapT, dt, camPos)) this.ghost.hide();
@@ -523,9 +545,10 @@ export class MxLaps {
     this.frames = null;
     this.ui.split.hidden = true;
     this.splitT = 0;
-    if (!this.introSaid) {
+    // (not over the MX race's own word, in its box or on its grid)
+    if (!this.introSaid && !(this.game.mxRace && this.game.mxRace.hud)) {
       this.introSaid = true;
-      this.game.showHint('MX track: cross the start line to start the clock. Take the four checkpoints in order for a lap to count.', 4);
+      this.game.showHint('MX track: cross the start line to start the clock. Take the four checkpoints in order for a lap to count. To race your mates, stop in the orange RACE box in the paddock.', 5);
     }
     void spec;
   }
@@ -546,6 +569,13 @@ export class MxLaps {
   }
 
   render(spec) {
+    // (the MX race card takes its place while you race, or wait to, and
+    // the results after)
+    const hush = !!(this.game.mxRace && this.game.mxRace.hush);
+    if (this.cache.hush !== hush) {
+      this.cache.hush = hush;
+      this.ui.root.hidden = hush;
+    }
     const n = this.mx.cps.length;
     const run = this.state === 'run';
     this.set('time', this.ui.time, run ? lapClock(this.lapT) : '0:00.000');

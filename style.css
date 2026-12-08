@@ -119,6 +119,16 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .mx-rows b.void { color: #ff5a4a; text-decoration: line-through; }
 .mx-rows b.me { color: #ffd54a; }
 .mx-split.down { color: #39ff6a; }
+/* the MX race: the race card and results, in the MX track's orange */
+.race-hud.mx-race { grid-template-columns: auto; justify-items: center; min-width: 210px; border-color: #ffb03a; padding: 6px 14px 7px; }
+.mx-race .race-main span { color: #ffb03a; white-space: nowrap; }
+.race-hud.mx-race.queue { border-color: #ffb03a; }
+.race-hud.mx-race.queue .race-main b { color: #ffb03a; }
+.race-hud.mx-race.bad { border-color: #ff5a4a; }
+.mx-race.bad .race-main span { color: #ff5a4a; }
+.race-results.mx-results { border-color: #ffb03a; }
+.mx-results .rr-title, .race-results.mx-results li.me { color: #ffb03a; }
+.circle-dir.mx .zone-arrow, .circle-dir.mx .lbl { color: #ffb03a; }
 /* the drag strip: its light tree, the clock, then the results */
 .drag-hud { position: absolute; left: 50%; top: max(56px, calc(env(safe-area-inset-top, 0px) + 50px)); transform: translateX(-50%); display: grid; justify-items: center; gap: 5px; min-width: 210px; background: var(--panel); border: 1px solid #ff8a1f; border-radius: 6px; padding: 7px 14px 8px; text-shadow: none; }
 .drag-hud.win { border-color: #39ff6a; }
