@@ -5708,7 +5708,7 @@ class Game {
   ctlHint() {
     if (this.isBike) {
       if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LT') + ' front brake · ' + pb('B') + ' back brake · ' + pb('LS') + ' steer, push up to lean forward, down to lean back · ' + pb('A') + ' lean back · ' + pb('RB') + pb('LB') + ' gears · ' + pb('DOWN') + ' recover';
-      return this.mobile ? 'GAS to go, BRAKE for the front brake, REAR BRAKE to slide the back. LEAN BACK for wheelies and jumps, LEAN FWD to keep the front down.' : '<kbd>W</kbd> gas · <kbd>S</kbd> front brake · <kbd>Space</kbd> back brake · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>Shift</kbd> lean back (wheelies) · <kbd>X</kbd> lean forward · <kbd>E</kbd><kbd>Q</kbd> gears · <kbd>R</kbd> recover';
+      return this.mobile ? 'GAS to go, BRAKE for the front brake, REAR BRAKE to slide the back. LEAN BACK for wheelies and jumps, LEAN FWD in a turn to turn tighter.' : '<kbd>W</kbd> gas · <kbd>S</kbd> front brake · <kbd>Space</kbd> back brake · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>Shift</kbd> lean back (wheelies) · <kbd>X</kbd> lean forward (tighter turns) · <kbd>E</kbd><kbd>Q</kbd> gears · <kbd>R</kbd> recover';
     }
     if (this.isCar) {
       if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LT') + ' brake (hold when stopped to reverse) · ' + pb('LS') + ' steer · ' + pb('RB') + pb('LB') + ' gears · ' + pb('A') + ' boost · ' + pb('B') + ' handbrake · ' + pb('X') + ' diff locks · ' + pb('VIEW') + ' low range · ' + pb('DOWN') + ' recover';

@@ -84,6 +84,8 @@ export class BikePhysics extends CarPhysics {
       this.backT = 0;
       this.popT = 0; // a clutch pop: the front coming up
       this.leanWas = 0;
+      this.yTrim = 0; // the bars going in a touch further, for the tyres' slip
+      this.carve = 0; // weight forward in a turn
       this.landFirst = -1;
       this.vWas = 0;
       this.decel = 0;
@@ -214,6 +216,8 @@ export class BikePhysics extends CarPhysics {
     this.shiftT = 0;
     this.popT = 0;
     this.leanWas = 0;
+    this.yTrim = 0;
+    this.carve = 0;
     this.drowned = false;
     this.steerAngle = 0;
     this.down = 0;
@@ -420,7 +424,7 @@ export class BikePhysics extends CarPhysics {
     // the corner this speed and grip allow: as tight as the bars let it at
     // low speed, as hard as the tyres hold at speed
     const mu = clamp(this.muSeen, 0.35, 1.2);
-    const rMin = C.wb / Math.tan(C.steerMax * 0.85);
+    const rMin = C.wb / Math.tan(C.steerMax * (0.85 + 0.15 * (this.carve || 0)));
     // (they leave grip spare for the gas: on it, they stand it up a little
     // and drive out; and with the back stepping out a long way they stand
     // it up some more, so the tyres catch again instead of letting go)
@@ -434,7 +438,13 @@ export class BikePhysics extends CarPhysics {
       const hL = this.ground(this.px + fhz * 0.7, this.pz - fhx * 0.7).h;
       tB = clamp((Math.sign(c.steer) * (hL - hR)) / 1.4, -0.3, 0.45);
     }
-    const mu0 = mu * 0.88 * (1 - 0.22 * gasIn) * (1 - 0.35 * slideK);
+    // (weight forward in a turn, sat up on the tank with the inside foot
+    // out: the front's loaded and its knobs bite, so they turn tighter and can
+    // stay on the gas round it)
+    const carveIn = grounded && leanIn > 0.2 && Math.abs(st) > 0.1 && v > 2 ? leanIn : 0;
+    this.carve = damp(this.carve || 0, carveIn, 0.08, dt);
+    const cv = this.carve;
+    const mu0 = mu * 0.88 * (1 + 0.1 * cv) * (1 - 0.14 * gasIn * (1 - 0.6 * cv)) * (1 - 0.35 * slideK);
     const aGrip = G * (tB > 0 ? Math.min(1.5, (mu0 + tB) / (1 - mu0 * tB)) : mu0 * (1 + tB));
     const aMax = Math.min(aGrip, (v * v) / rMin);
     let leanT = Math.atan2(st * aMax, G);
@@ -449,8 +459,27 @@ export class BikePhysics extends CarPhysics {
     let dWant = dDirect + (dLean - dDirect) * kHi;
     // countersteer into a slide (the back steps out: the bars turn into it)
     const beta = speed > 3 ? Math.atan2(vLat, Math.max(1, Math.abs(vFwd))) : 0;
-    // (only with the back wheel down: it's the back that's stepping out)
-    if (wr.contact) dWant += clamp(-beta, -0.45, 0.45) * 0.75 * kHi;
+    // (only with the back wheel down: it's the back that's stepping out;
+    // and leaned into a corner, only past the few degrees both tyres slip in
+    // any hard turn, which isn't a slide)
+    const bSl = Math.sign(beta) * Math.max(0, Math.abs(beta) - 0.07 * clamp((Math.abs(lean) - 0.08) / 0.2, 0, 1));
+    if (wr.contact) dWant += clamp(-bSl, -0.45, 0.45) * 0.75 * kHi;
+    // and they steer the turn the lean asks for: with the tyres slipping a
+    // little, the bars go in a touch further than the geometry says, until
+    // the bike's turning as fast as its lean balances (then the tyres hold
+    // it up, not the rider)
+    // (in a corner, with the weight on the tyres: not skipping over whoops)
+    const kY = grounded && wf.contact && wr.contact && v > 4 && slideK < 0.5 ? clamp((Math.abs(lean) - 0.06) / 0.12, 0, 1) * clamp(((this.nK ?? 1) - 0.55) / 0.3, 0, 1) : 0;
+    if (kY > 0) {
+      // (the turn about the vertical: a lean balances G tan(lean) / v of it;
+      // no harder than the grip they're riding to)
+      const yr = this.wy;
+      const yEq = -Math.sign(lean) * Math.min(G * Math.tan(Math.min(Math.abs(lean), 1.1)), aMax * 1.05) / v;
+      const dY = (-(yr - yEq) * C.wb) / v;
+      if (wf.sliding || wr.sliding) this.yTrim = damp(this.yTrim || 0, 0, 0.15, dt);
+      else this.yTrim = clamp((this.yTrim || 0) + dY * kY * dt, -0.035, 0.035);
+      dWant += (clamp(dY, -0.06, 0.06) * 0.45 * kY + this.yTrim) * kHi;
+    } else this.yTrim = damp(this.yTrim || 0, 0, 0.08, dt);
     // (with the front wheel off the ground, in the air or coming down off a
     // whoop back wheel first, the rider keeps the bars nearly straight:
     // landing the front with them turned at speed would snap it sideways)
@@ -525,7 +554,9 @@ export class BikePhysics extends CarPhysics {
       let pt;
       if (grounded) {
         // (back: only so far, once the front's up it's the gas that holds it)
-        pt = -leanIn * 75 * G * (leanIn > 0 ? 0.3 : 0.26) * (leanIn < 0 && lofted ? clamp((bal - pitch) / 0.15, 0, 1) : 1);
+        // (forward in a turn they weight the outside peg too: the front's
+        // loaded without the back going light)
+        pt = -leanIn * 75 * G * (leanIn > 0 ? 0.3 * (1 - 0.7 * (this.carve || 0)) : 0.26) * (leanIn < 0 && lofted ? clamp((bal - pitch) / 0.15, 0, 1) : 1);
         // (the clutch pop: the flywheel's spin dumped into the back wheel
         // in one go, a kick that lifts the front, gone once it's up)
         if (this.popT > 0) pt += 75 * G * 0.5 * (this.popT / 0.32) * clamp((bal - pitch) / 0.2, 0, 1);
@@ -734,6 +765,8 @@ export class BikePhysics extends CarPhysics {
       w.vt = V.x * ttx + V.y * tty + V.z * ttz;
       const g = w.g;
       let mu = g.mu * (KNOB[g.kind] ?? 1.15) * (C.grip || 1) * (1 - 0.3 * Math.min(1, w.water));
+      // (weight forward in a turn: the front bites, the back a little)
+      if (this.carve > 0.01) mu *= 1 + this.carve * 0.12;
       // the ground pushes along its normal: the spring takes the part along
       // the bike's up, the forks and swingarm the rest
       w.N = w.fz / Math.max(0.3, w.nx * ux + w.ny * uy + w.nz * uz);
@@ -794,8 +827,33 @@ export class BikePhysics extends CarPhysics {
       w.ft = ft;
       return spinUp;
     };
-    const brF = wf.Tb * fb;
-    const brR = wr.Tb * rb;
+    // the rider's hand on the lever: squeezed to just short of locking the
+    // front (a locked front can't steer, it slides straight on), and gentler
+    // leaned over or turning in, where the tyre's holding the corner too and
+    // a handful takes the weight off the back, which then swings round to
+    // the low side and runs the bike wide. They brake with the back instead
+    // and back it into the turn, sliding it but not locking it solid.
+    let brF = wf.Tb * fb, brR = wr.Tb * rb;
+    if (!down && grounded && speed > 2) {
+      const ay = G * Math.tan(Math.min(1.1, Math.abs(lean)));
+      const lkT = Math.max(clamp((Math.abs(lean) - 0.05) / 0.4, 0, 1), clamp((Math.abs(st) - 0.15) / 0.5, 0, 1) * 0.7);
+      if (fb > 0 && wf.contact && wf.N > 0) {
+        const limF = (wf.mu || 1) * wf.N;
+        const needF = Math.min(limF * 0.95, (m * ay * C.b) / C.wb);
+        const cap = Math.sqrt(limF * limF - needF * needF) * wf.R * 0.92 * (1 - 0.55 * lkT);
+        if (brF > cap) {
+          const rbAdd = (lkT * (brF - cap)) / Math.max(1, wf.Tb);
+          rb = Math.min(1, rb + rbAdd * 0.8);
+          brR = wr.Tb * rb;
+          brF = cap;
+        }
+      }
+      if (rb > 0 && wr.contact && wr.N > 0 && lkT > 0) {
+        const limR = (wr.mu || 1) * wr.N;
+        const needR = Math.min(limR * 0.95, (m * ay * C.a) / C.wb);
+        brR = Math.min(brR, Math.sqrt(limR * limR - needR * needR) * wr.R * (1 + 2.5 * (1 - lkT)));
+      }
+    }
     const sF = spin(wf, 0, 0, brF, wf.Iw);
     const sR = spin(wr, e0.T, kE, brR, IwR);
     // (the axle points right: a wheel spinning up pushes the frame nose-up)
@@ -827,6 +885,13 @@ export class BikePhysics extends CarPhysics {
       if (hard) squeal = Math.max(squeal, hard * clamp((w.slideV - 1.2) / 6, 0, 1));
       const [tlx, tly, tlz] = w.tl, [ttx, tty, ttz] = w.tt;
       addF(w.cx, w.cy, w.cz, tlx * fl + ttx * ft, tly * fl + tty * ft, tlz * fl + ttz * ft);
+      // (leaned over, the tyres touch down outboard of the weight, so
+      // braking twists the bike out of the turn: the rider holds most of
+      // that, with the bars and their body)
+      if (fl < 0 && !down) {
+        const ox = w.cx - this.px, oz = w.cz - this.pz;
+        Ty -= 0.75 * (oz * tlx - ox * tlz) * fl;
+      }
       w.ang += w.om * dt;
     }
 
