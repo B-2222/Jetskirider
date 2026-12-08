@@ -224,6 +224,46 @@ export class WakeTrail {
   }
 }
 
+// The wake a driven craft makes, from its hull, weight, speed and trim:
+// - how much water it pushes aside: its weight against the size of its hull
+//   (the volume of a box L x B a metre deep, times a block coefficient), so a
+//   heavy boat on a short beam makes the biggest
+// - the speed against its length (the Froude number, v / sqrt(g L)): the wake
+//   grows as it gets going, is biggest pushing through the water at about
+//   hull speed (Fr 0.4-0.55), then drops away once it is up on the plane
+// - the bow up (more trim, or more weight aft) digs the stern in: a bigger
+//   wake; trimmed down and planing flat, a smaller one
+// - the V narrows at speed (19.5 degrees each side at displacement speeds,
+//   then about 1/Fr), and the crests spread with speed
+// - catamarans and hydroplanes slice through or ride on top: small wakes
+// out: the slot fields { A, lam, tanT, len, foam }
+const WAKE_HULL = { cat37: 0.6, turbinecat: 0.6, hydro: 0.4, jethydro: 0.55, cruise: 1 };
+export function wakeFor(spec, v, pitch, out) {
+  const g = 9.81;
+  const boat = !!spec.boat;
+  const m = spec.mass + (boat ? 250 : 85); // (and the people aboard)
+  const D = m / (1025 * spec.L * spec.B * 0.72);
+  const Fr = v / Math.sqrt(g * spec.L);
+  const rise = sm(0.1, 0.45, Fr);
+  const fall = Fr < 0.55 ? 1 : Math.pow(0.55 / Fr, 1.35);
+  let hullK = WAKE_HULL[spec.boat] ?? 1;
+  if (spec.standup) hullK = 0.6;
+  const deg = (pitch * 180) / Math.PI;
+  const trimK = Math.min(1.5, Math.max(0.7, 1 + 0.05 * deg * (Fr < 1.6 ? 1 : 0.4)));
+  // (the biggest, heaviest boats level off: a big hull spreads its wake
+  // longer rather than ever higher)
+  const raw = 12 * D * rise * fall * hullK * trimK;
+  const A = raw < 0.9 ? raw : 0.9 + 0.5 * Math.tanh((raw - 0.9) / 0.5);
+  out.A = spec.boat === 'cruise' ? 1.6 * rise : A;
+  // (a wake's face is never much steeper than about 30 degrees: any steeper
+  // and it breaks, so the bigger the wake, the longer the wave)
+  out.lam = Math.min(20, Math.max(1.8, 0.25 * spec.L + 0.016 * v * v, 7.7 * out.A));
+  out.tanT = Math.min(0.354, Math.max(0.09, 0.354 * Math.min(1, Math.pow(0.5 / Math.max(Fr, 0.01), 1.5))));
+  out.len = Math.min(420, Math.max(60, 60 + 120 * A + 6 * spec.L));
+  out.foam = Math.min(1, (boat ? 0.85 : 0.7) * sm(0.15, 0.6, Fr));
+  return out;
+}
+
 export class Wakes {
   constructor() {
     this.slots = []; // every moving boat this frame
@@ -271,11 +311,12 @@ export class Wakes {
     return h;
   }
 
-  // add the wakes into a water sample (height, slope, rise speed)
-  addTo(x, z, out) {
+  // add the wakes into a water sample (height, slope, rise speed); withSelf:
+  // your own boat's too (for a wakeboarder behind it)
+  addTo(x, z, out, withSelf = false) {
     const e = 0.3;
     for (const s of this.slots) {
-      if (s.A <= 0.01 || s.self) continue;
+      if (s.A <= 0.01 || (s.self && !withSelf)) continue;
       const h0 = wakeOne(s, x, z);
       if (h0 === 0) continue;
       const gx = (wakeOne(s, x + e, z) - h0) / e;

@@ -46,7 +46,8 @@ import { HarbourPatrol } from './harbourpatrol.js';
 import { helperKey, HELPER_BANNER_MAX } from './helpers.js';
 import { BOAT_KIND } from './routes.js';
 const COP_WAKE = { boat: 'patrol', L: 11, B: 3.6 }; // (a police boat's wake)
-import { makeSlot, WakeTrail } from './wakes.js';
+import { makeSlot, WakeTrail, wakeFor } from './wakes.js';
+import { TowSession, towPrefs, towLocal } from './towing.js';
 import { QUAY as HQUAY, CANAL_W, BRIDGES as HBRIDGES, BRIDGE_W } from './harbour.js';
 import { firebase } from './fbapp.js';
 import { MAX_LEVEL, xpFor, trickXp, titleFor, PRESTIGE_BONUS } from './levels.js';
@@ -407,6 +408,12 @@ class Game {
     this.tricks.barrelAt = (x, z) => this.waves.surf.barrelAt(x, z, this.phys.time);
     this.tricks.rampAt = (x, z) => this.world.ramps.some((r) => Math.hypot(r.x - x, r.z - z) < 30);
     this.tricks.wakeAt = (x, z) => !!this.waves.wakes && this.waves.wakes.height(x, z) > 0.12;
+    // wakeboarding (towing.js): the session, who you asked for a tow, who you
+    // said yes to, who is asking you
+    this.towPrefs = towPrefs(store);
+    this.tow = null;
+    this.towAsk = this.towTake = this.towOffer = null;
+    this.harbourGround = MAP.harbour ? (x, z) => MAP.harbour.solidAt(x, z, 99) : null;
     this.inZone = false;
 
     // --- state ---------------------------------------------------------------
@@ -596,6 +603,7 @@ class Game {
     const cw = look.cw;
     // (a new craft: whoever was out walking is back aboard)
     if (this.walker) this.endWalk();
+    if (this.tow) this.endTow('swap');
     if (this.model) {
       this.skiGroup.remove(this.model.group);
       this.model.dispose();
@@ -3039,6 +3047,25 @@ class Game {
     });
     $('btnRear').addEventListener('click', () => this.toggleLookBack());
     $('btnFoot').addEventListener('click', () => this.footToggle());
+    $('btnWake').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      this.wakeKey();
+    });
+    $('towHud').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-tw]');
+      if (!b || !this.tow) return;
+      b.blur();
+      this.tow.click(b.dataset.tw);
+    });
+    $('wakePanel').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-wk]');
+      if (!b) return;
+      b.blur();
+      $('wakePanel').hidden = true;
+      const k = b.dataset.wk;
+      if (k === 'ai') this.startTow('ai');
+      else if (k !== 'x') this.askTow(k);
+    });
     $('btnSwap').addEventListener('click', () => (this.walker ? this.swapCraft() : this.trailerTab()));
     $('btnPhoto').addEventListener('click', () => this.photo.enter());
     $('btnAls').addEventListener('click', () => this.toggleAls());
@@ -3080,6 +3107,7 @@ class Game {
     this.refreshMenu();
     this.ui = {
       moorChip: $('moorChip'),
+      towHud: $('towHud'),
       speed: $('speed'), rpmFill: $('rpmFill'), rpmVal: $('rpmVal'), trimVal: $('trimVal'), pumpVal: $('pumpVal'), modeVal: $('modeVal'), boostVal: $('boostVal'),
       score: $('score'), best: $('best'), cash: $('cash'), live: $('live'),
       race: $('race'), raceTime: $('raceTime'), raceSub: $('raceSub'), raceGoal: $('raceGoal'), raceArrow: $('raceArrow'), drag: $('drag'), cops: $('cops'), job: $('job'), jobDir: $('jobDir'), jobArrow: $('jobArrow'), jobLbl: $('jobLbl'), jobDist: $('jobDist'), jobKey: $('jobKey'),
@@ -4455,6 +4483,7 @@ class Game {
   }
 
   nextCam() {
+    if (this.tow && this.tow.riding && this.state === 'ride') return this.tow.nextCam();
     this.setCam((this.camMode + 1) % 6);
   }
 
@@ -4468,8 +4497,223 @@ class Game {
   // (beta) O: off the ski, out of the boat or the 4WD and walking about; O
   // again next to it to get back on. A controller holds Y.
   footToggle() {
+    if (this.tow && this.tow.riding) return this.endTow('you');
     if (this.walker) return this.getIn();
     this.getOut();
+  }
+
+  // ------------------------------------------------------------ wakeboard
+  // U (or WAKE, or a click of the left stick): get towed on a wakeboard,
+  // behind your own boat or ski with an AI driver, or behind a friend's.
+  // Towing a friend: U is the cruise control.
+  wakeKey() {
+    if (this.tow) return this.tow.driving ? this.tow.toggleCruise() : this.endTow('you');
+    if (this.towOffer) return this.acceptTow(this.towOffer);
+    if (!$('wakePanel').hidden) return this.startTow('ai');
+    this.openWake();
+  }
+
+  // why you can't go wakeboarding right now ('' if you can). friend: you'll
+  // be behind their boat, so where your own craft is doesn't matter
+  wakeBlock(friend) {
+    const p = this.phys, T = p.tele;
+    if (this.state !== 'ride' || this.wipe.on || this.watching) return 'Not right now.';
+    if (this.walker) return 'Get back on your ' + this.craftWord() + ' first.';
+    if (this.isCar || this.carPreview) return 'Wakeboarding is on the water: take a boat or a jet ski.';
+    if (this.race.state === 'run' || this.race.state === 'grid' || this.raceQ) return 'Not in the middle of a race.';
+    if (this.cops.active || this.taxi.carrying || this.drag.state !== 'idle' || (this.school && this.school.on)) return 'Finish the job you are on first.';
+    if (friend) return '';
+    if (T.speed > 7) return 'Slow down first.';
+    if (this.world.depthAt(p.px, p.pz) < 2.5) return 'Find deeper water first (more than 2.5 m).';
+    let open = 0;
+    for (let k = 0; k < 8; k++) open = Math.max(open, this.towOpen(p.px, p.pz, (k / 8) * Math.PI * 2, 200));
+    if (open < 120) return 'Find some open water first: you need a long clear run.';
+    return '';
+  }
+
+  // how far the water runs clear (and deep) from (x, z) heading a
+  towOpen(x, z, a, max) {
+    const dx = Math.cos(a), dz = -Math.sin(a);
+    for (let d = 12; d <= max; d += 12) {
+      const qx = x + dx * d, qz = z + dz * d;
+      if (this.world.depthAt(qx, qz) < 3.2) return d - 12;
+      if (this.harbourGround && this.harbourGround(qx, qz) > -0.5) return d - 12;
+    }
+    return max;
+  }
+
+  // friends close by on a boat or a ski who could tow you
+  towFriends() {
+    const out = [];
+    const p = this.phys;
+    for (const [id, r] of this.mp.remotes) {
+      const s = r.state;
+      if (!s || !r.spec || r.spec.car || r.wkOn || !r.group.visible || (s.m || 'bay') !== this.mapId) continue;
+      if (s.wb || s.wt) continue; // (busy: on a board, or towing someone)
+      if (Math.hypot(r.pos.x - p.px, r.pos.z - p.pz) > 250) continue;
+      out.push({ id, name: r.name || 'Rider', word: this.craftWordOf(r.spec) });
+    }
+    return out.slice(0, 3);
+  }
+
+  openWake() {
+    const why = this.wakeBlock(false);
+    const near = this.towFriends();
+    if (!near.length) {
+      if (why) return this.showHint(why, 2.4);
+      return this.startTow('ai');
+    }
+    const el = $('wakePanel');
+    const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    el.innerHTML = '<b>WAKEBOARD</b><span>Who drives?</span>' + (why ? '' : '<button data-wk="ai">AI DRIVER · YOUR ' + this.craftWord().toUpperCase() + '</button>') + near.map((f) => '<button data-wk="' + esc(f.id) + '">ASK ' + esc(f.name).toUpperCase() + ' · THEIR ' + f.word.toUpperCase() + '</button>').join('') + '<button data-wk="x" class="dim">CANCEL</button>';
+    el.hidden = false;
+  }
+
+  askTow(id) {
+    const r = this.mp.remotes.get(id);
+    if (!r) return;
+    const why = this.wakeBlock(true);
+    if (why) return this.showHint(why, 2.2);
+    this.towAsk = id;
+    this.towAskT = 0;
+    this.showHint('Asked ' + (r.name || 'them') + ' for a tow. Waiting for a yes...', 3);
+  }
+
+  acceptTow(id) {
+    const r = this.mp.remotes.get(id);
+    this.towOffer = null;
+    if (!r) return;
+    const why = this.wakeBlock(true);
+    if (why) return this.showHint(why, 2.2);
+    this.towTake = id;
+    this.startTow('driver', id);
+  }
+
+  startTow(mode, peer) {
+    $('wakePanel').hidden = true;
+    if (mode === 'ai') {
+      const why = this.wakeBlock(false);
+      if (why) return this.showHint(why, 2.4);
+      // (up anchor, off the beach)
+      if (this.mooring.state || this.mooring.beached) this.mooring.clear(true);
+    }
+    if (this.tow) this.endTow('swap');
+    if (mode !== 'driver') {
+      if (this.model && this.model.setFirstPerson) this.model.setFirstPerson(false);
+      if (this.lookBack) this.toggleLookBack();
+    }
+    this.tow = new TowSession(this, mode, { peer });
+    const k = this.sky.time.ambient * 1.05;
+    if (this.tow.view) {
+      this.tow.view.root.traverse((o) => {
+        if (o.material && 'envMapIntensity' in o.material) o.material.envMapIntensity = k;
+      });
+      if (this.tow.drv) this.applyEnv();
+    }
+    this.touchWake(mode !== 'driver');
+    this.syncFootBtn();
+    const nm = peer && this.mp.remotes.get(peer) ? this.mp.remotes.get(peer).name || 'your friend' : '';
+    if (mode === 'driver') this.showHint('<b>TOWING ' + nm.toUpperCase() + '</b>. Cruise control holds the speed: ' + (this.mobile ? 'tap CRUISE' : this.input.usingGamepad ? 'click the left stick' : '<kbd>U</kbd> on and off, <kbd>[</kbd> <kbd>]</kbd> the speed') + '. Keep it straight and smooth; ' + (this.mobile ? 'DROP ROPE' : '<kbd>G</kbd>') + ' lets the rope go.', 6);
+    else this.showHint('<b>WAKEBOARD</b>. You\'re in the water behind ' + (mode === 'ai' ? 'your ' + this.craftWord() + ', the driver at the helm' : nm + "'s " + this.craftWordOf(this.mp.remotes.get(peer).spec)) + '. Hang on: it pulls you up.', 4);
+  }
+
+  // stop: back aboard your own craft (towed by a friend: it's brought round
+  // to you), or the rope dropped
+  endTow(why) {
+    const t = this.tow;
+    if (!t) return;
+    this.tow = null;
+    if (t.riding) {
+      const b = t.b;
+      if (t.mode === 'friend') {
+        this.towAsk = null;
+        const S = t.E.sample(b.pos.x, b.pos.z, {});
+        if (this.world.depthAt(b.pos.x, b.pos.z) > 1 && S) this.phys.reset(b.pos.x, b.pos.z, b.yaw);
+        this.syncSki();
+      }
+      const c = this.phys.ctrl;
+      c.throttle = c.brake = c.steer = 0;
+      this.rider.group.visible = this.riderShown(this.spec);
+      this.setCam(this.camMode);
+      this.cam.userYaw = this.cam.userPitch = 0;
+      if (this.state === 'ride') this.updateCamera(1, true);
+      if (why === 'you') this.showHint(t.mode === 'ai' ? 'Back at the helm.' : 'Back on your ' + this.craftWord() + '.', 1.6);
+      else if (why === 'dropped') this.showHint('The driver let the rope go. Back on your ' + this.craftWord() + '.', 2.4);
+    } else {
+      this.towTake = null;
+      if (why === 'drop') this.showHint('Rope dropped.', 1.4);
+      else if (why === 'gone') this.showHint('Your rider has finished.', 1.6);
+    }
+    t.dispose();
+    this.touchWake(false);
+    this.syncFootBtn();
+  }
+
+  // the tow handshake online: you asked someone and they said yes; someone
+  // is asking you
+  towNet(dt) {
+    const mp = this.mp;
+    const me = mp.myId();
+    if (this.towAsk && !this.tow) {
+      const r = mp.remotes.get(this.towAsk);
+      this.towAskT += dt;
+      if (!r || !r.state || this.towAskT > 40) {
+        this.towAsk = null;
+        this.showHint('No answer. Try again, or ride behind the AI driver.', 2.4);
+      } else if (r.state.wt === me) {
+        if (this.wakeBlock(true)) this.towAsk = null;
+        else this.startTow('friend', this.towAsk);
+      }
+    }
+    let offer = null;
+    if (!this.tow && this.state === 'ride' && !this.isCar && !this.walker) {
+      for (const [id, r] of mp.remotes) if (r.state && r.state.wq === me && !r.state.wb && (r.state.m || 'bay') === this.mapId) offer = id;
+    }
+    if (offer && offer !== this.towOffer) {
+      const r = mp.remotes.get(offer);
+      this.showHint('<b>' + String((r && r.name) || 'Someone').replace(/[<>&]/g, '') + '</b> wants a tow behind your ' + this.craftWord() + '. ' + (this.mobile ? 'Tap TOW' : this.input.usingGamepad ? 'Click the left stick' : 'Press <kbd>U</kbd>') + ' to take them.', 8);
+    }
+    if (offer !== this.towOffer) {
+      this.towOffer = offer;
+      this.syncFootBtn();
+    }
+  }
+
+  // where a rope ties on to your craft, in the world (for a friend behind it)
+  towPointWorld(out) {
+    if (!this.model || this.isCar || this.walker) return false;
+    towLocal(this.model, out).applyQuaternion(this.skiGroup.quaternion).add(this.skiGroup.position);
+    return true;
+  }
+
+  saveTowPrefs() {
+    store.set('tow-speed', this.towPrefs.mph);
+    store.set('tow-rope', this.towPrefs.ft);
+  }
+
+  // the touch buttons, relabelled for the board (and back)
+  touchWake(on) {
+    const lbl = { gas: 'LOAD / POP', brake: 'LET GO', fwd: 'FRONT FLIP', back: 'BACKFLIP', trimDown: 'ROLL ↺', trimUp: 'ROLL ↻', trick: 'GRAB' };
+    for (const [k, v] of Object.entries(lbl)) {
+      const b = document.querySelector('#touch [data-btn="' + k + '"]');
+      if (!b) continue;
+      if (on) {
+        if (b.dataset.lbl === undefined) b.dataset.lbl = b.textContent;
+        b.textContent = v;
+        if (k === 'trick') {
+          if (b.dataset.hid === undefined) b.dataset.hid = b.hidden ? '1' : '';
+          b.hidden = false;
+        }
+      } else if (b.dataset.lbl !== undefined) {
+        b.textContent = b.dataset.lbl;
+        delete b.dataset.lbl;
+        if (k === 'trick' && b.dataset.hid !== undefined) {
+          b.hidden = b.dataset.hid === '1';
+          delete b.dataset.hid;
+        }
+      }
+    }
+    document.body.classList.toggle('wakeboarding', !!on);
   }
 
   // pad Y: tap for the camera, hold for getting out (and back in)
@@ -4788,9 +5032,17 @@ class Game {
       if (sb.hidden === !!lbl) sb.hidden = !lbl;
       if (lbl && sb.textContent !== lbl) sb.textContent = lbl;
     }
+    const wb = $('btnWake');
+    if (wb) {
+      const can = this.state === 'ride' && !this.carPreview && !this.isCar && !this.walker && (!!this.tow || !!this.towOffer || this.phys.tele.speed < 7);
+      const wl = this.tow ? (this.tow.riding ? 'ABOARD' : this.tow.cruiseOn ? 'CRUISE ON' : 'CRUISE') : this.towOffer ? 'TOW' : 'WAKE';
+      if (wb.hidden === can) wb.hidden = !can;
+      if (wb.textContent !== wl) wb.textContent = wl;
+      wb.classList.toggle('on', !!this.towOffer || !!(this.tow && this.tow.cruiseOn && this.tow.driving));
+    }
     const b = $('btnFoot');
     if (!b) return;
-    const show = this.state === 'ride' && !this.carPreview && (!!this.walker || this.phys.tele.speed < 2);
+    const show = this.state === 'ride' && !this.carPreview && !(this.tow && this.tow.riding) && (!!this.walker || this.phys.tele.speed < 2);
     const lbl = this.walker ? 'IN' : 'OUT';
     if (b.hidden === show) b.hidden = !show;
     if (b.textContent !== lbl) b.textContent = lbl;
@@ -5250,6 +5502,7 @@ class Game {
     if (this.showcaseOn) return this.showcaseCamera(dt);
     if (this.watching && this.state === 'ride' && this.spectateCamera(dt)) return;
     if (this.walker && this.state === 'ride') return this.walkCamera(dt, snap, look);
+    if (this.tow && this.tow.riding && this.state === 'ride') return this.tow.camera(dt);
     if (this.state === 'menu') return this.menuCamera(dt, snap);
 
     const modes = [
@@ -5614,6 +5867,10 @@ class Game {
       if (inp.was('KeyB')) this.toggleLookBack();
       if (inp.was('KeyR') && !this.wipe.on) this.respawn(true);
       if (inp.was('Tab')) this.swapCraft();
+    } else if (this.state === 'ride' && this.tow && this.tow.riding) {
+      // on a wakeboard: the camera, start again, let go, the speed and rope
+      this.tow.keys(inp);
+      if (inp.was('KeyP')) this.photo.enter();
     } else if (this.state === 'ride') {
       // (in a 4WD, C is 2WD/4WD and F works the cameras)
       if (this.isCar) {
@@ -5632,12 +5889,14 @@ class Game {
         if (inp.was('KeyK') && !this.wipe.on) this.mooring.toggle();
         // (Z: the race teleporter; in a 4WD it's low range)
         if (inp.was('KeyZ')) $('raceGo').hidden ? this.openRaces() : this.closeRaces();
+        // (U: wakeboarding; towing a friend, the cruise control)
+        if (inp.was('KeyU')) this.wakeKey();
       }
       if (inp.was('Tab')) this.trailerTab();
       if (inp.was('KeyB')) this.toggleLookBack();
       if (inp.was('KeyN')) this.toggleAls();
       if (inp.was('KeyR') && !this.wipe.on) this.respawn(true);
-      if (inp.was('KeyG') && !this.wipe.on) this.jumpSpot();
+      if (inp.was('KeyG') && !this.wipe.on) this.tow && this.tow.driving ? this.endTow('drop') : this.jumpSpot();
     } else if (this.state === 'menu') {
       if (inp.was('ArrowRight') && !this.padFocusEl) this.stepSki(1);
       if (inp.was('ArrowLeft') && !this.padFocusEl) this.stepSki(-1);
@@ -5662,6 +5921,15 @@ class Game {
     if (this.state === 'ride' && !helpOpen) {
       if (inp.padWas(PAD.MENU)) return this.openMenu();
       if (inp.padWas(PAD.Y)) this.padYAt = performance.now();
+      if (this.tow && this.tow.riding) {
+        // on a wakeboard: D-pad down starts again, left the camera, the left
+        // stick (click) climbs back aboard
+        if (inp.padPressed.has(PAD.DOWN)) this.tow.restart(false);
+        if (inp.padPressed.has(PAD.LEFT)) this.tow.nextCam();
+        if (inp.padWas(PAD.LS)) this.endTow('you');
+        return;
+      }
+      if (!this.walker && !this.isCar && inp.padWas(PAD.LS)) this.wakeKey();
       if (this.walker) {
         // (D-pad right: jump to your other craft, if there is one, else first person)
         if (inp.padPressed.has(PAD.RIGHT) && this.swapTarget()) this.swapCraft();
@@ -5971,7 +6239,10 @@ class Game {
 
     const live = this.state === 'ride' && !this.wipe.on && $('help').hidden && $('raceGo').hidden && !this.watching && !this.showcaseOn;
     const walking = live && !!this.walker;
-    const riding = live && !walking;
+    // (on a wakeboard the craft is driven for you, or it's a friend's)
+    const onBoard = !!this.tow && this.tow.riding;
+    const boarding = live && onBoard;
+    const riding = live && !walking && !boarding;
     const ctl = this.input.update(dt, T.speed / this.spec.top);
     // on foot: the same controls walk you about (Shift runs, Space jumps)
     const wIn = this._wIn || (this._wIn = { fwd: 0, side: 0, run: false, jump: false, tank: false });
@@ -6019,6 +6290,16 @@ class Game {
       // (parked: the handbrake's on while you're out)
       if (this.isCar && this.walker) p.ctrl.handbrake = 1;
     }
+    // on a wakeboard: your controls ride the board while the AI drives your
+    // craft (or a friend drives theirs); towing a friend: cruise control
+    if (this.tow) {
+      if (this.state !== 'ride') this.endTow('menu');
+      else if (this.tow.riding) {
+        this.tow.readInput(boarding ? ctl : null);
+        if (this.tow.mode === 'ai') this.tow.drive(dt);
+      } else if (riding) this.tow.cruise(dt, ctl);
+    }
+    if (this.mp.remotes.size || this.towAsk || this.towTake) this.towNet(dt);
     this.input.endFrame();
     // anchored, rafted up or beached (skis and boats)
     this.mooring.update(dt, riding);
@@ -6036,6 +6317,7 @@ class Game {
     if (this.isCar) p.tow = this.towLoad();
     for (let i = 0; i < steps; i++) {
       p.step(h);
+      if (this.tow) this.tow.step(h, this.tow.mode === 'friend' ? (i + 1) * h : 0);
       if (this.harbourScene && riding) this.wallHit(i === steps - 1);
     }
     if (riding) this.boatHit();
@@ -6051,7 +6333,8 @@ class Game {
     this.updateRig(dt);
     this.updateCrawlHint();
     if (this.school) this.school.update(dt);
-    if (this.riderShown(this.spec) && !(this.isBike && this.wipe.on)) this.rider.update(dt, this.model, this.skiGroup, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: T.superman || 0 });
+    if (this.tow) this.tow.update(dt, ctl);
+    if (this.riderShown(this.spec) && !(this.isBike && this.wipe.on) && !onBoard) this.rider.update(dt, this.model, this.skiGroup, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: T.superman || 0 });
 
     // --- effects -----------------------------------------------------------
     this.effects.impactFlag = 0;
@@ -6189,9 +6472,9 @@ class Game {
       this.updateZone();
       if (this.wipe.on) this.updateWipeout(dt);
       else {
-        if (!this.isCar) this.tricks.update(dt, p);
+        if (!this.isCar && !onBoard) this.tricks.update(dt, p);
         this.progressTick(dt);
-        this.checkWipeout(dt);
+        if (!onBoard) this.checkWipeout(dt);
         // top 3 this week? (a crown over your name online)
         this.crownT = (this.crownT ?? 5) - dt;
         if (this.crownT <= 0) {
@@ -6259,6 +6542,7 @@ class Game {
     const sd = this.sky.sunDir;
     const fo = this.walker ? this.walker.pos : this._v3f || (this._v3f = new THREE.Vector3());
     if (!this.walker) fo.set(p.px, p.py, p.pz);
+    if (onBoard) fo.copy(this.tow.b.pos);
     this.sun.position.set(fo.x + sd.x * 40, fo.y + sd.y * 40, fo.z + sd.z * 40);
     this.sun.target.position.set(fo.x, fo.y, fo.z);
     const ou = this.ocean.uniforms;
@@ -6440,15 +6724,19 @@ class Game {
     out.length = 0;
     const cache = this._dwc || (this._dwc = new Map());
     const now = this.wakeClock;
-    const slot = (key, spec, x, z, hx, hz, v, self) => {
-      const k = BOAT_KIND[spec.boat];
-      if (!k) return;
+    const W = this._dwW || (this._dwW = {});
+    // kind: a fixed wake (the police boats); otherwise worked out from the
+    // craft's hull, weight, speed and trim (wakes.js wakeFor)
+    const slot = (key, spec, x, z, hx, hz, v, pitch, self, kind) => {
+      if (kind) {
+        const grow = smoothstep(2, 9, v);
+        Object.assign(W, { A: kind.A * grow, lam: kind.lam, tanT: kind.tanT, len: kind.len, foam: kind.foam * grow });
+      } else wakeFor(spec, v, pitch, W);
       let c = cache.get(key);
       if (!c) cache.set(key, (c = { s: makeSlot(), trail: new WakeTrail(), seen: now }));
       c.seen = now;
       const s = c.s;
-      const grow = smoothstep(2, 9, v);
-      Object.assign(s, { v, L: spec.L, B: spec.B, A: k.A * grow, lam: k.lam, tanT: k.tanT, len: k.len, foam: k.foam * grow, self });
+      Object.assign(s, { v, L: spec.L, B: spec.B, A: W.A, lam: W.lam, tanT: W.tanT, len: W.len, foam: W.foam, self });
       // (the trail is where the bow has been: the wake stays on the water)
       const bx = x + hx * spec.L * 0.5, bz = z + hz * spec.L * 0.5;
       c.trail.push(now, bx, bz);
@@ -6456,18 +6744,20 @@ class Game {
       out.push(s);
     };
     const p = this.phys;
-    if (riding && this.spec.boat) slot('me', this.spec, p.px, p.pz, p.fhx, p.fhz, Math.hypot(p.vx, p.vz), true);
+    // yours: driving it, or with the AI driving it to tow you
+    const mine = this.state === 'ride' && !this.isCar && !this.carPreview && !this.walker && (riding || (this.tow && this.tow.mode === 'ai'));
+    if (mine) slot('me', this.spec, p.px, p.pz, p.fhx, p.fhz, Math.hypot(p.vx, p.vz), p.tele.pitch || 0, true);
     for (const [id, r] of this.mp.remotes) {
       const sp = r.skiId && SKIS.find((q) => q.id === r.skiId);
-      if (!sp || !sp.boat || !r.model || (r.state ? r.state.m || 'bay' : '') !== this.mapId) continue;
+      if (!sp || sp.car || !r.model || (r.state ? r.state.m || 'bay' : '') !== this.mapId || r.wkOn) continue;
       const f = this._dwv || (this._dwv = new THREE.Vector3());
       f.set(1, 0, 0).applyQuaternion(r.quat);
       const l = Math.hypot(f.x, f.z) || 1;
-      slot(id, sp, r.pos.x, r.pos.z, f.x / l, f.z / l, Math.hypot(r.vel.x, r.vel.z), false);
+      slot(id, sp, r.pos.x, r.pos.z, f.x / l, f.z / l, Math.hypot(r.vel.x, r.vel.z), Math.asin(clamp(f.y, -1, 1)), false);
     }
     // (the police boats on a police job)
     this.cops.boats.forEach((b, i) => {
-      if (b.on) slot('cop' + i, COP_WAKE, b.x, b.z, b.dx, b.dz, b.v, false);
+      if (b.on) slot('cop' + i, COP_WAKE, b.x, b.z, b.dx, b.dz, b.v, 0, false, BOAT_KIND[COP_WAKE.boat]);
     });
     // forget boats that have gone (or a different boat of yours)
     for (const [k, c] of cache) if (now - c.seen > 5) cache.delete(k);

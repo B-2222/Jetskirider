@@ -818,6 +818,32 @@ export class JetskiModel {
       cap.rotation.x = 0.45;
     }
 
+    // --- where a rope ties on to tow a rider ------------------------------------
+    // A sit-down ski has a stainless tow eye on the rear deck, under the grab
+    // handle behind the seat; one built for towing (the WAKE PRO) has a ski
+    // pylon there instead, so the rope pulls from up high and clear of the
+    // pump's spray.
+    {
+      const x0 = P.xOf(P.seat0) - 0.02, y0 = P.ct(P.seat0) + 0.02;
+      if (spec.id === 'wake') {
+        const base = add(new THREE.CylinderGeometry(0.045, 0.055, 0.05, 14), mBlack);
+        base.position.set(x0 - 0.11, y0 - 0.02, 0);
+        const pole = add(new THREE.CylinderGeometry(0.022, 0.022, 0.5, 12), mMetal);
+        pole.position.set(x0 - 0.11, y0 + 0.23, 0);
+        const ball = add(new THREE.SphereGeometry(0.034, 14, 10), mMetal);
+        ball.position.set(x0 - 0.11, y0 + 0.5, 0);
+        const ring = add(new THREE.TorusGeometry(0.03, 0.007, 6, 14), mMetal);
+        ring.position.set(x0 - 0.11, y0 + 0.44, 0);
+        ring.rotation.x = Math.PI / 2;
+        this.towPt = new THREE.Vector3(x0 - 0.11, y0 + 0.44, 0);
+      } else {
+        const eye = add(new THREE.TorusGeometry(0.026, 0.007, 6, 14, Math.PI), mMetal);
+        eye.position.set(x0 - 0.1, y0 - 0.03, 0);
+        eye.rotation.y = Math.PI / 2;
+        this.towPt = new THREE.Vector3(x0 - 0.1, y0 - 0.01, 0);
+      }
+    }
+
     // rider reference points (model frame)
     this.anchors = {
       seat: new THREE.Vector3(P.xOf(spark ? 0.44 : 0.42), P.seatTop(spark ? 0.44 : 0.42), 0),
@@ -1005,6 +1031,14 @@ export class JetskiModel {
       const bump = add(new THREE.SphereGeometry(0.06, 14, 10), mRubber);
       bump.scale.set(1.2, 0.8, 1);
       bump.position.set(P.xOf(0.995), P.yb(0.995) + 0.02, 0);
+    }
+
+    // a tow eye on the top of the transom
+    {
+      const eye = add(new THREE.TorusGeometry(0.026, 0.007, 6, 14, Math.PI), mMetal);
+      eye.position.set(P.xOf(0.012), P.yb(0) + 0.0, 0);
+      eye.rotation.y = Math.PI / 2;
+      this.towPt = new THREE.Vector3(P.xOf(0.012), P.yb(0) + 0.02, 0);
     }
 
     // where the rider stands (model frame)

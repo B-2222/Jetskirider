@@ -35,6 +35,7 @@ import { fingerprint, signAct, verifyAct, HELPER_COOLDOWN, HELPER_BANNER_MAX, AC
 import { cleanWords, setRenames, renamed, sameName } from './filter.js';
 import { SEA_STATES } from './waves.js';
 import { kv } from './storage.js';
+import { RemoteBoarder, towLocal, DRIVER_LOOK } from './towing.js';
 
 // two big lobbies and three small ones (max: riders it holds)
 export const LOBBIES = [
@@ -319,6 +320,7 @@ class Remote {
       this.quat.slerp(qb, k);
       if (sa.u && sb.u) this.vel.set(sa.u[0] + (sb.u[0] - sa.u[0]) * k, sa.u[1] + (sb.u[1] - sa.u[1]) * k, sa.u[2] + (sb.u[2] - sa.u[2]) * k);
       this.sampleWalk(sa.wk, sb.wk, k);
+      this.sampleWb(sa.wb, sb.wb, k);
     } else {
       // past the newest sample: carry on along their velocity for a moment
       const ex = clamp(rt - a.t, 0, 0.35);
@@ -327,8 +329,79 @@ class Remote {
       this.pos.set(sa.p[0] + u[0] * ex, sa.p[1] + u[1] * ex * 0.5, sa.p[2] + u[2] * ex);
       this.quat.set(sa.q[0], sa.q[1], sa.q[2], sa.q[3]).normalize();
       this.sampleWalk(sa.wk, null, 0);
+      this.sampleWb(sa.wb, null, 0);
     }
     return true;
+  }
+
+  // on a wakeboard: wb = [mode, x, y, z (from the tow point), q (4), edge,
+  // load, grab, hold, fall kind, rise, switch, rope tension, rope length,
+  // who tows them ('self': their own craft with the AI driving it)]
+  sampleWb(a, b, k) {
+    const ok = (w) => Array.isArray(w) && w.length === 18 && w.slice(0, 17).every((v) => Number.isFinite(v)) && typeof w[17] === 'string' && w[17].length < 64 && Math.abs(w[1]) < 60 && Math.abs(w[2]) < 30 && Math.abs(w[3]) < 60;
+    if (!ok(a)) {
+      this.wb = null;
+      return;
+    }
+    const W = this.wbS || (this.wbS = { rel: new THREE.Vector3(), q: new THREE.Quaternion(), q2: new THREE.Quaternion() });
+    const bb = ok(b) && b[17] === a[17] ? b : null;
+    const m = (i) => (bb ? a[i] + (bb[i] - a[i]) * k : a[i]);
+    W.rel.set(m(1), m(2), m(3));
+    W.q.set(a[4], a[5], a[6], a[7]).normalize();
+    if (bb) W.q.slerp(W.q2.set(bb[4], bb[5], bb[6], bb[7]).normalize(), k);
+    W.mode = clamp(a[0] | 0, 0, 4);
+    W.edge = clamp(m(8), -1.3, 1.3);
+    W.load = clamp(m(9), 0, 1);
+    W.grab = clamp(a[10] | 0, 0, 6);
+    W.hold = !!a[11];
+    W.kind = clamp(a[12] | 0, 0, 4);
+    W.rise = clamp(m(13), 0, 1);
+    W.sw = a[14] < 0 ? -1 : 1;
+    W.T = clamp(a[15], 0, 6000);
+    W.len = clamp(a[16], 10, 30);
+    W.by = a[17];
+    this.wb = W;
+  }
+
+  // their board, rider and rope, behind whoever is towing them
+  wbUpdate(dt, camPos) {
+    const W = this.wb;
+    const g = this.mp.game;
+    const tow = this.wbTow || (this.wbTow = new THREE.Vector3());
+    let ok = false;
+    if (W && W.by === 'self' && this.model) ok = this.towPoint(tow);
+    else if (W && W.by === this.mp.myId()) ok = g.towPointWorld(tow);
+    else if (W) {
+      const r = this.mp.remotes.get(W.by);
+      ok = !!r && !!r.model && r.group.visible && r.towPoint(tow);
+    }
+    if (!ok) return this.dropBoard();
+    if (!this.board) {
+      this.board = new RemoteBoarder(g.scene, this.riderLk || DRIVER_LOOK);
+      const ek = g.sky.time.ambient * 1.05;
+      this.board.view.root.traverse((o) => {
+        if (o.material && 'envMapIntensity' in o.material) o.material.envMapIntensity = ek;
+      });
+    }
+    const pos = this.wbPos || (this.wbPos = new THREE.Vector3());
+    pos.copy(tow).add(W.rel);
+    const d = pos.distanceTo(camPos);
+    const S = this._ws || (this._ws = {});
+    const water = (x, z) => g.waves.sample(x, z, g.phys.time, S, true).h;
+    this.board.update(d < 120 ? dt : dt, W, tow, g.camera, water, d < 700);
+  }
+
+  // where a rope ties on to this craft, in the world
+  towPoint(out) {
+    if (!this.model) return false;
+    towLocal(this.model, out).applyQuaternion(this.quat).add(this.pos);
+    return true;
+  }
+
+  dropBoard() {
+    if (!this.board) return;
+    this.board.dispose();
+    this.board = null;
   }
 
   // out walking: wk = [x, y, z, yaw, speed, mode]
@@ -380,6 +453,7 @@ class Remote {
     if (this.parked) this.parked.group.visible = here;
     if (!this.model || !this.sample(now) || (this.state.m || 'bay') !== this.mp.game.mapId) {
       this.dropWalker();
+      this.dropBoard();
       this.group.visible = false;
       this.tag.hidden = true;
       if (this.flair) this.flair.hide();
@@ -410,7 +484,14 @@ class Remote {
     this.frame++;
     if (far) return;
     const wiped = !!s.w;
-    this.rider.group.visible = !wiped && dist < 420 && (!this.spec.car || this.bike) && !this.wkOn;
+    this.rider.group.visible = !wiped && dist < 420 && (!this.spec.car || this.bike) && !this.wkOn && !this.wb;
+    this.wbUpdate(dt, camPos);
+    const aiDrv = !!this.wb && this.wb.by === 'self' && !this.spec.car && dist < 420;
+    if (aiDrv && !this.drv) {
+      this.drv = new Rider(DRIVER_LOOK);
+      this.group.add(this.drv.group);
+    }
+    if (this.drv) this.drv.group.visible = aiDrv;
     if (this.bike) return this.bikeUpdate(dt, s, dist, budget);
     if (this.spec.car) return this.carUpdate(dt, s, dist, budget);
     // telemetry-shaped state for the model and rider poses
@@ -439,6 +520,10 @@ class Remote {
     if (this.rider.group.visible && (dist < 90 || this.frame % 4 === 0)) {
       this.group.updateMatrixWorld(true);
       this.rider.update(dist < 90 ? dt : dt * 4, this.model, this.group, { steer: s.st || 0, lean: s.ln || 0, tele, sea: 0.5, superman: clamp(s.sm || 0, 0, 1) });
+    }
+    if (this.drv && this.drv.group.visible && (dist < 90 || this.frame % 4 === 0)) {
+      this.group.updateMatrixWorld(true);
+      this.drv.update(dist < 90 ? dt : dt * 4, this.model, this.group, { steer: s.st || 0, lean: 0, tele, sea: 0.5, superman: 0 });
     }
     this.effects(dt, s, tele, dist, speed, budget);
   }
@@ -701,6 +786,12 @@ class Remote {
       this.rider.dispose();
       this.rider = null;
     }
+    if (this.drv) {
+      this.group.remove(this.drv.group);
+      this.drv.dispose();
+      this.drv = null;
+    }
+    this.dropBoard();
     if (!keepTag) this.dropWalker();
     if (!keepTag) {
       this.tag.remove();
@@ -1670,6 +1761,11 @@ export class Multiplayer {
     st.pb = g.parkedBoat ? g.parkedBoatLook() : null;
     // out walking: where, which way, how fast, walking / swimming / in the air
     st.wk = g.walker ? g.walker.pack() : null;
+    // on a wakeboard (and who's towing), asking someone for a tow, towing
+    // someone (always sent: null clears them)
+    st.wb = g.tow && g.tow.riding ? g.tow.pack() : null;
+    st.wq = g.towAsk && !g.tow ? g.towAsk : null;
+    st.wt = g.towTake || null;
     // anchored (and where the anchor is), rafted up (and to whom) or beached
     // (presence merges, so these are always sent: null clears a key)
     const mo = g.mooring ? g.mooring.code() : 0;

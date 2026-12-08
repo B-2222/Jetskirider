@@ -132,6 +132,26 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 /* the drag strip: its light tree, the clock, then the results */
 .drag-hud { position: absolute; left: 50%; top: max(56px, calc(env(safe-area-inset-top, 0px) + 50px)); transform: translateX(-50%); display: grid; justify-items: center; gap: 5px; min-width: 210px; background: var(--panel); border: 1px solid #ff8a1f; border-radius: 6px; padding: 7px 14px 8px; text-shadow: none; }
 .drag-hud.win { border-color: #39ff6a; }
+/* wakeboarding: the tow card (speed, rope, how hard the line is pulling) */
+.tow-hud { position: absolute; left: max(16px, env(safe-area-inset-left, 0px)); top: max(130px, calc(env(safe-area-inset-top, 0px) + 124px)); display: grid; justify-items: center; gap: 4px; min-width: 210px; background: var(--panel); border: 1px solid var(--accent); border-radius: 6px; padding: 6px 12px 8px; text-shadow: none; pointer-events: auto; }
+/* (on a board the race, zone and job pointers have nothing to point you to) */
+body.wakeboarding .pointers { display: none; }
+.tow-hud .tw-lbl { font-family: var(--display); font-weight: 700; letter-spacing: 0.16em; font-size: 12px; color: var(--accent); }
+.tow-hud .tw-st { font-family: var(--display); font-weight: 600; letter-spacing: 0.1em; font-size: 12px; opacity: 0.85; }
+.tow-hud .tw-row { display: flex; align-items: center; gap: 6px; font-family: var(--display); }
+.tow-hud .tw-row b { font-size: 16px; min-width: 56px; text-align: center; }
+.tow-hud .tw-sep { opacity: 0.5; }
+.tow-hud button { background: rgba(241, 247, 249, 0.08); border: 1px solid var(--line); border-radius: 4px; font-family: var(--display); font-weight: 700; font-size: 14px; letter-spacing: 0.06em; padding: 3px 9px; min-width: 28px; }
+.tow-hud button.on { border-color: var(--accent); color: var(--accent); }
+.tow-hud .tw-stop { font-size: 12px; letter-spacing: 0.12em; padding: 4px 10px; }
+.tow-hud .tw-load { width: 150px; height: 5px; border-radius: 3px; background: rgba(241, 247, 249, 0.14); overflow: hidden; }
+.tow-hud .tw-load i { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
+.wake-panel { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); display: grid; gap: 8px; min-width: 260px; background: var(--panel-solid, var(--panel)); border: 1px solid var(--accent); border-radius: 8px; padding: 12px 16px 14px; text-align: center; pointer-events: auto; text-shadow: none; z-index: 6; }
+.wake-panel b { font-family: var(--display); letter-spacing: 0.16em; color: var(--accent); }
+.wake-panel span { font-size: 13px; opacity: 0.85; }
+.wake-panel button { background: rgba(241, 247, 249, 0.08); border: 1px solid var(--line); border-radius: 6px; font-family: var(--display); font-weight: 700; letter-spacing: 0.08em; font-size: 14px; padding: 9px 12px; }
+.wake-panel button:hover { border-color: var(--accent); }
+.wake-panel button.dim { opacity: 0.7; font-size: 12px; }
 .dg-tree { display: flex; align-items: center; gap: 6px; }
 .dg-tree i { width: 15px; height: 15px; border-radius: 50%; background: #262b31; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
 .dg-tree i.dg-st { width: 10px; height: 10px; }
@@ -302,6 +322,13 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   .pointers .hud-arrow { width: 18px; height: 18px; }
   /* (and the race, drag, police and taxi cards under them, clear of the map) */
   #hud .race-hud, #hud .drag-hud, #hud .cops-hud, #hud .mx-hud { top: max(330px, calc(env(safe-area-inset-top, 0px) + 324px)); }
+  /* (the wakeboard card: stacked small on the left, under the crates) */
+  #hud .tow-hud { top: max(214px, calc(env(safe-area-inset-top, 0px) + 208px)); left: max(12px, env(safe-area-inset-left, 0px)); transform: none; max-width: 138px; padding: 4px 6px 6px; gap: 3px; min-width: 0; }
+  .tow-hud .tw-row { flex-wrap: wrap; justify-content: center; row-gap: 3px; gap: 4px; }
+  .tow-hud .tw-sep { display: none; }
+  .tow-hud .tw-row b { font-size: 13px; min-width: 42px; }
+  .tow-hud button { padding: 2px 7px; font-size: 13px; }
+  .tow-hud .tw-load { width: 112px; }
 }
 /* phones on their side: no room in the top bar for the pointers either, so
    they go in a compact row under the buttons, on the right */
@@ -313,6 +340,14 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   .pointers .zone-key { display: none; }
   .pointers .hud-arrow { width: 18px; height: 18px; }
   .pointers .job-dir { position: static; }
+  /* (the wakeboard card: stacked small, under the crates) */
+  #hud .tow-hud { top: max(112px, calc(env(safe-area-inset-top, 0px) + 106px)); left: max(12px, env(safe-area-inset-left, 0px)); transform: none; max-width: 138px; padding: 4px 6px 6px; gap: 3px; min-width: 0; }
+  .tow-hud .tw-st { display: none; }
+  .tow-hud .tw-row { flex-wrap: wrap; justify-content: center; row-gap: 3px; gap: 4px; }
+  .tow-hud .tw-sep { display: none; }
+  .tow-hud .tw-row b { font-size: 13px; min-width: 42px; }
+  .tow-hud button { padding: 2px 7px; font-size: 13px; }
+  .tow-hud .tw-load { width: 112px; }
 }
 /* (and on a touch screen the tips go under that row, not over it) */
 @media (pointer: coarse) and (max-height: 520px) {

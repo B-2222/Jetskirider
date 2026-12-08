@@ -313,6 +313,14 @@ export function setBoatNight(k) {
   for (const m of [MAT.lightR, MAT.lightG, MAT.lightW]) m.visible = k > 0.15;
 }
 
+// a stainless tow eye (a U-bolt): standing up from a deck, or hanging under a bar
+function towEye(x, y, z, hang = false, r = 0.045) {
+  const g = new THREE.TorusGeometry(r, r * 0.22, 6, 14, Math.PI);
+  g.rotateY(Math.PI / 2);
+  if (hang) g.rotateX(Math.PI);
+  return tint(g.translate(x, y, z), 0xd9dde1);
+}
+
 function mesh(geo, mat = MAT.solid, shadow = true) {
   const m = new THREE.Mesh(geo, mat);
   m.castShadow = shadow;
@@ -409,7 +417,10 @@ export function buildCat37(o = {}) {
     }
   }
   navLights(group, h, 0, ty + 0.7);
-  return { group, drives, L, B, hull: h, helm: { x: lx + 0.62, y: cy, z: 0 }, wheel: { x: cx - 0.86, y: cy + 1.12 }, stand: true, deckY: cy };
+  // a tow eye under the T-top's aft crossbar: the rope pulls from up high,
+  // clear over the outboards
+  group.add(mesh(towEye(tx - 0.52, ty - 0.215, 0, true), MAT.metal));
+  return { group, drives, L, B, hull: h, helm: { x: lx + 0.62, y: cy, z: 0 }, wheel: { x: cx - 0.86, y: cy + 1.12 }, stand: true, deckY: cy, tow: { x: tx - 0.52, y: ty - 0.27, z: 0 } };
 }
 
 // After the Pirelli P50: a deep-V RIB with charcoal tubes, teak decks,
@@ -469,7 +480,15 @@ export function buildRib50(o = {}) {
     drives.push(ob);
   }
   navLights(group, h, 0, yd + 2.6);
-  return { group, drives, L, B, hull: h, helm: { x: h.x(0.45) - 0.05, y: yd + 0.5, z: 0.55 }, stand: false, deckY: yd };
+  // a stainless ski arch over the outboards, a tow eye on top
+  {
+    const ax = h.x(0.035), aw = h.halfW(0.035) * 0.82, at = yd + 1.45;
+    const arch = [];
+    for (const sd of [1, -1]) arch.push(tube([ax + 0.1, yd + 0.05, sd * aw], [ax - 0.08, at - 0.12, sd * (aw - 0.12)], 0.035, 0xd9dde1, 10), tube([ax - 0.08, at - 0.12, sd * (aw - 0.12)], [ax - 0.1, at, sd * (aw - 0.3)], 0.035, 0xd9dde1, 10));
+    arch.push(tube([ax - 0.1, at, -(aw - 0.3)], [ax - 0.1, at, aw - 0.3], 0.035, 0xd9dde1, 10), towEye(ax - 0.1, at + 0.035, 0));
+    group.add(mesh(merge(arch), MAT.metal));
+  }
+  return { tow: { x: h.x(0.035) - 0.1, y: yd + 1.5, z: 0 }, group, drives, L, B, hull: h, helm: { x: h.x(0.45) - 0.05, y: yd + 0.5, z: 0.55 }, stand: false, deckY: yd };
 }
 
 // An offshore racer: a long stepped V in race orange running into yellow,
@@ -759,7 +778,10 @@ export function buildMx37(o = {}) {
     });
   }
   navLights(group, h, 0, ty + 0.4);
-  return { group, drives, L, B, hull: h, helm: { x: lx + 0.02, y: cy, z: 0.31 }, wheel: { x: cx - 0.78, y: cy + 1.0 }, stand: false, seated: true, deckY: cy };
+  // a ski tow bar across the back of the T-top, an eye hanging from it: the
+  // only way to tow over five outboards
+  group.add(mesh(merge([tube([tx - 1.02, ty - 0.2, -0.98], [tx - 1.02, ty - 0.2, 0.98], 0.035, 0x1b1f24, 8), towEye(tx - 1.02, ty - 0.235, 0, true)]), MAT.metal));
+  return { tow: { x: tx - 1.02, y: ty - 0.29, z: 0 }, group, drives, L, B, hull: h, helm: { x: lx + 0.02, y: cy, z: 0.31 }, wheel: { x: cx - 0.78, y: cy + 1.0 }, stand: false, seated: true, deckY: cy };
 }
 
 // A top fuel jet boat: a low 24 ft metal-flake blue hull, the driver in a
@@ -1116,7 +1138,7 @@ export function buildJetboat(o = {}) {
   const bar = [];
   const bx0 = h.x(0.2), bt = ey + 1.05;
   for (const zz of [-0.95, 0.95]) bar.push(cyl(0.04, 0.04, bt - yd - 0.3, bx0, (bt + yd + 0.3) / 2, zz, 0x1b1f24, 8));
-  bar.push(cyl(0.04, 0.04, 1.9, bx0, bt, 0, 0x1b1f24, 8, Math.PI / 2));
+  bar.push(cyl(0.04, 0.04, 1.9, bx0, bt, 0, 0x1b1f24, 8, Math.PI / 2), towEye(bx0 - 0.02, bt + 0.04, 0, false, 0.04));
   group.add(mesh(merge(bar), MAT.metal));
   const ws = windscreen(h, 0.57, 0.26, 1.25, 0.02, 0xd9dde1);
   group.add(new THREE.Mesh(ws.glass, MAT.glass), mesh(ws.frame, MAT.metal));
@@ -1124,7 +1146,7 @@ export function buildJetboat(o = {}) {
   jet.group.position.set(-L / 2 - 0.12, -0.12, 0);
   group.add(jet.group);
   navLights(group, h, 0, bt + 0.1);
-  return { group, drives: [jet], L, B, hull: h, helm: { x: h.x(0.48) + 0.05, y: yd, z: 0.4 }, stand: false, seated: true, deckY: yd };
+  return { tow: { x: bx0 - 0.02, y: bt + 0.07, z: 0 }, group, drives: [jet], L, B, hull: h, helm: { x: h.x(0.48) + 0.05, y: yd, z: 0.4 }, stand: false, seated: true, deckY: yd };
 }
 
 // balconies, cabin windows and a white band between decks, for the cruise
@@ -1293,6 +1315,23 @@ export const TRAFFIC_BUILDERS = {
 // Wraps a drivable boat so the game can use it like a jet ski model: the
 // drives trim, steer and spin with the physics, a wheel at the helm turns,
 // and the rider stands or sits at it (anchors + grips for rider.js).
+// No tower or bar to tow from: a U-bolt ski eye each side of the transom and
+// a short rope bridle between them (on a ship, one big eye on the stern)
+function transomTow(b) {
+  const h = b.hull;
+  const x = h.x(0.006), y = h.sheerY(0.006);
+  if (b.B > 6) {
+    b.group.add(mesh(towEye(x + 0.3, y + 0.05, 0, false, 0.18), MAT.metal));
+    return { x: x + 0.3, y: y + 0.2, z: 0 };
+  }
+  const w = h.halfW(0.006) * 0.62;
+  const ax = x - 0.55, ay = y - 0.12;
+  const g = [towEye(x + 0.04, y + 0.02, w), towEye(x + 0.04, y + 0.02, -w)];
+  b.group.add(mesh(merge(g), MAT.metal));
+  b.group.add(mesh(merge([tube([x + 0.04, y + 0.05, w], [ax, ay, 0], 0.011, 0xf2c21b, 6), tube([x + 0.04, y + 0.05, -w], [ax, ay, 0], 0.011, 0xf2c21b, 6)]), MAT.soft));
+  return { x: ax, y: ay, z: 0 };
+}
+
 export class BoatModel {
   constructor(spec) {
     const b = TRAFFIC_BUILDERS[spec.boat]({});
@@ -1303,6 +1342,9 @@ export class BoatModel {
     const dy = -0.4 - b.hull.keelY(0.3);
     b.group.position.y = dy;
     this.group.add(b.group);
+    // where a tow rope ties on (in this group's frame)
+    const t = b.tow || transomTow(b);
+    this.towPt = new THREE.Vector3(t.x, t.y + dy, t.z || 0);
     this.group.traverse((o) => {
       if (o.isMesh) {
         o.castShadow = !o.userData.noShadow;
