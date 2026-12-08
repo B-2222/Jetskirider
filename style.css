@@ -105,6 +105,19 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .race-main b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; }
 .race-main span { font-family: var(--display); font-weight: 700; letter-spacing: 0.1em; font-size: 14px; color: #39ff6a; }
 .race-goal { font-size: 11px; color: var(--mist); white-space: nowrap; }
+/* the MX track's lap timer: this lap, last and best, and a split at each checkpoint */
+.mx-hud { position: absolute; left: 50%; top: max(56px, calc(env(safe-area-inset-top, 0px) + 50px)); transform: translateX(-50%); display: grid; justify-items: center; gap: 3px; min-width: 210px; background: var(--panel); border: 1px solid #ffb03a; border-radius: 6px; padding: 6px 14px 7px; text-shadow: none; }
+.mx-hud.bad { border-color: #ff5a4a; }
+.mx-main { display: flex; align-items: baseline; gap: 10px; }
+.mx-main b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; }
+.mx-main span { font-family: var(--display); font-weight: 700; letter-spacing: 0.1em; font-size: 13px; color: #ffb03a; white-space: nowrap; }
+.mx-hud.bad .mx-main span { color: #ff5a4a; }
+.mx-rows { display: flex; gap: 14px; font-family: var(--display); font-weight: 700; letter-spacing: 0.08em; font-size: 12px; color: var(--mist); }
+.mx-rows b { color: #f1f7f9; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; font-size: 15px; margin-left: 4px; }
+.mx-split { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 20px; line-height: 1.1; font-variant-numeric: tabular-nums; color: #f1f7f9; }
+.mx-split.up { color: #ff5a4a; }
+.mx-rows b.void { color: #ff5a4a; text-decoration: line-through; }
+.mx-split.down { color: #39ff6a; }
 /* the drag strip: its light tree, the clock, then the results */
 .drag-hud { position: absolute; left: 50%; top: max(56px, calc(env(safe-area-inset-top, 0px) + 50px)); transform: translateX(-50%); display: grid; justify-items: center; gap: 5px; min-width: 210px; background: var(--panel); border: 1px solid #ff8a1f; border-radius: 6px; padding: 7px 14px 8px; text-shadow: none; }
 .drag-hud.win { border-color: #39ff6a; }
@@ -277,7 +290,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   .pointers .zone-key { display: none; }
   .pointers .hud-arrow { width: 18px; height: 18px; }
   /* (and the race, drag, police and taxi cards under them, clear of the map) */
-  #hud .race-hud, #hud .drag-hud, #hud .cops-hud { top: max(330px, calc(env(safe-area-inset-top, 0px) + 324px)); }
+  #hud .race-hud, #hud .drag-hud, #hud .cops-hud, #hud .mx-hud { top: max(330px, calc(env(safe-area-inset-top, 0px) + 324px)); }
 }
 /* phones on their side: no room in the top bar for the pointers either, so
    they go in a compact row under the buttons, on the right */
@@ -313,7 +326,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   .pointers .zone-key { display: none; }
   .pointers .hud-arrow { width: 18px; height: 18px; }
   .pointers .job-dir { position: static; }
-  #hud .race-hud, #hud .drag-hud, #hud .cops-hud { top: max(160px, calc(env(safe-area-inset-top, 0px) + 154px)); }
+  #hud .race-hud, #hud .drag-hud, #hud .cops-hud, #hud .mx-hud { top: max(160px, calc(env(safe-area-inset-top, 0px) + 154px)); }
 }
 .pick-list button.rg-job { border-left: 3px solid #ffc531; }
 .pick-list button.rg-job small { max-width: 64%; }
@@ -458,7 +471,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   .mini { display: none; }
   .hud-btns .icon-btn { padding: 9px 9px 8px; }
   .score-row.dim { display: none; }
-  .race-hud, .drag-hud, .cops-hud { top: max(104px, calc(env(safe-area-inset-top, 0px) + 98px)); }
+  .race-hud, .drag-hud, .cops-hud, .mx-hud { top: max(104px, calc(env(safe-area-inset-top, 0px) + 98px)); }
   .race-goal { display: none; }
 }
 @media (pointer: coarse) {

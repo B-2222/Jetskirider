@@ -85,6 +85,7 @@ import { RenderPass } from '../vendor/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from '../vendor/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from '../vendor/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from '../vendor/addons/postprocessing/OutputPass.js';
+import { MxLaps } from './mxlaps.js';
 
 // Final grade before tone mapping: a touch more colour and a soft vignette.
 const GradeShader = {
@@ -6089,6 +6090,11 @@ class Game {
     this.race.update(dt, time, p, this.state === 'ride' && !this.wipe.on, this.mp.worldClock());
     this.updateRaceQueue();
     this.drag.update(dt, p, this.spec, this.state === 'ride' && !this.wipe.on && !this.walker && !this.watching && !(this.photo && this.photo.on), this.dragOk(), this.cwIndex[this.spec.id] || 0);
+    // the MX track's lap timer, and your best lap's ghost
+    if (MAP.coast && MAP.coast.mx) {
+      if (!this.mxLaps) this.mxLaps = new MxLaps(this, MAP.coast.mx);
+      this.mxLaps.update(dt, p, this.spec, this.state === 'ride' && this.isCar && !this.walker && !this.watching && !this.showcaseOn && !(this.photo && this.photo.on) && !(this.school && this.school.on), this.camera.position);
+    }
     if (this.cops.active) {
       if (this.cops.busy && (this.spec.id !== this.copSpecId || this.isCar)) this.cops.cancel('swap');
       this.cops.update(dt, time, p, this.spec, this.state === 'ride' && !this.wipe.on && !this.walker, smoothstep(0.55, 0.22, this.sky.time.ambient));
