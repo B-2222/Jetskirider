@@ -122,6 +122,7 @@ export class SurfRider {
     this._w = {};
     this._q = -1;
     this.lipK = 0;
+    this.headroom = 99; // up to the roof of the tube, m
     this.lipLand = false;
     this.slope = 0; // down the slope along the board (+ = nose down)
     this.pitch = 0; // board pitch and roll for drawing
@@ -508,12 +509,15 @@ export class SurfRider {
     const slide = Math.abs(turn - carry) * V;
     this.spray = clamp(Math.abs(aLat) / 14 + slide / 10 + Math.abs(slipRel) / 4, 0, 1.5) * smooth(4, 7, V);
     // crouch: in the tube, pumping, pulling a hard turn
-    const want = Math.max(this.barrel * 0.9, this.pumpT > 0 ? 0.5 : 0, smooth(0.5, 1.4, Math.abs(aLat) / G) * 0.55, back * 0.25);
+    // (and right down, tucked under the roof of a small tube)
+    const tuck = this.barrel > 0.1 ? clamp((1.72 - this.headroom) / 0.4, 0, 1.6) : 0;
+    const want = Math.max(this.barrel * 0.9, tuck, this.pumpT > 0 ? 0.5 : 0, smooth(0.5, 1.4, Math.abs(aLat) / G) * 0.55, back * 0.25);
     this.crouch += (want - this.crouch) * Math.min(1, dt * 6);
     const air = this.move(dt, t, w);
     if (air) return;
     // in the barrel?
-    this.barrel = this.surf.barrelAt(this.x, this.z, t);
+    // (a wave you'd fit inside: the last knee-high dribble of one has no tube)
+    this.barrel = this.surf.barrelAt(this.x, this.z, t) * smooth(Math.max(1.1, 0.2 * SURF.A0), Math.max(1.6, 0.32 * SURF.A0), this.wi.amp);
     if (this.barrel > 0.2) {
       this.barrelT = (this.barrelT || 0) + dt;
       // (the air and the foam ball blowing out of the tube push you along it,
@@ -582,8 +586,11 @@ export class SurfRider {
     const sp = this.speed;
     const vel = Math.atan2(-this.vz, this.vx);
     const off = wrap(this.yaw - vel);
-    const surfVy = ws.vy;
-    const hit = Math.max(0, surfVy - this.vy);
+    // how fast the water comes up under you as you go along it (not how fast
+    // the wave rises at one spot: you're travelling with it), and how hard
+    // you meet it, square on to the slope
+    const rise = () => ws.vy - ws.nx * this.vx - ws.nz * this.vz;
+    const hit = Math.max(0, rise() - this.vy) / Math.sqrt(1 + ws.nx * ws.nx + ws.nz * ws.nz);
     const spinDeg = Math.abs(A.spin) / DEG;
     const ok = Math.abs(off) < 0.75 || (spinDeg > 130 && Math.abs(Math.abs(off) - Math.PI) < 0.75 && sp > 4);
     if (!ok || hit > 9.5) {
@@ -603,7 +610,7 @@ export class SurfRider {
       this.vx = Math.cos(this.yaw) * v;
       this.vz = -Math.sin(this.yaw) * v;
     }
-    this.vy = surfVy;
+    this.vy = rise();
     this.spinRate = 0;
     this.lean = 0;
     this.emit('land', { spin: spinDeg, h: A.top, t: A.t, grab: A.grabT, rev, hit });
@@ -684,10 +691,8 @@ export class SurfRider {
     const up = this.towUp > 0.6;
     this.towUp = 0;
     if (up && this.speed > 3) {
-      // (the board planes on the way it's going: no rope to point it now;
-      // and it's on the water, not bouncing off it from the rope's tugs)
+      // (the board planes on the way it's going: no rope to point it now)
       this.yaw = Math.atan2(-this.vz, this.vx);
-      this.vy = Math.min(this.vy, 1);
       this.setMode('ride');
       // (already up and going: no pearling it like a late drop)
       this.rideT = 0.7;
@@ -704,18 +709,26 @@ export class SurfRider {
   // speed to stand up on it), the board planing as it would on a wave
   towed(dt, t, inp, w, wi, fx, fz, rx, rz) {
     const T = this.tow;
-    if (!T) return this.letGo(wi, 'gone');
-    if (inp.actHit && this.modeT > 0.4) return this.letGo(wi, 'go');
+    // (letting go, you still go along with the water this step: stand still
+    // for even one and a fast wave rises under you like a ramp)
+    const off = (why) => {
+      this.letGo(wi, why);
+      this.move(dt, t, w);
+    };
+    if (!T) return off('gone');
+    if (inp.actHit && this.modeT > 0.4) return off('go');
     // the rope: from the handle on the craft to your hands. Slack, it does
     // nothing; past its length it pulls, harder the further it stretches
     const dx = this.x - T.hx, dz = this.z - T.hz;
     const d = Math.hypot(dx, dz) || 1e-3;
     const ux = dx / d, uz = dz / d;
     const e = d - T.len;
-    if (d > T.len + 14) return this.letGo(wi, 'snap');
+    if (d > T.len + 14) return off('snap');
     if (e > 0) {
       const vr = (this.vx - T.hvx) * ux + (this.vz - T.hvz) * uz; // (+ pulling apart)
-      const ten = clamp(40 * e + 7 * Math.max(0, vr), 0, 38);
+      // (a tow rope, not a bungee: once you're closing on the ski it stops
+      // pulling, so it doesn't sling you past it)
+      const ten = clamp(40 * e + 7 * Math.max(0, vr), 0, 38) * (1 - smooth(0.5, 3, -vr));
       this.vx -= ux * ten * dt;
       this.vz -= uz * ten * dt;
       this.ropeT = ten;

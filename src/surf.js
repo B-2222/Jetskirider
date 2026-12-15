@@ -161,10 +161,10 @@ export class Surf {
       if (env <= 0) continue;
       const al = Math.abs(l - w.lp);
       let fw = w.faceW;
-      // the section about to break stands up near vertical
       // the section about to break stands up near vertical, and stays that way
-      // under the open tube until it collapses
-      if (w.pd >= 0) fw += (Math.max(2.9, 1.05 * w.amp) - fw) * (al > w.pd ? 1 - smooth(0, 40, al - w.pd) : 1);
+      // under the open tube until it collapses (eased in as it starts to
+      // break: all at once, a giant's face would jolt you off)
+      if (w.pd >= 0) fw += (Math.max(2.9, 1.05 * w.amp) - fw) * (al > w.pd ? 1 - smooth(0, 40, al - w.pd) : 1) * smooth(0, 7, w.pd);
       const prof = sl > 0 ? Math.exp(-(sl * sl) / (fw * fw)) : Math.exp(-(sl * sl) / (w.backW * w.backW));
       const tr = (sl - 2.2 * fw) / (1.4 * fw);
       let h = w.amp * (prof - 0.1 * Math.exp(-tr * tr));
@@ -234,7 +234,7 @@ float surfField(vec2 p, out float foam) {
     if (env <= 0.002) continue;
     float al = abs(l - B.x);
     float fw = A.z;
-    if (B.y >= 0.0) fw += (max(2.9, 1.05 * A.y) - fw) * (al > B.y ? 1.0 - smoothstep(0.0, 40.0, al - B.y) : 1.0);
+    if (B.y >= 0.0) fw += (max(2.9, 1.05 * A.y) - fw) * (al > B.y ? 1.0 - smoothstep(0.0, 40.0, al - B.y) : 1.0) * smoothstep(0.0, 7.0, B.y);
     float prof = sl > 0.0 ? exp(-(sl * sl) / (fw * fw)) : exp(-(sl * sl) / (A.w * A.w));
     float tr = (sl - 2.2 * fw) / (1.4 * fw);
     float h = A.y * (prof - 0.1 * exp(-tr * tr));

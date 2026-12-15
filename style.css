@@ -1233,3 +1233,24 @@ body:has(#hud .tut:not([hidden])) #touch .t-mid { visibility: hidden; }
   .sf-moves { text-align: left; }
   .sf-score { flex-wrap: wrap; gap: 0 8px; white-space: normal; }
 }
+/* (the action button, TRICK elsewhere, is the one you need: wide, and lit up
+   when it's the moment for it) */
+#touch.surfing #tTrick { min-width: 118px; white-space: nowrap; }
+#touch.surfing #tTrick.hot { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+@media (pointer: coarse) and (min-height: 521px) {
+  /* (a phone held upright: that row clear of GAS, the tips above it, not over
+     the surf card) */
+  #touch.surfing .t-mid { bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 104px) !important; }
+  #hud.surfing .hint { top: auto; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 180px); }
+}
+@media (pointer: coarse) and (max-height: 520px) {
+  /* (on its side: the card in the top left corner, in place of the trick
+     score; the action button by BRAKE, under your thumb, so the middle of the
+     picture is clear; and no mini map behind GAS) */
+  #hud.surfing .score, #hud.surfing .minimap:not(.big) { visibility: hidden; }
+  #touch.surfing .t-mid { left: auto; right: calc(max(18px, env(safe-area-inset-right, 0px)) + 188px); transform: none; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 8px) !important; }
+  .surf-hud { left: max(12px, env(safe-area-inset-left, 0px)); transform: none; justify-items: start; top: max(10px, env(safe-area-inset-top, 0px)); min-width: 0; max-width: min(236px, 32vw); padding: 5px 10px 6px; }
+  .sf-top { flex-wrap: wrap; gap: 0 8px; }
+  .sf-prompt:not(.hot) { display: none; }
+  .sf-score { flex-wrap: wrap; gap: 0 8px; white-space: normal; }
+}

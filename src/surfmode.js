@@ -266,6 +266,14 @@ export class SurfMode {
           this.grabSrc = s;
         }
       }
+      // (the chop shoves you both about: if you could reach it half a second
+      // ago, you still can)
+      if (this.grabSrc) {
+        this.grabId = this.grabSrc.id;
+        this.grabT = 0.5;
+      } else if ((this.grabT = (this.grabT || 0) - dt) > 0) {
+        this.grabSrc = srcs.find((s) => s.id === this.grabId && s.speed < 6 && Math.hypot(s.x - r.x, s.z - r.z) < 7.5) || null;
+      }
       if (hit && this.grabSrc) {
         const s = this.grabSrc;
         this.towId = s.id;
@@ -428,6 +436,7 @@ export class SurfMode {
     if (!r) return;
     r.lipK = b.lipHit;
     r.lipLand = b.lipLand;
+    r.headroom = Math.min(99, b.roof - r.y);
   }
 
   event(e) {
@@ -722,10 +731,12 @@ export class SurfMode {
     const amp = Math.max(this.aK, 0.8);
     // (closer than the beach: a dozen metres off a head-high wave; not
     // so far back off a giant that you're a speck on it)
-    const D = (7 + 2.6 * Math.min(amp, 4) + 1.1 * Math.max(0, amp - 4)) * (1 - 0.15 * this.bK) + c.userPitch * 3;
     // (a little down the line, the way you're going; in a barrel, right
     // round on the shoulder looking back up the tube, under the lip)
     const bb = smooth(0.12, 0.6, this.bK);
+    // (right in close for the barrel, however big it is)
+    const D0 = (7 + 2.6 * Math.min(amp, 4) + 1.1 * Math.max(0, amp - 4)) * (1 - 0.15 * this.bK);
+    const D = D0 + (Math.min(D0, 10 + 0.35 * amp) - D0) * bb + c.userPitch * 3;
     const lead = this.vlK * (0.35 + 2 * bb), toS = 1 - 0.85 * bb;
     const azS = Math.atan2(-(S.dz * toS + S.nz * lead), S.dx * toS + S.nx * lead) + c.userYaw;
     const az = azC + wrap(azS - azC) * k;
@@ -784,12 +795,28 @@ export class SurfMode {
     const m = r.mode;
     const h = this.model.head(this._hv);
     const prone = m === 'sit' || m === 'lie' || m === 'paddle' || m === 'duck' || (m === 'tow' && r.towUp < 0.6);
-    const hv = r.speed > 2 && !prone ? Math.atan2(-r.vz, r.vx) : r.yaw;
+    let hv = r.speed > 2 && !prone ? Math.atan2(-r.vz, r.vx) : r.yaw;
+    // (in the tube: eyes down the line, on the way out)
+    this.fpB = snap ? 0 : damp(this.fpB || 0, r.barrel, 0.25, dt);
+    if (this.fpB > 0.02 && r.wi.w) {
+      const S = this.env.surf, sd = r.wi.side || 1;
+      const down = Math.atan2(-(S.nz * sd + S.dz * 0.12), S.nx * sd + S.dx * 0.12);
+      hv += wrap(down - hv) * smooth(0.05, 0.4, this.fpB);
+    }
     this.fpYaw = snap || this.fpYaw == null ? hv : this.fpYaw + wrap(hv - this.fpYaw) * (1 - Math.exp(-dt * 7));
     const yaw = this.fpYaw + c.userYaw + (look ? Math.PI : 0);
-    const pitch = (prone ? 0.02 : -0.34 + 0.12 * r.barrel) + c.userPitch * 0.9 + (m === 'air' ? clamp(r.vy * 0.05, -0.35, 0.2) : 0);
+    const pitch = (prone ? 0.02 : -0.34 + (0.24 + 0.24 * smooth(3, 8, r.wi.amp)) * smooth(0.05, 0.4, this.fpB)) + c.userPitch * 0.9 + (m === 'air' ? clamp(r.vy * 0.05, -0.35, 0.2) : 0);
     const fx = Math.cos(yaw), fz = -Math.sin(yaw);
     c.pos.set(h.x + fx * 0.1, h.y + 0.05, h.z + fz * 0.1);
+    // (in a tight tube: your eyes stay under the roof of it)
+    // (never so low you're looking through your own knees: a tube that
+    // small is shutting anyway; and out past your arms as you tuck)
+    const over = r.barrel > 0.05 ? Math.max(0, c.pos.y - Math.max(r.y + r.headroom - 0.35, r.y + 0.8)) : 0;
+    this.duckK = snap ? over : damp(this.duckK || 0, over, 0.08, dt);
+    c.pos.y -= this.duckK;
+    const out = 0.45 * smooth(0.02, 0.35, this.duckK) + 0.3 * smooth(0.7, 1.4, r.crouch);
+    c.pos.x += fx * out;
+    c.pos.z += fz * out;
     // (never below the water but in a duck dive)
     const wy = g.waves.sample(c.pos.x, c.pos.z, g.phys.time, this._ws).h + (m === 'duck' ? -0.5 : 0.12);
     if (c.pos.y < wy) c.pos.y = wy;
@@ -804,7 +831,7 @@ export class SurfMode {
       cam.near = 0.05;
       cam.updateProjectionMatrix();
     }
-    c.fov = damp(c.fov || 70, 74 + 6 * smooth(6, 13, r.speed), 0.4, dt);
+    c.fov = damp(c.fov || 70, 74 + 6 * smooth(6, 13, r.speed) + 8 * smooth(0.05, 0.4, this.fpB), 0.4, dt);
     if (Math.abs(cam.fov - c.fov) > 0.02) {
       cam.fov = c.fov;
       cam.updateProjectionMatrix();
@@ -818,6 +845,7 @@ export class SurfMode {
     if (card) card.hidden = !on;
     // (the craft's gauges and pointers are about the craft: out of the way)
     $('hud').classList.toggle('surfing', on);
+    $('touch').classList.toggle('surfing', on);
     $('btnLineup').hidden = !on;
     $('btnTow').hidden = !on;
     if (!on) {
@@ -835,12 +863,15 @@ export class SurfMode {
       if (this.rider) $('surfBoard').textContent = this.rider.board.name;
     } else {
       tb('fwd').hidden = tb('back').hidden = false;
+      tb('trimDown').hidden = tb('trimUp').hidden = false;
       tb('trimDown').textContent = 'TRIM −';
       tb('trimUp').textContent = 'TRIM +';
       $('tTrick').textContent = 'TRICK';
+      $('tTrick').classList.remove('hot');
       g.syncSkiHud();
     }
     this.uiKey = '';
+    this._swap = null;
   }
 
   hud(dt, r) {
@@ -900,7 +931,7 @@ export class SurfMode {
     // next to a craft's stern: its rope
     const grab = this.grabSrc && (m === 'sit' || m === 'paddle' || m === 'lie');
     if (grab) {
-      prompt = K('Space', 'GRAB ' + (this.grabSrc.id === 'bot' ? 'THE TOW ROPE' : this.grabSrc.name + "'S ROPE"));
+      prompt = K('Space', 'GRAB ' + (this.grabSrc.id === 'bot' ? 'THE TOW ROPE' : String(this.grabSrc.name).toUpperCase() + "'S ROPE"));
       btn = 'GRAB ROPE';
     }
     if (m !== 'tow') this.towGo = false;
@@ -916,7 +947,9 @@ export class SurfMode {
       this.uiKey = key;
       $('surfState').textContent = state;
       $('surfPrompt').innerHTML = prompt;
-      $('surfPrompt').classList.toggle('hot', (r.caught && m !== 'ride') || atLip || !!grab || !!this.towGo);
+      const hot = (r.caught && m !== 'ride') || atLip || !!grab || !!this.towGo;
+      $('surfPrompt').classList.toggle('hot', hot);
+      $('tTrick').classList.toggle('hot', hot);
       $('surfScore').innerHTML = sc;
       $('surfHeat').innerHTML = ht;
       $('surfMoves').textContent = live;
@@ -924,6 +957,12 @@ export class SurfMode {
     }
     const tt = $('tTrick');
     if (tt.textContent !== btn) tt.textContent = btn;
+    // (swapping boards: only lying or sitting on one)
+    const swap = m === 'sit' || m === 'lie' || m === 'paddle';
+    if (this._swap !== swap) {
+      this._swap = swap;
+      for (const n of ['trimDown', 'trimUp']) document.querySelector('#touch [data-btn="' + n + '"]').hidden = !swap;
+    }
     // held under: the screen goes green-blue and dark, a breath bar runs down
     const W = r.wipe;
     const under = m === 'wipe' && W.t < W.hold ? smooth(0, 0.3, W.t) * (1 - smooth(W.hold - 0.3, W.hold, W.t)) : m === 'duck' ? 0.45 * Math.sin(Math.PI * clamp(r.modeT / (r.board.duck ? 1.05 : 1.45), 0, 1)) : 0;

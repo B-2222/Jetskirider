@@ -23,7 +23,7 @@ export class Breakers {
     this.spray = spray;
     this.foam = foam;
     this.pos = new Float32Array(STRIPS * VPS * 3);
-    this.aux = new Float32Array(STRIPS * VPS * 2); // foam, alpha
+    this.aux = new Float32Array(STRIPS * VPS * 4); // foam, alpha, metres over the throw, metres along the crest
     const idx = [];
     for (let s = 0; s < STRIPS; s++) {
       const b = s * VPS;
@@ -36,14 +36,14 @@ export class Breakers {
     }
     const g = new THREE.BufferGeometry();
     this.aPos = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
-    this.aAux = new THREE.BufferAttribute(this.aux, 2).setUsage(THREE.DynamicDrawUsage);
+    this.aAux = new THREE.BufferAttribute(this.aux, 4).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', this.aPos);
     g.setAttribute('aAux', this.aAux);
     g.setIndex(idx);
     g.setDrawRange(0, 0);
     this.geo = g;
 
-    const u = { uTime: { value: 0 } };
+    const u = { uTime: { value: 0 }, uCrest: { value: new THREE.Vector3(1, 0, 0) } };
     Sky.link(u, sky.uniforms);
     u.uShallow = ocean.uniforms.uShallow;
     u.uDeep = ocean.uniforms.uDeep;
@@ -53,10 +53,10 @@ export class Breakers {
       transparent: true,
       side: THREE.DoubleSide,
       vertexShader: /* glsl */ `
-        attribute vec2 aAux;
+        attribute vec4 aAux;
         varying vec3 vWorld;
         varying vec3 vNormal;
-        varying vec2 vAux;
+        varying vec4 vAux;
         void main() {
           vWorld = position;
           vNormal = normal;
@@ -65,14 +65,22 @@ export class Breakers {
         }`,
       fragmentShader: /* glsl */ `
         ${SKY_GLSL}
-        uniform vec3 uShallow, uDeep;
+        uniform vec3 uShallow, uDeep, uCrest;
         uniform float uAmbient, uTime;
         varying vec3 vWorld;
         varying vec3 vNormal;
-        varying vec2 vAux;
+        varying vec4 vAux;
+        // the water running up and over the throw: long streaks, fine ribs
+        float ribs(float l, float a) {
+          return texture2D(uNoise, vec2(l * 0.11, a * 0.012 - uTime * 0.05)).a * 0.6
+            + texture2D(uNoise, vec2(l * 0.37, a * 0.03 - uTime * 0.11)).a * 0.4;
+        }
         void main() {
           vec3 V = normalize(cameraPosition - vWorld);
           vec3 N = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
+          float rib = ribs(vAux.w, vAux.z);
+          float dRib = ribs(vAux.w + 0.12, vAux.z) - ribs(vAux.w - 0.12, vAux.z);
+          N = normalize(N - uCrest * dRib * 1.5);
           float F = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
           vec3 R = reflect(-V, N);
           R.y = abs(R.y) + 0.02;
@@ -84,15 +92,22 @@ export class Breakers {
           // turquoise, brightest when you look toward the sun
           float back = pow(max(dot(-V, uSunDir), 0.0), 3.0);
           vec3 body = (uShallow * 1.55 + vec3(0.04, 0.1, 0.09)) * uAmbient * (0.75 + 0.6 * back);
-          vec3 col = mix(body, refl, F * 0.75) + uSunColor * spec * 2.0;
+          body *= 0.8 + 0.4 * rib;
+          vec3 col = mix(body, refl, F * 0.75) + uSunColor * spec * 1.2;
           // lace of foam on the lip, filling in as it collapses
-          float lace = texture2D(uNoise, vWorld.xz * 0.21 + vWorld.y * 0.13 + uTime * vec2(0.03, -0.02)).b;
+          // (two sizes of it, drawn out the way the water's going, so a giant's
+          // doesn't look like a small one blown up)
+          float lace = texture2D(uNoise, vec2(vAux.w * 0.3, vAux.z * 0.14 - uTime * 0.1)).b * 0.55
+            + texture2D(uNoise, vec2(vAux.w * 0.83 + 0.3, vAux.z * 0.37 - uTime * 0.19)).b * 0.45;
           float fine = texture2D(uNoise, vWorld.xz * 0.9 - vWorld.y * 0.4).a;
           float foam = clamp((vAux.x * 1.5 - lace * 0.7) * 2.2, 0.0, 1.0) * (0.8 + 0.2 * fine);
           vec3 foamCol = (vec3(0.85, 0.9, 0.93) * (uHorizon * 0.5 + uZenith * 0.4 + 0.3) + uSunColor * 0.12) * uAmbient;
           col = mix(col, foamCol, foam);
           // (the thrown sheet is thin: you can just see through it into the tube)
           float a = vAux.y * mix(0.62, 1.0, foam);
+          // its falling edge is torn into fingers, not cut straight
+          float tear = texture2D(uNoise, vec2(vAux.w * 0.21, vAux.z * 0.05 - uTime * 0.12)).a * 0.6 + fine * 0.4;
+          a *= smoothstep(tear * 0.9, tear * 0.9 + 0.12, vAux.y + 0.02);
           gl_FragColor = vec4(col, a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -104,10 +119,12 @@ export class Breakers {
     this.roar = 0;
     this.sprayAcc = 0;
     this.featherAcc = 0;
+    this.landAcc = 0;
     // the lip meeting the rider: how hard (0..1+), which way it shoves, and
     // whether it is landing on them rather than being punched through
     this.lipHit = 0;
     this.lipLand = false;
+    this.roof = Infinity; // how high the roof of the tube is over the rider
     this.lipDir = { x: 1, z: 0 };
     this._s = {};
   }
@@ -120,12 +137,14 @@ export class Breakers {
     const S = this.surf;
     S.update(t);
     this.material.uniforms.uTime.value = t;
+    this.material.uniforms.uCrest.value.set(S.nx, 0, S.nz);
     const P = this.pos;
     const X = this.aux;
     let strip = 0;
     let roar = 0;
     let hit = 0;
     let land = false;
+    let roof = Infinity;
     const cam = this.camPos;
     const near = (x, z) => Math.hypot(x - ski.px, z - ski.pz);
     const waves = [];
@@ -167,13 +186,22 @@ export class Breakers {
           // to stand up in under it)
           const p0s = -0.18 * Hs;
           const p0y = y0 - 0.14 * Hs;
+          // (a bit more headroom in a head-high one)
+          const dome = 0.45 * r * smooth(0.9, 1.5, Hs) * (1 - smooth(2.4, 4.5, Hs));
           const p1s = 0.08 * Hs + 0.85 * Hs * r;
-          const p1y = y0 + 0.62 * Hs * r + 0.03;
+          const p1y = y0 + 0.62 * Hs * r + 0.03 + dome;
           const p2s = reach + 0.28 * Hs * r;
-          const p2y = y0 + 0.22 * Hs * r;
+          const p2y = y0 + 0.22 * Hs * r + dome;
           const p3s = reach;
-          const p3y = y0 - 0.05 * Hs + (yEnd - (y0 - 0.05 * Hs)) * r;
-          const alpha = Math.min(1, H / 0.5) * (1 - smooth(1.85, 2.1, q));
+          // (thrown: it goes out first and falls after, so the mouth of the
+          // tube stays open and you can see in and out of it; a giant's is so
+          // wide you can anyway, and the curtain closes round you sooner)
+          const p3y = y0 - 0.05 * Hs + dome * (1 - r) + (yEnd - (y0 - 0.05 * Hs)) * Math.pow(r, 2 - 0.9 * smooth(3, 7, Hs));
+          // (nothing where it's only just starting to pitch: that's still the
+          // crest, and a sheet laid over it shows as a pale blade)
+          // (nor where the wave's run right down to nothing, for this map)
+          const alpha = smooth(0.12 * SURF.A0, 0.35 * SURF.A0, H) * smooth(0, 0.22, r) * (1 - smooth(1.85, 2.1, q));
+          let arc = 0, ps = p0s, py = p0y;
           for (let i = 0; i <= NP; i++) {
             const u = i / NP;
             const a = (1 - u) * (1 - u) * (1 - u);
@@ -186,10 +214,21 @@ export class Breakers {
             P[v * 3] = cx + S.dx * s;
             P[v * 3 + 1] = y;
             P[v * 3 + 2] = cz + S.dz * s;
-            X[v * 2] = Math.max(collapse, smooth(0.6, 1, u) * (0.3 + 0.4 * r));
+            arc += Math.hypot(s - ps, y - py);
+            // the roof of the tube straight over the rider
+            if (i && u < 0.85 && alpha > 0.3 && Math.abs(j - jSki) <= 1 && (ps - rs) * (s - rs) <= 0) {
+              const ry = py + (y - py) * (Math.abs(s - ps) > 1e-4 ? (rs - ps) / (s - ps) : 0);
+              if (ry > ski.py + 0.2) roof = Math.min(roof, ry);
+            }
+            ps = s;
+            py = y;
+            X[v * 4 + 2] = arc;
+            X[v * 4 + 3] = l;
+            X[v * 4] = Math.max(collapse, smooth(0.6, 1, u) * (0.3 + 0.4 * r));
             // the root of the sheet, behind the crest, belongs inside the back
             // of the wave: fade it so it never shows as a fin on the back slope
-            X[v * 2 + 1] = alpha * smooth(0.04, 0.3, u);
+            // (and nothing at its very tip: the shader tears it ragged there)
+            X[v * 4 + 1] = i === NP ? 0 : alpha * smooth(0.04, 0.3, u);
             // the rider touching the thrown part of the lip (not the open tube
             // inside it): the sheet is about a metre thick where it hits
             if (j === jSki && u > 0.3 && alpha > 0.3 && H > 0.7) {
@@ -218,6 +257,29 @@ export class Breakers {
                   S.dx * fw + rs2() * 0.8, 0.8 + Math.random() * 1.8, S.dz * fw + rs2() * 0.8,
                   0.7 + Math.random() * 0.7, 0.06 + Math.random() * 0.05, 0.35 + Math.random() * 0.45,
                   0.9, 0.6, 0.55, 0.25);
+              }
+            }
+          }
+          // where the open lip's edge is coming down: a ragged line of splash
+          // and mist (near the camera only), not a straight cut in the water
+          // (and drops off it on the way down)
+          if (cam && q > 0.06 && q <= 1.4 && H > 0.9) {
+            const ex = cx + S.dx * reach;
+            const ez = cz + S.dz * reach;
+            const dc = Math.hypot(ex - cam.x, ez - cam.z);
+            if (dc < 60) {
+              const big = Math.min(2.4, 0.35 + 0.16 * H);
+              this.landAcc += (16 + 7 * H) * dt * density * (1 - dc / 60) * (0.35 + 0.65 * r);
+              while (this.landAcc >= 1) {
+                this.landAcc -= 1;
+                const rl2 = (Math.random() - 0.5) * (ddMax / NS) * 1.2;
+                const rs3 = (Math.random() - 0.5) * 0.12 * Hs;
+                const mist = Math.random() < 0.45;
+                const fw = SURF.c * (0.85 + Math.random() * 0.35);
+                this.spray.emit(ex + S.nx * rl2 + S.dx * rs3, p3y + 0.12 * H * r + 0.05, ez + S.nz * rl2 + S.dz * rs3,
+                  S.dx * fw + (Math.random() - 0.5) * 2, (0.6 + Math.random() * 2.4) * (0.7 + 0.5 * big) * r * r, S.dz * fw + (Math.random() - 0.5) * 2,
+                  0.35 + Math.random() * 0.5, mist ? 0.3 * big : 0.06 + Math.random() * 0.07, mist ? (0.8 + Math.random() * 0.6) * big : 0.3 + Math.random() * 0.4,
+                  1, 0.4, mist ? 0.4 : 0.85, 0.2);
               }
             }
           }
@@ -264,6 +326,7 @@ export class Breakers {
     }
     this.roar = roar;
     this.lipHit = hit;
+    this.roof = roof;
     this.lipLand = land;
     this.lipDir.x = S.dx;
     this.lipDir.z = S.dz;
@@ -274,7 +337,7 @@ export class Breakers {
       this.aPos.clearUpdateRanges();
       this.aAux.clearUpdateRanges();
       this.aPos.addUpdateRange(0, strip * VPS * 3);
-      this.aAux.addUpdateRange(0, strip * VPS * 2);
+      this.aAux.addUpdateRange(0, strip * VPS * 4);
       this.aPos.needsUpdate = true;
       this.aAux.needsUpdate = true;
       this.geo.computeVertexNormals();

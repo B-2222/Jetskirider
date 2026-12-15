@@ -2191,7 +2191,7 @@ class Game {
     const P = d && d.pax;
     const car = this.isCar;
     if (kind === 'waiting') {
-      if (!this.taxiTold && this.state === 'ride' && !this.cops.active) {
+      if (!this.taxiTold && this.state === 'ride' && !this.cops.active && !this.surf.on) {
         this.taxiTold = true;
         if (!this.career.data.jobs.fares) this.showHint('<b>TAXI</b>: somebody wants a lift. Follow the yellow <b>TAXI</b> pointer at the top, or press <kbd>Z</kbd>.', 4);
       }

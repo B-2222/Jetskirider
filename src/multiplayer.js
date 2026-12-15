@@ -366,7 +366,7 @@ export class Remote {
     o.mode = SURF_MODES[clamp(a[6] | 0, 0, SURF_MODES.length - 1)];
     o.board = clamp(a[7] | 0, 0, BOARDS.length - 1);
     o.lean = clamp(a[8], -1.2, 1.2);
-    o.crouch = clamp(a[9], 0, 1);
+    o.crouch = clamp(a[9], 0, 1.6);
     o.k = clamp(a[10], 0, 2);
     o.nose = clamp(a[11], 0, 1);
     o.grab = clamp(a[12], 0, 1);
@@ -443,7 +443,7 @@ export class Remote {
     const mineNow = !!from && o.tp === this.mp.myId();
     if (mineNow !== !!this.towingMe) {
       this.towingMe = mineNow;
-      if (mineNow) g.showHint(`<b>${this.name}</b> has hold of your rope. Tow them out, then run them in ahead of a wave and they'll let go on it.`, 4.5);
+      if (mineNow) g.showHint(`<b>${this.name}</b> has hold of your rope. Tow them out, then run them in ahead of a wave and they'll let go on it. ${g.mobile ? 'The look-back button' : '<kbd>B</kbd>'} shows them behind you.`, 6);
       else if (o.mode === 'ride') g.showHint(`${this.name} let go. Peel off over the shoulder!`, 2.2);
     }
     if (from && vis) {
