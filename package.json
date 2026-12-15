@@ -1,0 +1,11 @@
+{
+  "name": "jetski-rider",
+  "private": true,
+  "description": "Jetski Rider. The game runs straight from index.html and src/ (no build needed to play or test it); npm run build makes the bundled web version that Vercel serves (see tools/build-web.mjs).",
+  "scripts": {
+    "build": "node tools/build-web.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
