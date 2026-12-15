@@ -1,0 +1,562 @@
+// Surfing: off your ski or boat (stopped, in deep water) and onto a
+// surfboard. U (or the SURF button) grabs the board; U again and your craft
+// comes back to you. Paddle into the waves at the break, pop up and surf
+// them; every wave is judged out of ten like a surf contest, and the heat is
+// your best two.
+//
+// The surfer's physics and the judging are in surfing.js, what you see in
+// surfmodel.js; this ties them into the game: the controls, the camera, the
+// HUD, splashes and sounds, and the breaking lips from the surf.
+
+import * as THREE from 'three';
+import { SurfRider, SurfJudge, BOARDS, boardById } from './surfing.js';
+import { SurfModel } from './surfmodel.js';
+import { kv } from './storage.js';
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const smooth = (a, b, x) => {
+  const t = clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-dt / k));
+const wrap = (a) => {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+};
+const $ = (id) => document.getElementById(id);
+const STEP = 1 / 120;
+
+export class SurfMode {
+  constructor(game) {
+    this.g = game;
+    this.rider = null; // the SurfRider, while you're surfing
+    this.model = null;
+    this.judge = new SurfJudge((name, q) => this.onMove(name, q));
+    this.inp = { fwd: 0, back: 0, steer: 0, act: false, actHit: false };
+    this.prevAct = false;
+    this.prevTrim = 0;
+    this.focus = new THREE.Vector3();
+    this.proxy = { px: 0, py: 0, pz: 0 };
+    this.last = null; // the last wave's score
+    this.t = 0;
+    this.sprayAcc = 0;
+    this.dripAcc = 0;
+    this.under = 0;
+    this._ws = {};
+    this._cv = new THREE.Vector3();
+    let id = 'short';
+    try {
+      id = kv.getItem('surf-board') || 'short';
+    } catch {
+      /* storage unavailable */
+    }
+    this.boardId = boardById(id).id;
+    this.env = {
+      sample: (x, z, t, out) => this.g.waves.sample(x, z, t, out),
+      surf: game.waves.surf,
+      depth: (x, z) => this.g.world.depthAt(x, z),
+    };
+  }
+
+  get on() {
+    return !!this.rider;
+  }
+
+  toggle() {
+    if (this.rider) return this.stop(true);
+    this.start();
+  }
+
+  // why you can't surf from here (or '' if you can)
+  blocked() {
+    const g = this.g, T = g.phys.tele;
+    if (g.state !== 'ride' || g.wipe.on || g.watching || g.walker || g.carPreview) return 'later';
+    if (g.isCar) return 'Surfing is off a ski or a boat: take one out on the water.';
+    if (g.world.river) return 'No surf on the river.';
+    if (g.race.state === 'run' || g.race.state === 'grid' || g.raceQ) return 'Not in the middle of a race.';
+    if (T.speed > 2) return g.mobile ? 'Stop first, then tap SURF to grab your board.' : 'Stop first, then press <kbd>U</kbd> to grab your board.';
+    return '';
+  }
+
+  start() {
+    const g = this.g, p = g.phys;
+    const why = this.blocked();
+    if (why) {
+      if (why !== 'later') g.showHint(why, 2.2);
+      return;
+    }
+    // over the side, wherever it's deep enough
+    const b = g.craftBox();
+    const rx = -b.fz, rz = b.fx;
+    let spot = null;
+    for (const [dx, dz, d] of [[rx, rz, b.hw + 1.3], [-rx, -rz, b.hw + 1.3], [-b.fx, -b.fz, b.hl + 1.5], [b.fx, b.fz, b.hl + 1.5]]) {
+      const x = b.x + dx * d, z = b.z + dz * d;
+      if (g.world.depthAt(x, z) > 1.0) {
+        spot = { x, z };
+        break;
+      }
+    }
+    if (!spot) return g.showHint('Too shallow to surf here. Head out to the waves.', 2.2);
+    const r = new SurfRider(boardById(this.boardId), this.env);
+    r.place(spot.x, spot.z, p.yaw, p.time);
+    this.rider = r;
+    this.t = p.time;
+    this.model = new SurfModel(g.scene, g.riderLk, r.board);
+    this.model.setLight(g.sky.time.ambient * 1.05);
+    this.model.update(0, r);
+    this.prevAct = true; // (the key that got you here doesn't count)
+    this.prevTrim = 0;
+    this.under = 0;
+    this.judge.ride = null;
+    if (g.rider) g.rider.group.visible = false;
+    if (g.model && g.model.setFirstPerson) g.model.setFirstPerson(false);
+    if (g.lookBack) g.toggleLookBack();
+    g.cam.yaw = p.yaw;
+    g.cam.userYaw = g.cam.userPitch = 0;
+    this.camera(1, true, false);
+    this.syncUi(true);
+    g.syncFootBtn();
+    const inZone = g.waves.zoneMask(p.px, p.pz) > 0.2;
+    const zone = inZone ? '' : ' The waves break in the wave zone: ' + (g.mobile ? 'LINE-UP' : '<kbd>G</kbd>') + ' takes you straight out to the break.';
+    if (g.mobile) g.showHint(`<b>SURFING</b> (test). GAS paddles, steer turns, the action button pops up, duck dives and pumps. Tap ${this.craftWord()} to get back on.${zone}`, 7);
+    else g.showHint(`<b>SURFING</b> (test). <kbd>W</kbd> paddle, <kbd>A</kbd><kbd>D</kbd> turn, <kbd>Space</kbd> pop up / duck dive / pump, <kbd>S</kbd> sit up. <kbd>Q</kbd><kbd>E</kbd> change board, <kbd>G</kbd> the line-up, <kbd>U</kbd> back on your ${this.craftWord().toLowerCase()}.${zone}`, 8);
+  }
+
+  craftWord() {
+    const g = this.g;
+    return g.spec.boat ? 'BOAT' : 'SKI';
+  }
+
+  // off the board: bring = your craft comes to you (else it stays put, for a
+  // respawn or a teleport that's moving it anyway)
+  stop(bring) {
+    const g = this.g, r = this.rider;
+    if (!r) return;
+    this.judge.ride = null;
+    if (bring) {
+      // (somewhere deep enough for it, out the back if you're in the shallows)
+      const S = this.env.surf;
+      let x = r.x, z = r.z;
+      for (let i = 0; i < 40 && g.world.depthAt(x, z) < 1.6; i++) {
+        x -= S.dx * 5;
+        z -= S.dz * 5;
+      }
+      g.resetAt(x, z, r.yaw);
+    }
+    this.model.dispose();
+    this.model = null;
+    this.rider = null;
+    if (g.rider) g.rider.group.visible = g.riderShown(g.spec);
+    this.syncUi(false);
+    g.syncFootBtn();
+    if (bring) g.snapCamera();
+  }
+
+  // G: straight out to the line-up at the break (the craft stays where it is)
+  lineup() {
+    const r = this.rider, S = this.env.surf;
+    if (!r) return;
+    if (r.mode === 'wipe') return;
+    const s = -50, l = (Math.random() - 0.5) * 40;
+    const x = S.cx + S.dx * s + S.nx * l, z = S.cz + S.dz * s + S.nz * l;
+    this.judge.ride = null;
+    r.place(x, z, Math.atan2(S.dz, -S.dx), this.g.phys.time);
+    this.t = this.g.phys.time;
+    this.g.cam.yaw = r.yaw;
+    this.camera(1, true, false);
+    this.g.showHint(this.g.mobile ? 'The line-up. Watch for a set, turn and paddle (GAS) as one comes, and POP UP once it takes you.' : 'The line-up. Watch for a set, turn and paddle (<kbd>W</kbd>) as one comes, and pop up (<kbd>Space</kbd>) once it takes you.', 4);
+  }
+
+  swapBoard(d) {
+    const r = this.rider;
+    if (!r || (r.mode !== 'sit' && r.mode !== 'paddle' && r.mode !== 'lie')) return;
+    const i = BOARDS.findIndex((b) => b.id === r.board.id);
+    const b = BOARDS[(i + d + BOARDS.length) % BOARDS.length];
+    r.setBoard(b);
+    this.model.setBoard(b);
+    this.model.setLight(this.g.sky.time.ambient * 1.05);
+    this.boardId = b.id;
+    try {
+      kv.setItem('surf-board', b.id);
+    } catch {
+      /* ignore */
+    }
+    this.g.showHint(`<b>${b.name}</b>. ${b.about}`, 3.5);
+    this.syncUi(true);
+  }
+
+  // every frame (after the craft's physics): live = the controls are yours
+  update(dt, ctl, live) {
+    const g = this.g, r = this.rider;
+    if (!r) return;
+    const I = this.inp;
+    const act = live && (Math.abs(ctl.lean) > 0.5 || ctl.trick > 0.5);
+    I.fwd = live ? ctl.throttle : 0;
+    I.back = live ? ctl.brake : 0;
+    I.steer = live ? ctl.steer : 0;
+    I.act = act;
+    const hit = act && !this.prevAct;
+    this.prevAct = act;
+    // (Q and E, or TRIM on a phone: another board, sitting or paddling)
+    const tc = live ? Math.sign(ctl.trimCmd || 0) : 0;
+    if (tc && tc !== this.prevTrim) this.swapBoard(tc);
+    this.prevTrim = tc;
+    // the surfer's physics runs on the craft's clock (the waves do)
+    const t1 = g.phys.time;
+    let t0 = this.t;
+    if (!(t1 > t0) || t1 - t0 > 0.25) t0 = t1 - Math.min(dt, 0.05);
+    const n = clamp(Math.ceil((t1 - t0) / STEP - 1e-6), 1, 30);
+    const h = (t1 - t0) / n;
+    for (let i = 0; i < n; i++) {
+      I.actHit = hit && i === 0;
+      r.step(h, t0 + h * (i + 1), I);
+    }
+    this.t = t1;
+    for (const e of r.events) this.event(e);
+    r.events.length = 0;
+    if (this.rider !== r) return;
+    this.judge.update(dt, r);
+    this.model.update(dt, r);
+    this.focus.set(r.x, r.y, r.z);
+    this.proxy.px = r.x;
+    this.proxy.py = r.y;
+    this.proxy.pz = r.z;
+    this.effects(dt, r);
+    this.hud(dt, r);
+  }
+
+  // the lip from the surf mesh (after the breakers have looked at you)
+  lip(b) {
+    const r = this.rider;
+    if (!r) return;
+    r.lipK = b.lipHit;
+    r.lipLand = b.lipLand;
+  }
+
+  event(e) {
+    const g = this.g, r = this.rider;
+    const keys = !g.mobile && !g.input.usingGamepad;
+    switch (e.type) {
+      case 'catch':
+        if (r.mode === 'paddle' || r.mode === 'lie') g.showHint(keys ? 'It\'s got you: <kbd>Space</kbd> to pop up!' : 'It\'s got you: POP UP!', 1.4);
+        break;
+      case 'missed':
+        if (r.mode === 'paddle') g.showHint('Missed it. Paddle earlier, and sit a little deeper.', 2);
+        break;
+      case 'stand':
+        this.judge.start(r, e.late);
+        g.audio.slap(0.25);
+        break;
+      case 'duck':
+        this.splash(r.x, r.y, r.z, 0.35, 18);
+        g.audio.slap(0.35);
+        break;
+      case 'hint':
+        if (e.k === 'duck') g.showHint(g.mobile ? 'Paddle (GAS) to get some speed up, then duck dive.' : 'Paddle (<kbd>W</kbd>) to get some speed up, then duck dive.', 1.8);
+        break;
+      case 'launch':
+        g.audio.slap(0.2);
+        break;
+      case 'land': {
+        this.judge.landed(r, e);
+        const s = clamp(e.hit / 7, 0.2, 1);
+        g.audio.slap(s);
+        this.splash(r.x, r.y, r.z, 0.5 * s, 30 * s);
+        g.input.rumble(0.2 + 0.4 * s, 0.4, 120);
+        break;
+      }
+      case 'wipe': {
+        // a ride ending in a fall still gets its score
+        if (e.from === 'ride' || e.from === 'air' || e.from === 'pop') this.finish(true);
+        const s = clamp(0.25 + e.amp / 3.5, 0.2, 1);
+        g.audio.splash(s);
+        this.splash(r.x, r.y, r.z, s, 50 * s + 10);
+        g.foam.stamp(r.x, r.z, 2 + e.amp * 0.6, 0.8, 1.1);
+        g.cam.shake = Math.max(g.cam.shake || 0, 0.25 + 0.6 * e.big);
+        g.input.rumble(0.4 + 0.5 * s, 0.6, 200 + 300 * e.big);
+        g.banner(e.why, 1.8);
+        break;
+      }
+      case 'twoWave':
+        g.showHint('Another one on the head!', 1.4);
+        g.audio.splash(0.6);
+        break;
+      case 'surface':
+        g.showHint(g.mobile ? 'Up for air. Paddle back out, or LINE-UP.' : 'Up for air. Paddle back out (<kbd>W</kbd>), or <kbd>G</kbd> for the line-up.', 2.4);
+        break;
+      case 'kick':
+      case 'end':
+        this.finish(false, e.why);
+        break;
+    }
+  }
+
+  onMove(name, q) {
+    // (each move pops up and counts toward your score like a trick)
+    this.g.tricks.award(name, Math.round(q * 120), 'trick', { wave: true, water: true });
+  }
+
+  finish(wiped, why) {
+    const res = this.judge.finish(this.rider, wiped);
+    if (!res) {
+      if (why === 'beach') this.g.showHint('Ran out of water.', 1.6);
+      return;
+    }
+    this.last = res;
+    const heat = this.judge.heat();
+    this.g.banner(`WAVE ${res.score.toFixed(2)} · ${res.band}`, 2.6);
+    this.g.popTrick(`${res.score.toFixed(2)} ${res.band}`, 0, 'note');
+    this.showScore = 4;
+    if (res.score > 0 && heat.n > 1 && res.score >= heat.a) this.g.showHint('Your best wave yet.', 2);
+  }
+
+  // whitewater thrown up round a point
+  splash(x, y, z, s, n) {
+    const sp = this.g.spray;
+    const k = Math.round(n * (this.g.effects.density || 1));
+    for (let i = 0; i < k; i++) {
+      const a = Math.random() * Math.PI * 2, rr = Math.random() * 0.8;
+      const v = (1 + Math.random() * 3) * s;
+      sp.emit(x + Math.cos(a) * rr, y + 0.1, z + Math.sin(a) * rr, Math.cos(a) * v, 1.5 + Math.random() * 4 * s, Math.sin(a) * v,
+        0.6 + Math.random() * 0.7, 0.06 + Math.random() * 0.08, 0.4 + Math.random() * 0.8 * s, 1, 0.6, 0.85, 0.3);
+    }
+  }
+
+  effects(dt, r) {
+    const g = this.g;
+    const m = r.mode;
+    const sp = r.speed;
+    const fx = Math.cos(r.yaw), fz = -Math.sin(r.yaw);
+    const rx = Math.sin(r.yaw), rz = Math.cos(r.yaw);
+    const L = r.board.L;
+    const dens = g.effects.density || 1;
+    // spray off the rail in a turn, thrown to the outside
+    if ((m === 'ride') && r.spray > 0.15) {
+      this.sprayAcc += r.spray * 150 * dt * dens;
+      const out = Math.sign(r.turnRate) || 1;
+      const tx = r.x - fx * L * 0.3, tz = r.z - fz * L * 0.3;
+      while (this.sprayAcc >= 1) {
+        this.sprayAcc -= 1;
+        const u = Math.random();
+        const v = (3 + 5 * Math.random()) * Math.min(1.3, r.spray);
+        g.spray.emit(tx + fx * (u - 0.5) * L * 0.5 + rx * out * 0.25, r.y + 0.05, tz + fz * (u - 0.5) * L * 0.5 + rz * out * 0.25,
+          rx * out * v + r.vx * 0.35, 1.2 + Math.random() * 3.2 * r.spray, rz * out * v + r.vz * 0.35,
+          0.5 + Math.random() * 0.6, 0.05 + Math.random() * 0.06, 0.35 + Math.random() * 0.7, 1, 0.6, 0.8, 0.3);
+      }
+    } else this.sprayAcc = 0;
+    // paddling: a little water off the hands
+    if ((m === 'paddle' || m === 'lie') && r.stroking > 0.5) {
+      this.dripAcc += 14 * dt * dens;
+      while (this.dripAcc >= 1) {
+        this.dripAcc -= 1;
+        const sd = Math.random() < 0.5 ? -1 : 1;
+        g.spray.emit(r.x + fx * 0.15 + rx * sd * 0.4, r.y + 0.05, r.z + fz * 0.15 + rz * sd * 0.4,
+          rx * sd * 0.6 - fx * 0.8, 0.8 + Math.random() * 1.2, rz * sd * 0.6 - fz * 0.8,
+          0.4 + Math.random() * 0.3, 0.03 + Math.random() * 0.03, 0.12 + Math.random() * 0.15, 1, 0.5, 0.7, 0.2);
+      }
+    }
+    // a wake of foam behind the board
+    if ((m === 'ride' || m === 'paddle' || m === 'pop') && sp > 1.2) {
+      const k = smooth(1.2, 10, sp);
+      g.foam.stamp(r.x - fx * L * 0.45, r.z - fz * L * 0.45, 0.35 + 0.05 * sp, k * dt * 5, k * dt * 4);
+    }
+    // held under: the bubbles where you went down
+    if (m === 'wipe' && r.wipe.t < r.wipe.hold) g.foam.stamp(r.x, r.z, 1.5, dt * 2, dt * 3);
+  }
+
+  // --- the camera: behind you, swinging round to where you're going ----------
+  camera(dt, snap, look) {
+    const g = this.g, r = this.rider, c = g.cam, cam = g.camera;
+    const cs = g.input.camStick;
+    if (cs.x || cs.y) {
+      c.userYaw -= cs.x * dt * 2.8;
+      c.userPitch = clamp(c.userPitch + cs.y * dt * 1.4, -0.25, 0.7);
+      c.userT = 0.9;
+    }
+    if (c.userT > 0 && !(g._orbiting && g._orbiting()) && !(cs.x || cs.y)) c.userT -= dt;
+    if (c.userT <= 0) {
+      c.userYaw *= Math.exp(-dt * 1.5);
+      c.userPitch = damp(c.userPitch, 0, 0.6, dt);
+    }
+    const sp = r.speed;
+    const m = r.mode;
+    // (follow the way you're going once you're moving; the board if not)
+    const hv = sp > 1.5 && m !== 'wipe' ? Math.atan2(-r.vz, r.vx) : r.yaw;
+    const k = m === 'wipe' ? 0.3 : m === 'air' ? 0.8 : sp > 4 ? 2.4 : 1.4;
+    c.yaw = snap ? hv : c.yaw + wrap(hv - c.yaw) * (1 - Math.exp(-dt * k));
+    const standing = r.standing;
+    const barrel = r.barrel;
+    this.stK = snap ? (standing ? 1 : 0) : damp(this.stK || 0, standing ? 1 : 0, 0.35, dt);
+    this.bK = snap ? barrel : damp(this.bK || 0, barrel, 0.3, dt);
+    const st = this.stK;
+    const dist = (4.3 + 1.5 * st) * (1 - 0.3 * this.bK) + c.userPitch * 2.2;
+    // (up a little on a bigger face, so the lip doesn't hide you; low in the tube)
+    this.aK = snap ? r.wi.amp : damp(this.aK || 0, standing ? r.wi.amp : 0, 0.8, dt);
+    const hgt = (1.25 + 0.75 * st) * (1 - 0.35 * this.bK) + 0.45 * this.aK * (1 - this.bK) + c.userPitch * 3.2;
+    const yaw = c.yaw + c.userYaw + (look ? Math.PI : 0);
+    const fx = Math.cos(yaw), fz = -Math.sin(yaw);
+    let ty = m === 'wipe' ? Math.max(r.y, (r.surfY || r.y) - 0.3) : r.y;
+    ty += 0.4 + 0.6 * st;
+    c.sty = snap || c.sty == null ? ty : damp(c.sty, ty, 0.08, dt);
+    const tgt = this._cv.set(r.x, c.sty, r.z);
+    // on a wave: out over the face a little, so the wave's in the picture
+    const S = this.env.surf;
+    const fk = standing && r.wi.w ? smooth(0.5, 1.6, r.wi.amp) * (1 - this.bK) : 0;
+    this.fK = snap ? fk : damp(this.fK || 0, fk, 0.6, dt);
+    const dx = tgt.x - fx * dist + S.dx * 2.4 * this.fK;
+    const dz = tgt.z - fz * dist + S.dz * 2.4 * this.fK;
+    const dy = tgt.y + hgt;
+    if (snap || !Number.isFinite(c.pos.x + c.pos.y + c.pos.z)) c.pos.set(dx, dy, dz);
+    else {
+      const kk = 1 - Math.exp(-dt * 8);
+      c.pos.x += (dx - c.pos.x) * kk;
+      c.pos.y += (dy - c.pos.y) * kk;
+      c.pos.z += (dz - c.pos.z) * kk;
+    }
+    // (always above the water)
+    const wy = g.waves.sample(c.pos.x, c.pos.z, g.phys.time, this._ws).h + 0.35;
+    if (c.pos.y < wy) c.pos.y = wy;
+    cam.position.copy(c.pos);
+    c.shake = (c.shake || 0) * Math.exp(-dt * 4);
+    if (c.shake > 0.01) {
+      const s = c.shake * 0.12;
+      cam.position.x += (Math.random() - 0.5) * s;
+      cam.position.y += (Math.random() - 0.5) * s;
+      cam.position.z += (Math.random() - 0.5) * s;
+    }
+    if (snap) c.look.copy(tgt);
+    else c.look.lerp(tgt, 1 - Math.exp(-dt * 12));
+    cam.up.set(0, 1, 0);
+    cam.lookAt(c.look);
+    if (cam.near !== 0.12) {
+      cam.near = 0.12;
+      cam.updateProjectionMatrix();
+    }
+    c.fov = damp(c.fov || 60, 60 + 8 * smooth(5, 12, sp) * st, 0.4, dt);
+    if (Math.abs(cam.fov - c.fov) > 0.02) {
+      cam.fov = c.fov;
+      cam.updateProjectionMatrix();
+    }
+  }
+
+  // --- the HUD --------------------------------------------------------------
+  syncUi(on) {
+    const g = this.g;
+    const card = $('surfHud');
+    if (card) card.hidden = !on;
+    // (the craft's gauges and pointers are about the craft: out of the way)
+    $('hud').classList.toggle('surfing', on);
+    $('btnLineup').hidden = !on;
+    if (!on) {
+      const u = $('surfUnder');
+      if (u) u.hidden = true;
+    }
+    // (on a phone: the TRICK button is the action, TRIM swaps boards)
+    const tb = (n) => document.querySelector('#touch [data-btn="' + n + '"]');
+    if (on) {
+      $('tTrick').hidden = false;
+      tb('fwd').hidden = tb('back').hidden = true;
+      tb('trimDown').hidden = tb('trimUp').hidden = false;
+      tb('trimDown').textContent = '‹ BOARD';
+      tb('trimUp').textContent = 'BOARD ›';
+      if (this.rider) $('surfBoard').textContent = this.rider.board.name;
+    } else {
+      tb('fwd').hidden = tb('back').hidden = false;
+      tb('trimDown').textContent = 'TRIM −';
+      tb('trimUp').textContent = 'TRIM +';
+      $('tTrick').textContent = 'TRICK';
+      g.syncSkiHud();
+    }
+    this.uiKey = '';
+  }
+
+  hud(dt, r) {
+    const g = this.g;
+    const m = r.mode;
+    const keys = !g.mobile && !g.input.usingGamepad;
+    const K = (k, t) => (keys ? `<kbd>${k}</kbd> ${t}` : t);
+    let state, prompt, btn;
+    const kmh = Math.round(r.speed * 3.6);
+    const atLip = m === 'ride' && r.wi.frac > 0.8 && r.vy > 0.6 && r.speed > 6.5;
+    switch (m) {
+      case 'sit':
+        state = 'SITTING';
+        prompt = keys ? '<kbd>W</kbd> paddle · <kbd>A</kbd><kbd>D</kbd> turn · <kbd>Q</kbd><kbd>E</kbd> board' : 'GAS to paddle · BOARD to swap';
+        btn = 'LIE DOWN';
+        break;
+      case 'lie':
+      case 'paddle':
+        state = r.caught ? 'IT\'S GOT YOU' : 'PADDLING ' + kmh + ' km/h';
+        prompt = r.caught ? K('Space', 'POP UP!') : keys ? '<kbd>W</kbd> paddle · <kbd>Space</kbd> duck dive · <kbd>S</kbd> sit up' : 'GAS paddles · DUCK under the whitewater';
+        btn = r.caught || r.speed > 3.2 ? 'POP UP' : 'DUCK DIVE';
+        break;
+      case 'pop':
+        state = 'POPPING UP';
+        prompt = '';
+        btn = 'POP UP';
+        break;
+      case 'ride':
+        state = (r.barrel > 0.3 ? 'IN THE BARREL ' : r.nose > 0.7 ? 'HANGING TEN ' : 'SURFING ') + kmh + ' km/h';
+        prompt = atLip ? K('Space', 'AIR!') : keys ? '<kbd>A</kbd><kbd>D</kbd> carve · <kbd>S</kbd> on the tail · <kbd>W</kbd> trim' + (r.board.nose10 ? ' / walk the nose' : '') + ' · <kbd>Space</kbd> pump' : 'steer to carve · BRAKE on the tail · ' + (atLip ? 'AIR!' : 'PUMP for speed');
+        btn = atLip ? 'AIR' : 'PUMP';
+        break;
+      case 'air':
+        state = 'AIR';
+        prompt = keys ? '<kbd>A</kbd><kbd>D</kbd> spin · hold <kbd>Space</kbd> grab' : 'steer to spin · hold GRAB';
+        btn = 'GRAB';
+        break;
+      case 'duck':
+        state = r.board.duck ? 'DUCK DIVE' : 'TURTLE ROLL';
+        prompt = '';
+        btn = 'DUCK DIVE';
+        break;
+      case 'wipe':
+        state = 'WIPED OUT';
+        prompt = r.wipe.t < r.wipe.hold ? K('Space', 'swim for the surface') : '';
+        btn = 'SWIM UP';
+        break;
+    }
+    // the last wave, or the heat
+    this.showScore = Math.max(0, (this.showScore || 0) - dt);
+    const heat = this.judge.heat();
+    const L = this.last;
+    const sc = L ? `LAST <b>${L.score.toFixed(2)}</b> ${L.band}` : 'NO WAVES YET';
+    const ht = heat.n ? `HEAT <b>${heat.total.toFixed(2)}</b> (${heat.a.toFixed(2)} + ${heat.b.toFixed(2)})` : '';
+    const live = this.judge.ride ? this.judge.ride.moves.map((x) => x.name).slice(-3).join(' · ') : '';
+    const key = state + '|' + prompt + '|' + sc + '|' + ht + '|' + live + '|' + (this.showScore > 0);
+    if (key !== this.uiKey) {
+      this.uiKey = key;
+      $('surfState').textContent = state;
+      $('surfPrompt').innerHTML = prompt;
+      $('surfPrompt').classList.toggle('hot', r.caught && m !== 'ride' || atLip);
+      $('surfScore').innerHTML = sc;
+      $('surfHeat').innerHTML = ht;
+      $('surfMoves').textContent = live;
+      $('surfHud').classList.toggle('scored', this.showScore > 0);
+    }
+    const tt = $('tTrick');
+    if (tt.textContent !== btn) tt.textContent = btn;
+    // held under: the screen goes green-blue and dark, a breath bar runs down
+    const W = r.wipe;
+    const under = m === 'wipe' && W.t < W.hold ? smooth(0, 0.3, W.t) * (1 - smooth(W.hold - 0.3, W.hold, W.t)) : m === 'duck' ? 0.45 * Math.sin(Math.PI * clamp(r.modeT / (r.board.duck ? 1.05 : 1.45), 0, 1)) : 0;
+    this.under = damp(this.under, under, 0.08, dt);
+    const u = $('surfUnder');
+    const show = this.under > 0.02;
+    if (u.hidden === show) u.hidden = !show;
+    if (show) {
+      u.style.opacity = this.under.toFixed(3);
+      const held = m === 'wipe' && W.t < W.hold;
+      const bar = $('surfBreath');
+      bar.parentElement.hidden = !held;
+      if (held) bar.style.width = (100 * clamp(1 - W.t / W.hold, 0, 1)).toFixed(1) + '%';
+      $('surfWhy').textContent = held ? W.why : '';
+      const sw = held && W.t > 0.4 ? (keys ? 'Tap <kbd>Space</kbd> to swim up' : 'Tap SWIM UP to swim up') : '';
+      if (this._sw !== sw) $('surfSwim').innerHTML = this._sw = sw;
+    }
+  }
+
+  dispose() {
+    if (this.rider) this.stop(false);
+  }
+}

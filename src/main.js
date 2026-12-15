@@ -35,6 +35,7 @@ import { Career, START_SKI, START_CASH, REFUND_MAX, CASH_PER_POINT, RACE_PAY, SP
 import { Accounts, authError } from './accounts.js';
 import { SHOP, WRAPS, itemOf, skiLook, applyFinish, riderLook, RARITY } from './cosmetics.js';
 import { Walker, WADE, FLOAT } from './walker.js';
+import { SurfMode } from './surfmode.js';
 import { PhotoMode } from './photo.js';
 import { addFlair } from './flair.js';
 import { applyPaint, PAINT_T } from './paint.js';
@@ -270,6 +271,8 @@ class Game {
     this.breakers = new Breakers({ waves: this.waves, ocean: this.ocean, sky: this.sky, spray: this.spray, foam: this.foam });
     this.scene.add(this.breakers.mesh);
     this.breakers.camPos = this.camera.position;
+    // surfing: off the ski or boat onto a surfboard (U)
+    this.surf = new SurfMode(this);
     // boats on their loops (wakes you can jump), and the wildlife
     this.traffic = new Traffic({ map: MAP, world: this.world, waves: this.waves, scene: this.scene, zone: WAVE_ZONE, foam: this.foam, spray: this.spray });
     this.wildlife = new Wildlife({ map: MAP, scene: this.scene, world: this.world, waves: this.waves, spray: this.spray, foam: this.foam, traffic: this.traffic });
@@ -596,6 +599,7 @@ class Game {
     const cw = look.cw;
     // (a new craft: whoever was out walking is back aboard)
     if (this.walker) this.endWalk();
+    if (this.surf && this.surf.on) this.surf.stop(false);
     if (this.model) {
       this.skiGroup.remove(this.model.group);
       this.model.dispose();
@@ -3039,6 +3043,8 @@ class Game {
     });
     $('btnRear').addEventListener('click', () => this.toggleLookBack());
     $('btnFoot').addEventListener('click', () => this.footToggle());
+    $('btnSurf').addEventListener('click', () => this.surf.toggle());
+    $('btnLineup').addEventListener('click', () => this.surf.lineup());
     $('btnSwap').addEventListener('click', () => (this.walker ? this.swapCraft() : this.trailerTab()));
     $('btnPhoto').addEventListener('click', () => this.photo.enter());
     $('btnAls').addEventListener('click', () => this.toggleAls());
@@ -4330,6 +4336,7 @@ class Game {
     this.closeChat();
     if (this.photo && this.photo.on) this.photo.exit();
     if (this.walker) this.endWalk();
+    if (this.surf.on) this.surf.stop(true);
     // back in the garage after a proper ride: a natural break for an ad
     if (this.state === 'ride' && performance.now() - (this.rideAt || 0) > 60000) this.breakAd();
     this.cops.cancel('menu');
@@ -4468,6 +4475,7 @@ class Game {
   // (beta) O: off the ski, out of the boat or the 4WD and walking about; O
   // again next to it to get back on. A controller holds Y.
   footToggle() {
+    if (this.surf.on) return this.showHint(this.mobile ? 'Tap ' + this.surf.craftWord() + ' to get back on first.' : 'Press <kbd>U</kbd> to get back on first.', 1.8);
     if (this.walker) return this.getIn();
     this.getOut();
   }
@@ -4784,13 +4792,22 @@ class Game {
     const sb = $('btnSwap');
     if (sb) {
       const act = this.state === 'ride' ? this.trailerAction() : '';
-      const lbl = act === 'launch' ? 'LAUNCH' : act === 'load' ? 'LOAD' : this.swapLabel();
+      const lbl = this.surf && this.surf.on ? '' : act === 'launch' ? 'LAUNCH' : act === 'load' ? 'LOAD' : this.swapLabel();
       if (sb.hidden === !!lbl) sb.hidden = !lbl;
       if (lbl && sb.textContent !== lbl) sb.textContent = lbl;
     }
+    // (SURF: off a ski or boat onto a board, and back)
+    const sf = $('btnSurf');
+    if (sf && this.surf) {
+      const on = this.surf.on;
+      const ss = this.state === 'ride' && !this.carPreview && !this.isCar && !this.walker && !this.world.river && (on || this.phys.tele.speed < 2);
+      if (sf.hidden === ss) sf.hidden = !ss;
+      const sl = on ? this.surf.craftWord() : 'SURF';
+      if (sf.textContent !== sl) sf.textContent = sl;
+    }
     const b = $('btnFoot');
     if (!b) return;
-    const show = this.state === 'ride' && !this.carPreview && (!!this.walker || this.phys.tele.speed < 2);
+    const show = this.state === 'ride' && !this.carPreview && !(this.surf && this.surf.on) && (!!this.walker || this.phys.tele.speed < 2);
     const lbl = this.walker ? 'IN' : 'OUT';
     if (b.hidden === show) b.hidden = !show;
     if (b.textContent !== lbl) b.textContent = lbl;
@@ -5017,6 +5034,7 @@ class Game {
   respawn(toSafe) {
     if (this.photo && this.photo.on) this.photo.exit();
     if (this.walker) this.endWalk();
+    if (this.surf.on) this.surf.stop(false);
     const p = this.phys;
     const T0 = p.tele;
     const w = this.wipe;
@@ -5250,6 +5268,7 @@ class Game {
     if (this.showcaseOn) return this.showcaseCamera(dt);
     if (this.watching && this.state === 'ride' && this.spectateCamera(dt)) return;
     if (this.walker && this.state === 'ride') return this.walkCamera(dt, snap, look);
+    if (this.surf.on && this.state === 'ride') return this.surf.camera(dt, snap, look);
     if (this.state === 'menu') return this.menuCamera(dt, snap);
 
     const modes = [
@@ -5607,7 +5626,13 @@ class Game {
     if (inp.was('KeyL') && this.mp.lobbyId) this.toggleBoard();
     if (inp.was('KeyJ') && this.minimap) this.minimap.cycle();
     if (this.state === 'ride' && inp.was('KeyO')) this.footToggle();
-    if (this.state === 'ride' && this.walker) {
+    if (this.state === 'ride' && this.surf.on) {
+      // surfing: U back on the craft, G the line-up, B look behind, R reset
+      if (inp.was('KeyU')) this.surf.toggle();
+      if (inp.was('KeyG')) this.surf.lineup();
+      if (inp.was('KeyB')) this.toggleLookBack();
+      if (inp.was('KeyR') && !this.wipe.on) this.respawn(true);
+    } else if (this.state === 'ride' && this.walker) {
       // on foot: the cameras, look behind, reset (back aboard first)
       if (inp.was('KeyC')) this.nextCam();
       if (inp.was('KeyF')) this.setCam(this.camMode === 4 ? 0 : 4);
@@ -5630,6 +5655,7 @@ class Game {
         if (inp.was('KeyC')) this.nextCam();
         if (inp.was('KeyF')) this.setCam(this.camMode === 4 ? 0 : 4);
         if (inp.was('KeyK') && !this.wipe.on) this.mooring.toggle();
+        if (inp.was('KeyU')) this.surf.toggle();
         // (Z: the race teleporter; in a 4WD it's low range)
         if (inp.was('KeyZ')) $('raceGo').hidden ? this.openRaces() : this.closeRaces();
       }
@@ -5662,6 +5688,13 @@ class Game {
     if (this.state === 'ride' && !helpOpen) {
       if (inp.padWas(PAD.MENU)) return this.openMenu();
       if (inp.padWas(PAD.Y)) this.padYAt = performance.now();
+      if (this.surf.on) {
+        if (inp.padWas(PAD.LS)) this.surf.toggle();
+        if (inp.padPressed.has(PAD.UP)) this.surf.lineup();
+        if (inp.padPressed.has(PAD.LEFT)) this.toggleLookBack();
+        if (inp.padPressed.has(PAD.DOWN) && !this.wipe.on) this.respawn(true);
+        return;
+      }
       if (this.walker) {
         // (D-pad right: jump to your other craft, if there is one, else first person)
         if (inp.padPressed.has(PAD.RIGHT) && this.swapTarget()) this.swapCraft();
@@ -5680,6 +5713,7 @@ class Game {
       if (inp.padPressed.has(PAD.LEFT)) this.toggleLookBack();
       if (inp.padPressed.has(PAD.DOWN) && !this.wipe.on) this.respawn(true);
       if (inp.padPressed.has(PAD.UP) && !this.wipe.on) this.school && this.school.on ? this.school.padAct() : this.jumpSpot();
+      if (!this.isCar && inp.padWas(PAD.LS)) this.surf.toggle();
       if (this.isCar) {
         if (inp.padWas(PAD.LB)) this.carShift(-1);
         if (inp.padWas(PAD.RB)) this.carShift(1);
@@ -5971,7 +6005,8 @@ class Game {
 
     const live = this.state === 'ride' && !this.wipe.on && $('help').hidden && $('raceGo').hidden && !this.watching && !this.showcaseOn;
     const walking = live && !!this.walker;
-    const riding = live && !walking;
+    const surfing = live && this.surf.on;
+    const riding = live && !walking && !surfing;
     const ctl = this.input.update(dt, T.speed / this.spec.top);
     // on foot: the same controls walk you about (Shift runs, Space jumps)
     const wIn = this._wIn || (this._wIn = { fwd: 0, side: 0, run: false, jump: false, tank: false });
@@ -6046,6 +6081,9 @@ class Game {
     this.syncSki();
     this.model.update(T, dt);
     if (this.walker) this.updateWalk(dt, wIn, walking);
+    if (this.surf.on) this.surf.update(dt, ctl, surfing);
+    // (surfing: the effects, the surf and the light follow you, not the craft)
+    const fx0 = this.surf.on ? this.surf.focus.x : p.px, fz0 = this.surf.on ? this.surf.focus.z : p.pz;
     this.updateTrailer(dt);
     this.updateParkedBoat();
     this.updateRig(dt);
@@ -6085,9 +6123,9 @@ class Game {
       this.input.rumble(0.1 + 0.3 * ss, 0.25 + 0.3 * ss, 70);
     }
     const river = this.world.river;
-    const shallow = !!river || this.terrain.heightAt(p.px, p.pz) > -3;
+    const shallow = !!river || this.terrain.heightAt(fx0, fz0) > -3;
     const HB = MAP.harbour;
-    let bound = shallow ? 1e9 : this.waves.maxHeight(p.px, p.pz, time) + 0.4;
+    let bound = shallow ? 1e9 : this.waves.maxHeight(fx0, fz0, time) + 0.4;
     if (HB) bound = Math.max(bound, HB.solidMaxNear(this.camera.position.x, this.camera.position.z, 120) + 0.5);
     const waves = this.waves;
     const terrain = this.terrain;
@@ -6106,9 +6144,10 @@ class Game {
     for (const j of this.effects.jets || [this.effects.jet]) j.update(dt, surfAt, this.foam, this.spray, this.effects.density);
     this.effects.wash.update(dt, surfAt, this.foam, null, this.effects.density);
     // breaking surf: lips, barrels, spray and whitewater foam (only nearby)
-    if (Math.hypot(p.px - WAVE_ZONE.x, p.pz - WAVE_ZONE.z) < 2400) {
-      this.breakers.update(dt, time, p, this.effects.density);
-      if (this.breakers.lipHit > 0.06 && this.state === 'ride' && !this.wipe.on) this.lipHit(dt);
+    if (Math.hypot(fx0 - WAVE_ZONE.x, fz0 - WAVE_ZONE.z) < 2400) {
+      this.breakers.update(dt, time, this.surf.on ? this.surf.proxy : p, this.effects.density);
+      if (this.surf.on) this.surf.lip(this.breakers);
+      else if (this.breakers.lipHit > 0.06 && this.state === 'ride' && !this.wipe.on) this.lipHit(dt);
     } else {
       this.breakers.mesh.visible = false;
       this.breakers.roar = 0;
@@ -6137,7 +6176,8 @@ class Game {
       this._v4.z = p.pz;
       this.audio.surfLevel = this.gorge.roar;
     }
-    this.foam.update(p.px + p.vx * 0.8, p.pz + p.vz * 0.8, dt);
+    if (this.surf.on) this.foam.update(fx0 + this.surf.rider.vx * 0.8, fz0 + this.surf.rider.vz * 0.8, dt);
+    else this.foam.update(p.px + p.vx * 0.8, p.pz + p.vz * 0.8, dt);
     this.buoys.update(dt, time, p);
     this.race.update(dt, time, p, this.state === 'ride' && !this.wipe.on, this.mp.worldClock());
     this.updateRaceQueue();
@@ -6189,9 +6229,13 @@ class Game {
       this.updateZone();
       if (this.wipe.on) this.updateWipeout(dt);
       else {
-        if (!this.isCar) this.tricks.update(dt, p);
+        if (this.surf.on) {
+          // (the combo still runs out)
+          const tr = this.tricks;
+          if (tr.comboTimer > 0 && (tr.comboTimer -= dt) <= 0) tr.combo = 1;
+        } else if (!this.isCar) this.tricks.update(dt, p);
         this.progressTick(dt);
-        this.checkWipeout(dt);
+        if (!this.surf.on) this.checkWipeout(dt);
         // top 3 this week? (a crown over your name online)
         this.crownT = (this.crownT ?? 5) - dt;
         if (this.crownT <= 0) {
@@ -6257,8 +6301,8 @@ class Game {
       this.refreshWorldUi();
     }
     const sd = this.sky.sunDir;
-    const fo = this.walker ? this.walker.pos : this._v3f || (this._v3f = new THREE.Vector3());
-    if (!this.walker) fo.set(p.px, p.py, p.pz);
+    const fo = this.walker ? this.walker.pos : this.surf.on ? this.surf.focus : this._v3f || (this._v3f = new THREE.Vector3());
+    if (!this.walker && !this.surf.on) fo.set(p.px, p.py, p.pz);
     this.sun.position.set(fo.x + sd.x * 40, fo.y + sd.y * 40, fo.z + sd.z * 40);
     this.sun.target.position.set(fo.x, fo.y, fo.z);
     const ou = this.ocean.uniforms;
@@ -6300,7 +6344,7 @@ class Game {
       this.race.steer(null, dt, false);
     }
     // (out walking: the engine ticks over quietly behind you)
-    this.audio.update(T, p.ctrl, this.effects.sprayLevel, this.state !== 'ride' || !!this.walker, dt);
+    this.audio.update(T, p.ctrl, this.effects.sprayLevel, this.state !== 'ride' || !!this.walker || this.surf.on, dt);
     // controller rumble follows the engine; hits and landings jolt it
     const rumbling = this.state === 'ride' && !this.wipe.on;
     this.input.rumbleEngine(rumbling ? 0.12 + 0.55 * T.power * T.pumpLoad + (this.audio.limiter || 0) * 0.6 + (T.lcArmed ? 0.35 : 0) : 0, dt);
@@ -6716,6 +6760,7 @@ class Game {
   teleport(where, gridSpot) {
     if (this.photo && this.photo.on) this.photo.exit();
     if (this.walker) this.endWalk();
+    if (this.surf.on) this.surf.stop(false);
     // (where: a name, a car spot number, or a spot of its own { x, z, yaw })
     const own = where && typeof where === 'object';
     // (off the drag strip, unless it's the strip putting you on its line;

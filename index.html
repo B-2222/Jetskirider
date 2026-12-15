@@ -48,6 +48,8 @@
         <button class="icon-btn" id="btnCam" title="Change camera (C)">CAM</button>
         <button class="icon-btn" id="btnRear" title="Look behind you (B)">REAR</button>
         <button class="icon-btn" id="btnFoot" title="Get out and walk about, or get back in (O) · beta" hidden>OUT</button>
+        <button class="icon-btn" id="btnSurf" title="Grab a surfboard, or get back on (U) · test" hidden>SURF</button>
+        <button class="icon-btn" id="btnLineup" title="Paddle straight out to the line-up at the break (G)" hidden>LINE-UP</button>
         <button class="icon-btn" id="btnSwap" title="Launch, load, or jump between your 4WD and your ski or boat (Tab)" hidden>TO 4WD</button>
         <button class="icon-btn" id="btnPhoto" title="Photo mode (P)">PHOTO</button>
         <button class="icon-btn" id="btnAls" title="Rolling anti-lag (N)" hidden>ALS</button>
@@ -72,6 +74,9 @@
     <div class="mx-hud" id="mxlap" hidden><div class="mx-main"><b id="mxTime">0:00.000</b><span id="mxSub"></span></div><div class="mx-rows"><span>LAST <b id="mxLast">—</b></span><span>BEST <b id="mxBest">—</b></span><span id="mxTopW" hidden>TOP <b id="mxTop">—</b></span></div><div class="mx-split" id="mxSplit" hidden></div></div>
     <div class="cops-hud" id="cops" hidden></div>
     <div class="cops-hud job-hud" id="job" hidden></div>
+    <!-- surfing: the board, what you're doing, the last wave's score and the heat -->
+    <div class="surf-hud" id="surfHud" hidden><div class="sf-top"><span id="surfBoard">6'0" SHORTBOARD</span><b id="surfState">SITTING</b></div><div class="sf-prompt" id="surfPrompt"></div><div class="sf-moves" id="surfMoves"></div><div class="sf-score"><span id="surfScore">NO WAVES YET</span><span id="surfHeat"></span></div></div>
+    <div class="surf-under" id="surfUnder" hidden><b id="surfWhy"></b><div class="sf-breath"><i id="surfBreath"></i></div><span class="sf-swim" id="surfSwim"></span></div>
 
     <div class="chat" id="chat"><div class="chat-log" id="chatLog"></div><input id="chatInput" maxlength="90" autocomplete="off" spellcheck="false" placeholder="Say something (Enter sends, Esc closes)" hidden></div>
     <div class="cluster left">
@@ -386,6 +391,16 @@
         <div><kbd>Enter</kbd></div><div>Chat with everyone online (Enter sends, Esc closes)</div>
         <div><kbd>T</kbd> / <kbd>V</kbd></div><div>Admin only: move the clock on / change the water (for everyone)</div>
         <div><kbd>M</kbd> · <kbd>Esc</kbd></div><div>Sound · Garage</div>
+      </div>
+      <h3>SURFING (TEST)</h3>
+      <div class="help-grid">
+        <div><kbd>U</kbd></div><div>Stopped on a ski or boat in deep water: grab a surfboard and jump in. <kbd>U</kbd> again and your craft comes back to you. Phone: the SURF button. Controller: click <span class="pb pb-LS">LS</span></div>
+        <div><kbd>G</kbd></div><div>Straight out to the line-up at the break (phone: LINE-UP)</div>
+        <div><kbd>W</kbd> · <kbd>S</kbd></div><div>Lie down and paddle · sit up. On a wave: weight forward to go (and walk to the nose on a longboard) · back on the tail to turn hard</div>
+        <div><kbd>A</kbd> <kbd>D</kbd></div><div>Turn (sitting, paddling), carve on the rail (riding), spin (in the air)</div>
+        <div><kbd>Space</kbd></div><div>Pop up once a wave has you · duck dive under whitewater (a longboard turtle rolls) · pump for speed · going up the face fast, hit the lip for an air (hold it to grab) · held under, swim for the surface</div>
+        <div><kbd>Q</kbd> / <kbd>E</kbd></div><div>Change board, sitting or paddling: shortboard, fish, step-up, longboard</div>
+        <div>Scores</div><div>Each wave is judged out of 10 like a surf contest: bottom turns, cutbacks, snaps, re-entries, barrels, airs, floaters and nose rides, how big the wave is, speed and flow. Poor, fair, good, very good, excellent. The heat is your best two</div>
       </div>
       <h3>4WDS</h3>
       <div class="help-grid">

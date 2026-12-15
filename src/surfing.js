@@ -1,0 +1,912 @@
+// Surfing: off the ski or the boat with a surfboard, paddle into the line-up,
+// sit and wait for a set, catch a wave, pop up and ride it. Pure JS (no
+// three.js): the board and rider physics, and the judging, so they can be
+// tested on their own (tools: node, the real Waves and Surf).
+//
+// The physics, in short:
+// - The board planes on the water's surface. Gravity pulls it down the slope
+//   it is sitting on, and the slope moves: a wave face rolling in at 8.5 m/s
+//   (SURF.c). Drag is against the water, and the water near a breaking crest
+//   is itself surging forward, so a board paddled hard near the peak gets
+//   picked up and carried: that is catching a wave. Too far out, where the
+//   face is still gentle, it just rolls under you.
+// - Standing, the fins and the rail stop it sliding sideways, so it goes the
+//   way it points. Angle it down the line and gravity along the board holds
+//   your speed: the steeper the face, the faster you go (about 11 m/s on a
+//   good wave, which is what it takes to stay ahead of a curl peeling at
+//   7.5 m/s while the wave moves in at 8.5).
+// - Turns are banked: the harder you lean on the rail, the tighter it turns
+//   (a = g tan(lean), up to about 1.6 g on a shortboard, as measured on real
+//   surfers through bottom turns). Ask for more than the fins can hold
+//   (weight on the tail) and the tail lets go in a fan of spray.
+// - Off the lip you fly; land with the board under you and going your way,
+//   or it's a wipeout. The lip landing on you, going over the falls, a nose
+//   dive on a late drop, or a rail caught at low speed: a wipeout too, and
+//   the bigger the wave the longer it holds you down.
+//
+// Controls (inp): fwd (paddle / weight forward), back (sit up / weight back),
+// steer (-1 left .. 1 right), act (held: Space, X, the TRICK button), and
+// actHit (pressed this step): pop up, duck dive, pump, grab.
+
+import { SURF } from './surf.js';
+
+const G = 9.81;
+const DEG = Math.PI / 180;
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (a, b, x) => {
+  const t = clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+const wrap = (a) => {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+};
+
+// The boards. L, W, T: length, width, thickness (m); vol: litres. paddle:
+// a flat-out paddle (m/s; sprints measured on surfers are 1.8 to 1.9).
+// lean: the hardest rail angle (tan of it is the most g a turn can pull).
+// rail: seconds from rail to rail. drag: planing drag (per metre). pivot:
+// how much weight on the tail tightens a turn. spin: in the air (rad/s).
+// pearl: how easily the nose digs on a steep drop. feet: where your back and
+// front foot go (m from the middle).
+export const BOARDS = [
+  {
+    id: 'short', name: "6'0\" SHORTBOARD", short: 'SHORTBOARD', L: 1.83, W: 0.49, T: 0.062, vol: 28, fins: 3, tail: 'squash',
+    nose: 0.3, rocker: [0.13, 0.065], paddle: 1.8, lean: 58 * DEG, rail: 0.2, drag: 0.026, pivot: 1, spin: 6.2, pearl: 1, duck: true,
+    feet: [-0.5, 0.12], deck: 0xf2efe6, rails: 0x2f80c8, pad: 0x26292e,
+    about: 'Quick from rail to rail and the tightest turns. Harder to catch waves on.',
+  },
+  {
+    id: 'fish', name: "5'8\" FISH", short: 'FISH', L: 1.73, W: 0.535, T: 0.066, vol: 34, fins: 2, tail: 'swallow',
+    nose: 0.36, rocker: [0.09, 0.045], paddle: 1.9, lean: 52 * DEG, rail: 0.25, drag: 0.021, pivot: 0.8, spin: 5.4, pearl: 0.85, duck: true,
+    feet: [-0.46, 0.13], deck: 0xf7e7c4, rails: 0xe0663a, pad: 0x3a2c24,
+    about: 'Wide and flat: fast down the line and easy to catch waves. Skates in the big ones.',
+  },
+  {
+    id: 'step', name: "6'10\" STEP-UP", short: 'STEP-UP', L: 2.08, W: 0.49, T: 0.07, vol: 38, fins: 3, tail: 'pin',
+    nose: 0.26, rocker: [0.15, 0.075], paddle: 1.95, lean: 55 * DEG, rail: 0.28, drag: 0.024, pivot: 0.75, spin: 4.6, pearl: 0.55, duck: true,
+    feet: [-0.6, 0.12], deck: 0xeef2f4, rails: 0x1d2d44, pad: 0x1b1d20,
+    about: 'Longer, with a pin tail and more rocker: for the big sets and late drops.',
+  },
+  {
+    id: 'long', name: "9'2\" LONGBOARD", short: 'LONGBOARD', L: 2.79, W: 0.57, T: 0.076, vol: 72, fins: 1, tail: 'square',
+    nose: 0.46, rocker: [0.11, 0.05], paddle: 2.2, lean: 40 * DEG, rail: 0.55, drag: 0.027, pivot: 0.45, spin: 2.4, pearl: 0.7, duck: false,
+    feet: [-0.78, 0.0], deck: 0xf4ead8, rails: 0x3f8f6b, pad: null, nose10: true,
+    about: 'Catches anything and glides. Walk to the nose (hold W while you trim) to hang ten.',
+  },
+];
+export const boardById = (id) => BOARDS.find((b) => b.id === id) || BOARDS[0];
+
+// how long the various states take (s)
+const POP_T = 0.38; // prone to standing (the long one is a bit slower)
+const SIT_T = 0.45; // lying down or sitting up
+const DUCK_T = 1.05;
+const TURTLE_T = 1.45;
+
+export class SurfRider {
+  // env: { sample(x, z, t, out) -> { h, nx, nz, vy, ux, uz, foam },
+  //        surf: the Surf (where the waves are), depth(x, z) -> m of water }
+  constructor(board, env) {
+    this.env = env;
+    this.surf = env.surf;
+    this.setBoard(board);
+    this.x = this.y = this.z = 0;
+    this.vx = this.vy = this.vz = 0;
+    this.yaw = 0;
+    this.lean = 0; // rail angle, + is the right rail down
+    this.slip = 0; // sideways speed (m/s)
+    this.mode = 'sit';
+    this.modeT = 0;
+    this.prev = 'sit';
+    this.t = 0;
+    this.weight = 0; // -1 back .. 1 forward
+    this.crouch = 0;
+    this.stroke = 0; // paddling phase (0..1, an arm each half)
+    this.stroking = 0;
+    this.pumpCool = 0;
+    this.pumpT = 0;
+    this.caught = false;
+    this.caughtT = 0;
+    this.rideT = 0;
+    this.barrelT = 0;
+    this.turnRate = 0;
+    this.nose = 0; // a longboard: how far up the board you've walked (0..1)
+    this.air = { t: 0, spin: 0, h0: 0, top: 0, grab: 0, grabT: 0 };
+    this.wipe = { t: 0, hold: 0, why: '', big: 0, spin: 0 };
+    this.barrel = 0; // 0..1: inside the tube
+    this.spray = 0; // how much the rail is throwing (for the effects)
+    this.events = [];
+    this.wi = { w: null, sl: 0, l: 0, s: 0, q: -1, amp: 0, frac: 0, side: 1, dc: 0, reach: 0, foam: 0 };
+    this._w = {};
+    this._q = -1;
+    this.lipK = 0;
+    this.lipLand = false;
+    this.slope = 0; // down the slope along the board (+ = nose down)
+    this.pitch = 0; // board pitch and roll for drawing
+    this.roll = 0;
+    this.vS = 0; // speed in the direction the waves travel
+  }
+
+  setBoard(b) {
+    this.board = b;
+    this.popT = POP_T * (b.L > 2.4 ? 1.35 : 1);
+  }
+
+  place(x, z, yaw, t) {
+    this.x = x;
+    this.z = z;
+    this.yaw = yaw;
+    this.vx = this.vz = this.vy = this.slip = this.lean = 0;
+    const w = this.env.sample(x, z, t, this._w);
+    this.y = w.h;
+    this.setMode('sit');
+    this.t = t;
+  }
+
+  setMode(m) {
+    if (m === this.mode) return;
+    this.prev = this.mode;
+    this.mode = m;
+    this.modeT = 0;
+  }
+
+  emit(type, d = {}) {
+    d.type = type;
+    this.events.push(d);
+  }
+
+  get speed() {
+    return Math.hypot(this.vx, this.vz);
+  }
+
+  get standing() {
+    return this.mode === 'ride' || this.mode === 'air' || this.mode === 'pop';
+  }
+
+  // where you are on the wave nearest you: sl (m in front of its crest; + is
+  // the face), q (how far the break has gone at your spot: <0 not broken,
+  // 0..1.4 an open curl, more is whitewater), amp (its height here), frac (how
+  // high up the face, 0 trough .. 1 crest), side (+1 or -1: which way along the
+  // crest is open face, away from the peak), dc (m ahead of the curl)
+  waveInfo(x, z, t) {
+    const S = this.surf;
+    const o = this.wi;
+    S.update(t);
+    const rx = x - S.cx, rz = z - S.cz;
+    const s = rx * S.dx + rz * S.dz;
+    const l = rx * S.nx + rz * S.nz;
+    o.s = s;
+    o.l = l;
+    o.w = null;
+    o.q = -1;
+    o.amp = 0;
+    o.frac = 0;
+    o.reach = 0;
+    let best = 0;
+    for (let i = 0; i < S.count; i++) {
+      const w = S.waves[i];
+      const sl = s - w.sc;
+      if (sl < -60 || sl > 40 || w.amp < 0.05) continue;
+      const env = 1 - smooth(w.half, w.half + 50, Math.abs(l - w.lc));
+      if (env <= 0) continue;
+      const prof = sl > 0 ? Math.exp(-(sl * sl) / (w.faceW * w.faceW)) : Math.exp(-(sl * sl) / (w.backW * w.backW));
+      const k = w.amp * env * (0.15 + prof);
+      if (k > best) {
+        best = k;
+        o.w = w;
+        o.sl = sl;
+        o.amp = w.amp * env;
+      }
+    }
+    if (o.w) {
+      const w = o.w;
+      const al = Math.abs(l - w.lp);
+      o.side = l - w.lp >= 0 ? 1 : -1;
+      if (w.pd >= 0 && al < w.pd) o.q = (w.pd - al) / SURF.curl;
+      o.dc = w.pd >= 0 ? al - w.pd : al + 30;
+      const e = S.eval(x, z, t, this._e || (this._e = {}));
+      o.frac = o.amp > 0.05 ? clamp(e.h / o.amp, -0.3, 1.3) : 0;
+      o.reach = e.q >= 0 ? e.reach : 0;
+      o.foam = e.foam;
+    }
+    return o;
+  }
+
+  // The water near the crest of a wave that's about to break runs forward
+  // nearly as fast as the wave itself (that's what breaking is: the crest
+  // outrunning the wave). The ocean model's current tops out at three
+  // quarters of the wave speed; up the top of a steep, breaking face this
+  // adds the rest, so a board paddled into the right spot gets taken.
+  surge(w, wi) {
+    const W = wi.w;
+    if (!W || wi.amp < 0.5 || wi.sl < -1.5 || wi.sl > W.faceW * 2.2 || wi.q >= 1.4) return;
+    const near = smooth(-32, -4, W.sc - W.sb);
+    const up = smooth(0.3, 0.92, wi.frac);
+    const u = SURF.c * 0.3 * near * up * smooth(0.5, 1.2, wi.amp);
+    w.ux += this.surf.dx * u;
+    w.uz += this.surf.dz * u;
+  }
+
+  // one physics step. Returns nothing; read the state, and this.events.
+  step(dt, t, inp) {
+    this.t = t;
+    this.modeT += dt;
+    const b = this.board;
+    const w = this.env.sample(this.x, this.z, t, this._w);
+    const wi = this.waveInfo(this.x, this.z, t);
+    const S = this.surf;
+    this.surge(w, wi);
+    this.surfY = w.h;
+    this._turnIn = inp.steer;
+    // (the slope: h rises along (gx, gz))
+    const gx = -w.nx, gz = -w.nz;
+    const fx = Math.cos(this.yaw), fz = -Math.sin(this.yaw);
+    const rx = Math.sin(this.yaw), rz = Math.cos(this.yaw);
+    this.slope = -(gx * fx + gz * fz);
+    this.vS = this.vx * S.dx + this.vz * S.dz;
+    this.pumpCool -= dt;
+    this.pumpT = Math.max(0, this.pumpT - dt);
+    const m = this.mode;
+
+    // --- the things that put you off ------------------------------------
+    if (m !== 'wipe' && m !== 'duck' && wi.w) {
+      // the lip throwing right where you are (at the crest, as it pitches),
+      // and you're not going with it: over the falls (standing, only if
+      // you've stalled up there: a fast hit off the lip is a re-entry)
+      const prone = m === 'sit' || m === 'lie' || m === 'paddle' || m === 'pop';
+      const atLip = prone
+        ? wi.q >= 0 && wi.q < 1.3 && wi.sl > -1.2 && wi.sl < 1.6 && this.vS < SURF.c * 0.7
+        : m === 'ride' && wi.q >= 0.15 && wi.q < 1.2 && wi.sl > -0.8 && wi.sl < 0.8 && this.vS < SURF.c * 0.55 && this.speed < 6.5;
+      if (atLip && wi.amp > 1.0) return this.wipeout('OVER THE FALLS', wi.amp, 1);
+      // the section collapsing on you: in the pocket when the tube shuts,
+      // or the lip coming down on your head
+      if (this.standing && m !== 'air' && wi.q >= 1.4 && this._q >= 0 && this._q < 1.4 && wi.sl > -1.5 && wi.sl < wi.reach + 1.2 && wi.amp > 1.0)
+        return this.wipeout(this.barrelT > 0.4 ? 'THE BARREL CLOSED' : 'CLOSED OUT ON', wi.amp, 1);
+      if (this.lipLand && this.lipK > (this.barrel > 0.3 ? 0.6 : 0.35) && this.standing) return this.wipeout('THE LIP LANDED ON YOU', wi.amp, 1);
+      // whitewater rolling over you lying down or sitting: duck under it, or
+      // it takes you for a ride
+      const soupH = wi.q >= 1.4 ? wi.amp * 0.48 * Math.exp(-(wi.q * SURF.curl) / SURF.vPeel / 18) : 0;
+      if ((m === 'sit' || m === 'paddle' || m === 'lie') && soupH > 0.95 && wi.sl > -3 && wi.sl < 5 && wi.foam > 0.2)
+        return this.wipeout('CAUGHT INSIDE', soupH, 0);
+    }
+    this._q = wi.q;
+
+    switch (m) {
+      case 'sit':
+      case 'lie':
+      case 'paddle':
+      case 'pop':
+        this.prone(dt, t, inp, w, wi, fx, fz, rx, rz);
+        break;
+      case 'ride':
+        this.ride(dt, t, inp, w, wi, fx, fz, rx, rz);
+        break;
+      case 'air':
+        this.fly(dt, t, inp, w, wi);
+        break;
+      case 'duck':
+        this.duck(dt, t, inp, w, wi, fx, fz);
+        break;
+      case 'wipe':
+        this.held(dt, t, inp, w, wi);
+        break;
+    }
+    // (the board's attitude, for drawing)
+    const sp = this.speed;
+    const nf = -(gx * fx + gz * fz); // nose-down slope along the board
+    const nr = -(gx * rx + gz * rz);
+    let pitch = Math.atan(-nf);
+    let roll = Math.atan(nr);
+    if (m === 'sit') pitch += 0.2; // (your weight on the tail lifts the nose)
+    else if (m === 'paddle' || m === 'lie') pitch += 0.05 * smooth(2, 0, sp);
+    else if (m === 'ride' || m === 'pop') pitch += -0.06 * this.weight + 0.04 * (1 - smooth(3, 6, sp));
+    if (m === 'air') {
+      pitch = this.pitch + (clamp(this.vy * 0.06, -0.35, 0.3) - this.pitch) * Math.min(1, dt * 4);
+      roll = this.roll + (this.lean * 0.6 - this.roll) * Math.min(1, dt * 5);
+    } else roll += this.lean;
+    this.pitch = m === 'air' ? pitch : this.pitch + (pitch - this.pitch) * Math.min(1, dt * 14);
+    this.roll = m === 'air' ? roll : this.roll + (roll - this.roll) * Math.min(1, dt * 14);
+  }
+
+  // lying, sitting, paddling, popping up: low and slow, until a wave takes you
+  prone(dt, t, inp, w, wi, fx, fz, rx, rz) {
+    const b = this.board;
+    const m = this.mode;
+    const sp = this.speed;
+    let V = this.vx * fx + this.vz * fz;
+    let Wl = this.vx * rx + this.vz * rz;
+    // the water under you, and how it moves (sitting up, your legs hang down
+    // where the swell's water barely moves: a wave lifts you and goes by)
+    const sitting = m === 'sit';
+    const kU = sitting ? 0.4 : 1;
+    const ux = w.ux * kU, uz = w.uz * kU;
+    const uf = ux * fx + uz * fz, ur = ux * rx + uz * rz;
+    const vf = V - uf, vr = Wl - ur;
+    // gravity down the slope you're on (and the wave rising under you)
+    const gg = 1 + w.nx * w.nx + w.nz * w.nz;
+    const af = (G * (w.nx * fx + w.nz * fz)) / gg * (sitting ? 0.4 : 1);
+    const ar = (G * (w.nx * rx + w.nz * rz)) / gg * (sitting ? 0.4 : 1);
+    // drag: a lot while you're pushing water, much less once you're planing
+    const plane = smooth(2.6, 4.8, Math.abs(vf));
+    const lin = sitting ? 1.7 : lerp(1.0, 0.16, plane);
+    const quad = sitting ? 0.25 : lerp(0.12, 0.045, plane) * (b.L > 2.4 ? 0.85 : 1);
+    let thrust = 0;
+    // paddling: alternate arms, each stroke a push
+    const paddling = (m === 'paddle' || m === 'lie') && inp.fwd > 0.3;
+    this.stroking += ((paddling ? 1 : 0) - this.stroking) * Math.min(1, dt * 6);
+    if (m === 'paddle' || m === 'lie') {
+      const rate = 0.95 + 0.2 * inp.fwd; // strokes a second, each arm
+      if (paddling || this.stroke % 0.5 > 0.02) this.stroke = (this.stroke + dt * rate) % 1;
+      const ph = (this.stroke % 0.5) * 2; // this arm's stroke, 0..1
+      const pull = ph > 0.18 && ph < 0.68 ? Math.sin(((ph - 0.18) / 0.5) * Math.PI) : 0;
+      const vp = b.paddle * (0.55 + 0.45 * inp.fwd);
+      // (each arm pulls for half its stroke: pi times the drag at full speed
+      // averages out to holding that speed)
+      thrust = paddling ? (lin * vp + quad * vp * vp) * pull * Math.PI : 0;
+      // (a stroke does little once the wave has you)
+      thrust *= 1 - smooth(3, 6, V);
+    }
+    let dV = af + thrust - (lin + quad * Math.abs(vf)) * vf;
+    // fins (and a body lying on the board) keep it from going sideways
+    const kLat = sitting ? 1.4 : lerp(2.2, 6, plane);
+    let dW = ar - kLat * vr;
+    V += dV * dt;
+    Wl += dW * dt;
+    this.vx = V * fx + Wl * rx;
+    this.vz = V * fz + Wl * rz;
+    // turning: kicking round sitting up, paddling with one arm, or leaning
+    // a little once the wave's got you
+    let turn = 0;
+    if (sitting) turn = -inp.steer * 1.15;
+    else if (m === 'pop') turn = -inp.steer * 0.6;
+    else turn = -inp.steer * lerp(1.25, 0.9, plane) * (b.L > 2.4 ? 0.75 : 1);
+    this.yaw = wrap(this.yaw + turn * dt);
+    // the speed swings round with the board once it's moving (the fins)
+    this.rotateVel(turn * dt * smooth(0.3, 2.5, Math.abs(V)) * 0.85);
+    this.lean += (inp.steer * 0.12 * plane - this.lean) * Math.min(1, dt * 6);
+    this.move(dt, t, w);
+    this.slip = Wl;
+
+    // caught: moving with the wave on its face
+    const onFace = wi.w && wi.sl > -0.5 && wi.sl < wi.w.faceW * 1.6 && wi.amp > 0.45 && this.slope > 0.06;
+    const vS = this.vx * this.surf.dx + this.vz * this.surf.dz;
+    const caught = !!onFace && vS > SURF.c * 0.84 && m !== 'sit';
+    if (caught && !this.caught) {
+      this.emit('catch', { amp: wi.amp });
+      this.caughtT = 0;
+    }
+    if (!caught && this.caught && m !== 'pop') this.emit('missed');
+    this.caught = caught;
+    if (caught) this.caughtT += dt;
+
+    // the controls
+    if (m === 'sit') {
+      if (inp.fwd > 0.3 || inp.actHit) this.setMode('lie');
+    } else if (m === 'lie') {
+      // (lying down: paddle straight away)
+      if (this.modeT > SIT_T) this.setMode('paddle');
+    } else if (m === 'paddle') {
+      if (inp.back > 0.5 && !caught && this.speed < 1.6) this.setMode('sit');
+      else if (inp.actHit) {
+        if (caught || V > 3.2) {
+          this.setMode('pop');
+          this.emit('pop', { late: this.slope > 0.8 });
+        } else if (this.speed > 0.6 || !b.duck) {
+          this.setMode('duck');
+          this.emit('duck', { turtle: !b.duck });
+        } else this.emit('hint', { k: 'duck' });
+      }
+      // a late drop still lying down: the nose buries
+      if (caught && this.caughtT > 0.5 && this.slope > 1.05 / b.pearl) return this.wipeout('PEARLED', wi.amp, 0.6);
+    } else if (m === 'pop') {
+      // (a nose dive if the drop's too steep for the board as you jump up)
+      if (this.slope > 0.95 / b.pearl && vS < SURF.c * 0.95 && this.modeT > this.popT * 0.4) return this.wipeout('PEARLED', wi.amp, 0.7);
+      if (this.modeT >= this.popT) {
+        if (this.speed < 2.6 && !caught) return this.wipeout('TOO EARLY', 0.4, 0);
+        this.setMode('ride');
+        this.rideT = 0;
+        this.barrelT = 0;
+        this.nose = 0;
+        this.emit('stand', { amp: wi.amp, late: this.slope > 0.75 });
+      }
+    }
+  }
+
+  // standing up and riding
+  ride(dt, t, inp, w, wi, fx, fz, rx, rz) {
+    const b = this.board;
+    this.rideT = (this.rideT || 0) + dt;
+    let V = this.vx * fx + this.vz * fz;
+    let Wl = this.vx * rx + this.vz * rz;
+    const ux = w.ux, uz = w.uz;
+    const uf = ux * fx + uz * fz, ur = ux * rx + uz * rz;
+    const vf = V - uf, vr = Wl - ur;
+    const gg = 1 + w.nx * w.nx + w.nz * w.nz;
+    const af = (G * (w.nx * fx + w.nz * fz)) / gg;
+    const ar = (G * (w.nx * rx + w.nz * rz)) / gg;
+    // weight: forward to trim and go, back to stall and turn on the tail
+    const wt = clamp(inp.fwd - inp.back, -1, 1);
+    this.weight += (wt - this.weight) * Math.min(1, dt * 7);
+    const back = Math.max(0, -this.weight), fwd = Math.max(0, this.weight);
+    // a longboard in trim: walk to the nose (hold forward), back when you turn
+    if (b.nose10) {
+      const trim = Math.abs(this.lean) < 0.3 && V > 4.5 && inp.fwd > 0.5 && Math.abs(inp.steer) < 0.3;
+      this.nose = clamp(this.nose + (trim ? 0.45 : -1.4) * dt, 0, 1);
+    }
+    // the rail: lean into the turn (it takes a moment to roll the board over)
+    const target = inp.steer * b.lean * (0.55 + 0.45 * smooth(2.5, 7, V));
+    const rate = (b.lean / b.rail) * (1 + 0.5 * back);
+    this.lean += clamp(target - this.lean, -rate * dt, rate * dt);
+    // banked turn: a = g tan(lean); planing slowly, the tail swings it round
+    const plane = smooth(2.2, 4.5, V);
+    const aLat = G * Math.tan(this.lean) * plane;
+    let turn = -aLat / Math.max(V, 3);
+    turn *= 1 + 0.75 * back * b.pivot;
+    turn += -inp.steer * 1.1 * (1 - plane) * (b.L > 2.4 ? 0.7 : 1);
+    const maxTurn = (3.4 * (b.L > 2.4 ? 0.55 : 1) + 1.6 * back * b.pivot) * (1 - 0.35 * this.nose);
+    turn = clamp(turn, -maxTurn, maxTurn);
+    // how hard the fins can hold before the tail lets go (weight on the
+    // tail: less)
+    const grip = G * Math.tan(b.lean) * 1.12 * (1 - 0.38 * back * b.pivot);
+    const carry = clamp(turn, -grip / Math.max(V, 1), grip / Math.max(V, 1));
+    // drag: planing (less in trim, more on the tail), a hump below planing
+    // speed, the turn itself, and the board sliding sideways
+    let k = b.drag * (1 - 0.12 * fwd - 0.15 * this.nose + 0.9 * back);
+    let drag = (k * Math.abs(vf) + 0.06) * vf;
+    drag += 0.55 * (1 - smooth(1.6, 3.6, V)) * V;
+    drag += 0.11 * Math.abs(carry * V) * Math.sign(V);
+    // an air: hit the lip going up fast and pop (Space): the lip throws you
+    const lip = wi.frac > 0.84 && wi.sl > -0.7 && wi.sl < 1.6 && V > 6.5 && this.vy > 0.6 && wi.amp > 0.7;
+    if (inp.actHit && lip && this.rideT > 0.4) {
+      this.vy = clamp(this.vy + 2.0 + 0.35 * (V - 6.5), 2.6, 6.2);
+      this.y += 0.05;
+      const A = this.air;
+      A.t = 0;
+      A.spin = 0;
+      A.h0 = this.y;
+      A.top = 0;
+      A.grab = A.grabT = 0;
+      this.spinRate = 0;
+      this.emit('launch', { vy: this.vy, lip: true });
+      this.setMode('air');
+      return;
+    }
+    // pumping: a push off the face (Space), or just rhythm on a longboard
+    if (inp.actHit && this.pumpCool <= 0 && this.rideT > 0.3) {
+      const face = smooth(0.08, 0.3, this.slope + 0.15 * Math.abs(Math.sin(this.yaw)));
+      const dv = 0.75 * (1 - smooth(8, 13, V)) * (0.35 + 0.65 * face);
+      V += dv;
+      this.pumpCool = 0.5;
+      this.pumpT = 0.35;
+      this.emit('pump');
+    }
+    V += (af - drag) * dt;
+    // sideways: the fins and rail bite (a lot), the slope pushes
+    const kLat = lerp(2.5, 11, plane) * (1 - 0.45 * back * b.pivot);
+    Wl += (ar - kLat * vr) * dt;
+    const vx = V * fx + Wl * rx, vz = V * fz + Wl * rz;
+    this.vx = vx;
+    this.vz = vz;
+    // turn the board, and the speed with it as far as the fins hold
+    this.yaw = wrap(this.yaw + turn * dt);
+    this.rotateVel(carry * dt);
+    this.turnRate = turn;
+    // (sliding sideways through the water, not just carried by it)
+    const slipRel = Wl - ur;
+    this.slip = slipRel;
+    // spray off the rail: hard carves, and the tail letting go
+    const slide = Math.abs(turn - carry) * V;
+    this.spray = clamp(Math.abs(aLat) / 14 + slide / 10 + Math.abs(slipRel) / 4, 0, 1.5) * smooth(4, 7, V);
+    // crouch: in the tube, pumping, pulling a hard turn
+    const want = Math.max(this.barrel * 0.9, this.pumpT > 0 ? 0.5 : 0, smooth(0.5, 1.4, Math.abs(aLat) / G) * 0.55, back * 0.25);
+    this.crouch += (want - this.crouch) * Math.min(1, dt * 6);
+    const air = this.move(dt, t, w);
+    if (air) return;
+    // in the barrel?
+    this.barrel = this.surf.barrelAt(this.x, this.z, t);
+    if (this.barrel > 0.2) this.barrelT = (this.barrelT || 0) + dt;
+    else if (this.barrel <= 0.05) this.barrelT = 0;
+
+    // --- falls --------------------------------------------------------------
+    // a rail caught: leaning hard, going nowhere, or sliding sideways
+    const railing = Math.abs(slipRel) > 3.2 && Math.abs(this.lean) > 30 * DEG && plane > 0.5;
+    this.railT = railing ? (this.railT || 0) + dt : 0;
+    if (this.railT > 0.2) return this.wipeout('CAUGHT A RAIL', wi.amp, 0.5);
+    // a nose dive straight after a late take-off
+    if (this.rideT < 0.6 && this.slope > 1.0 / b.pearl && this.vS < SURF.c * 0.92 && this.weight > -0.3) return this.wipeout('PEARLED', wi.amp, 0.7);
+    // --- the end of the ride ----------------------------------------------
+    // over the back of the wave, on purpose: kicked out
+    if (wi.w && wi.sl < -1.2 && this.vS < SURF.c * 0.85 && wi.frac > 0.25) {
+      this.emit('kick');
+      this.setMode('paddle');
+      this.lean = 0;
+      return;
+    }
+    // out of wave and out of speed: lie down and paddle
+    if (V < 1.7 && this.rideT > 0.8) {
+      this.emit('end', { why: wi.amp > 0.4 ? 'stall' : 'flat' });
+      this.setMode('paddle');
+      this.lean = 0;
+    }
+  }
+
+  // in the air, off the lip
+  fly(dt, t, inp, w, wi) {
+    const A = this.air;
+    A.t += dt;
+    this.vy -= G * dt;
+    const sp = this.speed;
+    const dr = 1 - 0.02 * sp * dt;
+    this.vx *= dr;
+    this.vz *= dr;
+    // spin with the steering; grab the rail with the action held
+    const want = -inp.steer * this.board.spin;
+    this.spinRate = (this.spinRate || 0) + clamp(want - (this.spinRate || 0), -30 * dt, 30 * dt);
+    this.yaw = wrap(this.yaw + this.spinRate * dt);
+    A.spin += this.spinRate * dt;
+    if (inp.act) A.grabT += dt;
+    A.grab = inp.act ? Math.min(1, A.grab + dt * 6) : Math.max(0, A.grab - dt * 5);
+    this.crouch += (0.75 - this.crouch) * Math.min(1, dt * 6);
+    this.lean += (inp.steer * 0.25 - this.lean) * Math.min(1, dt * 3);
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
+    this.y += this.vy * dt;
+    A.top = Math.max(A.top, this.y - A.h0);
+    const ws = this.env.sample(this.x, this.z, t, this._w);
+    if (this.y <= ws.h) this.land(ws, wi);
+  }
+
+  land(ws, wi) {
+    const A = this.air;
+    this.y = ws.h;
+    const sp = this.speed;
+    const vel = Math.atan2(-this.vz, this.vx);
+    const off = wrap(this.yaw - vel);
+    const surfVy = ws.vy;
+    const hit = Math.max(0, surfVy - this.vy);
+    const spinDeg = Math.abs(A.spin) / DEG;
+    const ok = Math.abs(off) < 0.75 || (spinDeg > 130 && Math.abs(Math.abs(off) - Math.PI) < 0.75 && sp > 4);
+    if (!ok || hit > 9.5) {
+      this.emit('crash', { spin: spinDeg, h: A.top });
+      return this.wipeout(hit > 9.5 ? 'LANDED FLAT' : 'SIDEWAYS LANDING', Math.max(0.6, wi.amp), 0.6);
+    }
+    // reversed: the tail first, then it comes round on the water
+    const rev = Math.abs(off) > 1.5;
+    if (rev) {
+      this.yaw = wrap(vel);
+      this.vx *= 0.8;
+      this.vz *= 0.8;
+    } else {
+      // (the speed swings round to where the board points, minus a bit)
+      const k = 1 - 0.25 * Math.abs(off);
+      const v = sp * k;
+      this.vx = Math.cos(this.yaw) * v;
+      this.vz = -Math.sin(this.yaw) * v;
+    }
+    this.vy = surfVy;
+    this.spinRate = 0;
+    this.lean = 0;
+    this.emit('land', { spin: spinDeg, h: A.top, t: A.t, grab: A.grabT, rev, hit });
+    this.setMode('ride');
+  }
+
+  // duck dive (push the nose under, the whitewater goes over), or on a
+  // longboard a turtle roll (roll under it, hang on)
+  duck(dt, t, inp, w, wi, fx, fz) {
+    const T = this.board.duck ? DUCK_T : TURTLE_T;
+    const u = this.modeT / T;
+    // under the surge, the water barely moves you; your speed bleeds off
+    const k = Math.exp(-dt * 1.2);
+    this.vx = this.vx * k + w.ux * 0.12 * dt;
+    this.vz = this.vz * k + w.uz * 0.12 * dt;
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
+    const depth = (this.board.duck ? 0.85 : 0.35) * Math.sin(Math.PI * clamp(u, 0, 1));
+    this.y = w.h - depth;
+    this.vy = 0;
+    this.lean = this.board.duck ? 0 : Math.PI * Math.sin(Math.PI * clamp(u, 0, 1)) * 0.98;
+    if (u >= 1) {
+      this.lean = 0;
+      this.setMode('paddle');
+    }
+  }
+
+  // wiped out: held under, washed along, then up again for air
+  held(dt, t, inp, w, wi) {
+    const W = this.wipe;
+    W.t += dt;
+    // fight for the surface: each push of the action button gets you up quicker
+    if (inp.actHit && W.t > 0.4) W.hold = Math.min(W.hold, Math.max(W.t + 0.3, W.hold - 0.22));
+    // a second wave's whitewater landing on you before you're up
+    if (wi.q >= 1.4 && wi.amp > 1.4 && wi.sl > -3 && wi.sl < 4 && W.t > W.hold - 0.6 && !W.second) {
+      W.second = true;
+      W.hold += 1.2 + 0.5 * wi.amp;
+      this.emit('twoWave');
+    }
+    const k = Math.exp(-dt * 1.4);
+    const carry = W.t < W.hold ? 0.55 : 0.2;
+    this.vx = this.vx * k + w.ux * carry * dt * 1.6;
+    this.vz = this.vz * k + w.uz * carry * dt * 1.6;
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
+    const under = W.t < W.hold ? smooth(0, 0.35, W.t) * (1 - smooth(W.hold - 0.45, W.hold, W.t)) : 0;
+    this.y = w.h - (0.6 + 0.9 * W.big) * under;
+    this.vy = 0;
+    if (W.t > W.hold + 0.25) {
+      // back on the board, facing back out to sea
+      const S = this.surf;
+      if (Math.hypot(this.x - S.cx, this.z - S.cz) < 520) this.yaw = Math.atan2(S.dz, -S.dx);
+      this.vx = this.vz = 0;
+      this.lean = 0;
+      this.crouch = 0;
+      this.nose = 0;
+      this.setMode('paddle');
+      this.emit('surface', { held: W.hold });
+    }
+  }
+
+  wipeout(why, amp, big) {
+    const W = this.wipe;
+    W.t = 0;
+    W.why = why;
+    W.second = false;
+    W.big = clamp(big * smooth(0.6, 3.2, amp), 0, 1);
+    // held down longer the bigger it is (a small one: a second or so)
+    W.hold = clamp(0.7 + (big ? 1.25 : 0.55) * amp, 0.8, 6.5);
+    W.spin = (Math.random() < 0.5 ? -1 : 1) * (3 + 4 * W.big);
+    this.caught = false;
+    this.barrel = 0;
+    this.spray = 0;
+    this.emit('wipe', { why, amp, big: W.big, hold: W.hold, from: this.mode });
+    this.setMode('wipe');
+  }
+
+  // turn the velocity about the vertical by a
+  rotateVel(a) {
+    if (!a) return;
+    const c = Math.cos(a), s = Math.sin(a);
+    const vx = this.vx, vz = this.vz;
+    // (yaw is counter-clockwise from above: x' = x c + z s, z' = -x s + z c)
+    this.vx = vx * c + vz * s;
+    this.vz = -vx * s + vz * c;
+  }
+
+  // move along the water; true if that took you into the air
+  move(dt, t, w) {
+    const y0 = this.y;
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
+    // (aground: the sand stops you)
+    if (this.env.depth && this.env.depth(this.x, this.z) < 0.35) {
+      this.x -= this.vx * dt;
+      this.z -= this.vz * dt;
+      this.vx *= -0.2;
+      this.vz *= -0.2;
+      if (this.mode === 'ride') {
+        this.emit('end', { why: 'beach' });
+        this.setMode('paddle');
+      }
+    }
+    const w2 = this.env.sample(this.x, this.z, t, this._w);
+    const h = w2.h;
+    // the surface dropping away faster than you can fall: airborne
+    if (this.mode === 'ride' && this.speed > 4.5 && this.vy > 1.2) {
+      const yb = y0 + this.vy * dt - 0.5 * G * dt * dt;
+      if (yb > h + 0.025) {
+        this.y = yb;
+        this.vy = this.vy * 0.86 - G * dt;
+        const A = this.air;
+        A.t = 0;
+        A.spin = 0;
+        A.h0 = h;
+        A.top = 0;
+        A.grab = A.grabT = 0;
+        this.spinRate = 0;
+        this.emit('launch', { vy: this.vy });
+        this.setMode('air');
+        return true;
+      }
+    }
+    const vy = (h - y0) / dt;
+    this.vy = this.mode === 'ride' ? lerp(this.vy, vy, 0.5) : vy;
+    this.y = h;
+    return false;
+  }
+
+  // drawing: where the board is, and how much it's under the water
+  submerged() {
+    if (this.mode === 'duck') return 1;
+    if (this.mode === 'wipe') return this.wipe.t < this.wipe.hold ? 1 : 0;
+    return 0;
+  }
+}
+
+// ---------------------------------------------------------------- judging
+// Picks out the manoeuvres from what the rider does on the wave, and scores
+// each wave out of ten the way surf judges do (WSL bands: 0-1.9 poor, 2-4.9
+// fair, 5-6.4 good, 6.5-7.9 very good, 8-10 excellent): commitment and
+// difficulty, variety, the big moves, speed and flow, and the size of the
+// wave. A heat is your best two waves, out of twenty.
+export const BANDS = [
+  [8, 'EXCELLENT'],
+  [6.5, 'VERY GOOD'],
+  [5, 'GOOD'],
+  [2, 'FAIR'],
+  [0, 'POOR'],
+];
+export const bandOf = (s) => BANDS.find((b) => s >= b[0])[1];
+
+export class SurfJudge {
+  constructor(onMove) {
+    this.onMove = onMove || (() => {});
+    this.waves = []; // scores this session
+    this.ride = null;
+  }
+
+  // a new ride: you just stood up on a wave
+  start(rider, late) {
+    const wi = rider.wi;
+    this.ride = {
+      t: 0, amp: Math.max(0.4, wi.amp), moves: [], kinds: {}, maxV: 0, dist: 0, late: !!late,
+      turn: null, lastHead: null, barrel: 0, bestBarrel: 0, floatT: 0, floating: false, noseT: 0, x: rider.x, z: rider.z,
+    };
+    if (late && wi.amp > 1.4) this.move('LATE DROP', 0.7, rider);
+  }
+
+  // a manoeuvre: q is how good, roughly 0.5 (fine) to 3.5 (huge)
+  move(name, q, rider, kind = name) {
+    const R = this.ride;
+    if (!R) return;
+    const n = R.kinds[kind] || 0;
+    R.kinds[kind] = n + 1;
+    // (the same thing again counts for less)
+    const val = q * Math.pow(0.6, n);
+    R.moves.push({ name, q: val, kind });
+    this.onMove(name, val, R.amp);
+  }
+
+  update(dt, rider) {
+    const R = this.ride;
+    if (!R) return;
+    if (rider.mode !== 'ride' && rider.mode !== 'air') return;
+    R.t += dt;
+    const sp = rider.speed;
+    R.maxV = Math.max(R.maxV, sp);
+    R.dist += sp * dt;
+    const wi = rider.wi;
+    const S = rider.surf;
+    const fx = Math.cos(rider.yaw), fz = -Math.sin(rider.yaw);
+    // which way you're pointing: down the face (+) or up it (-), and along
+    // the line away from the curl (+) or back toward it (-)
+    const down = fx * S.dx + fz * S.dz;
+    const line = (fx * S.nx + fz * S.nz) * wi.side;
+    const lean = Math.abs(rider.lean);
+    if (rider.mode === 'ride') {
+      // a turn: track it from where it starts until the board stops coming round
+      const rate = rider.turnRate || 0;
+      const turning = Math.abs(rate) > 0.9 && lean > 18 * DEG;
+      if (turning) {
+        if (!R.turn) R.turn = { t: 0, yaw0: rider.yaw, frac0: wi.frac, down0: down, line0: line, dc0: wi.dc, maxLean: 0, maxV: sp, slide: 0, lip: 0, sgn: Math.sign(rate) };
+        const T = R.turn;
+        if (Math.sign(rate) === T.sgn) {
+          T.t += dt;
+          T.maxLean = Math.max(T.maxLean, lean);
+          T.maxV = Math.max(T.maxV, sp);
+          T.slide = Math.max(T.slide, rider.spray);
+          if (wi.frac > 0.82 && (wi.q >= 0 || wi.foam > 0.15)) T.lip = 1;
+          T.ang = Math.abs(wrap(rider.yaw - T.yaw0));
+          T.down1 = down;
+          T.line1 = line;
+          T.frac1 = wi.frac;
+        } else this.endTurn(rider);
+      } else if (R.turn) this.endTurn(rider);
+      // a floater: up and over the falling section, then back down
+      const onTop = wi.frac > 0.86 && (wi.q >= 1.0 || wi.foam > 0.35);
+      if (onTop) {
+        R.floatT += dt;
+        R.floating = R.floatT > 0.45;
+      } else {
+        if (R.floating && wi.frac < 0.6) this.move('FLOATER', 0.9 + 0.3 * smooth(1, 3, R.amp), rider);
+        if (wi.frac < 0.7) {
+          R.floatT = 0;
+          R.floating = false;
+        }
+      }
+      // the barrel: how long you're in it, scored as you come out
+      if (rider.barrel > 0.2) R.barrel += dt;
+      else if (R.barrel > 0 && rider.barrel < 0.05) {
+        if (R.barrel > 0.6) {
+          const s = R.barrel;
+          this.move(s > 2.5 ? 'DEEP BARREL ' + s.toFixed(1) + ' s' : 'BARREL ' + s.toFixed(1) + ' s', 1.8 + 1.1 * Math.min(s, 4.5), rider, 'BARREL');
+          R.bestBarrel = Math.max(R.bestBarrel, s);
+        }
+        R.barrel = 0;
+      }
+      // hanging on the nose (a longboard)
+      if (rider.nose > 0.9) R.noseT += dt;
+      else if (R.noseT > 0) {
+        if (R.noseT > 2.4) this.move('HANG TEN', 1.3 + 0.2 * Math.min(R.noseT, 5), rider, 'NOSE');
+        else if (R.noseT > 1.0) this.move('HANG FIVE', 0.9, rider, 'NOSE');
+        R.noseT = 0;
+      }
+    }
+  }
+
+  endTurn(rider) {
+    const R = this.ride;
+    const T = R.turn;
+    R.turn = null;
+    if (!T || T.t < 0.12 || !T.ang) return;
+    const deg = T.ang / DEG;
+    const power = smooth(5, 11, T.maxV) * 0.6 + smooth(25 * DEG, 50 * DEG, T.maxLean) * 0.5;
+    // bottom turn: low on the face, from going down to going back up it
+    if (T.frac0 < 0.45 && T.down0 > 0.1 && T.down1 < -0.1 && deg > 50) return this.move('BOTTOM TURN', 0.45 + power, rider);
+    // a cutback: out on the shoulder, all the way round back toward the curl
+    if (T.line0 > 0.25 && T.line1 < -0.2 && deg > 110 && T.dc0 > 5) return this.move(deg > 230 ? 'ROUNDHOUSE CUTBACK' : 'CUTBACK', (deg > 230 ? 1.4 : 1.0) + power, rider, 'CUTBACK');
+    // up top, from going up to coming back down: a snap if it's sharp (and
+    // the tail lets go), a re-entry if you hit the lip
+    if (T.frac0 > 0.55 && T.down0 < 0.05 && T.down1 > 0.15 && deg > 60) {
+      if (T.lip) return this.move('RE-ENTRY', 1.3 + power + 0.4 * T.slide, rider);
+      if (T.t < 0.6 && T.slide > 0.6) return this.move('SNAP', 1.0 + power + 0.3 * T.slide, rider);
+      return this.move('TOP TURN', 0.7 + power, rider);
+    }
+    if (deg > 70 && T.maxLean > 35 * DEG && T.maxV > 7) this.move('CARVE', 0.5 + power * 0.6, rider);
+  }
+
+  // in the air, landed
+  landed(rider, e) {
+    if (!this.ride) return;
+    const h = e.h;
+    const spin = e.spin;
+    if (h < 0.35 && spin < 120) return;
+    let name, q;
+    if (spin > 480) [name, q] = ['540', 3.3];
+    else if (spin > 300) [name, q] = ['FULL ROTATION', 2.7];
+    else if (spin > 130 && e.rev) [name, q] = ['AIR REVERSE', 2.1];
+    else if (spin > 130) [name, q] = ['ALLEY-OOP', 2.2];
+    else [name, q] = ['AIR', 1.2];
+    q += 0.5 * smooth(0.5, 2.0, h);
+    if (e.grab > 0.25) {
+      name += ' GRAB';
+      q += 0.4;
+    }
+    this.move(name, q, rider, 'AIR');
+  }
+
+  // the ride's over (kicked out, ran out of wave, or wiped out): its score
+  finish(rider, wiped) {
+    const R = this.ride;
+    this.ride = null;
+    if (!R) return null;
+    if (R.turn) R.turn = null;
+    // a ride that never got going
+    if (R.t < 1.2 && !R.moves.length) return null;
+    // the moves: the best ones count most (judges look for the biggest and
+    // the combination of them), plus variety, speed and length
+    const qs = R.moves.map((m) => m.q).sort((a, b) => b - a);
+    let core = 0;
+    qs.forEach((q, i) => (core += q * (i < 3 ? 1 : 0.4)));
+    const kinds = Object.keys(R.kinds).length;
+    const flow = 0.4 * smooth(2, 14, R.t) + 0.35 * smooth(6, 12, R.maxV);
+    const variety = 0.25 * Math.max(0, kinds - 1);
+    // the wave itself: commitment on a big one is worth more
+    const size = 0.72 + 0.2 * clamp(R.amp, 0.5, 4.5);
+    let raw = (core + flow + variety) * size;
+    // falling at the end costs the last move
+    if (wiped && R.moves.length) raw -= R.moves[R.moves.length - 1].q * size * 0.6;
+    // (the scale tightens toward the top: a 10 is the wave of the day)
+    let score = 10 * (1 - Math.exp(-Math.max(0, raw) / 10));
+    score = clamp(Math.round(score * 100) / 100, 0.1, 9.99);
+    const res = { score, band: bandOf(score), moves: R.moves.map((m) => m.name), t: R.t, amp: R.amp, maxV: R.maxV, wiped };
+    this.waves.push(score);
+    return res;
+  }
+
+  // the heat: your best two waves
+  heat() {
+    const s = this.waves.slice().sort((a, b) => b - a);
+    return { a: s[0] || 0, b: s[1] || 0, total: (s[0] || 0) + (s[1] || 0), n: s.length };
+  }
+}
