@@ -14,6 +14,7 @@ import { SurfModel, Rope } from './surfmodel.js';
 import { Remote } from './multiplayer.js';
 import { kv } from './storage.js';
 import { SURF } from './surf.js';
+import { skiById } from './specs.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, x) => {
@@ -160,6 +161,8 @@ export class SurfMode {
     const g = this.g, r = this.rider;
     if (!r) return;
     this.judge.ride = null;
+    g.audio.board = null;
+    this.spitN = null;
     if (bring) {
       // (somewhere deep enough for it, out the back if you're in the shallows)
       const S = this.env.surf;
@@ -370,6 +373,7 @@ export class SurfMode {
     }
     B.place(x, z, Math.atan2(-(r.z - z), r.x - x), g.phys.time);
     this.bot = B;
+    g.audio.setSpec(skiById('rxt')); // (his engine, not yours)
     if (!this.botFx && g.mp && Remote) {
       const R = new Remote(g.mp, 'tow-buddy');
       R.sample = () => true;
@@ -383,6 +387,7 @@ export class SurfMode {
   }
 
   dropBot() {
+    if (this.bot) this.g.audio.setSpec(this.g.spec);
     this.bot = null;
     this.botDown = false;
     if (this.botFx) {
@@ -390,6 +395,29 @@ export class SurfMode {
       this.botFx = null;
     }
     if (this.towId === 'bot') this.towId = null;
+  }
+
+  // the engine you can hear out there: the tow buddy's working, or your own
+  // craft idling, and how far off it is
+  engine(T, p) {
+    const r = this.rider, B = this.bot;
+    const E = this._eng || (this._eng = { T: {}, ctrl: { throttle: 0, brake: 0, steer: 0 }, vol: 1, on: false, rpm: 0.11 });
+    E.on = !!B;
+    const d = B ? Math.hypot(B.x - r.x, B.z - r.z) : Math.hypot(p.px - r.x, p.pz - r.z);
+    const under = r.mode === 'wipe' && r.wipe.t < r.wipe.hold ? 0.35 : 1;
+    E.vol = (under * (1 - 0.5 * r.barrel)) / (1 + Math.pow(Math.max(0, d - 4) / 14, 1.5));
+    if (!B) {
+      E.T = T;
+      E.ctrl = p.ctrl;
+      return E;
+    }
+    if (E.T === T) E.T = {};
+    Object.assign(E.T, T);
+    E.ctrl = this._engC || (this._engC = { throttle: 0, brake: 0, steer: 0 });
+    E.ctrl.throttle = B.thr;
+    E.rpm += (0.11 + 0.8 * Math.pow(B.thr, 0.7) - E.rpm) * 0.08;
+    Object.assign(E.T, { rpmN: E.rpm, power: Math.pow(Math.max(0, (E.rpm - 0.11) / 0.89), 1.6), pumpLoad: 1, speed: B.v, wet: 0.6, exposure: 0, airborne: false, boost: 0.7 * B.thr, als: false, lcArmed: false, boosting: false, reverse: 0 });
+    return E;
   }
 
   // the tow buddy within d metres of you
@@ -614,7 +642,11 @@ export class SurfMode {
     // the spit: out of a barrel, the air and spray it squeezed out blow out
     // after you (and a little all the way through a deep one)
     const inB = r.barrel > 0.2;
-    if (inB) this.barrelT = (this.barrelT || 0) + dt;
+    if (inB) {
+      if (!(this.barrelT > 0)) g.audio.tubeIn(clamp(r.wi.amp / 6, 0.25, 1));
+      this.barrelT = (this.barrelT || 0) + dt;
+      this.tubeAmp = r.wi.amp;
+    }
     if (inB && this.barrelT > 0.5) {
       this.mistAcc = (this.mistAcc || 0) + 40 * r.barrel * dt * dens;
       const vl = Math.hypot(r.vx, r.vz) || 1;
@@ -627,20 +659,57 @@ export class SurfMode {
     }
     if (!inB && r.barrel <= 0.05) {
       if ((this.barrelT || 0) > 0.8 && (m === 'ride' || m === 'air')) {
-        const n = Math.round((70 + 60 * Math.min(2, this.barrelT - 0.8)) * dens);
-        const vl = Math.hypot(r.vx, r.vz) || 1;
-        const dx = r.vx / vl, dz = r.vz / vl;
-        for (let i = 0; i < n; i++) {
-          const v = 9 + rnd() * 8;
-          const bx = r.x - dx * (3 + rnd() * 2), bz = r.z - dz * (3 + rnd() * 2);
-          g.spray.emit(bx + (rnd() - 0.5) * 1.5, r.y + 0.4 + rnd() * 1.4 * Math.max(1, r.wi.amp * 0.5), bz + (rnd() - 0.5) * 1.5,
-            dx * v + (rnd() - 0.5) * 2, 0.5 + rnd() * 2.5, dz * v + (rnd() - 0.5) * 2,
-            0.7 + rnd() * 0.8, 0.1 + rnd() * 0.08, 0.8 + rnd() * 1.4, 0.5, 0.9, 0.7, 0.2);
-        }
-        g.audio.splash(0.35);
+        // (made it: the tube spits. Bigger the wave and the longer you were in)
+        const k = clamp((this.tubeAmp || 2) / 7, 0.25, 1) * clamp(0.55 + 0.2 * this.barrelT, 0.6, 1);
+        this.spitN = { t: 0, T: 0.5 + 0.3 * k, k, acc: 0 };
+        g.audio.spit(k);
+        if (g.wetLens && this.camMode === 2) g.wetLens.splash(0.5 * k);
+        g.cam.shake = Math.max(g.cam.shake || 0, 0.12 + 0.25 * k);
+        g.input.rumble(0.25 + 0.4 * k, 0.5, 220);
       }
       this.barrelT = 0;
     }
+    // the spit going off: a cone of spray and mist blown out of the mouth of
+    // the tube behind you, down the line and past you
+    const Z = this.spitN;
+    if (Z) {
+      Z.t += dt;
+      const u = Z.t / Z.T, S = this.env.surf, wi = r.wi;
+      if (u >= 1 || !wi.w) this.spitN = null;
+      else {
+        Z.acc += (1100 + 1700 * Z.k) * (1 - u) * dt * dens;
+        const side = wi.side, w = wi.w, A = Math.max(1.2, wi.amp);
+        // (the mouth: at the curl, under the lip)
+        const back = clamp(wi.dc + 1, 2.5, 14);
+        const nx = S.nx * side, nz = S.nz * side;
+        const along = (r.vx * nx + r.vz * nz);
+        const ds = clamp(w.sc + A * 0.9 - wi.s, 0.2 * A, 0.8 * A);
+        const mx = r.x - nx * back + S.dx * ds, mz = r.z - nz * back + S.dz * ds, my = r.surfY - 0.12 * A;
+        const dirt = 1 - 0.55 * u;
+        while (Z.acc >= 1) {
+          Z.acc -= 1;
+          const fine = rnd() < 0.6;
+          const v = (Math.max(along, 5) + 6 + (9 + 9 * Z.k) * rnd()) * dirt;
+          const rr = A * 0.26 * Math.sqrt(rnd()), th = rnd() * 6.283;
+          const oy = Math.sin(th) * rr, os = Math.cos(th) * rr;
+          // (carried along with the wave, and the air slows it: it has to
+          // leave a bit quicker than the wave or it's left out the back)
+          const cs = SURF.c * (1.12 + 0.3 * rnd()) + os * 1.3 + 1.5;
+          g.spray.emit(mx + S.dx * os + nx * rnd() * 2, my + A * 0.3 + oy, mz + S.dz * os + nz * rnd() * 2,
+            nx * v + S.dx * cs, 0.3 + oy * 1.3 + rnd() * 1.6, nz * v + S.dz * cs,
+            (fine ? 0.6 : 0.7) + rnd() * 0.55, fine ? 0.14 : 0.05 + rnd() * 0.05, fine ? 0.7 + rnd() * 1.1 * (0.6 + Z.k) : 0.14 + rnd() * 0.2, fine ? 0.15 : 0.7, fine ? 0.6 : 0.35, fine ? 0.13 : 0.75, 0.12);
+        }
+      }
+    }
+    // what your board sounds like
+    const au = this._au || (this._au = { v: 0, on: 0, carve: 0, tube: 0, h: 2, q: 0 });
+    au.v = m === 'wipe' || m === 'air' ? 0 : sp;
+    au.on = up || m === 'pop' ? 1 : m === 'wipe' || m === 'air' ? 0 : 0.35;
+    au.carve = up ? Math.min(1.2, r.spray) : 0;
+    au.tube = m === 'ride' || m === 'tow' ? clamp(r.barrel * 1.15, 0, 1) : 0;
+    au.h = 0.62 * (inB ? r.wi.amp : this.tubeAmp || 2);
+    au.q = clamp(r.wi.q, 0, 1.4);
+    g.audio.board = au;
     // paddling: a little water off the hands
     if ((m === 'paddle' || m === 'lie') && r.stroking > 0.5) {
       this.dripAcc += 14 * dt * dens;

@@ -6359,7 +6359,11 @@ class Game {
       this.race.steer(null, dt, false);
     }
     // (out walking: the engine ticks over quietly behind you)
-    this.audio.update(T, p.ctrl, this.effects.sprayLevel, this.state !== 'ride' || !!this.walker || this.surf.on, dt);
+    // (surfing: the engine you hear is the tow buddy's, or your own ticking
+    // over where you left it, quieter the further off it is)
+    const eng = this.surf.on ? this.surf.engine(T, p) : null;
+    this.audio.far = eng ? eng.vol : 1;
+    this.audio.update(eng ? eng.T : T, eng ? eng.ctrl : p.ctrl, this.effects.sprayLevel, this.state !== 'ride' || !!this.walker || (this.surf.on && !eng.on), dt);
     // controller rumble follows the engine; hits and landings jolt it
     const rumbling = this.state === 'ride' && !this.wipe.on;
     this.input.rumbleEngine(rumbling ? 0.12 + 0.55 * T.power * T.pumpLoad + (this.audio.limiter || 0) * 0.6 + (T.lcArmed ? 0.35 : 0) : 0, dt);

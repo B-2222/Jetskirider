@@ -715,6 +715,74 @@ export class Audio {
     this.thump(t, 105, 36, 0.4 + s * 0.6, 0.32);
   }
 
+  // Inside a barrel: the roar of the lip coming down, hollow and booming the
+  // way a big pipe is, deeper in a bigger tube, with the curtain of water
+  // hissing past on one side. k: how far in (0..1), h: how high the tube is
+  // (m), q: how close it is to shutting (its note climbs as it shrinks).
+  tubeSound(k, h, q, t) {
+    if (!this.tube) {
+      if (k <= 0.01) return;
+      const n = (type, f, w) => {
+        const o = this.mkNoise(type, f, w);
+        o.g.connect(this.master);
+        return o;
+      };
+      this.tube = { low: n('lowpass', 150, 0.7), a: n('bandpass', 120, 3.2), b: n('bandpass', 250, 5), c: n('bandpass', 430, 6), fall: n('bandpass', 2300, 0.7) };
+    }
+    const T = this.tube;
+    // (the note of an open pipe that wide, kept to what speakers can play)
+    const f = clamp(205 / Math.max(h, 0.8), 62, 175) * (1 + 0.22 * clamp(q, 0, 1.4));
+    // (never steady: the water lands in lumps)
+    const w1 = 0.78 + 0.22 * Math.sin(t * 6.3) * Math.sin(t * 2.7 + 1), w2 = 0.75 + 0.25 * Math.sin(t * 9.7 + 2) * Math.sin(t * 4.1);
+    const big = clamp(h / 4, 0.35, 1);
+    const set = (o, g, fr, tc = 0.07) => {
+      o.g.gain.setTargetAtTime(g, t, tc);
+      if (fr) o.f.frequency.setTargetAtTime(fr, t, 0.09);
+    };
+    set(T.low, k * (1.0 + 1.3 * big) * w1, 90 + f * 0.6);
+    set(T.a, k * 3.6 * w1, f);
+    set(T.b, k * 2.7 * w2, f * 2.04);
+    set(T.c, k * 1.5 * w1, f * 3.1);
+    set(T.fall, k * 0.085 * w2, 1900 + 900 * w2);
+  }
+
+  // dropping into the tube: it goes dark and close all at once
+  tubeIn(strength) {
+    if (!this.ready || this.silent) return;
+    const t = this.ctx.currentTime;
+    const s = clamp(strength, 0, 1);
+    this.thump(t, 78, 38, 0.25 + s * 0.35, 0.45);
+    this.oneShotNoise(t, 420, 0.1 + s * 0.2, 0.5);
+  }
+
+  // the spit: the air squeezed up in the tube blows out the end with a
+  // cloud of spray. A breath in, then a long hollow blast.
+  spit(strength) {
+    if (!this.ready || this.silent) return;
+    const ctx = this.ctx, t = ctx.currentTime, s = clamp(strength, 0, 1);
+    const blow = (type, q, f0, f1, f2, peak, up, down) => {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const f = ctx.createBiquadFilter();
+      f.type = type;
+      f.Q.value = q;
+      f.frequency.setValueAtTime(f0, t);
+      f.frequency.exponentialRampToValueAtTime(f1, t + up);
+      f.frequency.exponentialRampToValueAtTime(f2, t + up + down);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0008, t);
+      g.gain.exponentialRampToValueAtTime(peak, t + up);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + up + down);
+      src.connect(f).connect(g).connect(this.master);
+      src.start(t, Math.random() * 1.2);
+      src.stop(t + up + down + 0.05);
+    };
+    blow('bandpass', 1.1, 260, 1500, 420, 1.1 + 1.1 * s, 0.09, 0.75 + 0.5 * s);
+    blow('lowpass', 0.6, 160, 520, 120, 0.8 + 0.9 * s, 0.06, 0.6 + 0.4 * s);
+    blow('highpass', 0.5, 2600, 3600, 2400, 0.07 + 0.08 * s, 0.12, 0.9 + 0.5 * s);
+    this.thump(t, 92, 34, 0.3 + 0.4 * s, 0.4);
+  }
+
   // a body (and a bike) hitting the dirt
   crunch(strength) {
     if (!this.ready || this.silent) return;
@@ -915,6 +983,7 @@ export class Audio {
     if (sp.turbo) base *= 1 + this.boost * 0.25;
     else if (tb) base *= 1 + this.boost * 0.1;
     if (v.nos && tele.boosting) base *= 1.15;
+    base *= this.far ?? 1; // (surfing: the engine you hear is off over there)
     // limiter: the ignition cut takes most of the sound away for a moment
     const cutDepth = lim * 0.42;
     this.engGain.gain.setTargetAtTime(base * (1 - cutDepth) * (1 - cut), t, cut ? 0.01 : 0.03);
@@ -1081,10 +1150,23 @@ export class Audio {
     }
     this.wind.g.gain.setTargetAtTime(spd * spd * 0.14 + (tele.airborne ? 0.05 : 0), t, 0.1);
     this.wind.f.frequency.setTargetAtTime(450 + spd * 1100, t, 0.1);
-    const roar = clamp(this.surfLevel || 0, 0, 1);
+    // on a surfboard: the water running under it, the rail in a turn, the air
+    // going by, and the tube. (set by the surfing: what your board's doing)
+    const bd = this.board;
+    if (bd) {
+      const v = clamp(bd.v / 16, 0, 1.3), on = bd.on, out = 1 - 0.45 * bd.tube;
+      this.rush.g.gain.setTargetAtTime(on * (0.015 + 0.2 * v * v) * out, t, 0.08);
+      this.rush.f.frequency.setTargetAtTime(420 + v * 1150 + 500 * bd.carve, t, 0.08);
+      this.hiss.g.gain.setTargetAtTime(clamp(on * 0.2 * clamp(bd.carve, 0, 1.2) + 0.05 * v * on, 0, 0.3), t, 0.05);
+      this.wind.g.gain.setTargetAtTime((on > 0 ? 0.14 : 0.03) * v * v * (1 - 0.7 * bd.tube), t, 0.1);
+      this.wind.f.frequency.setTargetAtTime(450 + v * 900, t, 0.1);
+      this.tubeSound(bd.tube, bd.h, bd.q, t);
+    } else if (this.tube) this.tubeSound(0, 2, 0, t);
+    // (in the tube the rest of the sea is the other side of a wall of water)
+    const roar = clamp(this.surfLevel || 0, 0, 1) * (bd ? 1 - 0.4 * bd.tube : 1);
     this.surfRoar.g.gain.setTargetAtTime(roar * 0.34, t, 0.2);
     this.surfRoar.f.frequency.setTargetAtTime(330 + 600 * roar, t, 0.2);
-    const lapping = car ? 0 : (1 - smoothstep(1, 6, tele.speed)) * tele.wet;
+    const lapping = car ? 0 : (1 - smoothstep(1, 6, bd ? bd.v : tele.speed)) * (bd ? 1 : tele.wet);
     this.lap.g.gain.setTargetAtTime(lapping * (0.05 + 0.04 * Math.sin(t * 1.7) * Math.sin(t * 0.63)), t, 0.2);
   }
 
