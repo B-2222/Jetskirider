@@ -810,6 +810,10 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   #hud .race-hud, #hud .drag-hud, #hud .cops-hud, #hud .mx-hud { left: calc(50% - 46px); top: max(90px, calc(env(safe-area-inset-top, 0px) + 84px)); max-width: calc(100vw - 470px); }
   /* (a 4WD has one more column of buttons) */
   body:has(#tLow:not([hidden])) #hud :is(.race-hud, .drag-hud, .cops-hud, .mx-hud) { left: calc(50% - 100px); max-width: calc(100vw - 516px); }
+  body:has(#tLock:not([hidden])) #hud:not(:has(.mx-hud:not([hidden]), .race-hud:not([hidden]), .drag-hud:not([hidden]), .cops-hud:not([hidden]), .tut:not([hidden]), .tut-offer:not([hidden]))) .hint { left: calc(max(16px, env(safe-area-inset-left, 0px)) + 74px); max-width: min(calc(100vw - 462px), 480px); }
+  /* (RECOVER keeps off the tips, the map and the buttons) */
+  #touch #tRecover { top: 50%; }
+  body:has(#tLock:not([hidden])) #touch #tRecover { left: calc(50% - 90px); top: 52%; padding: 9px 14px 8px; font-size: 15px; }
   /* (the big words go under you, not behind the card) */
   #hud:has(.mx-hud:not([hidden]), .race-hud:not([hidden]), .drag-hud:not([hidden]), .cops-hud:not([hidden])) .banner { top: 74%; font-size: 30px; white-space: nowrap; }
   #hud .cluster.right .speed { font-size: 38px; }
@@ -820,6 +824,10 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
    tucks in under it, the top buttons fit on one row, and the tips go beside
    the mini map, not over your score */
 @media (pointer: coarse) and (max-width: 720px) and (min-height: 521px) {
+  #touch #tRecover { left: auto; right: max(16px, env(safe-area-inset-right, 0px)); top: max(348px, calc(env(safe-area-inset-top, 0px) + 342px)); transform: none; }
+  body:has(#hud :is(.race-hud, .drag-hud, .cops-hud, .mx-hud):not([hidden])) #touch #tRecover { top: max(282px, calc(env(safe-area-inset-top, 0px) + 276px)); }
+  /* (a 4WD's buttons come up higher on the left: the pointers keep right) */
+  body:has(#tLock:not([hidden])) #hud .pointers { left: auto; right: max(16px, env(safe-area-inset-right, 0px)); transform: none; width: 160px; justify-content: flex-end; }
   #touch:not(.surfing) .t-mid { left: max(18px, env(safe-area-inset-left, 0px)); width: 170px; transform: none; flex-wrap: wrap-reverse; justify-content: flex-end; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 88px) !important; }
   #hud .cluster.left { transform: scale(0.66); transform-origin: left bottom; }
   .hud-top .hud-btns { gap: 4px; }
@@ -846,6 +854,11 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   #skiChip { font-size: 22px; }
   .t-stick { width: 150px; }
   #touch:not(.surfing) .t-mid { width: 154px; }
+}
+/* (the narrowest phones: the two columns by the steering keep off HAND BRAKE) */
+@media (pointer: coarse) and (max-width: 374px) and (min-height: 521px) {
+  #touch:not(.surfing) .t-mid { width: 136px; column-gap: 6px; }
+  #touch:not(.surfing) .t-mid button { min-width: 64px; padding-left: 5px; padding-right: 5px; font-size: 13px; letter-spacing: 0.04em; margin-left: 0; margin-right: 0; }
 }
 
 /* 4WD tuning (garage) */
