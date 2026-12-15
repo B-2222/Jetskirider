@@ -4,6 +4,10 @@
 import { NEWS_ART } from './newsart.js';
 
 export const NEWS = [
+  { id: 'surf', title: 'SURFING', body: 'Stop, tap SURF (or U) and jump in with a board. Barrels, airs, and tow-ins to the giants.', go: { help: true } },
+  { id: 'bikes', title: 'DIRT BIKES', body: 'Three motocross bikes on the Turquoise Coast. Wheelies, big jumps, and you can crash.', go: { ski: 'db250' } },
+  { id: 'mx', title: 'MX TRACK', body: 'Chase the ghost of your best lap, race your mates, and go for the leaderboard.', go: { races: true } },
+  { id: 'motors', title: 'REAL BOAT MOTORS', body: 'Outboards, surface drives and stern legs that steer, tilt and throw their own spray.', go: { ski: 'cat37' } },
   { id: 'jobs', title: 'MONEY JOBS', body: 'Taxi fares, lost cargo and ski hire shacks that earn while you ride. Press Z (or tap RACE) for work.', go: { races: true } },
   { id: 'cops', title: 'POLICE MISSIONS', body: 'Getaway, Hot Delivery and Most Wanted. Lose the boats, beat the chopper, get paid.', go: { races: true } },
   { id: 'teleport', title: 'RACE TELEPORTER', body: 'Press Z (or tap RACE) to jump straight to any race or drag strip, on any map.', go: { races: true } },
@@ -13,7 +17,7 @@ export const NEWS = [
   { id: 'walk', title: 'GET OUT AND WALK', body: 'Stop anywhere and hop out (O). Walk the beach, swim, then climb back aboard.', go: { help: true } },
   { id: 'photo', title: 'PHOTO MODE', body: 'Press P while you ride: freeze the world, strike a pose, add a filter and save the shot.', go: { help: true } },
   { id: 'ramp', title: 'BOAT RAMP', body: 'Tab swaps between 4WD and boat. Park in the car park within 2 minutes or get towed.', go: { ski: 'lc80' } },
-  { id: 'school', title: '4WD SCHOOL', body: 'New to 4WDs? Seven lessons: tyres, low range, lockers, mud, a creek, a hill. $2,500.', go: { school: true } },
+  { id: 'school', title: '4WD SCHOOL', body: 'New to 4WDs? Nine lessons: the garage, trailers, tyres, low range, mud, a hill. $2,500.', go: { school: true } },
 ];
 
 // (a story with no picture yet gets a wash of colour)
