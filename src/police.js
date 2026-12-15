@@ -104,7 +104,7 @@ class CopBoat {
     this.on = false;
     this.s = {};
     this.kind = { foam: 0.9 }; // (for the traffic's white water)
-    this.model = { L: this.L, B: this.B };
+    this.model = { L: this.L, B: this.B, drives: this.b.drives }; // (its props kick up white water: see traffic.js churn)
   }
 
   place(x, z, yaw, v = 0) {

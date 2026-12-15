@@ -130,7 +130,7 @@ export class Traffic {
     }
     // the props kick up white water behind the stern as they drive it along
     const drv = b.model.drives;
-    if (this.spray && !big && b.v > 2 && drv.length && drv[0].kind !== 'jet') {
+    if (this.spray && !big && b.v > 2 && drv && drv.length && drv[0].kind !== 'jet') {
       b.propT = (b.propT || 0) + dt * Math.min(40, b.v * 3) * drv.length;
       const P = this._pp || (this._pp = new THREE.Vector3());
       while (b.propT > 1) {
