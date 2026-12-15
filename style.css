@@ -1209,6 +1209,7 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
 @media (pointer: coarse) and (min-height: 521px) {
   /* (the hint sits at the top on touch screens: below the card when it's up) */
   #hud:has(.tut:not([hidden])) .hint { top: auto; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 180px); }
+  #hud:has(.tut-offer:not([hidden])) .hint { top: auto; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 270px); }
   #hud:has(.tut:not([hidden]), .tut-offer:not([hidden])) .chip-col > :not(.chip) { visibility: hidden; }
 }
 @media (max-width: 720px) {
@@ -1230,6 +1231,8 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
   .tut.brief { background: rgba(6, 18, 26, 0.74); }
   .tut:not(.end):has(.tut-coach:not([hidden])) .tut-text { display: none; }
   .tut-skip, .tut-reset { padding: 7px 0; }
+  .tut-offer button { font-size: 14px; padding: 9px 10px 7px; white-space: nowrap; }
+  #hud:has(.tut-offer:not([hidden])) .pointers { visibility: hidden; }
   .tut-x { width: 32px; height: 32px; }
   /* (the last card, with how you went, has the screen to itself) */
   .tut.end { left: 50%; transform: translateX(-50%); top: max(8px, env(safe-area-inset-top, 0px)); width: min(560px, calc(100vw - 20px)); max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); overflow: auto; z-index: 30; }
@@ -1239,6 +1242,7 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
   /* (on its side: in the top left corner, where the craft's name and the
      lobby board were, clear of the steering, the pedals and the road) */
   .tut:not(.end), .tut-offer { left: max(10px, env(safe-area-inset-left, 0px)); top: max(6px, env(safe-area-inset-top, 0px)); transform: none; width: clamp(250px, calc(100vw - 346px), 380px); padding: 6px 10px 7px; gap: 4px; }
+  .tut-offer { width: clamp(250px, calc(100vw - 380px), 350px); }
   .tut:not(.end) .tut-pips { display: none; }
   .tut:not(.end) .tut-title { font-size: 18px; }
   .tut-num { height: 22px; font-size: 13px; }
