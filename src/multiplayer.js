@@ -67,6 +67,9 @@ const rx0 = (s) => (Number.isFinite(s.rx) ? clamp(s.rx, 1, 2.5) : 1);
 // (surfing: what each mode is called in what everyone sends, sf[6])
 const SURF_MODES = ['sit', 'lie', 'paddle', 'pop', 'ride', 'air', 'duck', 'wipe', 'tow'];
 
+// (a craft posed by whoever made it, not from what a mate sends)
+const TRUE = () => true;
+
 export class Remote {
   constructor(mp, peer) {
     this.mp = mp;
@@ -320,8 +323,12 @@ export class Remote {
       }
     }
     const sa = a.s;
+    this._gap = b && b.t > a.t ? b.t - a.t : 0;
+    // how old what's drawn is: everyone shares the one clock
+    const age = (at) => (Number.isFinite(sa.t) ? clamp(this.mp.worldClock() - sa.t / 1000 - at, 0, 0.6) : 0);
     if (b && b.t > a.t) {
       const k = clamp((rt - a.t) / (b.t - a.t), 0, 1);
+      this.lag = age(clamp(rt - a.t, 0, b.t - a.t));
       const sb = b.s;
       this.pos.set(sa.p[0] + (sb.p[0] - sa.p[0]) * k, sa.p[1] + (sb.p[1] - sa.p[1]) * k, sa.p[2] + (sb.p[2] - sa.p[2]) * k);
       this.quat.set(sa.q[0], sa.q[1], sa.q[2], sa.q[3]).normalize();
@@ -330,27 +337,55 @@ export class Remote {
       if (sa.u && sb.u) this.vel.set(sa.u[0] + (sb.u[0] - sa.u[0]) * k, sa.u[1] + (sb.u[1] - sa.u[1]) * k, sa.u[2] + (sb.u[2] - sa.u[2]) * k);
       this.sampleWalk(sa.wk, sb.wk, k);
       this.sampleSurf(sa.sf, sb.sf, k, sa.tp);
+      this.sampleBuddy(sa.sb, sb.sb, k, 0);
     } else {
       // past the newest sample: carry on along their velocity for a moment
       const ex = clamp(rt - a.t, 0, 0.35);
+      this.lag = age(ex);
       const u = sa.u || [0, 0, 0];
       this.vel.set(u[0], u[1], u[2]);
       this.pos.set(sa.p[0] + u[0] * ex, sa.p[1] + u[1] * ex * 0.5, sa.p[2] + u[2] * ex);
       this.quat.set(sa.q[0], sa.q[1], sa.q[2], sa.q[3]).normalize();
       this.sampleWalk(sa.wk, null, 0);
-      this.sampleSurf(sa.sf, null, 0, sa.tp);
+      this.sampleSurf(sa.sf, null, 0, sa.tp, ex);
+      this.sampleBuddy(sa.sb, null, 0, ex);
     }
     return true;
+  }
+
+  // Everyone is drawn a moment late, and in that moment a big wave has moved on
+  // by metres: left there, they'd be sunk in its face or hanging off the back.
+  // Carry them on to now and sit them on the wave as it is now, as far off the
+  // water as they were. o: {x, y, z}; m: where the last rise is kept, so a steep
+  // lip passing under them is a lift, not a jump; k: how much of it (0..1)
+  rideOn(o, vx, vz, dt, m, k = 1) {
+    const g = this.mp.game, lag = this.lag || 0;
+    if (lag < 0.005 || k <= 0.001) {
+      m.rise = 0;
+      return;
+    }
+    const t = g.phys.time;
+    const h0 = g.waves.height(o.x, o.z, t - lag);
+    o.x += vx * lag * k;
+    o.z += vz * lag * k;
+    m.rise = (m.rise || 0) + (g.waves.height(o.x, o.z, t) - h0 - (m.rise || 0)) * Math.min(1, dt * 18);
+    o.y += m.rise * k;
   }
 
   // surfing: sf = [x, y, z, yaw, pitch, roll, mode, board, lean, crouch, k,
   // nose, grab] (k: how far through popping up, up on a tow rope, held under,
   // or paddling), tp: whose rope they're holding
-  sampleSurf(a, b, k, tp) {
+  sampleSurf(a, b, k, tp, ex = 0) {
     const ok = (w) => Array.isArray(w) && w.length === 13 && w.every((v) => Number.isFinite(v)) && Math.abs(w[0]) < 3000 && Math.abs(w[2]) < 3000 && Math.abs(w[1]) < 300;
     this.sfOn = ok(a);
     if (!this.sfOn) return;
-    const o = this.sf || (this.sf = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 });
+    const o = this.sf || (this.sf = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, vx: 0, vz: 0, wx: 0, wz: 0 });
+    // (how fast they're going, from one update to the next)
+    if (ok(b) && this._gap > 0.02) {
+      const far = Math.hypot(b[0] - a[0], b[2] - a[2]) > 30 * Math.max(1, this._gap);
+      o.wx = far ? 0 : clamp((b[0] - a[0]) / this._gap, -30, 30);
+      o.wz = far ? 0 : clamp((b[2] - a[2]) / this._gap, -30, 30);
+    }
     const lerpA = (p, q) => p + Math.atan2(Math.sin(q - p), Math.cos(q - p)) * k;
     if (ok(b)) {
       o.x = a[0] + (b[0] - a[0]) * k;
@@ -360,9 +395,9 @@ export class Remote {
       o.pitch = lerpA(a[4], b[4]);
       o.roll = lerpA(a[5], b[5]);
     } else {
-      o.x = a[0];
+      o.x = a[0] + o.vx * ex;
       o.y = a[1];
-      o.z = a[2];
+      o.z = a[2] + o.vz * ex;
       o.yaw = a[3];
       o.pitch = a[4];
       o.roll = a[5];
@@ -377,11 +412,67 @@ export class Remote {
     o.tp = typeof tp === 'string' ? tp.slice(0, 64) : null;
   }
 
+  // their tow buddy's ski, while they're surfing: sb = [x, y, z, yaw, pitch,
+  // roll, vx, vz, steer, throttle, trimmed down]
+  sampleBuddy(a, b, k, ex) {
+    const ok = (w) => Array.isArray(w) && w.length === 11 && w.every((v) => Number.isFinite(v)) && Math.abs(w[0]) < 3000 && Math.abs(w[2]) < 3000 && Math.abs(w[1]) < 300 && Math.abs(w[6]) < 60 && Math.abs(w[7]) < 60;
+    this.bdOn = this.sfOn && ok(a);
+    if (!this.bdOn) return;
+    const o = this.bd || (this.bd = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, vx: 0, vz: 0, st: 0, pw: 0, dn: 0 });
+    // (sent home and called again: he's somewhere else, not racing between)
+    const two = ok(b) && Math.hypot(b[0] - a[0], b[2] - a[2]) < 40;
+    const at = (i) => (two ? a[i] + (b[i] - a[i]) * k : a[i]);
+    const turn = (i) => (two ? a[i] + Math.atan2(Math.sin(b[i] - a[i]), Math.cos(b[i] - a[i])) * k : a[i]);
+    o.vx = at(6);
+    o.vz = at(7);
+    o.x = at(0) + (two ? 0 : o.vx * ex);
+    o.y = at(1);
+    o.z = at(2) + (two ? 0 : o.vz * ex);
+    o.yaw = turn(3);
+    o.pitch = turn(4);
+    o.roll = turn(5);
+    o.st = clamp(at(8), -1, 1);
+    o.pw = clamp(at(9), 0, 1);
+    o.dn = clamp(at(10), 0, 1);
+  }
+
+  // (a ski of his own, drawn as anybody's is, with his rooster tail down)
+  buddyUpdate(dt, now, camPos, budget) {
+    const o = this.bd, g = this.mp.game;
+    if (!this.bdOn || !this.sfOn || !o) return this.dropBuddy();
+    let R = this.buddy;
+    if (!R) {
+      R = this.buddy = new Remote(this.mp, 'tow-buddy');
+      R.sample = TRUE;
+      R.state = { m: g.mapId, st: 0, pw: 0, tr: 0, ln: 0, li: 0, a: 0, w: 0, f: 0 };
+      R.setLook('rxt', 1, { fit: '' }, null, null);
+    }
+    this.rideOn(o, o.vx, o.vz, dt, o);
+    R.pos.set(o.x, o.y, o.z);
+    R.quat.setFromEuler((this._be || (this._be = new THREE.Euler())).set(o.roll, o.yaw, o.pitch, 'YZX'));
+    R.vel.set(o.vx, 0, o.vz);
+    R.trimIn = o.dn;
+    Object.assign(R.state, { m: g.mapId, st: o.st, pw: o.pw, tr: -R.spec.trimDown * o.dn });
+    R.setShadow(this.shadow);
+    R.update(dt, now, camPos, budget * 0.6);
+    R.tag.hidden = true;
+  }
+
+  dropBuddy() {
+    if (!this.buddy) return;
+    this.buddy.dispose();
+    this.buddy = null;
+  }
+
   // their surfer: posed on their board, and the rope if they're on one
   surfUpdate(dt, camPos) {
     const o = this.sf;
     if (!this.sfOn || !o || !this.riderLk) return this.dropSurfer();
     const g = this.mp.game;
+    const vk = Math.min(1, dt * 9);
+    o.vx += (o.wx - o.vx) * vk;
+    o.vz += (o.wz - o.vz) * vk;
+    this.rideOn(o, o.vx, o.vz, dt, o);
     const B = BOARDS[o.board];
     if (!this.surfer) {
       this.surfer = new SurfModel(g.scene, this.riderLk, B);
@@ -434,7 +525,7 @@ export class Remote {
         from.set(p.px - (p.fhx / l) * hl, p.py + 0.45, p.pz - (p.fhz / l) * hl);
         this.mine = true;
       } else {
-        const R = this.mp.remotes.get(o.tp);
+        const R = o.tp === 'bot' ? this.buddy : this.mp.remotes.get(o.tp);
         if (R && R.model && R.group.visible) {
           const fx = fxz(R.quat);
           const hl = (R.spec.L || 3.4) / 2 + 0.1;
@@ -522,6 +613,7 @@ export class Remote {
     if (!this.model || !this.sample(now) || (this.state.m || 'bay') !== this.mp.game.mapId) {
       this.dropWalker();
       this.dropSurfer();
+      this.dropBuddy();
       this.group.visible = false;
       this.tag.hidden = true;
       if (this.flair) this.flair.hide();
@@ -532,9 +624,19 @@ export class Remote {
       return;
     }
     const s = this.state;
+    // (a ski in the surf, the same as a surfer: only where there's a wave, and
+    // not while it's in the air over one)
+    const G = this.mp.game, wv = G.waves.surf;
+    if (this.lag > 0.005 && wv && !(this.spec && this.spec.car) && this.sample !== TRUE) {
+      const t = G.phys.time, h = Math.max(Math.abs(wv.height(this.pos.x, this.pos.z, t - this.lag)), Math.abs(wv.height(this.pos.x + this.vel.x * this.lag, this.pos.z + this.vel.z * this.lag, t)));
+      const k = s.a || s.w ? 0 : clamp((h - 0.15) / 0.6, 0, 1);
+      this.onK = (this.onK || 0) + (k * k * (3 - 2 * k) - (this.onK || 0)) * Math.min(1, dt * 6);
+      this.rideOn(this.pos, this.vel.x, this.vel.z, dt, this, this.onK);
+    }
     const dist = this.pos.distanceTo(camPos);
     const far = dist > 1800;
     this.walkUpdate(dt, camPos, true);
+    this.buddyUpdate(dt, now, camPos, budget);
     this.surfUpdate(dt, camPos);
     this.group.visible = !far;
     this.group.position.copy(this.pos);
@@ -847,6 +949,7 @@ export class Remote {
     }
     if (!keepTag) this.dropWalker();
     if (!keepTag) this.dropSurfer();
+    if (!keepTag) this.dropBuddy();
     if (!keepTag) {
       this.tag.remove();
       this.group.removeFromParent();
@@ -1818,6 +1921,8 @@ export class Multiplayer {
     // surfing: on the board (and whose tow rope they're on)
     st.sf = g.surf && g.surf.on ? g.surf.pack() : null;
     st.tp = g.surf && g.surf.on ? g.surf.towPeer() : null;
+    // and the tow buddy's ski out there with them
+    st.sb = g.surf && g.surf.on ? g.surf.packBuddy() : null;
     // anchored (and where the anchor is), rafted up (and to whom) or beached
     // (presence merges, so these are always sent: null clears a key)
     const mo = g.mooring ? g.mooring.code() : 0;

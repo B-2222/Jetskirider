@@ -468,10 +468,19 @@ export class SurfMode {
     return [f2(r.x), f2(r.y), f2(r.z), f3(r.yaw), f3(r.pitch), f3(r.roll), MODES.indexOf(m), Math.max(0, BOARDS.indexOf(r.board)), f2(r.lean), f2(r.crouch), f2(k), f2(r.nose), f2(m === 'air' ? r.air.grab : 0)];
   }
 
-  // whose rope you're on (a mate's peer id), for their game to draw it
+  // whose rope you're on (a mate's peer id, or 'bot' for your tow buddy's), for
+  // their game to draw it
   towPeer() {
     const r = this.rider;
-    return r && r.mode === 'tow' && this.towId && this.towId !== 'bot' ? this.towId : null;
+    return r && r.mode === 'tow' && this.towId ? this.towId : null;
+  }
+
+  // and your tow buddy's ski, as it's drawn here
+  packBuddy() {
+    const B = this.bot, R = this.botFx;
+    if (!B || !R) return null;
+    const f1 = (v) => Math.round(v * 10) / 10, f2 = (v) => Math.round(v * 100) / 100;
+    return [f2(B.x), f2(B.y + 0.25), f2(B.z), f2(Math.atan2(Math.sin(B.yaw), Math.cos(B.yaw))), f2(B.pitch), f2(B.roll), f1(B.vx), f1(B.vz), f1(B.steer), f1(B.thr), f1(R.trimIn)];
   }
 
   // the lip from the surf mesh (after the breakers have looked at you)
