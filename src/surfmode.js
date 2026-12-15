@@ -56,6 +56,7 @@ export class SurfMode {
     // tow-ins: the tow buddy (and its ski), whose rope you're on, the rope
     this.bot = null;
     this.botFx = null;
+    this.botDown = false; // (trimmed down for you yet)
     this.towId = null;
     this.towSrc = null;
     this.grabSrc = null;
@@ -380,6 +381,7 @@ export class SurfMode {
 
   dropBot() {
     this.bot = null;
+    this.botDown = false;
     if (this.botFx) {
       this.botFx.dispose();
       this.botFx = null;
@@ -401,6 +403,11 @@ export class SurfMode {
       s.m = g.mapId;
       s.st = B.steer;
       s.pw = B.thr;
+      // (he trims right down as he pulls up to you and leaves it there, so his
+      // rooster tail isn't in your face on the rope)
+      if (r.mode === 'tow' || Math.hypot(B.x - r.x, B.z - r.z) < 35) this.botDown = true;
+      R.trimIn = clamp(R.trimIn + (this.botDown ? dt / 0.8 : 0), 0, 1);
+      s.tr = -R.spec.trimDown * R.trimIn;
       R.update(dt, performance.now() / 1000, g.camera.position, 0.3);
       R.tag.hidden = true;
     }

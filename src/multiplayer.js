@@ -96,6 +96,10 @@ export class Remote {
     this.acc = 0;
     // their jet and pump wash, the same real streams of water as your own
     const u = mp.game.spray.uniforms;
+    // trimmed right down for whoever is behind it, 0..1: the jet stays under the
+    // water and only a low boil shows (the tow buddy's ski; a mate's is never
+    // changed, their trim is theirs)
+    this.trimIn = 0;
     // their stream a touch fuller than your own (you see it from further away)
     // (followed but not drawn: it is drawn as spray particles, as your own)
     this.jet = new JetStream(u, { wide: 1.2, thick: 2.7, bold: 1.9, draw: false });
@@ -675,7 +679,8 @@ export class Remote {
       const trimK = clamp(jd.y * 3, 0, 1);
       // how much is out in the air and how much boils up as wash: sent by
       // their game (older versions: worked out from the nozzle)
-      const jo = Number.isFinite(s.jo) ? clamp(s.jo, 0, 1) : power * (air ? 1 : clamp(0.35 + jd.y * 3, 0.15, 1));
+      const over = 1 - this.trimIn;
+      const jo = (Number.isFinite(s.jo) ? clamp(s.jo, 0, 1) : power * (air ? 1 : clamp(0.35 + jd.y * 3, 0.15, 1))) * over;
       const jw = Number.isFinite(s.jw) ? clamp(s.jw, 0, 1) : air ? 0 : power * 0.6;
       const vj = this.spec.jet * (0.5 + 0.5 * power) * (1 + (rx0(s) - 1) * 0.22);
       // a TRIM-X kit on their ski: a taller rooster tail
@@ -718,7 +723,7 @@ export class Remote {
         const outV = Math.max(e, 0.6 * clamp((speed - 3) / 7, 0, 1));
         this.pAcc = this.pAcc || {};
         const sv = streamVel(fdx, fdy, fdz, fsp, speed, power, this._sv || (this._sv = {}));
-        jetParticles(g.spray, dt, this.pAcc, ex, ey, ez, vx0, vy0, vz0, sv.x, sv.y, sv.z, sv.s, Math.min(1, power * outV), Math.max(trimK, 0.55),
+        jetParticles(g.spray, dt, this.pAcc, ex, ey, ez, vx0, vy0, vz0, sv.x, sv.y, sv.z, sv.s, Math.min(1, power * outV) * over, Math.max(trimK, 0.55),
           budget * (dist < 90 ? 1 : dist < 160 ? 0.75 : 0.5) * (1 + (rx - 1) * trimN * 0.6), (spr + 0.03) * 1.3, this.jet.tint);
         const rate = 5600 * Math.pow(Math.min(1, jo * 1.3), 0.75) * (1 + trimK * 0.9) * (1 + e * 0.6) * budget * 0.24;
         this.mistAcc = (this.mistAcc || 0) + rate * (0.035 + e * 0.04) * dt;
@@ -732,7 +737,7 @@ export class Remote {
         }
       }
       const hl = Math.hypot(jd.x, jd.z) || 1;
-      const up = (1.0 + 4.2 * power) * (0.4 + 0.6 * Math.min(1, speed / 12));
+      const up = (1.0 + 4.2 * power) * (0.4 + 0.6 * Math.min(1, speed / 12)) * (1 - 0.65 * this.trimIn);
       const wv = vj * 0.42;
       const wl = Math.hypot(wv, up) || 1;
       this.wash.feed(dt, exit.x - (jd.x / hl) * 0.25, wy + 0.04, exit.z - (jd.z / hl) * 0.25, this.vel.x * 0.55, 0, this.vel.z * 0.55,
