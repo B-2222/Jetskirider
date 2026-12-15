@@ -2001,7 +2001,13 @@ class Game {
     const p = this.phys;
     const now = this.mp.worldClock();
     const free = this.state === 'ride' && !this.wipe.on && (r.state === 'idle' || r.state === 'done') && !this.cops.active && !this.taxi.carrying;
-    const inside = free && r.inCircle(p.px, p.pz);
+    const tall = this.raceTooTall();
+    const inside = free && !tall && r.inCircle(p.px, p.pz);
+    // (too tall for a bridge on the course: say so, rather than trap it there)
+    if (tall && free && !this.isCar && r.inCircle(p.px, p.pz)) {
+      if (!this.tallRaceSaid) this.circleHint();
+      this.tallRaceSaid = true;
+    } else this.tallRaceSaid = false;
     // (the wait just ended: still shared until GO, see below)
     if (this.raceQClosed && (r.state !== 'grid' || now - this.raceQClosed.s > 8)) this.raceQClosed = null;
     if (inside && !this.raceQ) this.raceQ = { t: Math.round(now * 100) / 100 };
@@ -2033,6 +2039,11 @@ class Game {
     this.raceQ = null;
     this.queueInfo = null;
     this.startRace(Math.round(startAt * 10), ids.indexOf(me), ids.length, startAt + 5);
+  }
+
+  // (a boat that can't get under the lowest bridge on this map's course)
+  raceTooTall() {
+    return !!(MAP.race && MAP.race.clear && this.craftTop > MAP.race.clear);
   }
 
   startRace(id, slot, n, goAt) {
@@ -4116,6 +4127,7 @@ class Game {
   }
 
   circleHint() {
+    if (this.raceTooTall()) return this.showHint('<b>' + MAP.race.name + '</b> goes under a bridge only ' + MAP.race.clear + ' m high: this one is too tall. Bring a ski or a low boat.', 5);
     this.showHint('<b>Race circle</b>: stay in it for ' + QUEUE_S + ' seconds and you go to the start line. Anyone in it with you races you.', 5);
   }
 
@@ -6758,7 +6770,8 @@ class Game {
       const lb = this.mxLaps && this.mxLaps.best(this.spec.id);
       big('MX RACE', MX_LAPS + ' laps of the MX track against whoever stops in the orange box with you · ' + (lb ? 'best lap ' + lapClock(lb.t) + ' on this one' : 'no lap on this one yet'), () => this.goMxRace(), !!this.walker).classList.add('best');
       big('BUOY RACE', 'Races are on the water: Tab back to your ski or boat first', () => {}, true);
-    } else big('BUOY RACE', MAP.race.name + (r ? ' · best ' + clock(r.best) + (medal ? ' · ' + medal : '') : ' · no time yet'), () => this.goRace('circle')).classList.add('best');
+    } else if (this.raceTooTall()) big('BUOY RACE', MAP.race.name + ' goes under a bridge only ' + MAP.race.clear + ' m high: bring a ski or a low boat', () => {}, true);
+    else big('BUOY RACE', MAP.race.name + (r ? ' · best ' + clock(r.best) + (medal ? ' · ' + medal : '') : ' · no time yet'), () => this.goRace('circle')).classList.add('best');
     if (this.drag.on && !car) {
       const d = this.career.data.drag[this.spec.id];
       const tooBig = this.spec.L > DRAG_MAX_L;
@@ -6929,7 +6942,8 @@ class Game {
     const dz = WAVE_ZONE.z - p.pz;
     const d = Math.hypot(dx, dz) - WAVE_ZONE.rIn;
     // a bigger set on the horizon: say so while there is time to get there
-    if (d < 450 && this.state === 'ride') {
+    const taken = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || this.taxi.carrying || !!(this.school && this.school.on);
+    if (d < 450 && this.state === 'ride' && !taken) {
       const S = this.waves.surf;
       S.update(p.time);
       for (let i = 0; i < S.count; i++) {

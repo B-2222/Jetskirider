@@ -584,6 +584,7 @@ export const FERRY_LOOP = smooth([[330, -150], [300, 40], [210, 330], [165, 560]
 export const PATROL_LOOP = smooth([[-470, -120], [-560, -150], [-660, -150], [-680, 300], [-560, 320], [-470, 260], [-470, -120]], 6);
 export const HARBOUR_RACE = {
   name: 'Canal Sprint',
+  clear: 2.3, // (The Limbo's on the way: anything taller can't get round)
   circle: [70, -70],
   // round the corners at the canal mouths, up Canal A, across the top under
   // Top Bridge, down Canal B (narrow gates: the canals are 24 m wide)
