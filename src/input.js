@@ -57,6 +57,11 @@ export class Input {
     let sx = 0;
     const setStick = (cx) => {
       const r = stick.getBoundingClientRect();
+      // (the pad's gone from under your thumb: a menu opened, the phone turned)
+      if (!(r.width > 0)) {
+        T.steer = 0;
+        return;
+      }
       const v = clamp((cx - (r.left + r.width / 2)) / (r.width * 0.42), -1, 1);
       T.steer = v;
       knob.style.transform = `translateX(${v * r.width * 0.3}px)`;
@@ -79,6 +84,7 @@ export class Input {
     };
     stick.addEventListener('pointerup', end);
     stick.addEventListener('pointercancel', end);
+    stick.addEventListener('lostpointercapture', end);
     void sx;
     for (const b of root.querySelectorAll('[data-btn]')) {
       const name = b.dataset.btn;
@@ -105,6 +111,7 @@ export class Input {
       });
       b.addEventListener('pointerup', () => set(false));
       b.addEventListener('pointercancel', () => set(false));
+      b.addEventListener('lostpointercapture', () => set(false));
       b.addEventListener('contextmenu', (e) => e.preventDefault());
     }
     // buttons that stand in for a key: a tap is a press of it
