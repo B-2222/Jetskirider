@@ -373,6 +373,9 @@ export class Ocean {
           if (uWakeN > 0 && dist < 1200.0) sFoam = max(sFoam, wakeFoam(vWorld.xz));
           float sSteep = clamp(length(gn.xz) * 1.4, 0.0, 1.0);
           vec3 N = normalize(gn.xyz);
+          // (a slope that faces away from you but still shows, at the sharp
+          // back edge of a wake: no mirror there, or it's a shard of sky)
+          float away = (1.0 - smoothstep(-0.16, 0.0, dot(N, V))) * (1.0 - smoothstep(60.0, 200.0, dist));
           vec2 xz = vWorld.xz;
           float t = uTime;
           vec2 d1 = texture2D(uNormalMap, xz * 0.021 + t * vec2(0.006, 0.009)).xy * 2.0 - 1.0;
@@ -405,7 +408,7 @@ export class Ocean {
           // --- reflection -------------------------------------------------------
           float NdV = max(dot(N, V), 0.0);
           float F = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
-          F *= mix(1.0, 0.62, smoothstep(60.0, 1800.0, dist));
+          F *= mix(1.0, 0.62, smoothstep(60.0, 1800.0, dist)) * (1.0 - 0.8 * away);
           vec3 R = reflect(-V, N);
           R.y = abs(R.y) + 0.015;
           R = normalize(R);
