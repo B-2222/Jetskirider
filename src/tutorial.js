@@ -177,7 +177,7 @@ export class CarSchool {
     c.innerHTML = `
       <div class="tut-head"><span class="tut-kick">4WD SCHOOL</span><span class="tut-lesson"></span><button class="tut-x" type="button" title="Leave 4WD School (you can pick it up again later)" aria-label="Leave 4WD School">✕</button></div>
       <div class="tut-pips"></div>
-      <div class="tut-step"><span class="tut-num"></span><b class="tut-title"></b><span class="tut-tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></svg></span></div>
+      <div class="tut-step"><span class="tut-num"></span><b class="tut-title"></b><button class="tut-more" type="button" aria-label="Show the instructions again">?</button><span class="tut-tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></svg></span></div>
       <p class="tut-text"></p>
       <div class="tut-live"><span class="tut-dir" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2 L21 13 H15 V22 H9 V13 H3 Z"/></svg></span><b class="tut-dist"></b><span class="tut-status"></span></div>
       <div class="tut-bar"><i></i></div>
@@ -206,6 +206,14 @@ export class CarSchool {
       keys: q('.tut-keys'),
     };
     q('.tut-x').addEventListener('click', () => this.stop(true));
+    // (a phone: once you've had time to read a step the card shrinks to its
+    // title and arrow, out of the way of the driving; ? or a tap opens it)
+    c.addEventListener('click', (e) => {
+      if (!this.g.mobile || this.phase !== 'step') return;
+      if (e.target.closest('button') && !e.target.closest('.tut-more')) return;
+      this.readT = c.classList.contains('brief') ? 0 : 99;
+      c.classList.toggle('brief', this.readT > 0);
+    });
     this.ui.skip.addEventListener('click', () => this.skip());
     this.ui.reset.addEventListener('click', () => {
       if (this.on && this.phase === 'step') this.g.respawn(true);
@@ -287,7 +295,16 @@ export class CarSchool {
     const w = b.el.offsetWidth, h = b.el.offsetHeight;
     let x, y, side = 'down', ax = w / 2, ay = 24;
     if (tgt) {
-      const r = tgt.getBoundingClientRect();
+      let r = tgt.getBoundingClientRect();
+      // (a small screen: bring the thing it's about into view, once a step, so
+      // you can still scroll about yourself; clear of the bar along the bottom)
+      if (b.seen !== key) {
+        b.seen = key;
+        if (r.top < 8 || r.bottom > H - 110) {
+          tgt.scrollIntoView({ block: 'center' });
+          r = tgt.getBoundingClientRect();
+        }
+      }
       const cx = r.left + r.width / 2;
       // beside it (the middle of the garage is free), else under, over, or to the left
       if (r.right + 16 + w < W - 8) {
@@ -299,7 +316,7 @@ export class CarSchool {
         y = r.bottom + 14;
       } else if (r.top - 14 - h > 0) {
         side = 'up';
-        y = r.top - 14 - h;
+        y = Math.min(r.top - 14, H - 8) - h;
       } else if (r.left - 16 - w > 8) {
         side = 'left';
         x = r.left - 16 - w;
@@ -1057,6 +1074,7 @@ export class CarSchool {
     this.phase = 'step';
     this.phaseT = 0;
     this.stepT = 0;
+    this.readT = 0;
     this.data = {};
     this.coachT = 0;
     // (a skipped step's coach line doesn't carry over)
@@ -1273,6 +1291,8 @@ export class CarSchool {
     }
     // --- a step
     this.stepT += dt;
+    this.readT += dt;
+    if (g.mobile) this.ui.card.classList.toggle('brief', this.readT > Math.min(14, 4 + this.ui.text.textContent.length / 20));
     const walking = !!g.walker;
     const px = walking ? g.walker.pos.x : p.px, pz = walking ? g.walker.pos.z : p.pz;
     this.p = p;
@@ -1404,7 +1424,7 @@ export class CarSchool {
     const Ls = this.L[this.li];
     this.renderHead();
     u.card.classList.add('intro');
-    u.card.classList.remove('ok', 'bad', 'between');
+    u.card.classList.remove('ok', 'bad', 'between', 'brief');
     u.num.textContent = this.li + 1;
     u.title.textContent = Ls.name;
     u.text.innerHTML = Ls.intro;
@@ -1426,7 +1446,7 @@ export class CarSchool {
     const u = this.ui;
     const Ls = this.L[this.li];
     this.renderHead();
-    u.card.classList.remove('intro', 'ok', 'bad', 'between');
+    u.card.classList.remove('intro', 'ok', 'bad', 'between', 'brief');
     u.num.textContent = this.si + 1 + '/' + Ls.steps.length;
     u.title.textContent = this.cur.title;
     u.text.innerHTML = this.cur.text();
@@ -1501,7 +1521,7 @@ export class CarSchool {
     const u = this.ui;
     const nxt = this.L[this.li + 1];
     u.card.classList.add('between');
-    u.card.classList.remove('ok');
+    u.card.classList.remove('ok', 'brief');
     const f = this.faults[this.li];
     u.title.textContent = f.length || this.skipped[this.li] ? 'Lesson done' : 'Clean lesson!';
     u.text.innerHTML = (f.length ? 'Work on: ' + f.join(', ').toLowerCase() + '. ' : '') + `Next up: <b>${nxt.name.toLowerCase()}</b>.`;
@@ -1517,7 +1537,7 @@ export class CarSchool {
     const u = this.ui;
     const g = this.g;
     u.card.hidden = false;
-    u.card.classList.remove('intro', 'ok', 'bad', 'between');
+    u.card.classList.remove('intro', 'ok', 'bad', 'between', 'brief');
     u.card.classList.add('end');
     u.lesson.textContent = `ALL ${this.L.length} LESSONS DONE`;
     u.pips.textContent = '';

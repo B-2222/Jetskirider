@@ -1098,7 +1098,12 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
   .mbar .account button { font-size: 12px; padding: 4px 8px 3px; }
   .stage, .stage-name, .news, .pin-prog { display: none; }
   .tab-body { padding: 10px 10px 10px 12px; }
-  .pin-card { padding: 8px 10px; gap: 6px; }
+  /* (short: no label over the name box, and the board scrolls in what's left) */
+  .pin-card { padding: 8px 10px; gap: 6px; overflow: hidden; }
+  .pin-tag > .lbl { display: none; }
+  .pin-card .boards { gap: 4px; }
+  .pin-card .board-list { min-height: 22px; }
+  .pin-card .mp-status { font-size: 10.5px; line-height: 1.25; }
   .tag-edit input { font-size: 16px; }
   .ride-card { padding: 8px 10px 6px; gap: 4px; }
   .rc-name { font-size: 18px; }
@@ -1201,15 +1206,58 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
 .tut-offer button { font-family: var(--display); font-weight: 800; letter-spacing: 0.06em; font-size: 16px; border-radius: 8px; padding: 8px 14px 6px; cursor: pointer; }
 .tut-go { flex: 1; color: #1a1000; background: #ffb21f; border: 1px solid #ffb21f; }
 .tut-later { color: var(--mist); background: transparent; border: 1px solid var(--line); }
-@media (pointer: coarse) {
+@media (pointer: coarse) and (min-height: 521px) {
   /* (the hint sits at the top on touch screens: below the card when it's up) */
   #hud:has(.tut:not([hidden])) .hint { top: auto; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 180px); }
+  #hud:has(.tut:not([hidden]), .tut-offer:not([hidden])) .chip-col > :not(.chip) { visibility: hidden; }
 }
 @media (max-width: 720px) {
   .tut, .tut-offer { top: max(104px, calc(env(safe-area-inset-top, 0px) + 98px)); left: max(12px, env(safe-area-inset-left, 0px)); transform: none; width: min(430px, calc(100vw - 150px)); padding: 8px 10px; gap: 4px; }
   .tut-title { font-size: 19px; }
   .tut-text { font-size: 12.5px; line-height: 1.34; }
   .tut-act { min-height: 34px; font-size: 14px; padding: 6px 8px 4px; }
+  @keyframes tutShake { 30% { transform: translateX(-6px); } 60% { transform: translateX(5px); } }
+  @keyframes tutIn { from { opacity: 0; transform: translateY(-12px); } }
+}
+.tut-more { display: none; flex: none; width: 30px; height: 26px; border-radius: 13px; border: 1px solid rgba(255, 178, 31, 0.6); background: transparent; color: var(--tut); font-family: var(--display); font-weight: 800; font-size: 15px; line-height: 1; cursor: pointer; }
+/* a phone: the card is only as big as it needs to be. Read it, and it shrinks
+   to the step's name, the arrow and its buttons; the coach's line takes the
+   place of the text, not more of the road */
+@media (pointer: coarse) {
+  .tut.brief .tut-head, .tut.brief .tut-pips, .tut.brief .tut-text, .tut.brief .tut-foot, .tut:not(.brief) .tut-more { display: none; }
+  .tut.brief .tut-more { display: block; }
+  .tut.ok .tut-more { display: none; }
+  .tut.brief { background: rgba(6, 18, 26, 0.74); }
+  .tut:not(.end):has(.tut-coach:not([hidden])) .tut-text { display: none; }
+  .tut-skip, .tut-reset { padding: 7px 0; }
+  .tut-x { width: 32px; height: 32px; }
+  /* (the last card, with how you went, has the screen to itself) */
+  .tut.end { left: 50%; transform: translateX(-50%); top: max(8px, env(safe-area-inset-top, 0px)); width: min(560px, calc(100vw - 20px)); max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); overflow: auto; z-index: 30; }
+  body:has(.tut.end:not([hidden])) #touch, body:has(.tut.end:not([hidden])) .hud-btns, body:has(.tut.end:not([hidden])) .pointers { visibility: hidden; }
+}
+@media (pointer: coarse) and (max-height: 520px) {
+  /* (on its side: in the top left corner, where the craft's name and the
+     lobby board were, clear of the steering, the pedals and the road) */
+  .tut:not(.end), .tut-offer { left: max(10px, env(safe-area-inset-left, 0px)); top: max(6px, env(safe-area-inset-top, 0px)); transform: none; width: clamp(250px, calc(100vw - 346px), 380px); padding: 6px 10px 7px; gap: 4px; }
+  .tut:not(.end) .tut-pips { display: none; }
+  .tut:not(.end) .tut-title { font-size: 18px; }
+  .tut-num { height: 22px; font-size: 13px; }
+  .tut-text, .tut-offer p { font-size: 12px; line-height: 1.32; margin: 0; }
+  .tut-offer p { margin: 2px 0 6px; }
+  .tut-offer > b { font-size: 18px; }
+  .tut-coach { font-size: 12px; line-height: 1.3; padding: 4px 8px; }
+  .tut-live { min-height: 20px; }
+  .tut-act { min-height: 32px; font-size: 14px; padding: 5px 8px 4px; }
+  /* (Skip and Reset share the arrow's row) */
+  .tut:not(.end) { grid-template-columns: 1fr auto; }
+  .tut:not(.end) > * { grid-column: 1 / -1; order: 3; }
+  .tut:not(.end) > .tut-head, .tut:not(.end) > .tut-step, .tut:not(.end) > .tut-text { order: 0; }
+  .tut:not(.end) > .tut-live { order: 1; grid-column: 1; }
+  .tut:not(.end) > .tut-foot { order: 2; grid-column: 2; gap: 14px; margin: -4px 0; }
+  .tut.brief > .tut-live { grid-column: 1 / -1; }
+  .tut.end .tut-score { grid-template-columns: repeat(3, 1fr); gap: 3px 14px; }
+  .tut.end { gap: 4px; }
+  #hud:has(.tut:not([hidden]), .tut-offer:not([hidden])) .chip-col { visibility: hidden; }
   @keyframes tutShake { 30% { transform: translateX(-6px); } 60% { transform: translateX(5px); } }
   @keyframes tutIn { from { opacity: 0; transform: translateY(-12px); } }
 }
@@ -1224,7 +1272,7 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
 body:has(#hud .tut:not([hidden])) #touch .t-mid { visibility: hidden; }
 
 /* 4WD School in the garage: a bubble beside what to tap, and the thing lit up */
-.tut-gb { position: fixed; left: 0; top: 0; z-index: 60; width: min(320px, calc(100vw - 16px)); background: rgba(6, 18, 26, 0.95); border: 1px solid #ffb21f; border-radius: 12px; padding: 10px 13px; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5); display: grid; gap: 5px; color: var(--foam); font-family: var(--text); pointer-events: auto; transition: transform 0.18s ease-out; }
+.tut-gb { --tut: #ffb21f; position: fixed; left: 0; top: 0; z-index: 60; width: min(320px, calc(100vw - 16px)); background: rgba(6, 18, 26, 0.95); border: 1px solid #ffb21f; border-radius: 12px; padding: 10px 13px; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5); display: grid; gap: 5px; color: var(--foam); font-family: var(--text); pointer-events: auto; transition: transform 0.18s ease-out; }
 .tut-gb[hidden] { display: none; }
 .tut-gb-head { display: flex; align-items: center; gap: 8px; font-family: var(--display); letter-spacing: 0.1em; font-size: 11px; }
 .tut-gb-n { color: var(--mist); font-weight: 700; }
