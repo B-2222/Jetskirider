@@ -1015,7 +1015,8 @@ export class Multiplayer {
     // ?fbemu=9000: the local Firebase emulator (testing only)
     const emu = q.get('fbemu');
     try {
-      if (q.get('mpfake')) this.room = makeFakeRoom();
+      // (a pretend lobby, for the automated tests only)
+      if (q.get('mpfake') && navigator.webdriver) this.room = makeFakeRoom();
       else if (emu) {
         const { makeFireRoom } = await import('./fireroom.js');
         const shared = await firebase();
