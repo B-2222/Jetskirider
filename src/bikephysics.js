@@ -452,6 +452,16 @@ export class BikePhysics extends CarPhysics {
     const dDirect = -st * C.steerMax;
     const leanSlow = Math.atan2((v * v * Math.tan(-dDirect)) / C.wb, G);
     leanT = leanSlow + (leanT - leanSlow) * kHi;
+    // (and only as far over as there's a tyre under them to lean on: skipping
+    // across whoops, or down a landing on one wheel, they keep it up near
+    // straight however hard you're steering, and lean it in once it's settled)
+    const on = grounded && wf.contact && wr.contact ? clamp(((this.nK ?? 1) - 0.35) / 0.4, 0, 1) : 0;
+    const was = this.settled ?? 1;
+    this.settled = damp(was, on, on > was ? 0.14 : 0.05, dt);
+    if (v > 5) {
+      const most = 0.3 + 1.1 * this.settled;
+      leanT = clamp(leanT, -most, most);
+    }
     // the steering: at speed the front wheel turns as far as the lean asks
     // for (a bike in a steady corner is balanced: its lean and its turn
     // agree); slow, you turn the bars
@@ -486,6 +496,13 @@ export class BikePhysics extends CarPhysics {
     this.fUp = damp(this.fUp || 0, down || wf.contact ? 0 : 1, 0.06, dt);
     if (!grounded) dWant = dDirect * 0.12;
     else if (this.fUp > 0.01 && v > 3) dWant += (dDirect * 0.12 - dWant) * this.fUp;
+    // (down on the front wheel alone, a bit sideways: the fork's trail swings
+    // it round to follow where the bike's going. Held straight, it'd shove
+    // the front across and the back would come right round)
+    if (wf.contact && !wr.contact && grounded && v > 4) {
+      const kT = clamp((Math.abs(beta) - 0.05) / 0.1, 0, 1);
+      dWant += (clamp(-beta, -0.5, 0.5) + dDirect * 0.08 - dWant) * kT;
+    }
     if (paddle) dWant = dDirect;
     dWant = clamp(dWant, -C.steerMax, C.steerMax);
     this.steerAngle = damp(this.steerAngle, dWant, 0.035, dt);
@@ -531,7 +548,7 @@ export class BikePhysics extends CarPhysics {
         if (hv > 4) {
           const crs = fhz * this.vx - fhx * this.vz, dot = fhx * this.vx + fhz * this.vz;
           const yb = Math.atan2(crs, dot);
-          const ty = clamp(yb * 900 - this.wy * 230, -600, 600);
+          const ty = clamp(yb * 1300 - this.wy * 300, -850, 850);
           Ty += ty;
         }
       }
@@ -574,7 +591,10 @@ export class BikePhysics extends CarPhysics {
           const lx = this.px + this.vx * tl, lz = this.pz + this.vz * tl;
           const sA = this.ground(lx + fhx * 1.2, lz + fhz * 1.2).h, sB = this.ground(lx - fhx * 1.2, lz - fhz * 1.2).h;
           const want = clamp(Math.atan2(sA - sB, 2.4) + 0.06, -0.6, 0.45);
-          pt += clamp((want - pitch) * 280 - pRate * 110, -300, 300);
+          // (kicked nose down off the top of a landing: they throw everything
+          // back to catch it)
+          const dive = clamp((want - pitch - 0.12) / 0.3, 0, 1);
+          pt += clamp((want - pitch) * (280 + 260 * dive) - pRate * (110 + 70 * dive), -300, 300 + 450 * dive);
         }
       }
       // (on the ground the rider's legs soak up the pitching)
