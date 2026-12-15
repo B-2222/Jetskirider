@@ -3057,7 +3057,7 @@ class Game {
     $('btnFoot').addEventListener('click', () => this.footToggle());
     $('btnSurf').addEventListener('click', () => this.surf.toggle());
     $('btnLineup').addEventListener('click', () => this.surf.lineup());
-    $('btnTow').addEventListener('click', () => this.surf.callTow());
+    $('btnTowIn').addEventListener('click', () => this.surf.callTow());
     $('btnSwap').addEventListener('click', () => (this.walker ? this.swapCraft() : this.trailerTab()));
     $('btnPhoto').addEventListener('click', () => this.photo.enter());
     $('btnAls').addEventListener('click', () => this.toggleAls());

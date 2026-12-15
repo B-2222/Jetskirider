@@ -943,7 +943,7 @@ export class SurfMode {
     $('hud').classList.toggle('surfing', on);
     $('touch').classList.toggle('surfing', on);
     $('btnLineup').hidden = !on;
-    $('btnTow').hidden = !on;
+    $('btnTowIn').hidden = !on;
     if (!on) {
       const u = $('surfUnder');
       if (u) u.hidden = true;
