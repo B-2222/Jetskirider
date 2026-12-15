@@ -433,6 +433,8 @@ export class SurfModel {
     this.sitK = 1;
     this.tumble = new THREE.Quaternion();
     this.boardTumble = new THREE.Quaternion();
+    this.towK = 0;
+    this.hl = new THREE.Vector3(); // between the hands (board frame): the tow handle
   }
 
   setBoard(b) {
@@ -498,9 +500,12 @@ export class SurfModel {
     r.group.position.copy(bg.position);
     r.group.quaternion.copy(bg.quaternion);
     // the pose, blended between sitting, lying, the push-up and standing
+    // (on a tow rope: up as the rope pulls you up)
     const standing = m === 'ride' || m === 'air';
-    const pk = m === 'pop' ? clamp(rs.modeT / rs.popT, 0, 1) : standing ? 1 : 0;
-    this.popK = m === 'pop' ? pk : damp(this.popK, standing ? 1 : 0, 0.08, dt);
+    const towing = m === 'tow';
+    const pk = m === 'pop' ? clamp(rs.modeT / rs.popT, 0, 1) : towing ? rs.towUp : standing ? 1 : 0;
+    this.popK = m === 'pop' || towing ? pk : damp(this.popK, standing ? 1 : 0, 0.08, dt);
+    this.towK = damp(this.towK, towing ? 1 : 0, 0.1, dt);
     this.sitK = damp(this.sitK, m === 'sit' ? 1 : 0, 0.14, dt);
     proneKey(K.prone, B, st);
     const o = K.out;
@@ -521,6 +526,18 @@ export class SurfModel {
       for (let i = 0; i < 2; i++) o.hand[i].set(0.12 * B.L, deckY(B, 0.12 * B.L) + 0.02, (i ? 1 : -1) * halfWidth(B, 0.62) * 0.9);
       o.hip.y += 0.06;
     }
+    // hanging on to a tow rope: both hands on the handle, out in front
+    // (lying, past the nose; standing, at the chest, arms toward the nose)
+    if (this.towK > 0.01) {
+      const L2 = B.L / 2;
+      for (let i = 0; i < 2; i++) {
+        const lieH = tmp.set(L2 + 0.12, deckY(B, L2) + 0.12, (i ? 1 : -1) * 0.07);
+        const standH = tmp2.set(o.hip.x + 0.55, o.hip.y + 0.3, 0.16 + (i ? 0.07 : -0.05));
+        lieH.lerp(standH, smooth(0.3, 1, this.popK));
+        o.hand[i].lerp(lieH, this.towK);
+      }
+    }
+    this.hl.copy(o.hand[0]).add(o.hand[1]).multiplyScalar(0.5);
     applyKey(r, o, dt);
     this.leashFrom(bg, r);
   }
@@ -554,6 +571,12 @@ export class SurfModel {
     this.boardGroup.traverse(set);
   }
 
+  // the tow handle (between your hands), in world space
+  handle(out) {
+    this.rider.group.updateMatrixWorld(true);
+    return out.copy(this.hl).applyMatrix4(this.rider.group.matrixWorld);
+  }
+
   // the head, in world space (for the camera)
   head(out) {
     this.rider.group.updateMatrixWorld(true);
@@ -569,5 +592,85 @@ export class SurfModel {
     this.leash.removeFromParent();
     this.leash.geometry.dispose();
     this.leash.material.dispose();
+  }
+}
+
+// --- a tow rope ------------------------------------------------------------------
+// A thin yellow line of rope from a craft to the surfer's hands: straight when
+// it's pulling, sagging (and floating) when it's slack.
+const RN = 20; // lengths
+const RS = 5; // sides
+export class Rope {
+  constructor(scene) {
+    const n = (RN + 1) * RS;
+    this.pos = new Float32Array(n * 3);
+    this.nrm = new Float32Array(n * 3);
+    const idx = [];
+    for (let j = 0; j < RN; j++) {
+      for (let i = 0; i < RS; i++) {
+        const a = j * RS + i, b = j * RS + ((i + 1) % RS);
+        idx.push(a, b, a + RS, b, b + RS, a + RS);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('normal', new THREE.BufferAttribute(this.nrm, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setIndex(idx);
+    this.mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xf2c12e, roughness: 0.75 }));
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+    this.pts = [];
+    for (let j = 0; j <= RN; j++) this.pts.push(new THREE.Vector3());
+    scene.add(this.mesh);
+  }
+
+  // from a to b; len: the rope's length (it sags by what's spare);
+  // floor(x, z): the water (slack rope floats on it)
+  set(a, b, len, floor) {
+    const d = a.distanceTo(b);
+    const spare = Math.max(0, len - d);
+    const sag = Math.min(2.5, spare * 0.45 + 0.02 * d);
+    const P = this.pts;
+    for (let j = 0; j <= RN; j++) {
+      const u = j / RN;
+      const p = P[j].lerpVectors(a, b, u);
+      p.y -= sag * 4 * u * (1 - u);
+      if (floor && spare > 0.3 && u > 0.05 && u < 0.95) p.y = Math.max(p.y, floor(p.x, p.z) + 0.02);
+    }
+    const R = 0.016;
+    const T = tmp, side = tmp2, up2 = hand;
+    for (let j = 0; j <= RN; j++) {
+      T.subVectors(P[Math.min(RN, j + 1)], P[Math.max(0, j - 1)]).normalize();
+      side.set(-T.z, 0, T.x);
+      if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+      side.normalize();
+      up2.crossVectors(side, T).normalize();
+      for (let i = 0; i < RS; i++) {
+        const a2 = (i / RS) * Math.PI * 2;
+        const c = Math.cos(a2), sn = Math.sin(a2);
+        const k = (j * RS + i) * 3;
+        const nx = side.x * c + up2.x * sn, ny = side.y * c + up2.y * sn, nz = side.z * c + up2.z * sn;
+        this.pos[k] = P[j].x + nx * R;
+        this.pos[k + 1] = P[j].y + ny * R;
+        this.pos[k + 2] = P[j].z + nz * R;
+        this.nrm[k] = nx;
+        this.nrm[k + 1] = ny;
+        this.nrm[k + 2] = nz;
+      }
+    }
+    const g = this.mesh.geometry;
+    g.attributes.position.needsUpdate = true;
+    g.attributes.normal.needsUpdate = true;
+    this.mesh.visible = true;
+  }
+
+  hide() {
+    this.mesh.visible = false;
+  }
+
+  dispose() {
+    this.mesh.removeFromParent();
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
   }
 }

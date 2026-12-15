@@ -91,7 +91,8 @@ export class Breakers {
           float foam = clamp((vAux.x * 1.5 - lace * 0.7) * 2.2, 0.0, 1.0) * (0.8 + 0.2 * fine);
           vec3 foamCol = (vec3(0.85, 0.9, 0.93) * (uHorizon * 0.5 + uZenith * 0.4 + 0.3) + uSunColor * 0.12) * uAmbient;
           col = mix(col, foamCol, foam);
-          float a = vAux.y * mix(0.86, 1.0, foam);
+          // (the thrown sheet is thin: you can just see through it into the tube)
+          float a = vAux.y * mix(0.62, 1.0, foam);
           gl_FragColor = vec4(col, a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -159,15 +160,17 @@ export class Breakers {
           const cx = S.cx + S.dx * w.sc + S.nx * l;
           const cz = S.cz + S.dz * w.sc + S.nz * l;
           const y0 = this.surfaceY(cx, cz, t);
-          const reach = Hs * (0.2 + 1.6 * r);
+          const reach = Hs * (0.2 + SURF.throw * r);
           const yEnd = this.surfaceY(cx + S.dx * reach, cz + S.dz * reach, t) - 0.12 * H;
           // lip profile: buried behind the crest, up over it, out and down
+          // (a hollow section throws it high and far: a round tube, with room
+          // to stand up in under it)
           const p0s = -0.18 * Hs;
           const p0y = y0 - 0.14 * Hs;
-          const p1s = 0.08 * Hs + 0.75 * Hs * r;
-          const p1y = y0 + 0.45 * Hs * r + 0.03;
-          const p2s = reach + 0.16 * Hs * r;
-          const p2y = y0 + 0.14 * Hs * r;
+          const p1s = 0.08 * Hs + 0.85 * Hs * r;
+          const p1y = y0 + 0.62 * Hs * r + 0.03;
+          const p2s = reach + 0.28 * Hs * r;
+          const p2y = y0 + 0.22 * Hs * r;
           const p3s = reach;
           const p3y = y0 - 0.05 * Hs + (yEnd - (y0 - 0.05 * Hs)) * r;
           const alpha = Math.min(1, H / 0.5) * (1 - smooth(1.85, 2.1, q));

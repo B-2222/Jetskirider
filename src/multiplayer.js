@@ -19,6 +19,8 @@ import { Trailer, canTrailer } from './trailer.js';
 import { applyTune, lookTune, tuneLook } from './tune.js';
 import { Rider } from './rider.js';
 import { poseWalker } from './walker.js';
+import { SurfModel, Rope } from './surfmodel.js';
+import { BOARDS, ROPE_LEN } from './surfing.js';
 import { packChar, unpackChar } from './look.js';
 import { skiById } from './specs.js';
 import { clamp, smoothstep } from './util.js';
@@ -62,7 +64,10 @@ const WS_MAX = 620;
 
 const rx0 = (s) => (Number.isFinite(s.rx) ? clamp(s.rx, 1, 2.5) : 1);
 
-class Remote {
+// (surfing: what each mode is called in what everyone sends, sf[6])
+const SURF_MODES = ['sit', 'lie', 'paddle', 'pop', 'ride', 'air', 'duck', 'wipe', 'tow'];
+
+export class Remote {
   constructor(mp, peer) {
     this.mp = mp;
     this.peer = peer;
@@ -152,6 +157,7 @@ class Remote {
     if (this.bike) this.rider.setMoto(motoKit(look.cw));
     this.group.add(this.model.group, this.rider.group);
     this.dropWalker();
+    this.dropSurfer();
     this.applyEnv();
   }
 
@@ -319,6 +325,7 @@ class Remote {
       this.quat.slerp(qb, k);
       if (sa.u && sb.u) this.vel.set(sa.u[0] + (sb.u[0] - sa.u[0]) * k, sa.u[1] + (sb.u[1] - sa.u[1]) * k, sa.u[2] + (sb.u[2] - sa.u[2]) * k);
       this.sampleWalk(sa.wk, sb.wk, k);
+      this.sampleSurf(sa.sf, sb.sf, k, sa.tp);
     } else {
       // past the newest sample: carry on along their velocity for a moment
       const ex = clamp(rt - a.t, 0, 0.35);
@@ -327,8 +334,138 @@ class Remote {
       this.pos.set(sa.p[0] + u[0] * ex, sa.p[1] + u[1] * ex * 0.5, sa.p[2] + u[2] * ex);
       this.quat.set(sa.q[0], sa.q[1], sa.q[2], sa.q[3]).normalize();
       this.sampleWalk(sa.wk, null, 0);
+      this.sampleSurf(sa.sf, null, 0, sa.tp);
     }
     return true;
+  }
+
+  // surfing: sf = [x, y, z, yaw, pitch, roll, mode, board, lean, crouch, k,
+  // nose, grab] (k: how far through popping up, up on a tow rope, held under,
+  // or paddling), tp: whose rope they're holding
+  sampleSurf(a, b, k, tp) {
+    const ok = (w) => Array.isArray(w) && w.length === 13 && w.every((v) => Number.isFinite(v)) && Math.abs(w[0]) < 3000 && Math.abs(w[2]) < 3000 && Math.abs(w[1]) < 300;
+    this.sfOn = ok(a);
+    if (!this.sfOn) return;
+    const o = this.sf || (this.sf = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 });
+    const lerpA = (p, q) => p + Math.atan2(Math.sin(q - p), Math.cos(q - p)) * k;
+    if (ok(b)) {
+      o.x = a[0] + (b[0] - a[0]) * k;
+      o.y = a[1] + (b[1] - a[1]) * k;
+      o.z = a[2] + (b[2] - a[2]) * k;
+      o.yaw = lerpA(a[3], b[3]);
+      o.pitch = lerpA(a[4], b[4]);
+      o.roll = lerpA(a[5], b[5]);
+    } else {
+      o.x = a[0];
+      o.y = a[1];
+      o.z = a[2];
+      o.yaw = a[3];
+      o.pitch = a[4];
+      o.roll = a[5];
+    }
+    o.mode = SURF_MODES[clamp(a[6] | 0, 0, SURF_MODES.length - 1)];
+    o.board = clamp(a[7] | 0, 0, BOARDS.length - 1);
+    o.lean = clamp(a[8], -1.2, 1.2);
+    o.crouch = clamp(a[9], 0, 1);
+    o.k = clamp(a[10], 0, 2);
+    o.nose = clamp(a[11], 0, 1);
+    o.grab = clamp(a[12], 0, 1);
+    o.tp = typeof tp === 'string' ? tp.slice(0, 64) : null;
+  }
+
+  // their surfer: posed on their board, and the rope if they're on one
+  surfUpdate(dt, camPos) {
+    const o = this.sf;
+    if (!this.sfOn || !o || !this.riderLk) return this.dropSurfer();
+    const g = this.mp.game;
+    const B = BOARDS[o.board];
+    if (!this.surfer) {
+      this.surfer = new SurfModel(g.scene, this.riderLk, B);
+      this.surfer.setLight(g.sky.time.ambient * 1.05);
+      this.sfRs = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, mode: 'sit', modeT: 0, popT: 0.38, stroke: 0, stroking: 0, crouch: 0, weight: 0, lean: 0, nose: 0, air: { grab: 0 }, barrel: 0, _turnIn: 0, wipe: { t: 0, hold: 2, spin: 4 }, surfY: 0, towUp: 0 };
+    } else if (this.surfer.spec !== B) {
+      this.surfer.setBoard(B);
+      this.surfer.setLight(g.sky.time.ambient * 1.05);
+    }
+    const rs = this.sfRs;
+    if (rs.mode !== o.mode) {
+      rs.mode = o.mode;
+      rs.modeT = 0;
+    }
+    rs.modeT += dt;
+    rs.popT = B.L > 2.4 ? 0.38 * 1.35 : 0.38;
+    rs.x = o.x;
+    rs.y = o.y;
+    rs.z = o.z;
+    rs.surfY = o.y;
+    rs.yaw = o.yaw;
+    rs.pitch = o.pitch;
+    rs.roll = o.roll;
+    rs.lean = o.lean;
+    rs.crouch = o.crouch;
+    rs.nose = o.nose;
+    rs.air.grab = o.grab;
+    rs.towUp = o.mode === 'tow' ? clamp(o.k, 0, 1) : 0;
+    if (o.mode === 'pop') rs.modeT = clamp(o.k, 0, 1) * rs.popT;
+    if (o.mode === 'wipe') rs.wipe.t = clamp(o.k, 0, 1) * rs.wipe.hold;
+    const paddling = o.mode === 'paddle' || o.mode === 'lie' ? clamp(o.k, 0, 1) : 0;
+    rs.stroking = paddling;
+    if (paddling > 0.3) rs.stroke = (rs.stroke + dt * 1.1) % 1;
+    const d = Math.hypot(o.x - camPos.x, o.z - camPos.z);
+    const vis = d < 420;
+    this.surfer.rider.group.visible = vis;
+    this.surfer.boardGroup.visible = vis;
+    this.surfer.leash.visible = vis;
+    this.sfF = (this.sfF || 0) + 1;
+    if (vis && (d < 90 || this.sfF % 3 === 0)) this.surfer.update(d < 90 ? dt : dt * 3, rs);
+    // the rope: from the craft they're holding on to (mine, or another
+    // rider's) to their hands
+    let from = null;
+    if (o.mode === 'tow' && o.tp) {
+      const p = g.phys;
+      if (o.tp === this.mp.myId() && !(g.surf && g.surf.on) && !g.isCar && !g.walker) {
+        const l = Math.hypot(p.fhx, p.fhz) || 1;
+        const hl = (g.spec.L || 3.4) / 2 + 0.1;
+        from = this._rf || (this._rf = new THREE.Vector3());
+        from.set(p.px - (p.fhx / l) * hl, p.py + 0.45, p.pz - (p.fhz / l) * hl);
+        this.mine = true;
+      } else {
+        const R = this.mp.remotes.get(o.tp);
+        if (R && R.model && R.group.visible) {
+          const fx = fxz(R.quat);
+          const hl = (R.spec.L || 3.4) / 2 + 0.1;
+          from = this._rf || (this._rf = new THREE.Vector3());
+          from.set(R.pos.x - fx.x * hl, R.pos.y + 0.45, R.pos.z - fx.z * hl);
+        }
+      }
+    }
+    // (towing them yourself: you're told who's on, and when they let go)
+    const mineNow = !!from && o.tp === this.mp.myId();
+    if (mineNow !== !!this.towingMe) {
+      this.towingMe = mineNow;
+      if (mineNow) g.showHint(`<b>${this.name}</b> has hold of your rope. Tow them out, then run them in ahead of a wave and they'll let go on it.`, 4.5);
+      else if (o.mode === 'ride') g.showHint(`${this.name} let go. Peel off over the shoulder!`, 2.2);
+    }
+    if (from && vis) {
+      if (!this.rope) this.rope = new Rope(g.scene);
+      const to = this.surfer.handle(this._rt || (this._rt = new THREE.Vector3()));
+      const sa = this._rs || (this._rs = {});
+      this.rope.set(from, to, ROPE_LEN, (x, z) => g.waves.sample(x, z, g.phys.time, sa).h);
+    } else if (this.rope) this.rope.hide();
+  }
+
+  dropSurfer() {
+    if (this.towingMe) {
+      this.towingMe = false;
+      this.mp.game.showHint(this.name + ' let go of your rope.', 1.8);
+    }
+    if (this.rope) {
+      this.rope.dispose();
+      this.rope = null;
+    }
+    if (!this.surfer) return;
+    this.surfer.dispose();
+    this.surfer = null;
   }
 
   // out walking: wk = [x, y, z, yaw, speed, mode]
@@ -380,6 +517,7 @@ class Remote {
     if (this.parked) this.parked.group.visible = here;
     if (!this.model || !this.sample(now) || (this.state.m || 'bay') !== this.mp.game.mapId) {
       this.dropWalker();
+      this.dropSurfer();
       this.group.visible = false;
       this.tag.hidden = true;
       if (this.flair) this.flair.hide();
@@ -393,6 +531,7 @@ class Remote {
     const dist = this.pos.distanceTo(camPos);
     const far = dist > 1800;
     this.walkUpdate(dt, camPos, true);
+    this.surfUpdate(dt, camPos);
     this.group.visible = !far;
     this.group.position.copy(this.pos);
     this.group.quaternion.copy(this.quat);
@@ -410,7 +549,7 @@ class Remote {
     this.frame++;
     if (far) return;
     const wiped = !!s.w;
-    this.rider.group.visible = !wiped && dist < 420 && (!this.spec.car || this.bike) && !this.wkOn;
+    this.rider.group.visible = !wiped && dist < 420 && (!this.spec.car || this.bike) && !this.wkOn && !this.sfOn;
     if (this.bike) return this.bikeUpdate(dt, s, dist, budget);
     if (this.spec.car) return this.carUpdate(dt, s, dist, budget);
     // telemetry-shaped state for the model and rider poses
@@ -702,6 +841,7 @@ class Remote {
       this.rider = null;
     }
     if (!keepTag) this.dropWalker();
+    if (!keepTag) this.dropSurfer();
     if (!keepTag) {
       this.tag.remove();
       this.group.removeFromParent();
@@ -1670,6 +1810,9 @@ export class Multiplayer {
     st.pb = g.parkedBoat ? g.parkedBoatLook() : null;
     // out walking: where, which way, how fast, walking / swimming / in the air
     st.wk = g.walker ? g.walker.pack() : null;
+    // surfing: on the board (and whose tow rope they're on)
+    st.sf = g.surf && g.surf.on ? g.surf.pack() : null;
+    st.tp = g.surf && g.surf.on ? g.surf.towPeer() : null;
     // anchored (and where the anchor is), rafted up (and to whom) or beached
     // (presence merges, so these are always sent: null clears a key)
     const mo = g.mooring ? g.mooring.code() : 0;
@@ -1744,7 +1887,8 @@ export class Multiplayer {
         r.tag.hidden = true;
         continue;
       }
-      v.copy(r.wkOn && r.walker ? r.wkPos : r.pos);
+      if (r.sfOn && r.sf) v.set(r.sf.x, r.sf.y, r.sf.z);
+      else v.copy(r.wkOn && r.walker ? r.wkPos : r.pos);
       v.y += 2.1;
       const d = v.distanceTo(camera.position);
       v.project(camera);

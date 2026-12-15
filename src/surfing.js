@@ -127,6 +127,11 @@ export class SurfRider {
     this.pitch = 0; // board pitch and roll for drawing
     this.roll = 0;
     this.vS = 0; // speed in the direction the waves travel
+    // a tow-in: the rope's handle (where it is, how it's moving, how long the
+    // rope is) while you hang on, set from outside every frame
+    this.tow = null;
+    this.towUp = 0; // 0 lying on the board holding on .. 1 up and riding
+    this.ropeT = 0; // how hard the rope is pulling (m/s²)
   }
 
   setBoard(b) {
@@ -162,7 +167,7 @@ export class SurfRider {
   }
 
   get standing() {
-    return this.mode === 'ride' || this.mode === 'air' || this.mode === 'pop';
+    return this.mode === 'ride' || this.mode === 'air' || this.mode === 'pop' || (this.mode === 'tow' && this.towUp > 0.6);
   }
 
   // where you are on the wave nearest you: sl (m in front of its crest; + is
@@ -188,7 +193,7 @@ export class SurfRider {
     for (let i = 0; i < S.count; i++) {
       const w = S.waves[i];
       const sl = s - w.sc;
-      if (sl < -60 || sl > 40 || w.amp < 0.05) continue;
+      if (sl < -95 || sl > 70 || w.amp < 0.05) continue;
       const env = 1 - smooth(w.half, w.half + 50, Math.abs(l - w.lc));
       if (env <= 0) continue;
       const prof = sl > 0 ? Math.exp(-(sl * sl) / (w.faceW * w.faceW)) : Math.exp(-(sl * sl) / (w.backW * w.backW));
@@ -283,6 +288,9 @@ export class SurfRider {
       case 'ride':
         this.ride(dt, t, inp, w, wi, fx, fz, rx, rz);
         break;
+      case 'tow':
+        this.towed(dt, t, inp, w, wi, fx, fz, rx, rz);
+        break;
       case 'air':
         this.fly(dt, t, inp, w, wi);
         break;
@@ -301,7 +309,7 @@ export class SurfRider {
     let roll = Math.atan(nr);
     if (m === 'sit') pitch += 0.2; // (your weight on the tail lifts the nose)
     else if (m === 'paddle' || m === 'lie') pitch += 0.05 * smooth(2, 0, sp);
-    else if (m === 'ride' || m === 'pop') pitch += -0.06 * this.weight + 0.04 * (1 - smooth(3, 6, sp));
+    else if (m === 'ride' || m === 'pop' || m === 'tow') pitch += -0.06 * this.weight + 0.04 * (1 - smooth(3, 6, sp));
     if (m === 'air') {
       pitch = this.pitch + (clamp(this.vy * 0.06, -0.35, 0.3) - this.pitch) * Math.min(1, dt * 4);
       roll = this.roll + (this.lean * 0.6 - this.roll) * Math.min(1, dt * 5);
@@ -415,7 +423,7 @@ export class SurfRider {
   }
 
   // standing up and riding
-  ride(dt, t, inp, w, wi, fx, fz, rx, rz) {
+  ride(dt, t, inp, w, wi, fx, fz, rx, rz, towing = false) {
     const b = this.board;
     this.rideT = (this.rideT || 0) + dt;
     let V = this.vx * fx + this.vz * fz;
@@ -506,7 +514,16 @@ export class SurfRider {
     if (air) return;
     // in the barrel?
     this.barrel = this.surf.barrelAt(this.x, this.z, t);
-    if (this.barrel > 0.2) this.barrelT = (this.barrelT || 0) + dt;
+    if (this.barrel > 0.2) {
+      this.barrelT = (this.barrelT || 0) + dt;
+      // (the air and the foam ball blowing out of the tube push you along it,
+      // which is what gets a surfer who pulled in deep back out)
+      if (V > 2) {
+        const push = 1.6 * this.barrel * (1 - smooth(9, 13, V));
+        this.vx += fx * push * dt;
+        this.vz += fz * push * dt;
+      }
+    }
     else if (this.barrel <= 0.05) this.barrelT = 0;
 
     // --- falls --------------------------------------------------------------
@@ -515,6 +532,7 @@ export class SurfRider {
     this.railT = railing ? (this.railT || 0) + dt : 0;
     if (this.railT > 0.2) return this.wipeout('CAUGHT A RAIL', wi.amp, 0.5);
     // a nose dive straight after a late take-off
+    if (towing) return;
     if (this.rideT < 0.6 && this.slope > 1.0 / b.pearl && this.vS < SURF.c * 0.92 && this.weight > -0.3) return this.wipeout('PEARLED', wi.amp, 0.7);
     // --- the end of the ride ----------------------------------------------
     // over the back of the wave, on purpose: kicked out
@@ -647,6 +665,106 @@ export class SurfRider {
     }
   }
 
+  // grab the rope of a craft (sitting or paddling, next to its stern)
+  startTow(tow) {
+    this.tow = tow;
+    this.towUp = 0;
+    this.ropeT = 0;
+    this.rideT = 0;
+    this.caught = false;
+    this.nose = 0;
+    this.setMode('tow');
+    this.emit('grab');
+  }
+
+  // let go of the rope (or it's gone): riding on if you're up, else paddling
+  letGo(wi, why = 'go') {
+    this.tow = null;
+    this.ropeT = 0;
+    const up = this.towUp > 0.6;
+    this.towUp = 0;
+    if (up && this.speed > 3) {
+      // (the board planes on the way it's going: no rope to point it now;
+      // and it's on the water, not bouncing off it from the rope's tugs)
+      this.yaw = Math.atan2(-this.vz, this.vx);
+      this.vy = Math.min(this.vy, 1);
+      this.setMode('ride');
+      // (already up and going: no pearling it like a late drop)
+      this.rideT = 0.7;
+      this.barrelT = 0;
+      this.emit('release', { why, wave: !!(wi && wi.w && wi.amp > 0.7 && wi.sl > -1 && wi.sl < wi.w.faceW * 1.8) });
+    } else {
+      this.setMode('paddle');
+      this.lean = 0;
+      this.emit('release', { why, wave: false });
+    }
+  }
+
+  // towed: the rope pulls you along (lying on the board until there's enough
+  // speed to stand up on it), the board planing as it would on a wave
+  towed(dt, t, inp, w, wi, fx, fz, rx, rz) {
+    const T = this.tow;
+    if (!T) return this.letGo(wi, 'gone');
+    if (inp.actHit && this.modeT > 0.4) return this.letGo(wi, 'go');
+    // the rope: from the handle on the craft to your hands. Slack, it does
+    // nothing; past its length it pulls, harder the further it stretches
+    const dx = this.x - T.hx, dz = this.z - T.hz;
+    const d = Math.hypot(dx, dz) || 1e-3;
+    const ux = dx / d, uz = dz / d;
+    const e = d - T.len;
+    if (d > T.len + 14) return this.letGo(wi, 'snap');
+    if (e > 0) {
+      const vr = (this.vx - T.hvx) * ux + (this.vz - T.hvz) * uz; // (+ pulling apart)
+      const ten = clamp(40 * e + 7 * Math.max(0, vr), 0, 38);
+      this.vx -= ux * ten * dt;
+      this.vz -= uz * ten * dt;
+      this.ropeT = ten;
+      // (it hardly stretches)
+      if (e > 2.2) {
+        this.x -= ux * (e - 2.2);
+        this.z -= uz * (e - 2.2);
+      }
+    } else this.ropeT = 0;
+    // the way the rope pulls (the board swings round to it unless you carve)
+    const ropeYaw = Math.atan2(uz, -ux);
+    const sp = this.speed;
+    this.towUp = sp > 3.4 ? Math.min(1, this.towUp + dt / 0.55) : this.towUp >= 1 ? 1 : Math.max(0, this.towUp - dt * 0.5);
+    if (this.towUp < 1) {
+      // lying on it, hanging on: the board skims along on its belly
+      let V = this.vx * fx + this.vz * fz;
+      let Wl = this.vx * rx + this.vz * rz;
+      const vf = V - (w.ux * fx + w.uz * fz), vr = Wl - (w.ux * rx + w.uz * rz);
+      const plane = smooth(2.6, 4.8, Math.abs(vf));
+      V -= (lerp(1.0, 0.25, plane) + lerp(0.12, 0.05, plane) * Math.abs(vf)) * vf * dt;
+      Wl -= lerp(2.2, 6, plane) * vr * dt;
+      this.vx = V * fx + Wl * rx;
+      this.vz = V * fz + Wl * rz;
+      const a = wrap(ropeYaw - this.yaw) * Math.min(1, dt * 3) * (this.ropeT > 0 ? 1 : 0.3);
+      this.yaw = wrap(this.yaw + a);
+      this.rotateVel(a * 0.5);
+      this.lean += (0 - this.lean) * Math.min(1, dt * 6);
+      this.crouch += (0.3 - this.crouch) * Math.min(1, dt * 4);
+      this.stroking = 0;
+      this.move(dt, t, w);
+      this.slip = Wl;
+      this.spray = 0;
+      this.turnRate = 0;
+      return;
+    }
+    // up: ride it, with the rope as well (no pumping or airs on the rope)
+    const keep = inp.actHit;
+    inp.actHit = false;
+    this.ride(dt, t, inp, w, wi, fx, fz, rx, rz, true);
+    inp.actHit = keep;
+    if (this.mode !== 'tow') return;
+    // (not carving: the board points where the rope pulls)
+    if (Math.abs(inp.steer) < 0.3 && this.ropeT > 0) {
+      const a = wrap(ropeYaw - this.yaw) * Math.min(1, dt * 2.2);
+      this.yaw = wrap(this.yaw + a);
+      this.rotateVel(a * 0.6);
+    }
+  }
+
   wipeout(why, amp, big) {
     const W = this.wipe;
     W.t = 0;
@@ -659,6 +777,9 @@ export class SurfRider {
     this.caught = false;
     this.barrel = 0;
     this.spray = 0;
+    this.tow = null;
+    this.towUp = 0;
+    this.ropeT = 0;
     this.emit('wipe', { why, amp, big: W.big, hold: W.hold, from: this.mode });
     this.setMode('wipe');
   }
@@ -692,11 +813,13 @@ export class SurfRider {
     const w2 = this.env.sample(this.x, this.z, t, this._w);
     const h = w2.h;
     // the surface dropping away faster than you can fall: airborne
-    if (this.mode === 'ride' && this.speed > 4.5 && this.vy > 1.2) {
+    if (this.mode === 'ride' && this.speed > 4.5 && this.vy > 1.2 && this.rideT > 0.6) {
       const yb = y0 + this.vy * dt - 0.5 * G * dt * dt;
       if (yb > h + 0.025) {
         this.y = yb;
-        this.vy = this.vy * 0.86 - G * dt;
+        // (a giant's face lifts you far faster than any lip throws you: no
+        // flying off the top of one into the sky)
+        this.vy = Math.min(this.vy * 0.86, 5) - G * dt;
         const A = this.air;
         A.t = 0;
         A.spin = 0;
@@ -710,7 +833,7 @@ export class SurfRider {
       }
     }
     const vy = (h - y0) / dt;
-    this.vy = this.mode === 'ride' ? lerp(this.vy, vy, 0.5) : vy;
+    this.vy = this.mode === 'ride' || this.mode === 'tow' ? lerp(this.vy, vy, 0.5) : vy;
     this.y = h;
     return false;
   }
@@ -908,5 +1031,282 @@ export class SurfJudge {
   heat() {
     const s = this.waves.slice().sort((a, b) => b - a);
     return { a: s[0] || 0, b: s[1] || 0, total: (s[0] || 0) + (s[1] || 0), n: s.length };
+  }
+}
+
+// --- tow-ins -----------------------------------------------------------------
+// The rope (how long it is: tow ropes are short, so the surfer is right in the
+// ski's wake and can be slung onto the face).
+export const ROPE_LEN = 9;
+
+// The tow buddy: a ski that comes over when there's no mate to drive. Pure
+// driving (no engine physics): it picks you up, tows you out the back, waits
+// outside the break for a set, then runs you in ahead of a wave so that, a
+// rope's length behind it, you're on the face just as it stands up. Let go
+// and it peels off over the shoulder, then comes back round for you.
+export class TowBot {
+  constructor(env, L = 3.4) {
+    this.env = env;
+    this.surf = env.surf;
+    this.L = L;
+    this.x = this.z = this.y = 0;
+    this.yaw = 0;
+    this.v = 0;
+    this.vx = this.vz = 0;
+    this.steer = 0;
+    this.thr = 0;
+    this.pitch = 0;
+    this.roll = 0;
+    this.mode = 'come';
+    this.modeT = 0;
+    this.wave = -1; // the wave it's running you into (its k)
+    this.side = 1; // which way along the crest it runs
+    this.hold = { s: 0, l: 0, a: 0 };
+    this.call = ''; // what it's telling you ('' none, 'go' let go now)
+    this._w = {};
+  }
+
+  place(x, z, yaw, t) {
+    this.x = x;
+    this.z = z;
+    this.yaw = yaw;
+    this.v = this.vx = this.vz = 0;
+    this.y = this.env.sample(x, z, t, this._w).h;
+    this.setMode('come');
+  }
+
+  setMode(m) {
+    this.mode = m;
+    this.modeT = 0;
+    if (m === 'come') this.appr = null;
+  }
+
+  // the tow point, at the back of the ski
+  stern(out) {
+    const fx = Math.cos(this.yaw), fz = -Math.sin(this.yaw);
+    out.x = this.x - fx * (this.L / 2 + 0.1);
+    out.z = this.z - fz * (this.L / 2 + 0.1);
+    out.y = this.y + 0.45;
+    out.vx = this.vx;
+    out.vz = this.vz;
+    return out;
+  }
+
+  sOf(x, z) {
+    const S = this.surf;
+    return (x - S.cx) * S.dx + (z - S.cz) * S.dz;
+  }
+
+  lOf(x, z) {
+    const S = this.surf;
+    return (x - S.cx) * S.nx + (z - S.cz) * S.nz;
+  }
+
+  at(s, l, out) {
+    const S = this.surf;
+    out.x = S.cx + S.dx * s + S.nx * l;
+    out.z = S.cz + S.dz * s + S.nz * l;
+    return out;
+  }
+
+  // steer for (tx, tz) at speed v (it slows for a hard turn)
+  drive(dt, tx, tz, vWant, turnMax = 1.3) {
+    const want = Math.atan2(-(tz - this.z), tx - this.x);
+    const err = wrap(want - this.yaw);
+    const tr = clamp(err * 2.4, -turnMax, turnMax) * clamp(0.3 + this.v / 5, 0.3, 1);
+    this.yaw = wrap(this.yaw + tr * dt);
+    this.turn = tr;
+    this.steer += (clamp(-err * 1.4, -1, 1) - this.steer) * Math.min(1, dt * 5);
+    const vw = vWant * (1 - 0.55 * smooth(0.7, 1.8, Math.abs(err)));
+    this.v += clamp(vw - this.v, -7 * dt, 5 * dt);
+    this.thr = clamp(vw > this.v - 0.3 ? 0.25 + vw / 18 : 0, 0, 1);
+  }
+
+  // idle: coast to a stop, swinging round to face (yaw)
+  idle(dt, yaw) {
+    this.v = Math.max(0, this.v - 3.5 * dt);
+    const err = wrap(yaw - this.yaw);
+    this.yaw = wrap(this.yaw + clamp(err, -0.7 * dt, 0.7 * dt));
+    this.turn = 0;
+    this.steer *= Math.exp(-dt * 4);
+    this.thr = Math.abs(err) > 0.2 ? 0.12 : 0;
+  }
+
+  // the wave this run is for (or null if it's gone)
+  runWave() {
+    const S = this.surf;
+    for (let i = 0; i < S.count; i++) if (S.waves[i].k === this.wave) return S.waves[i];
+    return null;
+  }
+
+  // the next wave worth towing into: big, coming at the hold, not broken
+  pick(t) {
+    const S = this.surf;
+    S.update(t);
+    const s0 = this.sOf(this.x, this.z);
+    let best = null;
+    for (let i = 0; i < S.count; i++) {
+      const w = S.waves[i];
+      const gap = s0 - w.sc;
+      if (gap < 12 || gap > 34 || w.pd >= 0 || w.amp < SURF.A0 * 0.75) continue;
+      if (!best || w.amp > best.amp) best = w;
+    }
+    return best;
+  }
+
+  // r: the SurfRider
+  update(dt, t, r) {
+    const S = this.surf;
+    S.update(t);
+    this.modeT += dt;
+    this.call = '';
+    const towing = r.mode === 'tow';
+    const p = this._p || (this._p = {});
+    const seaYaw = Math.atan2(S.dz, -S.dx); // (facing out to sea)
+    switch (this.mode) {
+      case 'come': {
+        // run up to them, then idle in alongside so the stern ends up right
+        // next to them (not over the top of them)
+        const dx = r.x - this.x, dz = r.z - this.z;
+        const dr = Math.hypot(dx, dz) || 1;
+        if (dr > 22 || !this.appr) {
+          this.appr = { x: dx / dr, z: dz / dr };
+          this.drive(dt, r.x, r.z, clamp(dr * 0.5, 4, 15));
+          if (dr > 22) break;
+        }
+        const A = this.appr;
+        const tx = r.x + A.x * (this.L / 2 + 0.6) - A.z * 1.4, tz = r.z + A.z * (this.L / 2 + 0.6) + A.x * 1.4;
+        const d = Math.hypot(tx - this.x, tz - this.z);
+        this.drive(dt, tx, tz, clamp(d * 0.55, 0.7, 6));
+        if (d < 1.2 || (d < 2.6 && this.v < 0.8)) this.setMode('wait');
+        if (towing) this.setMode('out');
+        break;
+      }
+      case 'wait': {
+        this.idle(dt, this.yaw);
+        this.appr = null;
+        const st = this.stern(p);
+        if (towing) this.setMode('out');
+        else if (Math.hypot(st.x - r.x, st.z - r.z) > 6 && r.mode !== 'wipe' && this.modeT > 2) this.setMode('come');
+        break;
+      }
+      case 'out': {
+        // tow them out the back, round through the channel beside the break
+        // (not through the middle of it), to wait outside for a set
+        if (!towing) {
+          this.setMode('come');
+          break;
+        }
+        if (this.modeT < 0.05) {
+          const l0 = this.lOf(this.x, this.z);
+          this.chan = Math.sign(l0) || 1;
+          this.hold.s = SURF.sBreak - 45 - 8 * (SURF.A0 / 2.4);
+          this.hold.l = this.chan * 40;
+          this.hold.a = 0;
+          this.wp = this.sOf(this.x, this.z) > this.hold.s + 20 ? 0 : 2;
+        }
+        const sNow = this.sOf(this.x, this.z), lNow = this.lOf(this.x, this.z);
+        const CH = 135;
+        // (0: across to the channel, 1: out along it, 2: in to the hold)
+        if (this.wp === 0 && Math.abs(lNow - this.chan * CH) < 18) this.wp = 1;
+        if (this.wp === 1 && sNow < this.hold.s + 10) this.wp = 2;
+        const h = this.wp === 0 ? this.at(sNow - 6, this.chan * CH, p) : this.wp === 1 ? this.at(this.hold.s, this.chan * CH, p) : this.at(this.hold.s, this.hold.l, p);
+        const d = Math.hypot(h.x - this.x, h.z - this.z);
+        // (gently while they get up on it)
+        this.drive(dt, h.x, h.z, r.towUp < 1 ? 6 : this.wp < 2 ? 11 : clamp(d * 0.4, 5, 11));
+        if (this.wp === 2 && d < 22) {
+          this.hold.a = Math.atan2(lNow - this.hold.l, sNow - this.hold.s);
+          this.setMode('hold');
+        }
+        break;
+      }
+      case 'hold': {
+        // slow laps outside the break (keeping them up on the rope), watching
+        // for a set
+        if (!towing) {
+          this.setMode('come');
+          break;
+        }
+        const R = 24;
+        this.hold.a += (5 / R) * dt;
+        const h = this.at(this.hold.s + Math.cos(this.hold.a) * R, this.hold.l + Math.sin(this.hold.a) * R, p);
+        this.drive(dt, h.x, h.z, 5.5);
+        const w = this.modeT > 3 ? this.pick(t) : null;
+        if (w) {
+          this.wave = w.k;
+          // (run toward the side of the peak it's on, or the longer wall)
+          const l0 = this.lOf(this.x, this.z);
+          this.side = Math.abs(l0 - w.lp) > 6 ? Math.sign(l0 - w.lp) : Math.sign(w.lc - w.lp) || 1;
+          this.setMode('run');
+        }
+        break;
+      }
+      case 'run': {
+        // shoreward ahead of it, so that a rope's length behind, they're on
+        // the face as it stands up; then along the line, slinging them in
+        const w = this.runWave();
+        if (!w || !towing || this.modeT > 16) {
+          this.setMode('away');
+          break;
+        }
+        const s0 = this.sOf(this.x, this.z), l0 = this.lOf(this.x, this.z);
+        const sr = this.sOf(r.x, r.z);
+        const fw = Math.max(2, w.faceW);
+        // where they should be: up the face, a little below the crest
+        const want = w.sc + 0.4 * fw;
+        // (the ski: far enough ahead of that to put them there, at the
+        // wave's own speed, closing on that spot)
+        const sT = want + ROPE_LEN * 0.85;
+        const vs = clamp(SURF.c + 0.7 * (sT - s0), SURF.c - 2.5, SURF.c + 6);
+        // along the crest: off the peak toward the shoulder, faster once
+        // they're on it (and going: the wave has them)
+        const on = sr - w.sc > -0.5 && sr - w.sc < fw * 1.2 && r.wi.amp > 0.8 && r.speed > SURF.c * 0.8;
+        this.onT = on ? (this.onT || 0) + dt : 0;
+        const lT = w.lp + this.side * (8 + 6 * Math.min(1, this.modeT / 4));
+        const vl = clamp((lT - l0) * 0.5, -5, 5) + this.side * (on ? 5 : 2);
+        this.drive(dt, this.x + (S.dx * vs + S.nx * vl), this.z + (S.dz * vs + S.nz * vl), Math.hypot(vs, vl), 1.6);
+        if (this.onT > 0.6) this.call = 'go';
+        break;
+      }
+      case 'away': {
+        // off over the shoulder and out the back
+        if (this.modeT < 0.05) {
+          const w = this.runWave();
+          const s0 = this.sOf(this.x, this.z), l0 = this.lOf(this.x, this.z);
+          this.hold.s = (w ? w.sc : s0) - 45;
+          this.hold.l = l0 + this.side * 30;
+        }
+        const h = this.at(this.hold.s - SURF.c * this.modeT, this.hold.l, p);
+        this.drive(dt, h.x, h.z, 13, 1.6);
+        if (this.modeT > 5) this.setMode('park');
+        break;
+      }
+      case 'park': {
+        // waiting for them to finish their wave, then back round for them
+        this.idle(dt, seaYaw);
+        const done = r.mode === 'paddle' || r.mode === 'sit' || r.mode === 'lie';
+        this.parkT = done ? (this.parkT || 0) + dt : 0;
+        if (towing) this.setMode('out');
+        else if (this.parkT > 1.2) {
+          this.appr = null;
+          this.setMode('come');
+        }
+        break;
+      }
+    }
+    // move, on the water
+    const fx = Math.cos(this.yaw), fz = -Math.sin(this.yaw);
+    this.vx = fx * this.v;
+    this.vz = fz * this.v;
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
+    const w = this.env.sample(this.x, this.z, t, this._w);
+    this.y = w.h;
+    const nf = w.nx * fx + w.nz * fz;
+    const nr = w.nx * Math.sin(this.yaw) + w.nz * Math.cos(this.yaw);
+    const pitch = Math.atan(-nf) + 0.06 * smooth(4, 12, this.v) * (1 - smooth(14, 20, this.v));
+    const roll = Math.atan(nr) - clamp((this.turn || 0) * this.v * 0.04, -0.45, 0.45);
+    this.pitch += (pitch - this.pitch) * Math.min(1, dt * 6);
+    this.roll += (roll - this.roll) * Math.min(1, dt * 5);
   }
 }

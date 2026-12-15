@@ -3028,7 +3028,7 @@ class Game {
     $('btnHelp').addEventListener('click', () => ($('help').hidden = false));
     $('btnHelpClose').addEventListener('click', () => ($('help').hidden = true));
     $('btnPause').addEventListener('click', () => this.openMenu());
-    $('btnCam').addEventListener('click', () => this.nextCam());
+    $('btnCam').addEventListener('click', () => (this.surf.on ? this.surf.nextCam() : this.nextCam()));
     $('btnChat').addEventListener('click', () => this.openChat());
     $('chatInput').addEventListener('keydown', (e) => {
       e.stopPropagation();
@@ -3045,6 +3045,7 @@ class Game {
     $('btnFoot').addEventListener('click', () => this.footToggle());
     $('btnSurf').addEventListener('click', () => this.surf.toggle());
     $('btnLineup').addEventListener('click', () => this.surf.lineup());
+    $('btnTow').addEventListener('click', () => this.surf.callTow());
     $('btnSwap').addEventListener('click', () => (this.walker ? this.swapCraft() : this.trailerTab()));
     $('btnPhoto').addEventListener('click', () => this.photo.enter());
     $('btnAls').addEventListener('click', () => this.toggleAls());
@@ -5262,6 +5263,14 @@ class Game {
     if (!T.airborne) this.lookHeldAir = true;
     else if (!this.input.padLook) this.lookHeldAir = false;
     const look = this.lookBack || (this.input.padLook && !this.spec.standup && (!this.isCar || this.isBike) && this.lookHeldAir);
+    // (one bad number would freeze the camera for good: start it afresh)
+    if (!Number.isFinite(c.pos.x + c.pos.y + c.pos.z + c.look.x + c.look.y + c.look.z + c.yaw + (c.rooster || 0))) {
+      c.pos.set(p.px, p.py + 2, p.pz);
+      c.look.set(p.px, p.py, p.pz);
+      c.yaw = p.yaw;
+      c.rooster = 0;
+      snap = true;
+    }
     const target = this._v.set(p.px, p.py, p.pz);
     if (this.wipe.on) target.lerp(this.rider.group.position, 0.5);
 
@@ -5324,7 +5333,7 @@ class Game {
       c.userPitch = damp(c.userPitch, 0, 0.35, dt);
     }
     // swing out to a rear three-quarter view when the rooster tail is up so you can see it
-    c.rooster = damp(c.rooster || 0, clamp(this.effects.rooster * 1.6, 0, 1) * smoothstep(4, 12, spd), 0.9, dt);
+    c.rooster = damp(c.rooster || 0, clamp((this.effects.rooster || 0) * 1.6, 0, 1) * smoothstep(4, 12, spd), 0.9, dt);
     if (this.drag.camSide) c.dragSide = this.drag.camSide;
     const yaw = c.yaw + c.userYaw + (m.side ? m.side : c.rooster * 0.62 * (1 - c.drag)) + c.drag * 0.25 * (c.dragSide || 0) + (look ? Math.PI : 0);
     const fx = Math.cos(yaw);
@@ -5608,7 +5617,7 @@ class Game {
     if (inp.was('KeyM')) this.toggleMute();
     if (inp.was('KeyY') && this.adOffer) this.doubleRace();
     // time and water belong to the shared world: only the admin moves them
-    if (inp.was('KeyT') || inp.was('KeyV')) {
+    if ((inp.was('KeyT') && !(this.state === 'ride' && this.surf.on)) || inp.was('KeyV')) {
       if (!this.mp.adminKey) this.showHint('The time and the water are the same for everyone. The admin sets them.', 2.2);
       else if (inp.was('KeyT')) {
         const p = phaseOfHour(hourOf(this.dayPhase()) + 1.5);
@@ -5627,9 +5636,13 @@ class Game {
     if (inp.was('KeyJ') && this.minimap) this.minimap.cycle();
     if (this.state === 'ride' && inp.was('KeyO')) this.footToggle();
     if (this.state === 'ride' && this.surf.on) {
-      // surfing: U back on the craft, G the line-up, B look behind, R reset
+      // surfing: U back on the craft, G the line-up, T a tow, C and F the
+      // cameras, B look behind, R reset
       if (inp.was('KeyU')) this.surf.toggle();
       if (inp.was('KeyG')) this.surf.lineup();
+      if (inp.was('KeyT')) this.surf.callTow();
+      if (inp.was('KeyC')) this.surf.nextCam();
+      if (inp.was('KeyF')) this.surf.setCam(this.surf.camMode === 2 ? 0 : 2);
       if (inp.was('KeyB')) this.toggleLookBack();
       if (inp.was('KeyR') && !this.wipe.on) this.respawn(true);
     } else if (this.state === 'ride' && this.walker) {
@@ -5691,6 +5704,8 @@ class Game {
       if (this.surf.on) {
         if (inp.padWas(PAD.LS)) this.surf.toggle();
         if (inp.padPressed.has(PAD.UP)) this.surf.lineup();
+        if (inp.padPressed.has(PAD.RIGHT)) this.surf.callTow();
+        if (inp.padWas(PAD.RS)) this.surf.nextCam();
         if (inp.padPressed.has(PAD.LEFT)) this.toggleLookBack();
         if (inp.padPressed.has(PAD.DOWN) && !this.wipe.on) this.respawn(true);
         return;

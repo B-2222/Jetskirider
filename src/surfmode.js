@@ -9,9 +9,11 @@
 // HUD, splashes and sounds, and the breaking lips from the surf.
 
 import * as THREE from 'three';
-import { SurfRider, SurfJudge, BOARDS, boardById } from './surfing.js';
-import { SurfModel } from './surfmodel.js';
+import { SurfRider, SurfJudge, BOARDS, boardById, TowBot, ROPE_LEN } from './surfing.js';
+import { SurfModel, Rope } from './surfmodel.js';
+import { Remote } from './multiplayer.js';
 import { kv } from './storage.js';
+import { SURF } from './surf.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, x) => {
@@ -26,6 +28,7 @@ const wrap = (a) => {
 };
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 120;
+const MODES = ['sit', 'lie', 'paddle', 'pop', 'ride', 'air', 'duck', 'wipe', 'tow'];
 
 export class SurfMode {
   constructor(game) {
@@ -45,6 +48,26 @@ export class SurfMode {
     this.under = 0;
     this._ws = {};
     this._cv = new THREE.Vector3();
+    this._fv = new THREE.Vector3();
+    this._hv = new THREE.Vector3();
+    this._ra = new THREE.Vector3();
+    this._rb = new THREE.Vector3();
+    this._eu = new THREE.Euler();
+    // tow-ins: the tow buddy (and its ski), whose rope you're on, the rope
+    this.bot = null;
+    this.botFx = null;
+    this.towId = null;
+    this.towSrc = null;
+    this.grabSrc = null;
+    this.rope = null;
+    let cm = 0;
+    try {
+      cm = +kv.getItem('surf-cam') || 0;
+    } catch {
+      /* storage unavailable */
+    }
+    this.camMode = clamp(cm | 0, 0, 2);
+    this.shoreK = 0;
     let id = 'short';
     try {
       id = kv.getItem('surf-board') || 'short';
@@ -109,6 +132,8 @@ export class SurfMode {
     this.prevTrim = 0;
     this.under = 0;
     this.judge.ride = null;
+    this.shoreK = 0;
+    this._fp = false;
     if (g.rider) g.rider.group.visible = false;
     if (g.model && g.model.setFirstPerson) g.model.setFirstPerson(false);
     if (g.lookBack) g.toggleLookBack();
@@ -144,6 +169,13 @@ export class SurfMode {
       }
       g.resetAt(x, z, r.yaw);
     }
+    this.dropBot();
+    this.towId = null;
+    if (this.rope) {
+      this.rope.dispose();
+      this.rope = null;
+    }
+    this._fp = false;
     this.model.dispose();
     this.model = null;
     this.rider = null;
@@ -158,7 +190,8 @@ export class SurfMode {
     const r = this.rider, S = this.env.surf;
     if (!r) return;
     if (r.mode === 'wipe') return;
-    const s = -50, l = (Math.random() - 0.5) * 40;
+    if (r.mode === 'tow') r.letGo(r.wi, 'go');
+    const s = SURF.sBreak - 35 - 12 * Math.max(0, SURF.A0 / 2.4 - 1), l = (Math.random() - 0.5) * 40;
     const x = S.cx + S.dx * s + S.nx * l, z = S.cz + S.dz * s + S.nz * l;
     this.judge.ride = null;
     r.place(x, z, Math.atan2(S.dz, -S.dx), this.g.phys.time);
@@ -196,7 +229,7 @@ export class SurfMode {
     I.back = live ? ctl.brake : 0;
     I.steer = live ? ctl.steer : 0;
     I.act = act;
-    const hit = act && !this.prevAct;
+    let hit = act && !this.prevAct;
     this.prevAct = act;
     // (Q and E, or TRIM on a phone: another board, sitting or paddling)
     const tc = live ? Math.sign(ctl.trimCmd || 0) : 0;
@@ -206,10 +239,49 @@ export class SurfMode {
     const t1 = g.phys.time;
     let t0 = this.t;
     if (!(t1 > t0) || t1 - t0 > 0.25) t0 = t1 - Math.min(dt, 0.05);
+    // the tow buddy drives first, on the same clock
+    if (this.bot) this.bot.update(t1 - t0, t1, r);
+    // the crafts with a rope you could grab, and the one you're on
+    const srcs = this.sources();
+    this.towSrc = null;
+    if (r.mode === 'tow') {
+      const src = srcs.find((s) => s.id === this.towId);
+      if (!src) r.tow = null;
+      else {
+        this.towSrc = src;
+        const T = r.tow;
+        T.hx = src.x - src.vx * (t1 - t0);
+        T.hz = src.z - src.vz * (t1 - t0);
+        T.hvx = src.vx;
+        T.hvz = src.vz;
+      }
+    }
+    this.grabSrc = null;
+    if (r.mode === 'sit' || r.mode === 'paddle' || r.mode === 'lie') {
+      let best = 4.5;
+      for (const s of srcs) {
+        const d = Math.hypot(s.x - r.x, s.z - r.z);
+        if (d < best && s.speed < 4.5) {
+          best = d;
+          this.grabSrc = s;
+        }
+      }
+      if (hit && this.grabSrc) {
+        const s = this.grabSrc;
+        this.towId = s.id;
+        r.startTow({ hx: s.x, hz: s.z, hvx: s.vx, hvz: s.vz, len: ROPE_LEN });
+        hit = false;
+      }
+    }
     const n = clamp(Math.ceil((t1 - t0) / STEP - 1e-6), 1, 30);
     const h = (t1 - t0) / n;
     for (let i = 0; i < n; i++) {
       I.actHit = hit && i === 0;
+      const T = r.tow;
+      if (T) {
+        T.hx += T.hvx * h;
+        T.hz += T.hvz * h;
+      }
       r.step(h, t0 + h * (i + 1), I);
     }
     this.t = t1;
@@ -222,8 +294,132 @@ export class SurfMode {
     this.proxy.px = r.x;
     this.proxy.py = r.y;
     this.proxy.pz = r.z;
+    this.drawTow(dt, r, t1);
     this.effects(dt, r);
     this.hud(dt, r);
+  }
+
+  // Ropes you could take hold of: your mates' skis and boats here (driving,
+  // not out of them or surfing themselves), and the tow buddy's. Each: its
+  // tow point (x, y, z), how it's moving, and an id (a peer, or 'bot')
+  sources() {
+    const g = this.g, out = this._srcs || (this._srcs = []);
+    out.length = 0;
+    const B = this.bot;
+    if (B) {
+      const s = B.stern(this._bs || (this._bs = {}));
+      s.id = 'bot';
+      s.name = 'TOW BUDDY';
+      s.speed = B.v;
+      out.push(s);
+    }
+    const mp = g.mp;
+    if (!mp || !mp.remotes) return out;
+    let i = 0;
+    const pool = this._pool || (this._pool = []);
+    for (const R of mp.remotes.values()) {
+      const st = R.state;
+      if (!st || !R.model || !R.spec || R.spec.car || R.wkOn || R.sfOn || st.w || (st.m || 'bay') !== g.mapId) continue;
+      const fx = this._fv.set(1, 0, 0).applyQuaternion(R.quat);
+      const l = Math.hypot(fx.x, fx.z) || 1;
+      const hl = (R.spec.L || 3.4) / 2 + 0.1;
+      const s = pool[i] || (pool[i] = {});
+      i++;
+      s.id = R.peer;
+      s.name = R.name;
+      s.x = R.pos.x - (fx.x / l) * hl;
+      s.z = R.pos.z - (fx.z / l) * hl;
+      s.y = R.pos.y + 0.45;
+      s.vx = R.vel.x;
+      s.vz = R.vel.z;
+      s.speed = Math.hypot(R.vel.x, R.vel.z);
+      s.R = R;
+      out.push(s);
+    }
+    return out;
+  }
+
+  // T (or TOW): call the tow buddy over, or send it home
+  callTow() {
+    const g = this.g, r = this.rider;
+    if (!r) return;
+    if (this.bot) {
+      if (r.mode === 'tow' && this.towId === 'bot') r.letGo(r.wi, 'go');
+      this.dropBot();
+      return g.showHint('Tow buddy sent home.', 1.6);
+    }
+    const S = this.env.surf;
+    const B = new TowBot(this.env, 3.4);
+    // (in from out the back, heading for you)
+    let x = r.x - S.dx * 70 + S.nx * 25, z = r.z - S.dz * 70 + S.nz * 25;
+    if (g.world.depthAt(x, z) < 2) {
+      x = r.x + S.nx * 40;
+      z = r.z + S.nz * 40;
+    }
+    B.place(x, z, Math.atan2(-(r.z - z), r.x - x), g.phys.time);
+    this.bot = B;
+    if (!this.botFx && g.mp && Remote) {
+      const R = new Remote(g.mp, 'tow-buddy');
+      R.sample = () => true;
+      R.state = { m: g.mapId, st: 0, pw: 0, tr: 0, ln: 0, li: 0, a: 0, w: 0, f: 0 };
+      R.setLook('rxt', 1, { fit: '' }, null, null);
+      R.tag.hidden = true;
+      this.botFx = R;
+    }
+    const keys = !g.mobile && !g.input.usingGamepad;
+    g.showHint(keys ? '<b>Tow buddy</b> on the way. Paddle up behind the ski and grab the rope (<kbd>Space</kbd>). It tows you out and slings you into a set: <kbd>Space</kbd> lets go.' : '<b>Tow buddy</b> on the way. Paddle up behind the ski and GRAB ROPE. It tows you out and slings you into a set: LET GO when you\'re on it.', 6);
+  }
+
+  dropBot() {
+    this.bot = null;
+    if (this.botFx) {
+      this.botFx.dispose();
+      this.botFx = null;
+    }
+    if (this.towId === 'bot') this.towId = null;
+  }
+
+  // the tow buddy's ski, and the rope you're holding
+  drawTow(dt, r, t) {
+    const g = this.g;
+    const B = this.bot, R = this.botFx;
+    if (B && R) {
+      // (the ski's origin rides a little above the water)
+      R.pos.set(B.x, B.y + 0.25, B.z);
+      this._eu.set(B.roll, B.yaw, B.pitch, 'YZX');
+      R.quat.setFromEuler(this._eu);
+      R.vel.set(B.vx, 0, B.vz);
+      const s = R.state;
+      s.m = g.mapId;
+      s.st = B.steer;
+      s.pw = B.thr;
+      R.update(dt, performance.now() / 1000, g.camera.position, 0.3);
+      R.tag.hidden = true;
+    }
+    const src = this.towSrc;
+    if (r.mode === 'tow' && src) {
+      if (!this.rope) this.rope = new Rope(g.scene);
+      const a = this._ra.set(src.x, src.y, src.z);
+      const b = this.model.handle(this._rb);
+      this.rope.set(a, b, ROPE_LEN, (x, z) => g.waves.sample(x, z, t, this._ws).h);
+    } else if (this.rope) this.rope.hide();
+  }
+
+  // for everyone else's game: where you are on the board and what you're doing
+  pack() {
+    const r = this.rider;
+    if (!r) return null;
+    const m = r.mode;
+    const k = m === 'pop' ? r.modeT / r.popT : m === 'tow' ? r.towUp : m === 'wipe' ? Math.min(1, r.wipe.t / Math.max(0.5, r.wipe.hold)) : m === 'duck' ? r.modeT : r.stroking;
+    const f2 = (v) => Math.round(v * 100) / 100;
+    const f3 = (v) => Math.round(v * 1000) / 1000;
+    return [f2(r.x), f2(r.y), f2(r.z), f3(r.yaw), f3(r.pitch), f3(r.roll), MODES.indexOf(m), Math.max(0, BOARDS.indexOf(r.board)), f2(r.lean), f2(r.crouch), f2(k), f2(r.nose), f2(m === 'air' ? r.air.grab : 0)];
+  }
+
+  // whose rope you're on (a mate's peer id), for their game to draw it
+  towPeer() {
+    const r = this.rider;
+    return r && r.mode === 'tow' && this.towId && this.towId !== 'bot' ? this.towId : null;
   }
 
   // the lip from the surf mesh (after the breakers have looked at you)
@@ -289,6 +485,22 @@ export class SurfMode {
       case 'end':
         this.finish(false, e.why);
         break;
+      case 'grab': {
+        g.audio.slap(0.15);
+        const who = this.towId === 'bot' ? 'the tow buddy' : this.towSrc ? this.towSrc.name : (this.sources().find((x) => x.id === this.towId) || {}).name || 'your mate';
+        g.showHint(`Got hold of ${who}'s rope. Hang on: it'll pull you up. ` + (keys ? '<kbd>A</kbd><kbd>D</kbd> carve out wide, <kbd>Space</kbd> lets go.' : "Steer to carve out wide, LET GO when you're on a wave."), 3.5);
+        break;
+      }
+      case 'release':
+        if (e.wave) {
+          this.judge.start(r, false);
+          g.audio.slap(0.25);
+          g.banner('TOWED IN', 1.2);
+        } else if (e.why === 'gone') g.showHint('Lost the rope.', 1.6);
+        else if (e.why === 'snap') g.showHint('The rope got ripped out of your hands.', 1.8);
+        else g.showHint('Let go of the rope.', 1.2);
+        if (e.why !== 'go' || !e.wave) this.towId = null;
+        break;
     }
   }
 
@@ -331,33 +543,101 @@ export class SurfMode {
     const rx = Math.sin(r.yaw), rz = Math.cos(r.yaw);
     const L = r.board.L;
     const dens = g.effects.density || 1;
-    // spray off the rail in a turn, thrown to the outside
-    if ((m === 'ride') && r.spray > 0.15) {
-      this.sprayAcc += r.spray * 150 * dt * dens;
+    const rnd = Math.random;
+    const up = m === 'ride' || (m === 'tow' && r.towUp >= 1);
+    // A carve throws a fan of water off the tail to the outside of the turn,
+    // up and out, a sheet at the core and mist round it: the harder the
+    // turn (and the more the tail slides), the bigger it is
+    if (up && r.spray > 0.1) {
+      const k = Math.min(1.5, r.spray);
+      // (lots of small drops, not a few big blobs)
+      this.sprayAcc += (140 * k + 800 * k * k) * dt * dens;
+      if (this.sprayAcc > 90) this.sprayAcc = 90;
       const out = Math.sign(r.turnRate) || 1;
-      const tx = r.x - fx * L * 0.3, tz = r.z - fz * L * 0.3;
+      const ox = rx * out, oz = rz * out;
       while (this.sprayAcc >= 1) {
         this.sprayAcc -= 1;
-        const u = Math.random();
-        const v = (3 + 5 * Math.random()) * Math.min(1.3, r.spray);
-        g.spray.emit(tx + fx * (u - 0.5) * L * 0.5 + rx * out * 0.25, r.y + 0.05, tz + fz * (u - 0.5) * L * 0.5 + rz * out * 0.25,
-          rx * out * v + r.vx * 0.35, 1.2 + Math.random() * 3.2 * r.spray, rz * out * v + r.vz * 0.35,
-          0.5 + Math.random() * 0.6, 0.05 + Math.random() * 0.06, 0.35 + Math.random() * 0.7, 1, 0.6, 0.8, 0.3);
+        const u = rnd();
+        // (off the back half of the outside rail, most of it at the tail)
+        const along = -L * (0.5 - 0.42 * u * u);
+        const px = r.x + fx * along + ox * 0.2, pz = r.z + fz * along + oz * 0.2;
+        const core = rnd() < 0.62;
+        const thr = (2.2 + 6 * rnd()) * (0.55 + 0.45 * k);
+        const lift = (1.6 + 4.6 * rnd()) * (0.5 + 0.5 * k) * (core ? 1 : 0.75);
+        // (it leaves the rail with some of the board's speed, flung outward
+        // and back off the tail)
+        const back = 0.5 + 1.8 * rnd();
+        const vx = r.vx * 0.5 + ox * thr - fx * back, vz = r.vz * 0.5 + oz * thr - fz * back;
+        if (core) g.spray.emit(px, r.y + 0.05, pz, vx, lift, vz, 0.8 + rnd() * 0.7, 0.05 + rnd() * 0.05, 0.2 + rnd() * 0.3, 1, 0.3, 0.95, 0.35);
+        else g.spray.emit(px, r.y + 0.08, pz, vx * 0.85, lift, vz * 0.85, 0.7 + rnd() * 0.5, 0.06 + rnd() * 0.04, 0.2 + rnd() * 0.22, 0.85, 0.5, 0.34, 0.3);
       }
     } else this.sprayAcc = 0;
+    // planing fast in a straight line: a thin line of spray off the rails
+    if (up && sp > 6 && r.spray <= 0.1) {
+      this.lineAcc = (this.lineAcc || 0) + (sp - 6) * 7 * dt * dens;
+      while (this.lineAcc >= 1) {
+        this.lineAcc -= 1;
+        const sd = rnd() < 0.5 ? -1 : 1;
+        const along = L * (0.05 - 0.3 * rnd());
+        g.spray.emit(r.x + fx * along + rx * sd * 0.25, r.y + 0.03, r.z + fz * along + rz * sd * 0.25,
+          r.vx * 0.4 + rx * sd * (1 + rnd() * 1.5), 0.6 + rnd() * 1.1, r.vz * 0.4 + rz * sd * (1 + rnd() * 1.5),
+          0.4 + rnd() * 0.3, 0.04 + rnd() * 0.03, 0.15 + rnd() * 0.2, 1, 0.4, 0.8, 0.25);
+      }
+    }
+    // the spit: out of a barrel, the air and spray it squeezed out blow out
+    // after you (and a little all the way through a deep one)
+    const inB = r.barrel > 0.2;
+    if (inB) this.barrelT = (this.barrelT || 0) + dt;
+    if (inB && this.barrelT > 0.5) {
+      this.mistAcc = (this.mistAcc || 0) + 40 * r.barrel * dt * dens;
+      const vl = Math.hypot(r.vx, r.vz) || 1;
+      while (this.mistAcc >= 1) {
+        this.mistAcc -= 1;
+        const bx = r.x - (r.vx / vl) * 2.5, bz = r.z - (r.vz / vl) * 2.5;
+        g.spray.emit(bx + (rnd() - 0.5), r.y + 0.6 + rnd() * 1.2, bz + (rnd() - 0.5), r.vx * 1.15, 0.3 + rnd(), r.vz * 1.15,
+          0.5 + rnd() * 0.4, 0.15, 0.9 + rnd() * 0.8, 0.2, 0.8, 0.35, 0.1);
+      }
+    }
+    if (!inB && r.barrel <= 0.05) {
+      if ((this.barrelT || 0) > 0.8 && (m === 'ride' || m === 'air')) {
+        const n = Math.round((70 + 60 * Math.min(2, this.barrelT - 0.8)) * dens);
+        const vl = Math.hypot(r.vx, r.vz) || 1;
+        const dx = r.vx / vl, dz = r.vz / vl;
+        for (let i = 0; i < n; i++) {
+          const v = 9 + rnd() * 8;
+          const bx = r.x - dx * (3 + rnd() * 2), bz = r.z - dz * (3 + rnd() * 2);
+          g.spray.emit(bx + (rnd() - 0.5) * 1.5, r.y + 0.4 + rnd() * 1.4 * Math.max(1, r.wi.amp * 0.5), bz + (rnd() - 0.5) * 1.5,
+            dx * v + (rnd() - 0.5) * 2, 0.5 + rnd() * 2.5, dz * v + (rnd() - 0.5) * 2,
+            0.7 + rnd() * 0.8, 0.1 + rnd() * 0.08, 0.8 + rnd() * 1.4, 0.5, 0.9, 0.7, 0.2);
+        }
+        g.audio.splash(0.35);
+      }
+      this.barrelT = 0;
+    }
     // paddling: a little water off the hands
     if ((m === 'paddle' || m === 'lie') && r.stroking > 0.5) {
       this.dripAcc += 14 * dt * dens;
       while (this.dripAcc >= 1) {
         this.dripAcc -= 1;
-        const sd = Math.random() < 0.5 ? -1 : 1;
+        const sd = rnd() < 0.5 ? -1 : 1;
         g.spray.emit(r.x + fx * 0.15 + rx * sd * 0.4, r.y + 0.05, r.z + fz * 0.15 + rz * sd * 0.4,
-          rx * sd * 0.6 - fx * 0.8, 0.8 + Math.random() * 1.2, rz * sd * 0.6 - fz * 0.8,
-          0.4 + Math.random() * 0.3, 0.03 + Math.random() * 0.03, 0.12 + Math.random() * 0.15, 1, 0.5, 0.7, 0.2);
+          rx * sd * 0.6 - fx * 0.8, 0.8 + rnd() * 1.2, rz * sd * 0.6 - fz * 0.8,
+          0.4 + rnd() * 0.3, 0.03 + rnd() * 0.03, 0.12 + rnd() * 0.15, 1, 0.5, 0.7, 0.2);
+      }
+    }
+    // on the rope, lying on the board: it ploughs, throwing water off the nose
+    if (m === 'tow' && r.towUp < 1 && sp > 1.5) {
+      this.dripAcc += sp * 10 * dt * dens;
+      while (this.dripAcc >= 1) {
+        this.dripAcc -= 1;
+        const sd = rnd() < 0.5 ? -1 : 1;
+        g.spray.emit(r.x + fx * L * 0.35 + rx * sd * 0.3, r.y + 0.04, r.z + fz * L * 0.35 + rz * sd * 0.3,
+          r.vx * 0.5 + rx * sd * 1.5, 0.8 + rnd() * 1.4, r.vz * 0.5 + rz * sd * 1.5,
+          0.5 + rnd() * 0.3, 0.05, 0.25 + rnd() * 0.3, 1, 0.4, 0.8, 0.3);
       }
     }
     // a wake of foam behind the board
-    if ((m === 'ride' || m === 'paddle' || m === 'pop') && sp > 1.2) {
+    if ((m === 'ride' || m === 'paddle' || m === 'pop' || m === 'tow') && sp > 1.2) {
       const k = smooth(1.2, 10, sp);
       g.foam.stamp(r.x - fx * L * 0.45, r.z - fz * L * 0.45, 0.35 + 0.05 * sp, k * dt * 5, k * dt * 4);
     }
@@ -365,7 +645,24 @@ export class SurfMode {
     if (m === 'wipe' && r.wipe.t < r.wipe.hold) g.foam.stamp(r.x, r.z, 1.5, dt * 2, dt * 3);
   }
 
-  // --- the camera: behind you, swinging round to where you're going ----------
+  // --- the cameras ------------------------------------------------------------
+  // C cycles: the shore view (on a wave, out in front of it looking back at
+  // the face, as if a mate were filming from the beach, just closer; behind
+  // you the rest of the time), the chase cam (always behind), first person
+  nextCam() {
+    this.setCam((this.camMode + 1) % 3);
+  }
+
+  setCam(m) {
+    this.camMode = m;
+    try {
+      kv.setItem('surf-cam', String(m));
+    } catch {
+      /* ignore */
+    }
+    this.g.showHint(['Camera: <b>SHORE VIEW</b>. Up on a wave, you\'re filmed from in front of it.', 'Camera: <b>CHASE</b>. Always behind you.', 'Camera: <b>FIRST PERSON</b>.'][m], 1.8);
+  }
+
   camera(dt, snap, look) {
     const g = this.g, r = this.rider, c = g.cam, cam = g.camera;
     const cs = g.input.camStick;
@@ -381,35 +678,73 @@ export class SurfMode {
     }
     const sp = r.speed;
     const m = r.mode;
+    const fp = this.camMode === 2 && m !== 'wipe';
+    if (this._fp !== fp) {
+      this._fp = fp;
+      this.model.rider.setFirstPerson(fp);
+    }
+    if (fp) return this.headCam(dt, snap, look);
     // (follow the way you're going once you're moving; the board if not)
     const hv = sp > 1.5 && m !== 'wipe' ? Math.atan2(-r.vz, r.vx) : r.yaw;
-    const k = m === 'wipe' ? 0.3 : m === 'air' ? 0.8 : sp > 4 ? 2.4 : 1.4;
-    c.yaw = snap ? hv : c.yaw + wrap(hv - c.yaw) * (1 - Math.exp(-dt * k));
+    const kk0 = m === 'wipe' ? 0.3 : m === 'air' ? 0.8 : sp > 4 ? 2.4 : 1.4;
+    c.yaw = snap ? hv : c.yaw + wrap(hv - c.yaw) * (1 - Math.exp(-dt * kk0));
     const standing = r.standing;
-    const barrel = r.barrel;
     this.stK = snap ? (standing ? 1 : 0) : damp(this.stK || 0, standing ? 1 : 0, 0.35, dt);
-    this.bK = snap ? barrel : damp(this.bK || 0, barrel, 0.3, dt);
-    const st = this.stK;
-    const dist = (4.3 + 1.5 * st) * (1 - 0.3 * this.bK) + c.userPitch * 2.2;
-    // (up a little on a bigger face, so the lip doesn't hide you; low in the tube)
+    this.bK = snap ? r.barrel : damp(this.bK || 0, r.barrel, 0.3, dt);
     this.aK = snap ? r.wi.amp : damp(this.aK || 0, standing ? r.wi.amp : 0, 0.8, dt);
-    const hgt = (1.25 + 0.75 * st) * (1 - 0.35 * this.bK) + 0.45 * this.aK * (1 - this.bK) + c.userPitch * 3.2;
-    const yaw = c.yaw + c.userYaw + (look ? Math.PI : 0);
-    const fx = Math.cos(yaw), fz = -Math.sin(yaw);
+    const st = this.stK;
+    // the chase cam: behind you, up a little on a bigger face (so the lip
+    // doesn't hide you), low in the tube
+    const distC = (4.3 + 1.5 * st) * (1 - 0.3 * this.bK) + c.userPitch * 2.2;
+    const hC = (1.25 + 0.75 * st) * (1 - 0.35 * this.bK) + 0.45 * this.aK * (1 - this.bK) + c.userPitch * 3.2;
     let ty = m === 'wipe' ? Math.max(r.y, (r.surfY || r.y) - 0.3) : r.y;
     ty += 0.4 + 0.6 * st;
     c.sty = snap || c.sty == null ? ty : damp(c.sty, ty, 0.08, dt);
-    const tgt = this._cv.set(r.x, c.sty, r.z);
-    // on a wave: out over the face a little, so the wave's in the picture
     const S = this.env.surf;
     const fk = standing && r.wi.w ? smooth(0.5, 1.6, r.wi.amp) * (1 - this.bK) : 0;
     this.fK = snap ? fk : damp(this.fK || 0, fk, 0.6, dt);
-    const dx = tgt.x - fx * dist + S.dx * 2.4 * this.fK;
-    const dz = tgt.z - fz * dist + S.dz * 2.4 * this.fK;
-    const dy = tgt.y + hgt;
+    const azC = c.yaw + c.userYaw + (look ? Math.PI : 0) + Math.PI;
+    // the shore view: up and riding a wave (or towed onto one)
+    const wi = r.wi;
+    const upOn = standing || m === 'pop';
+    const onWave = !!wi.w && wi.amp > 0.6 && wi.sl > -3 && wi.sl < wi.w.faceW * 2.5;
+    let want = this.camMode === 0 && !look && upOn && onWave ? 1 : 0;
+    // (and through the start of a wipeout, or a kick-out over the top)
+    if (this.camMode === 0 && !look && this.shoreK > 0.5 && ((m === 'wipe' && r.wipe.t < 1.3) || (m === 'air'))) want = 1;
+    this.shoreK = snap ? want : damp(this.shoreK || 0, want, want ? 0.4 : 0.65, dt);
+    const k = smooth(0, 1, this.shoreK);
+    // (which way you're going along the wave; heading straight up or down
+    // it, the open face's way; in a barrel, always down the line)
+    const vl = r.vx * S.nx + r.vz * S.nz;
+    const sd = wi.w ? wi.side : 0;
+    const vlT = this.bK > 0.3 ? sd : clamp(vl / 5 + 0.45 * sd, -1, 1);
+    this.vlK = snap || this.vlK == null ? vlT : damp(this.vlK, vlT, 0.9, dt);
+    const amp = Math.max(this.aK, 0.8);
+    // (closer than the beach: a dozen metres off a head-high wave; not
+    // so far back off a giant that you're a speck on it)
+    const D = (7 + 2.6 * Math.min(amp, 4) + 1.1 * Math.max(0, amp - 4)) * (1 - 0.15 * this.bK) + c.userPitch * 3;
+    // (a little down the line, the way you're going; in a barrel, right
+    // round on the shoulder looking back up the tube, under the lip)
+    const bb = smooth(0.12, 0.6, this.bK);
+    const lead = this.vlK * (0.35 + 2 * bb), toS = 1 - 0.85 * bb;
+    const azS = Math.atan2(-(S.dz * toS + S.nz * lead), S.dx * toS + S.nx * lead) + c.userYaw;
+    const az = azC + wrap(azS - azC) * k;
+    const dist = distC + (D - distC) * k;
+    const tx = r.x + (S.nx * this.vlK * 1.6) * k, tz = r.z + (S.nz * this.vlK * 1.6) * k;
+    const dx = tx + Math.cos(az) * dist + S.dx * 2.4 * this.fK * (1 - k);
+    const dz = tz - Math.sin(az) * dist + S.dz * 2.4 * this.fK * (1 - k);
+    // (the shore view's height: off the water in front of the wave, about
+    // level with the middle of the face; lower in a barrel)
+    const wc = g.waves.sample(dx, dz, g.phys.time, this._ws).h;
+    this.wcY = snap || this.wcY == null ? wc : damp(this.wcY, wc, 0.35, dt);
+    // (in a barrel: up on the shoulder level with you, looking along the
+    // face into the tube, so the shoulder and the lip don't hide you)
+    const yS = this.wcY + (1.0 + 0.32 * amp) * (1 - 0.35 * this.bK) + (r.y + 0.85 - this.wcY - (1.0 + 0.32 * amp) * (1 - 0.35 * this.bK)) * bb + c.userPitch * 3;
+    const yC = c.sty + hC;
+    const dy = yC + (yS - yC) * k + Math.sin(Math.PI * k) * 1.6;
     if (snap || !Number.isFinite(c.pos.x + c.pos.y + c.pos.z)) c.pos.set(dx, dy, dz);
     else {
-      const kk = 1 - Math.exp(-dt * 8);
+      const kk = 1 - Math.exp(-dt * (8 + 4 * k));
       c.pos.x += (dx - c.pos.x) * kk;
       c.pos.y += (dy - c.pos.y) * kk;
       c.pos.z += (dz - c.pos.z) * kk;
@@ -425,6 +760,8 @@ export class SurfMode {
       cam.position.y += (Math.random() - 0.5) * s;
       cam.position.z += (Math.random() - 0.5) * s;
     }
+    // looking at you (in the shore view, a bit above you: the face and the lip)
+    const tgt = this._cv.set(tx, c.sty + (r.y + 0.75 + 0.22 * amp * (1 - this.bK) - c.sty) * k, tz);
     if (snap) c.look.copy(tgt);
     else c.look.lerp(tgt, 1 - Math.exp(-dt * 12));
     cam.up.set(0, 1, 0);
@@ -433,7 +770,41 @@ export class SurfMode {
       cam.near = 0.12;
       cam.updateProjectionMatrix();
     }
-    c.fov = damp(c.fov || 60, 60 + 8 * smooth(5, 12, sp) * st, 0.4, dt);
+    const fov = (60 + 8 * smooth(5, 12, sp) * st) * (1 - k) + 56 * k;
+    c.fov = damp(c.fov || 60, fov, 0.4, dt);
+    if (Math.abs(cam.fov - c.fov) > 0.02) {
+      cam.fov = c.fov;
+      cam.updateProjectionMatrix();
+    }
+  }
+
+  // first person: your own eyes, looking where you're going
+  headCam(dt, snap, look) {
+    const g = this.g, r = this.rider, c = g.cam, cam = g.camera;
+    const m = r.mode;
+    const h = this.model.head(this._hv);
+    const prone = m === 'sit' || m === 'lie' || m === 'paddle' || m === 'duck' || (m === 'tow' && r.towUp < 0.6);
+    const hv = r.speed > 2 && !prone ? Math.atan2(-r.vz, r.vx) : r.yaw;
+    this.fpYaw = snap || this.fpYaw == null ? hv : this.fpYaw + wrap(hv - this.fpYaw) * (1 - Math.exp(-dt * 7));
+    const yaw = this.fpYaw + c.userYaw + (look ? Math.PI : 0);
+    const pitch = (prone ? 0.02 : -0.34 + 0.12 * r.barrel) + c.userPitch * 0.9 + (m === 'air' ? clamp(r.vy * 0.05, -0.35, 0.2) : 0);
+    const fx = Math.cos(yaw), fz = -Math.sin(yaw);
+    c.pos.set(h.x + fx * 0.1, h.y + 0.05, h.z + fz * 0.1);
+    // (never below the water but in a duck dive)
+    const wy = g.waves.sample(c.pos.x, c.pos.z, g.phys.time, this._ws).h + (m === 'duck' ? -0.5 : 0.12);
+    if (c.pos.y < wy) c.pos.y = wy;
+    cam.position.copy(c.pos);
+    const cp = Math.cos(pitch);
+    c.look.set(c.pos.x + fx * cp * 10, c.pos.y + Math.sin(pitch) * 10, c.pos.z + fz * cp * 10);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(c.look);
+    // (a little of the board's lean in the horizon)
+    cam.rotateZ(clamp(-r.roll * 0.3, -0.25, 0.25));
+    if (cam.near !== 0.05) {
+      cam.near = 0.05;
+      cam.updateProjectionMatrix();
+    }
+    c.fov = damp(c.fov || 70, 74 + 6 * smooth(6, 13, r.speed), 0.4, dt);
     if (Math.abs(cam.fov - c.fov) > 0.02) {
       cam.fov = c.fov;
       cam.updateProjectionMatrix();
@@ -448,6 +819,7 @@ export class SurfMode {
     // (the craft's gauges and pointers are about the craft: out of the way)
     $('hud').classList.toggle('surfing', on);
     $('btnLineup').hidden = !on;
+    $('btnTow').hidden = !on;
     if (!on) {
       const u = $('surfUnder');
       if (u) u.hidden = true;
@@ -511,12 +883,27 @@ export class SurfMode {
         prompt = '';
         btn = 'DUCK DIVE';
         break;
+      case 'tow': {
+        const go = (this.bot && this.towId === 'bot' && this.bot.call === 'go') || (r.towUp >= 1 && r.wi.w && r.wi.amp > 1 && r.wi.sl > 0 && r.wi.sl < r.wi.w.faceW * 1.3 && r.slope > 0.12);
+        this.towGo = go;
+        state = r.towUp < 1 ? 'HANG ON' : 'ON THE ROPE ' + kmh + ' km/h';
+        prompt = go ? K('Space', 'LET GO!') : r.towUp < 1 ? 'it pulls you up as it gets going' : keys ? '<kbd>A</kbd><kbd>D</kbd> carve wide · <kbd>Space</kbd> let go' : 'steer to carve wide · LET GO';
+        btn = 'LET GO';
+        break;
+      }
       case 'wipe':
         state = 'WIPED OUT';
         prompt = r.wipe.t < r.wipe.hold ? K('Space', 'swim for the surface') : '';
         btn = 'SWIM UP';
         break;
     }
+    // next to a craft's stern: its rope
+    const grab = this.grabSrc && (m === 'sit' || m === 'paddle' || m === 'lie');
+    if (grab) {
+      prompt = K('Space', 'GRAB ' + (this.grabSrc.id === 'bot' ? 'THE TOW ROPE' : this.grabSrc.name + "'S ROPE"));
+      btn = 'GRAB ROPE';
+    }
+    if (m !== 'tow') this.towGo = false;
     // the last wave, or the heat
     this.showScore = Math.max(0, (this.showScore || 0) - dt);
     const heat = this.judge.heat();
@@ -529,7 +916,7 @@ export class SurfMode {
       this.uiKey = key;
       $('surfState').textContent = state;
       $('surfPrompt').innerHTML = prompt;
-      $('surfPrompt').classList.toggle('hot', r.caught && m !== 'ride' || atLip);
+      $('surfPrompt').classList.toggle('hot', (r.caught && m !== 'ride') || atLip || !!grab || !!this.towGo);
       $('surfScore').innerHTML = sc;
       $('surfHeat').innerHTML = ht;
       $('surfMoves').textContent = live;

@@ -30,6 +30,8 @@ export const SURF = {
   endS: 380,
   sBreak: -15, // roughly where they break
   max: 8, // most waves alive at once
+  throw: 1.9, // how far out the lip throws over a hollow section (x its height)
+  faceK: 1, // face and back widths (x): a map of giant waves needs longer ones
 };
 SURF.period = SURF.setN * SURF.gap + SURF.lull;
 SURF.life = (SURF.endS - SURF.spawnS) / SURF.c;
@@ -109,8 +111,8 @@ export class Surf {
       w.set = set;
       w.amp = SURF.A0 * (0.85 + hash(k, 3) * 0.3) * big * SET_SHAPE[k - set * SURF.setN] * (0.45 + 0.55 * sh) * fade;
       // (bigger waves are longer from front to back too)
-      w.faceW = (9.5 - 5.6 * sh * sh) * (0.7 + 0.3 * big);
-      w.backW = 17 * (0.7 + 0.3 * big);
+      w.faceW = (9.5 - 5.6 * sh * sh) * (0.7 + 0.3 * big) * SURF.faceK;
+      w.backW = 17 * (0.7 + 0.3 * big) * Math.min(SURF.faceK, 1.6);
       w.lp = (hash(k, 4) - 0.5) * 100; // where it peaks
       w.lc = w.lp * 0.4 + (hash(k, 5) - 0.5) * 30; // middle of the crest
       w.half = 65 + hash(k, 6) * 55; // half the crest length before it fades
@@ -145,14 +147,16 @@ export class Surf {
     out.reach = 0;
     const rx = x - this.cx;
     const rz = z - this.cz;
-    if (rx * rx + rz * rz > 480 * 480) return out;
+    if (rx * rx + rz * rz > 560 * 560) return out;
     this.update(t);
     const s = rx * this.dx + rz * this.dz;
     const l = rx * this.nx + rz * this.nz;
     for (let i = 0; i < this.count; i++) {
       const w = this.waves[i];
       const sl = s - w.sc;
-      if (sl < -60 || sl > 40) continue;
+      // (long enough both ways that the trough and back have died out: a
+      // giant wave's are long)
+      if (sl < -Math.max(95, 3.6 * w.backW) || sl > Math.max(70, 5.2 * Math.max(w.faceW, 1.05 * w.amp))) continue;
       const env = 1 - smooth(w.half, w.half + 50, Math.abs(l - w.lc));
       if (env <= 0) continue;
       const al = Math.abs(l - w.lp);
@@ -177,7 +181,7 @@ export class Surf {
         if (q < 2.0 && env * w.amp > out.reach * 0.8) {
           out.q = q;
           out.sl = sl;
-          out.reach = w.amp * env * (0.2 + 1.6 * smooth(0, 0.45, q));
+          out.reach = w.amp * env * (0.2 + SURF.throw * smooth(0, 0.45, q));
         }
       }
       out.h += h * env;
@@ -216,7 +220,7 @@ uniform vec4 uSurfC;
 float surfField(vec2 p, out float foam) {
   foam = 0.0;
   vec2 r = p - uSurfC.zw;
-  if (dot(r, r) > 480.0 * 480.0) return 0.0;
+  if (dot(r, r) > 560.0 * 560.0) return 0.0;
   float s = dot(r, uSurfC.xy);
   float l = dot(r, vec2(-uSurfC.y, uSurfC.x));
   float hsum = 0.0;
@@ -225,7 +229,7 @@ float surfField(vec2 p, out float foam) {
     vec4 B = uSurfB[i];
     if (A.y <= 0.0) continue;
     float sl = s - A.x;
-    if (sl < -60.0 || sl > 40.0) continue;
+    if (sl < -max(95.0, 3.6 * A.w) || sl > max(70.0, 5.2 * max(A.z, 1.05 * A.y))) continue;
     float env = 1.0 - smoothstep(B.z, B.z + 50.0, abs(l - B.w));
     if (env <= 0.002) continue;
     float al = abs(l - B.x);
