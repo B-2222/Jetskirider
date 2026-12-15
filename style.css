@@ -282,6 +282,8 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .cp-bar { width: 190px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
 /* the taxi fare's card: yellow, no flashing */
 .job-hud { animation: none; border-color: #ffc531; }
+/* (a fare in the back on the MX track: the lap card first, this one under it) */
+#hud:has(.mx-hud:not([hidden])) .job-hud { margin-top: 88px; }
 .job-hud .cp-name { color: #ffc531; }
 .job-hud .cp-arrow { color: #ffc531; }
 .job-hud.late .cp-num { color: #ff8a3d; }
@@ -804,6 +806,12 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   #skiChip, .score-row .lbl { white-space: nowrap; }
   /* (with a race, lap or lesson card up there, the tips go along the bottom) */
   #hud:has(.mx-hud:not([hidden]), .race-hud:not([hidden]), .drag-hud:not([hidden]), .cops-hud:not([hidden]), .tut:not([hidden]), .tut-offer:not([hidden])) .hint { top: auto; left: calc(max(16px, env(safe-area-inset-left, 0px)) + 176px); bottom: max(8px, env(safe-area-inset-bottom, 0px)); max-width: min(calc(100vw - 400px), 560px); z-index: 3; background: rgba(6, 18, 26, 0.92); }
+  /* (those cards sit between the craft's name and the trim buttons, under the score) */
+  #hud .race-hud, #hud .drag-hud, #hud .cops-hud, #hud .mx-hud { left: calc(50% - 46px); top: max(90px, calc(env(safe-area-inset-top, 0px) + 84px)); max-width: calc(100vw - 470px); }
+  /* (a 4WD has one more column of buttons) */
+  body:has(#tLow:not([hidden])) #hud :is(.race-hud, .drag-hud, .cops-hud, .mx-hud) { left: calc(50% - 100px); max-width: calc(100vw - 516px); }
+  /* (the big words go under you, not behind the card) */
+  #hud:has(.mx-hud:not([hidden]), .race-hud:not([hidden]), .drag-hud:not([hidden]), .cops-hud:not([hidden])) .banner { top: 74%; font-size: 30px; white-space: nowrap; }
   #hud .cluster.right .speed { font-size: 38px; }
   #hud .cluster.right .rpm-lbl { font-size: 11px; margin-top: 0; }
 }
@@ -817,6 +825,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   .hud-top .hud-btns { gap: 4px; }
   .hud-btns .icon-btn { padding: 10px 5px 9px; letter-spacing: 0.02em; font-size: 12.5px; }
   #skiChip, .score-row .lbl { white-space: nowrap; }
+  #hud:has(.mx-hud:not([hidden]), .race-hud:not([hidden]), .drag-hud:not([hidden]), .cops-hud:not([hidden])) .banner { top: 57%; font-size: 34px; white-space: nowrap; }
   #hud:not(.surfing) .hint { top: max(170px, calc(env(safe-area-inset-top, 0px) + 164px)); bottom: auto; left: max(16px, env(safe-area-inset-left, 0px)); transform: none; max-width: calc(100vw - 162px); font-size: 12.5px; padding: 7px 11px; }
 }
 @media (pointer: coarse) and (max-width: 400px) and (min-height: 521px) {
