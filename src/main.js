@@ -2194,7 +2194,7 @@ class Game {
       // (not on a dirt bike: there's nowhere for a passenger to sit)
       if (!this.taxiTold && this.state === 'ride' && !this.isBike && !this.cops.active && !this.surf.on) {
         this.taxiTold = true;
-        if (!this.career.data.jobs.fares) this.showHint('<b>TAXI</b>: somebody wants a lift. Follow the yellow <b>TAXI</b> pointer at the top, or ' + (this.mobile ? 'tap <b>RACE</b>' : 'press <kbd>' + this.jobsKey() + '</kbd>') + '.', 4);
+        if (!this.career.data.jobs.fares) this.showHint('<b>TAXI</b>: somebody wants a lift. Follow the yellow <b>TAXI</b> pointer at the top, or ' + (this.mobile ? 'tap it' : 'press <kbd>' + this.jobsKey() + '</kbd>') + '.', 4);
       }
     } else if (kind === 'near') {
       this.showHint('<b>' + P.name + '</b> (' + TAXI_KINDS[P.kind].name.toLowerCase() + ') wants a lift. Stop right beside the <b>TAXI</b> sign to pick them up.', 3.4);
@@ -4314,17 +4314,75 @@ class Game {
     document.querySelector('#hud .vts').hidden = !!this.spec.standup;
     // (a ship has no trim; a 4WD's top row is its range)
     $('trimVal').parentElement.hidden = !this.isCar && (!!this.spec.standup || !this.spec.trimUp);
-    $('tTrick').hidden = $('tTrick').hidden || this.isCar;
+    $('tTrick').hidden = $('tTrick').hidden || this.isCar || !!this.spec.boat;
     $('alsTag').hidden = !(turbo && this.phys.als);
     // (a dirt bike's touch buttons: lean either way and the back brake,
     // no trim)
     const bk = !!this.isBike;
     const tb = (n) => document.querySelector('#touch [data-btn="' + n + '"]');
-    tb('fwd').textContent = bk ? 'LEAN FWD' : 'SLIDE';
-    tb('back').textContent = bk ? 'LEAN BACK' : 'PULL BACK';
-    tb('trimDown').hidden = tb('trimUp').hidden = bk;
+    // (a 4WD's: the handbrake and the boost, and the gears if you change them
+    // yourself; nobody to throw about on a boat, and no trim on a stand-up)
+    const four = this.isCar && !bk;
+    tb('fwd').textContent = bk ? 'LEAN FWD' : four ? 'HAND BRAKE' : 'SLIDE';
+    tb('back').textContent = bk ? 'LEAN BACK' : four ? 'BOOST' : 'PULL BACK';
+    tb('fwd').hidden = tb('back').hidden = !!this.spec.boat;
+    tb('trimDown').textContent = four ? 'GEAR −' : 'TRIM −';
+    tb('trimUp').textContent = four ? 'GEAR +' : 'TRIM +';
+    tb('trimDown').hidden = tb('trimUp').hidden = bk || four || !!this.spec.standup || !this.spec.trimUp;
     $('tRbrake').hidden = !bk;
     this.input.bike = bk;
+    this.input.four = four;
+    const it = this.input.touch;
+    it.lean = it.trim = it.trick = it.rbrake = it.boost = 0;
+    this._touch = {};
+    this.syncTouch(0);
+  }
+
+  // a phone's buttons that come and go: a 4WD's drive, range, locks and
+  // trailer, a boat's anchor, and RECOVER when you're stuck
+  syncTouch(dt) {
+    if (!this.mobile) return;
+    const was = this._touch || (this._touch = {});
+    const p = this.phys, T = p.tele;
+    const on = this.state === 'ride' && !this.walker && !this.surf.on && !this.wipe.on;
+    const four = on && this.isCar && !this.isBike;
+    const set = (id, show, txt, lit) => {
+      const key = show ? txt + (lit ? '*' : '') : '';
+      if (was[id] === key) return;
+      was[id] = key;
+      const b = $(id);
+      b.hidden = !show;
+      if (!show) return;
+      if (b.textContent !== txt) b.textContent = txt;
+      b.classList.toggle('lit', !!lit);
+    };
+    set('tDrive', four && !!p.toggleDrive, '4WD', p.awd);
+    set('tLow', four && !!this.spec.car.low, 'LOW', p.low);
+    set('tLock', four && !!p.cycleLock, 'LOCKS', p.lock > 0);
+    const tr = this.trailer;
+    set('tHitch', four && !!MAP.coast && T.speed < 1.5 && (!!tr || !!this.towSpec()), tr ? (tr.hitched ? 'UNHITCH' : 'HITCH') : 'TRAILER', false);
+    const man = four && !!p.manual;
+    if (this.isCar && !this.isBike && was.man !== man) {
+      was.man = man;
+      for (const n of ['trimDown', 'trimUp']) document.querySelector('#touch [data-btn="' + n + '"]').hidden = !man;
+    }
+    const mo = this.mooring;
+    set('tAnchor', on && !!this.spec.boat && !!mo && (!!mo.state || (T.speed < 2.6 && !mo.beached)), mo && mo.state === 'raft' ? 'CAST OFF' : mo && mo.state ? 'ANCHOR UP' : 'ANCHOR', mo && !!mo.state);
+    // (stuck: up for as long as you are, and a few seconds after)
+    // (not holding it on the brakes for a launch)
+    if (on && this.stuckT > (this.isCar ? 2.5 : 1.2) && !T.lcArmed && this.drag.state === 'idle') this.recoverT = 4;
+    else this.recoverT = on ? Math.max(0, (this.recoverT || 0) - dt) : 0;
+    set('tRecover', this.recoverT > 0, 'RECOVER', false);
+  }
+
+  // what the keys in a tip are called on a phone's buttons
+  phoneKeys(html) {
+    const map = this.isBike
+      ? { W: 'GAS', S: 'BRAKE', Space: 'REAR BRAKE', Shift: 'LEAN BACK', X: 'LEAN FWD', R: 'RECOVER' }
+      : this.isCar
+        ? { W: 'GAS', S: 'BRAKE', Space: 'HAND BRAKE', Shift: 'BOOST', C: '4WD', Z: 'LOW', X: 'LOCKS', U: this.trailer ? 'HITCH' : 'TRAILER', E: 'GEAR +', Q: 'GEAR −', R: 'RECOVER', O: 'OUT' }
+        : { W: 'GAS', S: 'BRAKE', Space: 'PULL BACK', Shift: 'SLIDE', X: 'TRICK', E: 'TRIM +', Q: 'TRIM −', K: 'ANCHOR', R: 'RECOVER', U: 'SURF', O: 'OUT' };
+    return html.replace(/<kbd>(\w+)<\/kbd>/g, (m, k) => (map[k] ? '<b>' + map[k] + '</b>' : m));
   }
 
   toggleAls() {
@@ -4829,6 +4887,7 @@ class Game {
   showHint(html, secs = 4) {
     // (Tab is a button up top on a phone, D-pad right on a gamepad)
     if ((this.mobile || this.input.usingGamepad) && html.includes('<kbd>Tab</kbd>')) html = html.replaceAll('<kbd>Tab</kbd>', this.input.usingGamepad ? pb('RIGHT') : 'the <b>TO</b> button');
+    if (this.mobile && !this.input.usingGamepad && !this.walker && !(this.surf && this.surf.on)) html = this.phoneKeys(html);
     this.ui.hint.innerHTML = html;
     this.ui.hint.classList.add('show');
     this.hintTimer = secs;
@@ -5499,6 +5558,7 @@ class Game {
   // ------------------------------------------------------------------ HUD
   updateHUD(dt) {
     this.syncFootBtn();
+    this.syncTouch(dt);
     this.updateBoard(dt);
     const T = this.phys.tele;
     const u = this.ui;
@@ -5819,13 +5879,14 @@ class Game {
     }
     if (this.isCar) {
       if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LT') + ' brake (hold when stopped to reverse) · ' + pb('LS') + ' steer · ' + pb('RB') + pb('LB') + ' gears · ' + pb('A') + ' boost · ' + pb('B') + ' handbrake · ' + pb('X') + ' diff locks · ' + pb('VIEW') + ' low range · ' + pb('DOWN') + ' recover';
-      return this.mobile ? 'GAS to go, BRAKE to stop (hold it when stopped to reverse).' : '<kbd>W</kbd> gas · <kbd>S</kbd> brake (hold when stopped to reverse) · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>E</kbd><kbd>Q</kbd> gears · <kbd>Shift</kbd> boost · <kbd>Space</kbd> handbrake · <kbd>C</kbd> 2WD/4WD · <kbd>Z</kbd> low range · <kbd>X</kbd> diff locks · <kbd>R</kbd> recover';
+      return this.mobile ? 'GAS to go, BRAKE to stop (hold it when stopped to reverse). <b>4WD</b>, <b>LOW</b> and <b>LOCKS</b> for the soft and steep stuff.' : '<kbd>W</kbd> gas · <kbd>S</kbd> brake (hold when stopped to reverse) · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>E</kbd><kbd>Q</kbd> gears · <kbd>Shift</kbd> boost · <kbd>Space</kbd> handbrake · <kbd>C</kbd> 2WD/4WD · <kbd>Z</kbd> low range · <kbd>X</kbd> diff locks · <kbd>R</kbd> recover';
     }
     if (this.spec.standup) {
       if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LS') + ' steer · hold ' + pb('A') + ' to slide · ' + pb('B') + ' backflip';
       return this.mobile ? 'Hold GAS to go. Lean into turns. PULL BACK off big launches to backflip.' : '<kbd>W</kbd> gas · <kbd>A</kbd><kbd>D</kbd> steer · hold <kbd>Shift</kbd> to slide · <kbd>Space</kbd> backflip · <kbd>K</kbd> anchor';
     }
     if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LS') + ' steer · ' + pb('LB') + pb('RB') + ' trim · ' + pb('B') + ' pull back · hold ' + pb('A') + ' to slide · ' + pb('X') + ' look back (Superman in the air)';
+    if (this.mobile && this.spec.boat) return 'Hold GAS to go, BRAKE to slow and reverse. TRIM + lifts the bow once you’re up and running. Stop and tap ANCHOR to stay put.';
     return this.mobile ? 'Hold GAS to go. No gas means no steering. TRIM + for rooster tails. TRICK in the air for a Superman.' : this.spec.boat ? '<kbd>W</kbd> gas · <kbd>S</kbd> reverse · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>E</kbd>/<kbd>Q</kbd> trim · <kbd>K</kbd> anchor' : '<kbd>W</kbd> gas · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>E</kbd>/<kbd>Q</kbd> trim · <kbd>Space</kbd> pull back · hold <kbd>Shift</kbd> to slide · <kbd>X</kbd> Superman in the air · <kbd>K</kbd> anchor';
   }
 
@@ -6305,7 +6366,7 @@ class Game {
         else if (this.mooring.beached && this.world.depthAt(p.px, p.pz) > -1.5) this.stuckT = 0;
         else if (T.ground > 0.3 && T.speed < 1 && T.pumpLoad < 0.3) {
           this.stuckT += dt;
-          if (this.stuckT > 1.2 && this.hintTimer <= 0) this.showHint(this.input.usingGamepad ? 'Beached. Press ' + pb('DOWN') + ' to get back on the water.' : this.mobile ? 'Beached. Open MENU and RESUME, or steer clear next time.' : 'Beached. Press <kbd>R</kbd> to get back on the water.', 3);
+          if (this.stuckT > 1.2 && this.hintTimer <= 0) this.showHint(this.input.usingGamepad ? 'Beached. Press ' + pb('DOWN') + ' to get back on the water.' : this.mobile ? 'Beached. Tap <b>RECOVER</b> to get back on the water.' : 'Beached. Press <kbd>R</kbd> to get back on the water.', 3);
           if (this.stuckT > 5) this.respawn(true);
         } else this.stuckT = 0;
       }

@@ -1,7 +1,8 @@
 // The mini map: a round, heading-up map in the corner. The land and water
 // come from the real terrain (shaded so islands and hills read), and on top:
 // you, the other riders, the boats, wildlife, ramps, the wave zone and the
-// race (the next gate glows). J or a tap cycles small / big / off.
+// race (the next gate glows). J or a tap cycles small / big / off (just small
+// / big on a touch screen: with it off there'd be nothing to tap).
 
 const MODES = [
   { size: 156, range: 420 },
@@ -17,6 +18,8 @@ export class MiniMap {
     this.store = store;
     this.mode = Math.min(2, parseInt(store ? store.get('minimap', '0') : '0', 10) || 0);
     this.t = 0;
+    this.touch = matchMedia('(pointer: coarse)').matches;
+    if (this.touch && this.mode > 1) this.mode = 0;
     this.base = this.paintBase();
     this.apply();
   }
@@ -75,7 +78,7 @@ export class MiniMap {
   }
 
   cycle() {
-    this.mode = (this.mode + 1) % MODES.length;
+    this.mode = (this.mode + 1) % (this.touch ? 2 : MODES.length);
     if (this.store) this.store.set('minimap', this.mode);
     this.apply();
   }
@@ -87,7 +90,8 @@ export class MiniMap {
     if (!m) return;
     const pr = Math.min(window.devicePixelRatio || 1, 2);
     const small = matchMedia('(max-width: 720px)').matches;
-    const sz = Math.round(m.size * (small ? 0.72 : 1));
+    const low = matchMedia('(max-height: 520px)').matches; // (a phone on its side)
+    const sz = Math.round(m.size * (low && this.touch ? 0.64 : small ? 0.72 : 1));
     cv.style.width = cv.style.height = sz + 'px';
     cv.width = cv.height = Math.round(sz * pr);
     this.scale = pr;

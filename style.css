@@ -227,7 +227,10 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 #touch button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 #touch .t-gas { width: 92px; height: 92px; border-radius: 50%; font-size: 20px; }
 #touch .t-brake { width: 74px; height: 74px; border-radius: 50%; }
-#touch .t-small { font-size: 13px; }
+#touch .t-small { font-size: 13px; max-width: 84px; padding: 6px 8px; line-height: 1.15; }
+#touch button.lit { border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+#touch button[data-key]:active { background: var(--accent); color: var(--accent-ink); }
+#touch #tRecover { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); pointer-events: auto; padding: 12px 20px 11px; font-size: 17px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
 
 /* ---------- garage ---------- */
 .pin-tag { display: grid; gap: 5px; }
@@ -784,6 +787,42 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .minimap { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); top: max(128px, calc(env(safe-area-inset-top, 0px) + 122px)); border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.85); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35); pointer-events: auto; cursor: pointer; background: #14537c; }
 .minimap.big { top: 50%; transform: translateY(-50%); }
 @media (max-width: 720px) { .minimap { top: max(112px, calc(env(safe-area-inset-top, 0px) + 106px)); } }
+/* a phone on its side: the corner under the buttons is all GAS and BRAKE, so
+   the map goes along the bottom beside the steering, the trim and trick
+   buttons stand in a column by BRAKE (not over the rider), and the tips keep
+   off them */
+@media (pointer: coarse) and (max-height: 520px) {
+  #hud .minimap:not(.big) { top: auto; right: auto; left: calc(max(18px, env(safe-area-inset-left, 0px)) + 182px); bottom: max(8px, env(safe-area-inset-bottom, 0px)); }
+  #hud .minimap.big { right: auto; left: 50%; top: 54%; transform: translate(-50%, -50%); }
+  #touch:not(.surfing) .t-mid { left: auto; right: calc(max(18px, env(safe-area-inset-right, 0px)) + 188px); transform: none; display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, auto); gap: 0 8px; direction: rtl; bottom: max(92px, calc(env(safe-area-inset-bottom, 0px) + 84px)) !important; }
+  #touch:not(.surfing) .t-mid button { direction: ltr; margin-top: 8px; }
+  #touch .t-mid [data-btn="trimUp"] { order: -1; }
+  #hud .hint { left: calc(max(16px, env(safe-area-inset-left, 0px)) + 176px); transform: none; max-width: min(calc(100vw - 476px), 560px); font-size: 12px; padding: 6px 12px; }
+  #hud .cluster.left { transform: scale(0.66); transform-origin: left bottom; }
+  .hud-btns { gap: 5px; }
+  .hud-btns .icon-btn { padding: 9px 7px 8px; letter-spacing: 0.05em; font-size: 13px; }
+  #skiChip, .score-row .lbl { white-space: nowrap; }
+  /* (with a race, lap or lesson card up there, the tips go along the bottom) */
+  #hud:has(.mx-hud:not([hidden]), .race-hud:not([hidden]), .drag-hud:not([hidden]), .cops-hud:not([hidden]), .tut:not([hidden]), .tut-offer:not([hidden])) .hint { top: auto; left: calc(max(16px, env(safe-area-inset-left, 0px)) + 176px); bottom: max(8px, env(safe-area-inset-bottom, 0px)); max-width: min(calc(100vw - 400px), 560px); z-index: 3; background: rgba(6, 18, 26, 0.92); }
+  #hud .cluster.right .speed { font-size: 38px; }
+  #hud .cluster.right .rpm-lbl { font-size: 11px; margin-top: 0; }
+}
+/* a phone upright: the trim, trick and rear brake buttons get their own spot
+   above the steering (they sat across it, BRAKE and GAS), the trim gauge
+   tucks in under it, the top buttons fit on one row, and the tips go beside
+   the mini map, not over your score */
+@media (pointer: coarse) and (max-width: 720px) and (min-height: 521px) {
+  #touch:not(.surfing) .t-mid { left: max(18px, env(safe-area-inset-left, 0px)); width: 170px; transform: none; flex-wrap: wrap-reverse; justify-content: flex-end; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 88px) !important; }
+  #hud .cluster.left { transform: scale(0.66); transform-origin: left bottom; }
+  .hud-top .hud-btns { gap: 4px; }
+  .hud-btns .icon-btn { padding: 10px 5px 9px; letter-spacing: 0.02em; font-size: 12.5px; }
+  #skiChip, .score-row .lbl { white-space: nowrap; }
+  #hud:not(.surfing) .hint { top: max(170px, calc(env(safe-area-inset-top, 0px) + 164px)); bottom: auto; left: max(16px, env(safe-area-inset-left, 0px)); transform: none; max-width: calc(100vw - 162px); font-size: 12.5px; padding: 7px 11px; }
+}
+@media (pointer: coarse) and (max-width: 400px) and (min-height: 521px) {
+  .t-stick { width: 150px; }
+  #touch:not(.surfing) .t-mid { width: 154px; }
+}
 
 /* 4WD tuning (garage) */
 .tune-row button { background: transparent; border: 1px solid var(--accent); color: var(--accent); border-radius: 4px; padding: 6px 12px 5px; font-family: var(--display); font-weight: 800; letter-spacing: 0.08em; font-size: 15px; }

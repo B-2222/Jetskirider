@@ -186,7 +186,8 @@ export class Mooring {
     const el = this.g.ui && this.g.ui.moorChip;
     if (!el) return;
     const txt = this.state === 'anchor' ? 'ANCHORED' : this.state === 'raft' ? 'RAFTED UP · ' + this.peerName.toUpperCase() : this.beached ? 'BEACHED' : '';
-    const sub = this.state ? 'K to go' : this.beached ? 'hold S to push off' : '';
+    const ph = this.g.mobile && !this.g.input.usingGamepad;
+    const sub = this.state ? (ph ? 'GAS to go' : 'K to go') : this.beached ? (ph ? 'hold BRAKE to push off' : 'hold S to push off') : '';
     if (txt === this.chipText) return;
     this.chipText = txt;
     el.hidden = !txt;

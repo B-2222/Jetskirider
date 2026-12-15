@@ -11,7 +11,7 @@ export class Input {
     this.pressed = new Set(); // edge-triggered this frame
     this.state = { throttle: 0, brake: 0, steer: 0, lean: 0, trimCmd: 0, trick: 0, boost: 0, handbrake: 0 };
     this.steerSmooth = 0;
-    this.touch = { active: false, steer: 0, throttle: 0, brake: 0, lean: 0, trim: 0, rbrake: 0 };
+    this.touch = { active: false, steer: 0, throttle: 0, brake: 0, lean: 0, trim: 0, rbrake: 0, boost: 0 };
     // on a dirt bike the keys mean something else: Space is the back
     // brake, Shift leans back and X leans forward (the game sets this)
     this.bike = false;
@@ -87,6 +87,10 @@ export class Input {
         b.classList.toggle('on', v);
         if (name === 'gas') T.throttle = v ? 1 : 0;
         else if (name === 'brake') T.brake = v ? 1 : 0;
+        // (a 4WD's: the handbrake, the boost, and up and down a gear)
+        else if (this.four && name === 'fwd') T.rbrake = v ? 1 : 0;
+        else if (this.four && name === 'back') T.boost = v ? 1 : 0;
+        else if (this.four && (name === 'trimUp' || name === 'trimDown')) v && this.pressed.add(name === 'trimUp' ? 'KeyE' : 'KeyQ');
         else if (name === 'back') T.lean = v ? -1 : T.lean === -1 ? 0 : T.lean;
         else if (name === 'fwd') T.lean = v ? 1 : T.lean === 1 ? 0 : T.lean;
         else if (name === 'trimUp') T.trim = v ? 1 : T.trim === 1 ? 0 : T.trim;
@@ -101,6 +105,15 @@ export class Input {
       });
       b.addEventListener('pointerup', () => set(false));
       b.addEventListener('pointercancel', () => set(false));
+      b.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
+    // buttons that stand in for a key: a tap is a press of it
+    for (const b of root.querySelectorAll('[data-key]')) {
+      b.addEventListener('pointerdown', (e) => {
+        T.active = true;
+        this.pressed.add(b.dataset.key);
+        e.preventDefault();
+      });
       b.addEventListener('contextmenu', (e) => e.preventDefault());
     }
   }
@@ -285,6 +298,7 @@ export class Input {
       if (T.trim) trim = T.trim;
       if (T.trick) trick = 1;
       if (T.rbrake) handbrake = 1;
+      if (T.boost) boost = 1;
       if (T.steer || T.throttle || T.brake) {
         walkX = T.steer;
         walkY = T.throttle - T.brake;
