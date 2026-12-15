@@ -127,6 +127,9 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .race-hud.mx-race.bad { border-color: #ff5a4a; }
 .mx-race.bad .race-main span { color: #ff5a4a; }
 .race-results.mx-results { border-color: #ffb03a; }
+/* (a phone: beside the mini map on its side, under it upright, never behind it) */
+@media (max-height: 520px) { .race-results { top: max(96px, calc(env(safe-area-inset-top, 0px) + 90px)); right: calc(max(16px, env(safe-area-inset-right, 0px)) + 164px); width: 206px; padding: 8px 10px; } }
+@media (max-width: 720px) and (min-height: 521px) { .race-results { top: max(330px, calc(env(safe-area-inset-top, 0px) + 324px)); width: 210px; } }
 .mx-results .rr-title, .race-results.mx-results li.me { color: #ffb03a; }
 .circle-dir.mx .zone-arrow, .circle-dir.mx .lbl { color: #ffb03a; }
 /* the drag strip: its light tree, the clock, then the results */

@@ -50,7 +50,7 @@ class Cloud {
       depthWrite: false,
       vertexShader: /* glsl */ `
         attribute vec3 color;
-        attribute vec3 aDat; // size, alpha, smoke seed (0 for dust)
+        attribute vec3 aDat; // size, alpha, seed (above 0 smoke, below 0 dust, 0 a clod)
         uniform float uScale;
         varying vec3 vCol;
         varying float vA;
@@ -59,12 +59,17 @@ class Cloud {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
           gl_PointSize = clamp(aDat.x * uScale / -mv.z, 1.0, 256.0);
+          // (a puff is a flat card facing you, and half of it hangs below the
+          // ground: sorted as if it were a little nearer, the ground doesn't
+          // slice it off in a straight line)
+          vec4 nr = projectionMatrix * (mv + vec4(0.0, 0.0, min(aDat.x * 0.9, -mv.z * 0.4), 0.0));
+          if (-mv.z > 0.5 && nr.w > 0.0) gl_Position.z = nr.z / nr.w * gl_Position.w;
           vCol = color;
           vA = aDat.y;
           vS = aDat.z;
-          // (smoke right at the lens fades, so a camera sat in the cloud is
-          // in a haze, not a white wall)
-          if (aDat.z > 0.0) vA *= smoothstep(0.8, 4.5, -mv.z);
+          // (dust and smoke right at the lens fade, so a camera sat in the
+          // cloud is in a haze, not behind a wall; clods don't)
+          if (aDat.x > 0.5) vA *= smoothstep(0.8, 4.5, -mv.z);
         }`,
       fragmentShader: /* glsl */ `
         uniform float uLight;
@@ -81,6 +86,12 @@ class Cloud {
             vec2 p = q * 2.4 + vS * 17.0;
             float l = sin(p.x) * sin(p.y * 1.3 + 1.7) + 0.6 * sin(p.x * 2.1 - p.y * 1.7 + vS * 5.0);
             a *= clamp(0.6 + 0.35 * l, 0.12, 1.0);
+          } else if (vS < 0.0) {
+            // dust: the same, finer and softer, each puff turned its own way
+            float an = vS * 40.0, cs = cos(an), sn = sin(an);
+            vec2 p = mat2(cs, sn, -sn, cs) * q * 2.9 - vS * 23.0;
+            float l = sin(p.x + 0.7 * sin(p.y * 1.4)) * sin(p.y * 1.2 + 0.9) + 0.5 * sin(p.x * 2.3 + p.y * 1.9 - vS * 9.0);
+            a *= clamp(0.74 + 0.5 * l, 0.1, 1.25);
           }
           gl_FragColor = vec4(vCol * uLight, a);
         }`,
@@ -108,7 +119,7 @@ class Cloud {
     this.d[i * 4 + 1] = life;
     this.d[i * 4 + 2] = size;
     this.d[i * 4 + 3] = grav;
-    this.seed[i] = grav < 0 ? 0.05 + Math.random() : 0;
+    this.seed[i] = grav < 0 ? 0.05 + Math.random() : grav > 0 ? 0 : -0.05 - Math.random();
   }
 
   update(dt, groundAt) {
