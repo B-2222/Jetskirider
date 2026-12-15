@@ -39,7 +39,7 @@ export const MISSIONS = [
   { id: 'cargo', text: 'Pick up 25 pieces of lost cargo', pay: 2000, ev: 'cargo', n: 25 },
   { id: 'fare5', text: 'Get a five-star taxi rating', pay: 1500, ev: 'stars5', n: 1 },
   { id: 'fares20', text: 'Drop off 20 taxi fares', pay: 6000, ev: 'fares', n: 20 },
-  { id: 'hire', text: 'Open a ski hire shack (Z)', pay: 2500, ev: 'hire', n: 1 },
+  { id: 'hire', text: 'Open a ski hire shack (races and jobs list)', pay: 2500, ev: 'hire', n: 1 },
   { id: 'hire5', text: 'Max out a ski hire shack', pay: 25000, ev: 'hire', n: 5 },
 ];
 

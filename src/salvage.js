@@ -169,7 +169,8 @@ export class Salvage {
   }
 
   // dt, time; p: your physics; spec; riding; isCar
-  update(dt, time, p, spec, riding, isCar) {
+  // quiet: you're racing, so don't speak up about it yet
+  update(dt, time, p, spec, riding, isCar, quiet = false) {
     if (!this.on) return;
     this.t += dt;
     const kind = isCar ? 'land' : 'water';
@@ -189,7 +190,7 @@ export class Salvage {
       return;
     }
     const d = Math.hypot(S.x - p.px, S.z - p.pz);
-    if (!S.hinted && d < 220 && riding) {
+    if (!S.hinted && d < 220 && riding && !quiet) {
       S.hinted = true;
       this.onEvent('near', { spill: S });
     }

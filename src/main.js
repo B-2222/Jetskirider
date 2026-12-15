@@ -2178,7 +2178,7 @@ class Game {
       this.input.rumble(0.6, 0.6, 300);
     } else if (kind === 'timeup') {
       this.banner('TIME UP', 2);
-      this.showHint(job.id === 'delivery' ? 'Too slow: the party started without the fireworks.' : 'They kept you in sight too long. Try it again (Z).', 3);
+      this.showHint(job.id === 'delivery' ? 'Too slow: the party started without the fireworks.' : 'They kept you in sight too long. Try it again (' + this.jobsKey() + ').', 3);
       this.audio.chime('fail');
     } else if (kind === 'cancel') {
       const why = { teleport: 'Police job off: you teleported away.', swap: 'Police job off: you changed craft.', menu: 'Police job off.' }[d.reason];
@@ -2191,9 +2191,10 @@ class Game {
     const P = d && d.pax;
     const car = this.isCar;
     if (kind === 'waiting') {
-      if (!this.taxiTold && this.state === 'ride' && !this.cops.active && !this.surf.on) {
+      // (not on a dirt bike: there's nowhere for a passenger to sit)
+      if (!this.taxiTold && this.state === 'ride' && !this.isBike && !this.cops.active && !this.surf.on) {
         this.taxiTold = true;
-        if (!this.career.data.jobs.fares) this.showHint('<b>TAXI</b>: somebody wants a lift. Follow the yellow <b>TAXI</b> pointer at the top, or press <kbd>Z</kbd>.', 4);
+        if (!this.career.data.jobs.fares) this.showHint('<b>TAXI</b>: somebody wants a lift. Follow the yellow <b>TAXI</b> pointer at the top, or ' + (this.mobile ? 'tap <b>RACE</b>' : 'press <kbd>' + this.jobsKey() + '</kbd>') + '.', 4);
       }
     } else if (kind === 'near') {
       this.showHint('<b>' + P.name + '</b> (' + TAXI_KINDS[P.kind].name.toLowerCase() + ') wants a lift. Stop right beside the <b>TAXI</b> sign to pick them up.', 3.4);
@@ -2469,7 +2470,7 @@ class Game {
     let tg = null, lbl = '', dmin = Infinity;
     const free = this.state === 'ride' && !this.wipe.on && !this.taxi.carrying && !this.cops.active && this.drag.state === 'idle' && r.state !== 'grid' && r.state !== 'run' && !this.raceQ && !(this.school && this.school.on) && !(this.mxRace && this.mxRace.hush);
     if (free) {
-      const tx = this.taxi.mark();
+      const tx = this.isBike ? null : this.taxi.mark(); // (no room on a bike)
       if (tx) {
         dmin = Math.hypot(tx.x - p.px, tx.z - p.pz);
         tg = tx;
@@ -4819,6 +4820,12 @@ class Game {
     this.showHint(['Chase camera', 'Wide camera', 'Low action camera', 'Handlebar camera', 'First person', 'Side camera'][mode], 1.6);
   }
 
+  // what opens the races and jobs list: its button on a phone, K on land
+  // (Z is the 4WD's low range there), Z on the water
+  jobsKey() {
+    return this.mobile ? 'RACE' : this.isCar ? 'K' : 'Z';
+  }
+
   showHint(html, secs = 4) {
     // (Tab is a button up top on a phone, D-pad right on a gamepad)
     if ((this.mobile || this.input.usingGamepad) && html.includes('<kbd>Tab</kbd>')) html = html.replaceAll('<kbd>Tab</kbd>', this.input.usingGamepad ? pb('RIGHT') : 'the <b>TO</b> button');
@@ -6218,11 +6225,13 @@ class Game {
       const busy = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || !!(this.school && this.school.on) || !!this.isBike || !!(this.mxRace && (this.mxRace.busy() || this.mxRace.q));
       this.taxi.update(dt, time, p, this.spec, riding, this.isCar, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: 0 }, this.model, this.skiGroup, busy);
       this.taxi.tick(time, this.camera.position);
-      this.salvage.update(dt, time, p, this.spec, riding && !(this.school && this.school.on), this.isCar);
+      // (cargo near by isn't worth a word in the middle of a race or a timed lap)
+      const racing = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || !!(this.mxRace && (this.mxRace.busy() || this.mxRace.q)) || !!(this.mxLaps && this.mxLaps.state === 'run');
+      this.salvage.update(dt, time, p, this.spec, riding && !(this.school && this.school.on), this.isCar, racing);
       this.career.hireTick(dt);
       if (!this.tillFullSaid && this.career.data.till > 0 && this.career.data.till >= this.career.tillCap()) {
         this.tillFullSaid = true;
-        this.toast('SKI HIRE', 'The till is full: collect your takings (Z)', 0);
+        this.toast('SKI HIRE', 'The till is full: collect your takings (' + this.jobsKey() + ')', 0);
       }
     }
     if (this.rain) this.rain.update(dt, this.camera.position);
