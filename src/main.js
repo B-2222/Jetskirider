@@ -3976,7 +3976,10 @@ class Game {
     $('mTag').textContent = s.tagline;
     $('mBlurb').textContent = s.blurb;
     $('skiName').textContent = s.name;
-    document.querySelector('#skiChip .chip-brand').textContent = isBike(s) ? 'BIKE' : s.car ? '4WD' : s.boat ? 'BOAT' : MAKER;
+    const brand = isBike(s) ? 'BIKE' : s.car ? '4WD' : s.boat ? 'BOAT' : MAKER;
+    document.querySelector('#skiChip .chip-brand').textContent = brand;
+    // (on a phone a long name goes smaller, without the badge)
+    $('skiChip').classList.toggle('long', (s.name + brand).length > 20);
     const st = $('mStats');
     const rows = [
       ['TOP SPEED', s.stats.speed, Math.round(s.top * 3.6) + ' km/h'],

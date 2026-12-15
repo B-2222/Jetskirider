@@ -145,9 +145,9 @@ export class SurfMode {
     this.syncUi(true);
     g.syncFootBtn();
     const inZone = g.waves.zoneMask(p.px, p.pz) > 0.2;
-    const zone = inZone ? '' : ' The waves break in the wave zone: ' + (g.mobile ? 'LINE-UP' : '<kbd>G</kbd>') + ' takes you straight out to the break.';
-    if (g.mobile) g.showHint(`<b>SURFING</b> (test). GAS paddles, steer turns, the action button pops up, duck dives and pumps. Tap ${this.craftWord()} to get back on.${zone}`, 7);
-    else g.showHint(`<b>SURFING</b> (test). <kbd>W</kbd> paddle, <kbd>A</kbd><kbd>D</kbd> turn, <kbd>Space</kbd> pop up / duck dive / pump, <kbd>S</kbd> sit up. <kbd>Q</kbd><kbd>E</kbd> change board, <kbd>G</kbd> the line-up, <kbd>U</kbd> back on your ${this.craftWord().toLowerCase()}.${zone}`, 8);
+    const zone = inZone ? '' : ' The waves break in the wave zone: <kbd>G</kbd> takes you straight out to the break.';
+    if (g.mobile) g.showHint(`<b>SURFING:</b> GAS paddles, the long button pops up, duck dives and pumps. <b>${inZone ? '' : 'LINE-UP</b> takes you out to the waves, <b>'}TOW</b> calls a tow-in, <b>${this.craftWord()}</b> gets you back on.`, 8);
+    else g.showHint(`<b>SURFING:</b> <kbd>W</kbd> paddle, <kbd>A</kbd><kbd>D</kbd> turn, <kbd>Space</kbd> pop up / duck dive / pump, <kbd>S</kbd> sit up. <kbd>Q</kbd><kbd>E</kbd> change board, <kbd>G</kbd> the line-up, <kbd>T</kbd> a tow-in, <kbd>U</kbd> back on your ${this.craftWord().toLowerCase()}.${zone}`, 8);
   }
 
   craftWord() {

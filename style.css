@@ -70,7 +70,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 @media (pointer: coarse) and (max-height: 520px) {
   #btnSwap { bottom: auto; top: 128px; left: max(16px, env(safe-area-inset-left, 0px)); transform: none; }
 }
-.icon-btn { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 7px 10px 6px; font-family: var(--display); font-weight: 600; letter-spacing: 0.12em; font-size: 14px; }
+.icon-btn { white-space: nowrap; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 7px 10px 6px; font-family: var(--display); font-weight: 600; letter-spacing: 0.12em; font-size: 14px; }
 .icon-btn:hover { border-color: var(--accent); }
 .icon-btn.on { border-color: var(--accent); color: var(--accent); }
 .icon-btn.off { color: var(--mist); text-decoration: line-through; }
@@ -798,7 +798,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   #hud .minimap.big { right: auto; left: 50%; top: 54%; transform: translate(-50%, -50%); }
   #touch:not(.surfing) .t-mid { left: auto; right: calc(max(18px, env(safe-area-inset-right, 0px)) + 188px); transform: none; display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, auto); gap: 0 8px; direction: rtl; bottom: max(92px, calc(env(safe-area-inset-bottom, 0px) + 84px)) !important; }
   #touch:not(.surfing) .t-mid button { direction: ltr; margin-top: 8px; }
-  #touch .t-mid [data-btn="trimUp"] { order: -1; }
+  #touch:not(.surfing) .t-mid [data-btn="trimUp"] { order: -1; }
   #hud .hint { left: calc(max(16px, env(safe-area-inset-left, 0px)) + 176px); transform: none; max-width: min(calc(100vw - 476px), 560px); font-size: 12px; padding: 6px 12px; }
   #hud .cluster.left { transform: scale(0.66); transform-origin: left bottom; }
   .hud-btns { gap: 5px; }
@@ -828,7 +828,22 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   #hud:has(.mx-hud:not([hidden]), .race-hud:not([hidden]), .drag-hud:not([hidden]), .cops-hud:not([hidden])) .banner { top: 57%; font-size: 34px; white-space: nowrap; }
   #hud:not(.surfing) .hint { top: max(170px, calc(env(safe-area-inset-top, 0px) + 164px)); bottom: auto; left: max(16px, env(safe-area-inset-left, 0px)); transform: none; max-width: calc(100vw - 162px); font-size: 12.5px; padding: 7px 11px; }
 }
+/* (long craft names: smaller, and no badge, or they push MENU off the edge or
+   the score down onto the mini map) */
+@media (pointer: coarse) and (max-height: 520px), (pointer: coarse) and (max-width: 720px) {
+  #skiChip.long { font-size: 20px; }
+  #skiChip.long .chip-brand { display: none; }
+}
+@media (pointer: coarse) and (max-height: 520px) and (max-width: 720px) {
+  .hud-top { gap: 8px; }
+  #skiChip { font-size: 20px; }
+  #skiChip.long { font-size: 16px; }
+  #skiChip .chip-brand { display: none; }
+  #touch.surfing .t-mid button { padding-left: 7px; padding-right: 7px; font-size: 13px; }
+  #touch.surfing .t-mid #tTrick { min-width: 96px; }
+}
 @media (pointer: coarse) and (max-width: 400px) and (min-height: 521px) {
+  #skiChip { font-size: 22px; }
   .t-stick { width: 150px; }
   #touch:not(.surfing) .t-mid { width: 154px; }
 }
@@ -1351,6 +1366,9 @@ body:has(#hud .tut:not([hidden])) #touch .t-mid { visibility: hidden; }
      score; the action button by BRAKE, under your thumb, so the middle of the
      picture is clear; and no mini map behind GAS) */
   #hud.surfing .score, #hud.surfing .minimap:not(.big) { visibility: hidden; }
+  /* (the craft's name is off the screen while you surf: no room kept for it) */
+  #hud.surfing .score, #hud.surfing .chip-col { display: none; }
+  #hud.surfing .hud-btns { margin-left: auto; }
   #touch.surfing .t-mid { left: auto; right: calc(max(18px, env(safe-area-inset-right, 0px)) + 188px); transform: none; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 8px) !important; }
   .surf-hud { left: max(12px, env(safe-area-inset-left, 0px)); transform: none; justify-items: start; top: max(10px, env(safe-area-inset-top, 0px)); min-width: 0; max-width: min(236px, 32vw); padding: 5px 10px 6px; }
   .sf-top { flex-wrap: wrap; gap: 0 8px; }
