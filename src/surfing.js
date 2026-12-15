@@ -1056,7 +1056,10 @@ export const ROPE_LEN = 9;
 // driving (no engine physics): it picks you up, tows you out the back, waits
 // outside the break for a set, then runs you in ahead of a wave so that, a
 // rope's length behind it, you're on the face just as it stands up. Let go
-// and it peels off over the shoulder, then comes back round for you.
+// and it peels off over the shoulder, then shadows you from behind the wave,
+// the way real tow drivers do: the moment you fall (or the ride's done) it
+// races in, and is there when you come up, to get you out before the next
+// one lands.
 export class TowBot {
   constructor(env, L = 3.4) {
     this.env = env;
@@ -1076,6 +1079,7 @@ export class TowBot {
     this.side = 1; // which way along the crest it runs
     this.hold = { s: 0, l: 0, a: 0 };
     this.call = ''; // what it's telling you ('' none, 'go' let go now)
+    this.mine = true; // (the rope you're on is its, not a mate's)
     this._w = {};
   }
 
@@ -1091,7 +1095,8 @@ export class TowBot {
   setMode(m) {
     this.mode = m;
     this.modeT = 0;
-    if (m === 'come') this.appr = null;
+    if (m === 'come' || m === 'rescue') this.appr = null;
+    this.offT = 0;
   }
 
   // the tow point, at the back of the ski
@@ -1126,13 +1131,72 @@ export class TowBot {
   drive(dt, tx, tz, vWant, turnMax = 1.3) {
     const want = Math.atan2(-(tz - this.z), tx - this.x);
     const err = wrap(want - this.yaw);
-    const tr = clamp(err * 2.4, -turnMax, turnMax) * clamp(0.3 + this.v / 5, 0.3, 1);
+    // (and no harder than a ski can carve: about 1.7 g)
+    const tm = Math.min(turnMax, 17 / Math.max(this.v, 1));
+    const tr = clamp(err * 2.4, -tm, tm) * clamp(0.3 + this.v / 5, 0.3, 1);
     this.yaw = wrap(this.yaw + tr * dt);
     this.turn = tr;
     this.steer += (clamp(-err * 1.4, -1, 1) - this.steer) * Math.min(1, dt * 5);
     const vw = vWant * (1 - 0.55 * smooth(0.7, 1.8, Math.abs(err)));
     this.v += clamp(vw - this.v, -7 * dt, 5 * dt);
     this.thr = clamp(vw > this.v - 0.3 ? 0.25 + vw / 18 : 0, 0, 1);
+  }
+
+  // steer for a velocity: vs shoreward, vl along the crest
+  head(dt, vs, vl, turnMax = 1.6) {
+    const S = this.surf;
+    // (not up the beach: along it instead)
+    if (vs > 0 && this.env.depth) {
+      const ax = this.x + (S.dx * vs + S.nx * vl) * 1.6, az = this.z + (S.dz * vs + S.nz * vl) * 1.6;
+      if (this.env.depth(ax, az) < 1.6) {
+        vl = (Math.sign(vl) || this.side) * Math.max(8, Math.hypot(vs, vl) * 0.8);
+        vs = -3;
+      }
+    }
+    this.drive(dt, this.x + (S.dx * vs + S.nx * vl) * 2, this.z + (S.dz * vs + S.nz * vl) * 2, Math.hypot(vs, vl), turnMax);
+  }
+
+  // pull up next to them: straight there as fast as it can still stop, then
+  // in alongside so the stern ends up right by them (not over the top of
+  // them). True once it's there.
+  pullUp(dt, r, vMax) {
+    const dx = r.x - this.x, dz = r.z - this.z;
+    const dr = Math.hypot(dx, dz) || 1;
+    const vAt = (d) => Math.min(vMax, Math.sqrt(2 * 4.6 * d));
+    if (dr > 13 || !this.appr) {
+      this.appr = { x: dx / dr, z: dz / dr };
+      this.drive(dt, r.x, r.z, Math.max(2, vAt(Math.max(0, dr - 5))), 1.6);
+      if (dr > 13) return false;
+    }
+    const A = this.appr;
+    const tx = r.x + A.x * (this.L / 2 + 0.6) - A.z * 1.4, tz = r.z + A.z * (this.L / 2 + 0.6) + A.x * 1.4;
+    const d = Math.hypot(tx - this.x, tz - this.z);
+    // (right by them: just hold it there)
+    if (d < 1.2 || (d < 2.6 && this.v < 0.8)) {
+      this.idle(dt, this.yaw);
+      return true;
+    }
+    this.drive(dt, tx, tz, clamp(vAt(Math.max(0, d - 0.4)) * 0.75, 0.8, 8), 1.6);
+    return false;
+  }
+
+  // the next whitewater that will roll over (s, l): how many metres behind it
+  // is (Infinity: nothing worth running from)
+  threat(s, l) {
+    const S = this.surf;
+    let best = Infinity;
+    for (let i = 0; i < S.count; i++) {
+      const w = S.waves[i];
+      const gap = s - w.sc;
+      if (gap < -2 || gap > 75 || gap > best) continue;
+      if (Math.abs(l - w.lc) > w.half + 18) continue;
+      // (how long it'll have been broken here by the time it arrives)
+      const al = Math.abs(l - w.lp);
+      const pd = ((s - w.sb) / SURF.c) * SURF.vPeel;
+      if (pd < al) continue;
+      if (w.amp * 0.48 * Math.exp(-(pd - al) / SURF.vPeel / 18) > 0.7) best = gap;
+    }
+    return best;
   }
 
   // idle: coast to a stop, swinging round to face (yaw)
@@ -1173,26 +1237,21 @@ export class TowBot {
     S.update(t);
     this.modeT += dt;
     this.call = '';
-    const towing = r.mode === 'tow';
+    const towing = r.mode === 'tow' && this.mine;
     const p = this._p || (this._p = {});
-    const seaYaw = Math.atan2(S.dz, -S.dx); // (facing out to sea)
-    switch (this.mode) {
+    const down = r.mode === 'wipe';
+    const riding = r.mode === 'ride' || r.mode === 'air' || r.mode === 'pop';
+    // (a mate's got them on a rope: stay put)
+    switch (r.mode === 'tow' && !this.mine ? 'stay' : this.mode) {
+      case 'stay':
+        this.idle(dt, this.yaw);
+        this.appr = null;
+        break;
       case 'come': {
-        // run up to them, then idle in alongside so the stern ends up right
-        // next to them (not over the top of them)
-        const dx = r.x - this.x, dz = r.z - this.z;
-        const dr = Math.hypot(dx, dz) || 1;
-        if (dr > 22 || !this.appr) {
-          this.appr = { x: dx / dr, z: dz / dr };
-          this.drive(dt, r.x, r.z, clamp(dr * 0.5, 4, 15));
-          if (dr > 22) break;
-        }
-        const A = this.appr;
-        const tx = r.x + A.x * (this.L / 2 + 0.6) - A.z * 1.4, tz = r.z + A.z * (this.L / 2 + 0.6) + A.x * 1.4;
-        const d = Math.hypot(tx - this.x, tz - this.z);
-        this.drive(dt, tx, tz, clamp(d * 0.55, 0.7, 6));
-        if (d < 1.2 || (d < 2.6 && this.v < 0.8)) this.setMode('wait');
+        // run up to them and idle in alongside
         if (towing) this.setMode('out');
+        else if (riding) this.setMode('follow');
+        else if (this.pullUp(dt, r, 15)) this.setMode('wait');
         break;
       }
       case 'wait': {
@@ -1200,7 +1259,9 @@ export class TowBot {
         this.appr = null;
         const st = this.stern(p);
         if (towing) this.setMode('out');
-        else if (Math.hypot(st.x - r.x, st.z - r.z) > 6 && r.mode !== 'wipe' && this.modeT > 2) this.setMode('come');
+        else if (riding && this.modeT > 1) this.setMode('follow');
+        else if (down) this.setMode('rescue');
+        else if (Math.hypot(st.x - r.x, st.z - r.z) > 6 && this.modeT > 2) this.setMode('come');
         break;
       }
       case 'out': {
@@ -1213,6 +1274,7 @@ export class TowBot {
         if (this.modeT < 0.05) {
           const l0 = this.lOf(this.x, this.z);
           this.chan = Math.sign(l0) || 1;
+          this.lost = 0;
           this.hold.s = SURF.sBreak - 45 - 8 * (SURF.A0 / 2.4);
           this.hold.l = this.chan * 40;
           this.hold.a = 0;
@@ -1223,10 +1285,21 @@ export class TowBot {
         // (0: across to the channel, 1: out along it, 2: in to the hold)
         if (this.wp === 0 && Math.abs(lNow - this.chan * CH) < 18) this.wp = 1;
         if (this.wp === 1 && sNow < this.hold.s + 10) this.wp = 2;
+        // caught inside with more on the way: run from the whitewater, in and
+        // across toward the channel, keeping ahead of it with you behind
+        if (this.wp === 0) {
+          const sr = this.sOf(r.x, r.z), lr = this.lOf(r.x, r.z);
+          const gap = this.threat(sr, lr);
+          if (gap < 60) {
+            const near = 1 - smooth(12, 55, gap);
+            this.head(dt, lerp(0, SURF.c + 1.5, near), this.chan * lerp(13, 9, near));
+            break;
+          }
+        }
         const h = this.wp === 0 ? this.at(sNow - 6, this.chan * CH, p) : this.wp === 1 ? this.at(this.hold.s, this.chan * CH, p) : this.at(this.hold.s, this.hold.l, p);
         const d = Math.hypot(h.x - this.x, h.z - this.z);
         // (gently while they get up on it)
-        this.drive(dt, h.x, h.z, r.towUp < 1 ? 6 : this.wp < 2 ? 11 : clamp(d * 0.4, 5, 11));
+        this.drive(dt, h.x, h.z, r.towUp < 1 ? 7 : this.wp < 2 ? 13 : clamp(d * 0.4, 5, 12));
         if (this.wp === 2 && d < 22) {
           this.hold.a = Math.atan2(lNow - this.hold.l, sNow - this.hold.s);
           this.setMode('hold');
@@ -1273,37 +1346,53 @@ export class TowBot {
         const vs = clamp(SURF.c + 0.7 * (sT - s0), SURF.c - 2.5, SURF.c + 6);
         // along the crest: off the peak toward the shoulder, faster once
         // they're on it (and going: the wave has them)
-        const on = sr - w.sc > -0.5 && sr - w.sc < fw * 1.2 && r.wi.amp > 0.8 && r.speed > SURF.c * 0.8;
+        const slr = sr - w.sc;
+        let on = slr > -0.5 && slr < fw * 1.2 && r.wi.amp > 0.8 && r.speed > SURF.c * 0.8;
+        // (or gliding along in front of it with the rope slack, and the curl
+        // coming: that's the moment too, any later and it shuts on them)
+        const lead = (this.lOf(r.x, r.z) - w.lp) * this.side - Math.max(0, w.pd);
+        if (!on && w.pd > 0 && lead < 24 && slr > 0 && slr < fw * 2.6 && r.speed > SURF.c * 0.92 && r.ropeT < 4) on = true;
         this.onT = on ? (this.onT || 0) + dt : 0;
-        const lT = w.lp + this.side * (8 + 6 * Math.min(1, this.modeT / 4));
-        const vl = clamp((lT - l0) * 0.5, -5, 5) + this.side * (on ? 5 : 2);
+        // (and always a bit ahead of the curl as it peels along)
+        const lT = w.lp + this.side * Math.max(8 + 6 * Math.min(1, this.modeT / 4), w.pd + 16);
+        const vl = clamp((lT - l0) * 0.5, -5, 5) + this.side * (on ? 5 : w.pd > 0 ? 4 : 2);
         this.drive(dt, this.x + (S.dx * vs + S.nx * vl), this.z + (S.dz * vs + S.nz * vl), Math.hypot(vs, vl), 1.6);
         if (this.onT > 0.6) this.call = 'go';
         break;
       }
       case 'away': {
-        // off over the shoulder and out the back
-        if (this.modeT < 0.05) {
-          const w = this.runWave();
-          const s0 = this.sOf(this.x, this.z), l0 = this.lOf(this.x, this.z);
-          this.hold.s = (w ? w.sc : s0) - 45;
-          this.hold.l = l0 + this.side * 30;
-        }
-        const h = this.at(this.hold.s - SURF.c * this.modeT, this.hold.l, p);
-        this.drive(dt, h.x, h.z, 13, 1.6);
-        if (this.modeT > 5) this.setMode('park');
+        // off along the wave and over the shoulder: the wave goes by under it
+        const w = this.runWave();
+        this.head(dt, lerp(SURF.c, 0, smooth(0.5, 1.8, this.modeT)), this.side * 12);
+        this.offT = riding ? 0 : (this.offT || 0) + dt;
+        if (down || this.offT > 0.5) this.setMode('rescue');
+        else if (towing) this.setMode('out');
+        else if (!w || w.sc - this.sOf(this.x, this.z) > 8 || this.modeT > 5) this.setMode('follow');
         break;
       }
-      case 'park': {
-        // waiting for them to finish their wave, then back round for them
-        this.idle(dt, seaYaw);
-        const done = r.mode === 'paddle' || r.mode === 'sit' || r.mode === 'lie';
-        this.parkT = done ? (this.parkT || 0) + dt : 0;
+      case 'follow': {
+        // behind the wave they're on, off to the open side of them, where it
+        // can be with them in a few seconds
+        const w = r.wi.w;
+        const s0 = this.sOf(this.x, this.z), l0 = this.lOf(this.x, this.z);
+        const sr = this.sOf(r.x, r.z), lr = this.lOf(r.x, r.z);
+        const sT = (w ? w.sc - w.backW * 0.7 : sr) - 10, lT = lr + (w ? r.wi.side : this.side) * 8;
+        const vs = clamp((riding && w ? SURF.c : 0) + 0.6 * (sT - s0), -6, SURF.c + 6);
+        const vl = clamp((riding ? r.vx * S.nx + r.vz * S.nz : 0) + 0.6 * (lT - l0), -12, 12);
+        if (Math.hypot(vs, vl) > 1) this.head(dt, vs, vl);
+        else this.idle(dt, this.yaw);
+        // (the ride's over, or they've come off: in we go)
+        this.offT = riding ? 0 : (this.offT || 0) + dt;
         if (towing) this.setMode('out');
-        else if (this.parkT > 1.2) {
-          this.appr = null;
-          this.setMode('come');
-        }
+        else if (down || this.offT > 0.5) this.setMode('rescue');
+        break;
+      }
+      case 'rescue': {
+        // flat out to them, and there for when they come up for air
+        const there = this.pullUp(dt, r, 20);
+        if (towing) this.setMode('out');
+        else if (riding) this.setMode('follow');
+        else if (there && !down) this.setMode('wait');
         break;
       }
     }

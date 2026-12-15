@@ -241,7 +241,10 @@ export class SurfMode {
     let t0 = this.t;
     if (!(t1 > t0) || t1 - t0 > 0.25) t0 = t1 - Math.min(dt, 0.05);
     // the tow buddy drives first, on the same clock
-    if (this.bot) this.bot.update(t1 - t0, t1, r);
+    if (this.bot) {
+      this.bot.mine = this.towId === 'bot';
+      this.bot.update(t1 - t0, t1, r);
+    }
     // the crafts with a rope you could grab, and the one you're on
     const srcs = this.sources();
     this.towSrc = null;
@@ -389,6 +392,12 @@ export class SurfMode {
     if (this.towId === 'bot') this.towId = null;
   }
 
+  // the tow buddy within d metres of you
+  buddyNear(r, d) {
+    const B = this.bot;
+    return !!B && Math.hypot(B.x - r.x, B.z - r.z) < d;
+  }
+
   // the tow buddy's ski, and the rope you're holding
   drawTow(dt, r, t) {
     const g = this.g;
@@ -495,7 +504,9 @@ export class SurfMode {
         g.audio.splash(0.6);
         break;
       case 'surface':
-        g.showHint(g.mobile ? 'Up for air. Paddle back out, or LINE-UP.' : 'Up for air. Paddle back out (<kbd>W</kbd>), or <kbd>G</kbd> for the line-up.', 2.4);
+        if (this.buddyNear(r, 16)) g.showHint(keys ? 'Up for air, and your tow buddy\'s right there: <kbd>Space</kbd> to grab the rope!' : 'Up for air, and your tow buddy\'s right there: GRAB ROPE!', 2.4);
+        else if (this.bot) g.showHint('Up for air. Hang tight, your tow buddy\'s on the way.', 2.4);
+        else g.showHint(g.mobile ? 'Up for air. Paddle back out, or LINE-UP.' : 'Up for air. Paddle back out (<kbd>W</kbd>), or <kbd>G</kbd> for the line-up.', 2.4);
         break;
       case 'kick':
       case 'end':
@@ -931,7 +942,7 @@ export class SurfMode {
       }
       case 'wipe':
         state = 'WIPED OUT';
-        prompt = r.wipe.t < r.wipe.hold ? K('Space', 'swim for the surface') : '';
+        prompt = r.wipe.t < r.wipe.hold ? K('Space', 'swim for the surface') + (this.bot ? ' · your tow buddy\'s coming' : '') : '';
         btn = 'SWIM UP';
         break;
     }
