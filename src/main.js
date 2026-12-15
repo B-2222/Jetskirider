@@ -5131,6 +5131,14 @@ class Game {
         x = this.safe.x;
         z = this.safe.z;
         yaw = this.safe.yaw;
+        // bogged: the last good spot's the same hole, so back the way you
+        // came, to the last one clear of it
+        const b = this.bogged;
+        if (toSafe && b && p.time - b.t < 15 && Math.hypot(p.px - b.x, p.pz - b.z) < 6) {
+          const q = (this.trail || []).filter((s) => Math.abs(Math.hypot(s.x - b.x, s.z - b.z) - 66) < 54).pop();
+          if (q) ({ x, z, yaw } = q);
+          this.bogged = null;
+        }
       }
     } else if (MAP.gorge) {
       // on the river: back on the water just upstream, facing downstream
@@ -6357,6 +6365,12 @@ class Game {
             this.safe.x = p.px;
             this.safe.z = p.pz;
             this.safe.yaw = p.yaw;
+            // (and where you've come from, for when you bog it: see respawn)
+            const Q = this.trail || (this.trail = []), q = Q[Q.length - 1];
+            if ((!q || Math.hypot(p.px - q.x, p.pz - q.z) > 8) && this.world.carGround(p.px, p.pz, this._wg2 || (this._wg2 = {})).kind !== 'mud') {
+              Q.push({ x: p.px, z: p.pz, yaw: p.yaw });
+              if (Q.length > 24) Q.shift();
+            }
           }
         } else if (this.safe.t > 1 && T.wet > 0.3 && T.uy > 0.8 && this.world.depthAt(p.px, p.pz) > (this.world.river ? 1.6 : 4)) {
           this.safe.t = 0;
@@ -6369,10 +6383,11 @@ class Game {
         else if (this.isCar) {
           if (p.ctrl.throttle + p.ctrl.brake > 0.5 && T.speed < 0.6) {
             this.stuckT += dt;
-            if (this.stuckT > 4 && this.hintTimer <= 0 && this.isBike) this.showHint(this.input.usingGamepad ? 'Stuck? Rock it back and forth, or ' + pb('DOWN') + ' to recover.' : 'Stuck? Rock it back and forth, or <kbd>R</kbd> to recover.', 4);
+            if (this.stuckT > 2) this.bogged = { x: p.px, z: p.pz, t: p.time };
+            if (this.stuckT > 4 && this.hintTimer <= 0 && this.isBike) this.showHint(this.input.usingGamepad ? 'Stuck? Rock it back and forth, or ' + pb('DOWN') + ' to recover.' : this.mobile ? 'Stuck? Rock it back and forth, or tap <b>RECOVER</b>.' : 'Stuck? Rock it back and forth, or <kbd>R</kbd> to recover.', 4);
             else if (this.stuckT > 4 && this.hintTimer <= 0) {
               const lo = !!this.spec.car.low;
-              this.showHint(this.input.usingGamepad ? 'Stuck? ' + (lo ? pb('VIEW') + ' low range and ' : '') + pb('X') + ' lockers, rock it back and forth, or ' + pb('DOWN') + ' to recover.' : 'Stuck? 4WD on (<kbd>C</kbd>), ' + (lo ? '<kbd>Z</kbd> low range and ' : '') + '<kbd>X</kbd> lockers, rock it back and forth, or <kbd>R</kbd> to recover.', 4);
+              this.showHint(this.input.usingGamepad ? 'Stuck? ' + (lo ? pb('VIEW') + ' low range and ' : '') + pb('X') + ' lockers, rock it back and forth, or ' + pb('DOWN') + ' to recover.' : this.mobile ? 'Stuck? Turn on <b>4WD</b>' + (lo ? ', <b>LOW</b>' : '') + ' and <b>LOCKS</b>, rock it back and forth, or tap <b>RECOVER</b>.' : 'Stuck? 4WD on (<kbd>C</kbd>), ' + (lo ? '<kbd>Z</kbd> low range and ' : '') + '<kbd>X</kbd> lockers, rock it back and forth, or <kbd>R</kbd> to recover.', 4);
             }
           } else this.stuckT = 0;
         }
