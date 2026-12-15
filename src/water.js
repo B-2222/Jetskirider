@@ -103,8 +103,10 @@ export class FoamField {
         uniform vec2 uCenter;
         uniform float uSize, uRes;
         varying vec2 vDat;
+        varying float vRad;
         void main() {
           vDat = aDat;
+          vRad = position.z;
           vec2 ndc = (position.xy - uCenter) / uSize * 2.0;
           gl_Position = vec4(ndc, 0.0, 1.0);
           gl_PointSize = max(position.z / uSize * uRes * 2.0, 1.5);
@@ -113,6 +115,7 @@ export class FoamField {
         uniform vec2 uCenter;
         uniform float uSize, uRes;
         varying vec2 vDat;
+        varying float vRad;
         float h21(vec2 p) {
           p = fract(p * vec2(123.34, 456.21));
           p += dot(p, p + 45.32);
@@ -130,6 +133,8 @@ export class FoamField {
           // the water, so splashes leave ragged, holey patches
           vec2 wp = uCenter + (gl_FragCoord.xy / uRes - 0.5) * uSize;
           float n = vn(wp * 1.4) * 0.6 + vn(wp * 4.1 + 17.0) * 0.4;
+          // (big splashes: the outline wanders too, or it's a perfect circle)
+          d += (vn(wp * 0.9 + 5.0) * 0.6 + n * 0.4 - 0.36) * 0.75 * smoothstep(0.5, 1.6, vRad) * d;
           float a = smoothstep(1.0, 0.15, d) * smoothstep(0.22, 0.62, n + (1.0 - d) * 0.42) * 1.3;
           gl_FragColor = vec4(vDat.x * a, vDat.y * a, 0.0, 0.0);
         }`,
@@ -438,9 +443,23 @@ export class Ocean {
           float lace = texture2D(uNoise, xz * 0.11 + t * vec2(0.004, -0.003)).b * 0.65
                      + texture2D(uNoise, xz * 0.37 - t * vec2(0.006, 0.002)).b * 0.35;
           float fine = texture2D(uNoise, xz * 1.9).a;
+          // the white water a craft leaves: thick and churned where it's fresh,
+          // then it opens up into a web of foam with the sea showing through
+          // the holes, thinning to strands and gone. How much of the surface is
+          // white levels off as it piles up, so it never sets into a solid sheet
+          // with a cut-out edge.
           float f = wake.r;
-          float foam = clamp((f * 1.3 - lace * 1.0) * 2.0, 0.0, 1.0);
-          foam = max(foam, clamp((f - 1.0) * 1.4, 0.0, 1.0));
+          float cov = 1.0 - exp(-f * 0.55);
+          // (the bubbles: turned and at their own scale, so no pattern repeats)
+          vec2 xr = mat2(0.8, 0.6, -0.6, 0.8) * xz;
+          float bub = texture2D(uNoise, xr * 0.53).a;
+          float web = lace * 0.66 + (1.0 - bub) * 0.3 + (1.0 - fine) * 0.12;
+          float foam = smoothstep(web - 0.1, web + 0.2, cov * 1.2 + 0.05) * smoothstep(0.04, 0.3, f);
+          // (thin foam is see-through)
+          foam *= 0.6 + 0.4 * smoothstep(0.12, 0.6, cov);
+          // (lumps and hollows in it, lit from the sun's side)
+          float lump = bub - texture2D(uNoise, mat2(0.8, 0.6, -0.6, 0.8) * (xz + normalize(uSunDir.xz + 1e-4) * 0.16) * 0.53).a;
+          float relief = clamp(lump * 1.5, -0.3, 0.16) * smoothstep(0.15, 0.8, f);
           // whitewater rolling behind the break
           foam = max(foam, clamp((sFoam * 1.6 - lace * 0.85) * 2.4, 0.0, 1.0));
           // shoreline wash
@@ -452,7 +471,7 @@ export class Ocean {
           float cap = smoothstep(0.2 - zc * 0.04, 0.42 - zc * 0.08, gn.w + (lace - 0.5) * 0.14) * max(uCaps, zc * 0.85);
           foam = max(foam, clamp((cap * 1.6 - lace) * 2.0, 0.0, 1.0));
           foam *= 0.74 + 0.26 * fine;
-          float foamTex = 0.8 + 0.2 * lace + 0.12 * (fine - 0.5);
+          float foamTex = 0.8 + 0.2 * lace + 0.12 * (fine - 0.5) + relief;
           vec3 foamCol = (vec3(0.82, 0.88, 0.92) * (uHorizon * 0.55 + uZenith * 0.45 + 0.25)
                        + uSunColor * 0.2 * max(dot(N, uSunDir), 0.0) + uSunColor * 0.06) * (1.0 - sh * 0.5) * foamTex;
           col = mix(col, foamCol, foam);

@@ -134,14 +134,16 @@ export class Spray {
           float lace = texture2D(uNoise, vUv * 0.8 + o * 1.7).b;
           // broken, clumpy coverage instead of a soft puff: reads as thrown water
           float d = n * 0.55 + fine * 0.3 + lace * 0.3;
-          // ragged outline: push the edge in and out with noise so droplets
-          // are never clean discs
-          float rr = r * (0.55 + 1.5 * n);
-          float a = smoothstep(1.0, 0.25, rr) * smoothstep(0.4, 0.76, d + (1.0 - rr) * 0.42);
+          // ragged outline: the shape is pulled about and its edge pushed in
+          // and out with noise, so droplets are never clean ovals
+          vec2 w = texture2D(uNoise, vUv * 1.15 + o * 0.7).rg - 0.5;
+          vec2 q = p + w * 1.5;
+          float rr = dot(q, q) * (0.65 + 1.3 * n);
+          float a = smoothstep(1.0, 0.2, rr) * smoothstep(0.42, 0.78, d + (1.0 - rr) * 0.4) * smoothstep(1.0, 0.7, r);
           // big puffs break up into flecks about a hand's width across, so a
           // rooster tail reads as flying water rather than cotton wool
           float flk = texture2D(uNoise, vUv * (0.9 + vSize * 5.0) + o.yx * 2.3).a;
-          a *= mix(1.0, smoothstep(0.32, 0.62, flk + (1.0 - rr) * 0.28), smoothstep(0.25, 0.8, vSize));
+          a *= mix(1.0, smoothstep(0.34, 0.6, flk + (1.0 - rr) * 0.22), smoothstep(0.04, 0.45, vSize));
           a *= vAlpha;
           float l = clamp(0.58 + 0.42 * p.y + (n - 0.5) * 0.9, 0.0, 1.0);
           vec3 col = mix(uShade, uLit, l);
