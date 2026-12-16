@@ -2,12 +2,14 @@
 // puts it all into the database: accounts with their old password hashes,
 // saves, leaderboards, bans, reports, ideas and the rider count.
 //
-//   node tools/import.mjs <backup folder> [--local] [--admin <email>] [--check]
+//   node tools/import.mjs <backup folder> [--local] [--admin <email>] [--check] [--fresh]
 //
 // Safe to run again, with a newer backup or the same one: a save only goes in
 // if it is newer than the one there, a score only if it is better, and a
 // password only while the account has not been used here yet.
 // --check: change nothing, only compare the counts and contents.
+// --fresh: empty the database first. For the switch itself, so that nothing from
+// testing is left in it. It refuses once real players are using it.
 // It prints totals only, never anybody's details.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -45,6 +47,14 @@ if (adminMail) {
   st.push(`INSERT INTO admins (uid) SELECT uid FROM users WHERE email = ${lit(adminMail)} ON CONFLICT (uid) DO NOTHING;`);
 }
 
+if (args.includes('--fresh') && !args.includes('--check')) {
+  if (!adminMail) throw new Error('--fresh empties the admin list too: say --admin <email>');
+  const busy = query("SELECT COUNT(DISTINCT uid) AS n FROM sessions", local)[0].n;
+  if (busy > 5) throw new Error(busy + ' players are logged in here: this is the live database now, so it stays as it is (leave out --fresh)');
+  const tables = ['sessions', 'resets', 'saves', 'scores', 'bans', 'admins', 'reports', 'ideas', 'stats', 'gifts', 'flags', 'throttle', 'wiped', 'users'];
+  st.unshift(...tables.map((t) => 'DELETE FROM ' + t + ';'));
+  console.log('starting clean');
+}
 if (!args.includes('--check')) {
   console.log('putting', st.length, 'rows into the', local ? 'local' : 'live', 'D1 database…');
   runAll(st, dir, local);
