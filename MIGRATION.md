@@ -140,10 +140,30 @@ These are estimates from one look, with about 30 riders online on a weekday morn
 | Reset emails go to spam | Set up SPF, DKIM and DMARC on deadrisegame.com. I found no email records on it yet |
 | The admin panel uses something I cannot see | You try it with your code on the preview site before the switch |
 
-## 6. Order of work
+## 6. Switching over
 
-1. Back up Firebase (you sign in, I run it).
-2. Test page on the Worker, and you open it on a school laptop.
-3. Build the backend and import the data. Check the counts match.
-4. Connect the preview version of the game and test everything.
-5. Report, then you decide when to switch the live game.
+Pick a quiet time, such as early morning before school. It takes about 15 minutes, and the game stays up the whole time.
+
+1. **Fresh copy.** Export Firebase again (`node backup.mjs` in the backup folder), then in `server/`:
+   `node tools/import.mjs <that folder> --fresh --admin <your email>`
+   `--fresh` clears out everything from testing first. Every line must say SAME or MATCH.
+2. **Publish.** Merge `claude/cloudflare-backend` into the preview branch, then into the public branch. Vercel and GitHub Pages update in a minute or two.
+3. **Check the live site.** Still logged in, cash and craft right, two tabs in one lobby, a trick on the leaderboard.
+4. **Catch up.** Anyone with the old page still open keeps saving to Firebase until they refresh. Export and import again after an hour, and again that night, this time **without** `--fresh`: a save only goes in if it is newer, a score only if it is better.
+5. **Watch it for a few days.** Look at `flags` (server/README.md) for honest players being cut short. Leave the Firebase project alone for at least a month.
+
+What players notice: nothing, if all goes well. For a little while, riders on the old page and the new page cannot see each other online.
+
+## 7. Going back to Firebase
+
+When: log in, saves or lobbies are broken for players and it cannot be fixed within about 15 minutes.
+
+1. In `src/backend.js` change `'cloudflare'` to `'firebase'` and publish. Players are back on Firebase in a minute or two, most of them still logged in.
+2. Export Firebase again, then bring back what was made on Cloudflare. In `server/`:
+   `node tools/to-firebase.mjs <that folder> <a new folder outside the repo>`
+   It prints two commands that put in the new accounts, changed passwords, newer saves and better scores.
+3. Nothing on Cloudflare is deleted, so it can be fixed and switched to again.
+
+This only works while Firebase still answers. If Firebase has stopped for good, the way back is Cloudflare's own history instead: D1 can go back to any minute in the last 30 days (`npx wrangler d1 time-travel restore jetski --timestamp <time>`), and `npx wrangler rollback` puts back the last version of the server.
+
+Both directions were rehearsed on the preview on 2026-12-16 with one test account.
