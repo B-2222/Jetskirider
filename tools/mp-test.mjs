@@ -3,6 +3,7 @@
 // `firebase emulators:start --only database --project demo-jetski`).
 //   node tools/mp-test.mjs <outDir> [fake|fbemu]
 import { serve } from './shot.mjs';
+import { giveCraft } from './give.mjs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 let chromium;
@@ -17,8 +18,9 @@ const open = async (name, ski) => {
   const pg = await ctx.newPage();
   pg.on('pageerror', (e) => console.log(`[${name} pageerror]`, e.message));
   pg.on('console', (m) => { if (m.type() === 'error') console.log(`[${name}]`, m.text().slice(0, 300)); });
-  await pg.goto(url + '&ski=' + ski);
+  await pg.goto(url);
   await pg.waitForFunction('window.game && window.game.frames > 0 && window.game.mp.status === "ready"', null, { timeout: 120000 });
+  await giveCraft(pg, ski);
   await pg.evaluate((n) => { const g = window.game; g.renderer.setAnimationLoop(null); g.fixedQuality = true; g.noRender = true; g.__now = performance.now();
     window.__adv = (secs) => { const k = Math.round(secs * 30); for (let i = 0; i < k; i++) { g.__now += 1000 / 30; g.frame(g.__now); } };
     window.__keys = (l) => { g.input.keys.clear(); for (const c of l) { g.input.keys.add(c); g.input.pressed.add(c); } };
@@ -135,8 +137,9 @@ console.log('after A closes the tab, B remotes:', await B.evaluate(() => window.
 // a rider on another map is in the lobby (on the board) but not drawn here
 {
   const C = await ctx.newPage();
-  await C.goto(url + '&ski=gti&map=reef');
+  await C.goto(url + '&map=reef');
   await C.waitForFunction('window.game && window.game.frames > 0 && window.game.mp.status === "ready"', null, { timeout: 120000 });
+  await giveCraft(C, 'gti');
   await C.evaluate(() => { const g = window.game; g.renderer.setAnimationLoop(null); g.noRender = true; g.__now = performance.now(); g.mp.setNick('Cy'); window.__adv = (secs) => { const k = Math.round(secs * 30); for (let i = 0; i < k; i++) { g.__now += 1000 / 30; g.frame(g.__now); } }; });
   await C.evaluate(() => window.game.mp.lobbyId || window.game.toggleLobby('lobby-1'));
   await C.evaluate(() => document.getElementById('btnRide').click());

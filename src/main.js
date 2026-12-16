@@ -324,13 +324,13 @@ class Game {
     // skis by price, then the boats, then the admin's own
     const rank = (s) => (s.admin ? 2e9 : s.boat ? 1e9 : isBike(s) ? 0.95e9 : s.car ? 0.9e9 : 0) + (s.price || 0); // (skis, then the 4WDs, the bikes, then the boats)
     this.order = SKIS.map((s, i) => i).filter((i) => !SKIS[i].wip || params.get('wip')).sort((a, b) => rank(SKIS[a]) - rank(SKIS[b]));
-    // the last ski you rode, if you own it (?ski= picks any, for testing)
+    // the last ski you rode, if you own it
     const oldIdx = parseInt(store.get('ski', '-1'), 10);
-    const want = params.get('ski') || store.get('ski-id', SKIS[oldIdx] ? SKIS[oldIdx].id : START_SKI);
+    const want = store.get('ski-id', SKIS[oldIdx] ? SKIS[oldIdx].id : START_SKI);
     let idx = SKIS.findIndex((s) => s.id === want);
     // the admin's own skis wait for the admin code (it unlocks a moment later)
     this.adminSkiWanted = idx >= 0 && SKIS[idx].admin ? idx : -1;
-    if (idx < 0 || SKIS[idx].admin || (!params.get('ski') && !this.career.owns(SKIS[idx].id))) idx = SKIS.findIndex((s) => s.id === START_SKI);
+    if (idx < 0 || SKIS[idx].admin || !this.career.owns(SKIS[idx].id)) idx = SKIS.findIndex((s) => s.id === START_SKI);
     this.skiIndex = idx;
     this.cwIndex = {};
     this.spec = this.tuned(SKIS[this.skiIndex]);
@@ -3741,7 +3741,7 @@ class Game {
     // a different save: make sure the ski you are on is one you own
     if (this.careerKey !== this.career.key) {
       this.careerKey = this.career.key;
-      if (!this.career.owns(this.spec.id) && !params.get('ski')) this.selectSki(SKIS.findIndex((s) => s.id === START_SKI));
+      if (!this.career.owns(this.spec.id)) this.selectSki(SKIS.findIndex((s) => s.id === START_SKI));
       else {
         this.spec = this.tuned(SKIS[this.skiIndex]);
         this.buildSki();
@@ -3789,7 +3789,7 @@ class Game {
     if (this.spec.car && !isBike(this.spec) && this.career.owns(this.spec.id)) store.set('car-id', this.spec.id);
       return this.switchMap('coast');
     }
-    if (!this.career.owns(this.spec.id) && !params.get('ski')) return this.ride();
+    if (!this.career.owns(this.spec.id)) return this.ride();
     // (?nopick=1: straight on the water, for the test tools)
     if (this.hasRidden || params.get('autostart') || params.get('nopick')) return this.ride();
     this.openPick();
@@ -3896,7 +3896,7 @@ class Game {
       pr.classList.toggle('owned', own);
     }
     // buy / owned
-    const own = C.owns(s.id) || (!!params.get('ski') && !s.admin);
+    const own = C.owns(s.id);
     $('buyRow').hidden = own;
     if (!own) {
       $('btnBuy').textContent = 'BUY ' + money(s.price);
@@ -4082,7 +4082,7 @@ class Game {
   }
 
   ride() {
-    if (!this.career.owns(this.spec.id) && !params.get('ski')) {
+    if (!this.career.owns(this.spec.id)) {
       this.toast('LOCKED', 'That ski is not yours yet. Buy it, or pick one you own.', 0);
       return;
     }
