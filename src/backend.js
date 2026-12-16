@@ -3,7 +3,7 @@
 //   'firebase'    the old one (fbapp.js, fireroom.js, accounts.js, boards.js)
 // To go back to Firebase: change this one word and publish the game again
 // (see MIGRATION.md for moving the newest saves back first).
-const BACKEND = 'cloudflare';
+const BACKEND = 'firebase';
 
 const API = 'https://jetski-api.jetskirider.workers.dev';
 
