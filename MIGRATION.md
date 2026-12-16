@@ -1,6 +1,6 @@
 # Moving Jetski Rider from Firebase to Cloudflare
 
-Status (16 December 2026): **built and tested on the preview. The live game still runs on Firebase** until the switch in section 6. Sections 1 to 5 are the audit and plan from before the build.
+Status: **live on Cloudflare since 16 December 2026, 21:59 Perth** (655 accounts, 653 saves and 811 scores copied, every one matching). Firebase is kept as it was for at least a month, so section 7 (going back) still works. Sections 1 to 5 are the audit and plan from before the build.
 Checked 16 December 2026 on commit 76c3647 (live and preview are the same).
 
 ## The short version
