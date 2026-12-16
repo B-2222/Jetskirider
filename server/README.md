@@ -26,7 +26,18 @@ Cloudflare dashboard > Storage & databases > D1 > `jetski` > Console:
 - Reports: `SELECT datetime(t/1000,'unixepoch','+8 hours') AS time, by_name, who, why FROM reports ORDER BY t DESC LIMIT 50`
 - Ideas: `SELECT datetime(t/1000,'unixepoch','+8 hours') AS time, by_name, idea FROM ideas ORDER BY t DESC LIMIT 50`
 - Saves that asked for more than the rules allow: `SELECT s.n AS name, f.why, f.note, f.times FROM flags f LEFT JOIN saves s ON s.uid = f.uid ORDER BY f.t DESC LIMIT 50`
+- Who was given a reset link by hand: `SELECT datetime(h.t/1000,'unixepoch','+8 hours') AS time, u.email FROM helped h JOIN users u ON u.uid = h.uid ORDER BY h.t DESC LIMIT 50`
 - Make an account an admin: `INSERT INTO admins (uid) SELECT uid FROM users WHERE email = '...'`
+
+## When a reset email does not arrive
+
+Schools often block our emails. Three ways round it:
+
+- Players with a school email are asked in the garage for a backup email (`src/backupbox.js`; the ONLINE tab has a row for it too). It takes their password, and counts once they open the link sent to it. Reset links then go to both.
+- PASSWORDS, under the admin panel (`src/admin-reset.js`): find the player, get a link that works once for 1 hour, and give it to them. It needs the admin's account and the admin code. Nobody sees the new password, and their old backup email is taken off.
+- The domain has SPF, DKIM and DMARC records. A school can also allow `deadrisegame.com` in its filter.
+
+Emails are capped at 95 a day (Resend's free plan stops at 100), and at most 50 of those are backup confirmations.
 
 ## Testing here
 

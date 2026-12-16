@@ -51,7 +51,7 @@ export async function post(env, b) {
 }
 
 // ------------------------------------------------------------ the admin's
-async function admin(env, b) {
+export async function admin(env, b) {
   const r = await who(env, b.k);
   if (!r.admin) throw new Bad('not the admin');
   return r;

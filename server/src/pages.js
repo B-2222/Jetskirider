@@ -1,5 +1,5 @@
 // The two small pages the backend serves itself: a test page ("is this
-// address blocked here?") and the page a password reset link opens.
+// address blocked here?") and the pages the links in our emails open.
 const shell = (title, body) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>${title}</title><link rel="icon" href="data:,">
@@ -67,5 +67,21 @@ f.addEventListener('submit',async(e)=>{e.preventDefault();const p=document.getEl
   try{const r=await fetch('/auth/reset',{method:'POST',body:JSON.stringify({token:tok,pass:p})});const j=await r.json();
     if(j.ok){f.hidden=true;say('Done. Go back to the game and log in with your new password.','ok')}
     else{say(j.e==='used'?'This link has expired or was already used. Ask for a new one in the game.':j.e==='auth/too-many-requests'?'Too many tries. Wait a few minutes and try again.':'That did not work. Try again.','bad');b.disabled=j.e==='used'}
+  }catch(e){say('Could not reach the server. Check your connection.','bad');b.disabled=false}});
+</script>`);
+
+export const backupPage = () => shell('Backup email · Jetski Rider', `
+<h1>Backup email</h1>
+<p id="sum" style="margin-bottom:16px">Use this email as the backup for your Jetski Rider account? If you forget your password, the link to set a new one comes here too.</p>
+<button id="b">YES, USE THIS EMAIL</button>
+<script>
+const tok=location.hash.slice(1);history.replaceState(null,'',location.pathname);
+const s=document.getElementById('sum'),b=document.getElementById('b');
+const say=(t,c)=>{s.textContent=t;s.className=c||''};
+if(!tok){b.hidden=true;say('This link is not complete. Open it from the email again.','bad')}
+b.addEventListener('click',async()=>{b.disabled=true;say('Saving…');
+  try{const r=await fetch('/auth/backup-ok',{method:'POST',body:JSON.stringify({token:tok})});const j=await r.json();
+    if(j.ok){b.hidden=true;say('Done. This is now your backup email.','ok')}
+    else{say(j.e==='used'?'This link has expired or was already used. You can add the email again in the game.':'That did not work. Try again in a few minutes.','bad');b.disabled=j.e==='used'}
   }catch(e){say('Could not reach the server. Check your connection.','bad');b.disabled=false}});
 </script>`);

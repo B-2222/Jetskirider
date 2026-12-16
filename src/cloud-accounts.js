@@ -113,6 +113,8 @@ export class CloudAccounts extends Accounts {
     super(career);
     this.k = null;
     this.admin = false;
+    this.backup = ''; // the second email reset links go to, and one not confirmed yet
+    this.wait = ''; // (both as b•••@gmail.com)
     this.sent = ''; // the save as the server last had it
     this.sentAt = 0;
     this.busy = null;
@@ -183,6 +185,7 @@ export class CloudAccounts extends Accounts {
     if (!u) {
       this.k = null;
       this.admin = false;
+      this.backup = this.wait = '';
       this.sent = '';
       put(LOGIN, null);
       return super.onUser(null);
@@ -214,6 +217,8 @@ export class CloudAccounts extends Accounts {
       return;
     }
     this.admin = !!r.admin;
+    this.backup = r.backup || '';
+    this.wait = r.wait || '';
     this.email = u.email = r.email || this.email;
     if (r.n) this.nick = r.n;
     const saved = parse(r.c);
@@ -380,6 +385,17 @@ export class CloudAccounts extends Accounts {
   // always "check your email", whether or not there is such an account
   async resetPassword(email) {
     await ask('/auth/forgot', { email: String(email).trim() });
+  }
+
+  // a second email for reset links ('': none). It counts once they open the
+  // link we send there
+  async setBackup(email, pass) {
+    const u = this.user;
+    const r = await ask('/auth/backup', { k: this.k, email, pass }, { ms: 20000 });
+    if (this.user !== u) return;
+    this.backup = r.backup || '';
+    this.wait = r.wait || '';
+    this.changed();
   }
 
   // The all-time rider count: each device adds itself once, the first time

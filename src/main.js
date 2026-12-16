@@ -29,6 +29,9 @@ import { WetLens } from './wetlens.js';
 import { todAt, DAY_LEN, PRESET_PHASE, clockText, hourOf, phaseOfHour } from './daycycle.js';
 import { FUN } from './world.js';
 import { openAdmin, resumeAdmin, forgetAdmin } from './admin-gate.js';
+import { mountReset } from './admin-reset.js';
+import { BackupBox } from './backupbox.js';
+import { isSchool } from './school.js';
 import { SURF } from './surf.js';
 import { MAPS, mapById, applyMap } from './maps.js';
 import { Career, START_SKI, START_CASH, REFUND_MAX, CASH_PER_POINT, RACE_PAY, SPRAY_PAY, HIRE, money, checkReport } from './career.js';
@@ -2881,6 +2884,7 @@ class Game {
       } catch (e) {
         console.error(e);
       }
+      mountReset($('codeBox'), this);
       this.career.isAdmin = true;
       for (const i of this.order) if (SKIS[i].admin) this.addSkiButton(i);
       this.buildStyleShop();
@@ -3692,7 +3696,7 @@ class Game {
         else if (how === 'in') await A.logIn(email, pass);
         else {
           await A.resetPassword(email);
-          msg('Check your email for a link to set a new password.', 'good');
+          msg('Check your email for a link to set a new password.' + (CLOUD && isSchool(email) ? ' Schools often block it: if you added a backup email, look there too, or ask the admin for a link.' : ''), 'good');
           busy(false);
           return;
         }
@@ -3711,6 +3715,7 @@ class Game {
     $('authLogIn').addEventListener('click', () => go('in'));
     $('authForgot').addEventListener('click', () => go('forgot'));
     $('authClose').addEventListener('click', () => (box.hidden = true));
+    this.backupBox = new BackupBox(this);
     for (const id of ['authEmail', 'authPass']) $(id).addEventListener('keydown', (e) => e.stopPropagation());
     $('btnAccount').addEventListener('click', async () => {
       if (A.state === 'in' || A.state === 'offline') {
@@ -3778,6 +3783,7 @@ class Game {
       $('btnAccount').textContent = 'SIGN UP / LOG IN';
     }
     $('btnAccount').hidden = A.state === 'loading';
+    if (this.backupBox) this.backupBox.refresh();
     this.refreshRiderStats();
     // a different save: make sure the ski you are on is one you own
     // (A.swapped: the server sent a different one back)
@@ -5741,6 +5747,7 @@ class Game {
     else if (inp.was('KeyP') && this.state === 'ride' && $('authBox').hidden && $('help').hidden && $('lobbyPick').hidden && $('raceGo').hidden) this.photo.enter();
     else if (inp.was('Escape') || inp.was('KeyP')) {
       if (!$('authBox').hidden) $('authBox').hidden = true;
+      else if (!$('backupBox').hidden) this.backupBox.close();
       else if (!$('help').hidden) $('help').hidden = true;
       else if (!$('lobbyPick').hidden) this.closePick(true);
       else if (!$('raceGo').hidden) this.closeRaces();

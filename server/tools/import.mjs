@@ -28,7 +28,7 @@ const st = [];
 const add = (table, cols, vals, more) => st.push(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${vals.map(lit).join(', ')}) ${more};`);
 for (const u of users) {
   if (!u.email || u.disabled) continue;
-  add('users', ['uid', 'email', 'algo', 'hash', 'salt', 'made', 'seen'], [u.localId, u.email.toLowerCase(), u.passwordHash ? 'fb' : null, u.passwordHash, u.salt, Number(u.createdAt) || 0, Number(u.lastSignedInAt) || null], "ON CONFLICT (uid) DO UPDATE SET hash = excluded.hash, salt = excluded.salt, email = excluded.email WHERE users.algo = 'fb'");
+  add('users', ['uid', 'email', 'algo', 'hash', 'salt', 'made', 'seen'], [u.localId, u.email.toLowerCase(), u.passwordHash ? 'fb' : null, u.passwordHash, u.salt, Number(u.createdAt) || 0, Number(u.lastSignedInAt) || null], "ON CONFLICT (uid) DO UPDATE SET hash = excluded.hash, salt = excluded.salt, email = excluded.email WHERE users.algo = 'fb' ON CONFLICT (email) DO NOTHING");
 }
 for (const [uid, v] of E(db.accounts)) add('saves', ['uid', 'c', 'n', 't'], [uid, v.c, String(v.n || '').slice(0, 16), Number(v.t) || 0], "ON CONFLICT (uid) DO UPDATE SET c = excluded.c, n = excluded.n, t = excluded.t, rev = saves.rev + 1, w = 'import', m = '{}' WHERE excluded.t > saves.t");
 const scores = [];
@@ -51,7 +51,7 @@ if (args.includes('--fresh') && !args.includes('--check')) {
   if (!adminMail) throw new Error('--fresh empties the admin list too: say --admin <email>');
   const busy = query("SELECT COUNT(DISTINCT uid) AS n FROM sessions", local)[0].n;
   if (busy > 5) throw new Error(busy + ' players are logged in here: this is the live database now, so it stays as it is (leave out --fresh)');
-  const tables = ['sessions', 'resets', 'saves', 'scores', 'bans', 'admins', 'reports', 'ideas', 'stats', 'gifts', 'flags', 'throttle', 'wiped', 'users'];
+  const tables = ['sessions', 'resets', 'backups', 'helped', 'saves', 'scores', 'bans', 'admins', 'reports', 'ideas', 'stats', 'gifts', 'flags', 'throttle', 'wiped', 'users'];
   st.unshift(...tables.map((t) => 'DELETE FROM ' + t + ';'));
   console.log('starting clean');
 }

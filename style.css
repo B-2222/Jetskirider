@@ -404,7 +404,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .account button { background: transparent; border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px 5px; font-family: var(--display); font-weight: 800; letter-spacing: 0.08em; font-size: 14px; }
 .account button:hover { border-color: var(--foam); }
 .account.guest button { border-color: var(--accent); color: var(--accent); }
-#authBox { position: absolute; inset: 0; z-index: 25; background: rgba(4, 18, 26, 0.78); display: grid; place-items: center; padding: 16px; overflow-y: auto; }
+#authBox, #backupBox { position: absolute; inset: 0; z-index: 25; background: rgba(4, 18, 26, 0.78); display: grid; place-items: center; padding: 16px; overflow-y: auto; }
 .auth-panel { width: min(100%, 420px); background: var(--panel-solid); border: 1px solid var(--line); border-radius: 8px; padding: 22px 24px; display: grid; gap: 12px; }
 .auth-panel h2 { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 34px; line-height: 0.9; margin: 0; }
 .auth-sub { margin: 0; color: var(--mist); line-height: 1.45; font-size: 13px; }
@@ -415,6 +415,17 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .auth-msg.bad { color: #ff8a7a; }
 .auth-msg.good { color: var(--accent); }
 .auth-btns { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.auth-panel h2#bkTitle { font-size: 30px; }
+.auth-sub:empty, .bk-fields[hidden] { display: none; }
+.bk-fields { display: grid; gap: 12px; }
+.bk-fields[hidden] ~ .auth-btns { display: none; }
+/* a phone on its side: all of it on the screen at once */
+@media (max-height: 480px) {
+  #backupForm { width: min(100%, 640px); padding: 14px 18px 10px; gap: 8px; }
+  #backupForm .bk-fields { grid-template-columns: 1fr 1fr; }
+  #backupForm h2 { font-size: 26px; }
+  #backupForm .go.small { font-size: 21px; padding: 7px 22px 4px; }
+}
 .auth-links { display: flex; justify-content: space-between; gap: 10px; }
 .link { background: none; border: 0; padding: 4px 0; color: var(--mist); text-decoration: underline; font-size: 13px; }
 .link:hover { color: var(--foam); }
@@ -570,6 +581,15 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 #helpBannerText { flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; color: var(--foam); font: inherit; padding: 6px 10px; }
 .helperbox button { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px 5px; font-size: 13px; }
 .helperbox button:disabled { opacity: 0.5; }
+.backup-row button, .pw-help button { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px 5px; font-size: 13px; }
+/* the admin: a new password for a player */
+.pw-help, .pw-list { display: grid; gap: 8px; }
+.pw-help input { flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; color: var(--foam); font: inherit; padding: 6px 10px; user-select: text; -webkit-user-select: text; }
+.pw-help button:disabled { opacity: 0.5; }
+.pw-one { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; align-items: center; border-top: 1px solid var(--line); padding-top: 8px; }
+.pw-one small { grid-column: 1; color: var(--mist); font-size: 12px; overflow-wrap: anywhere; }
+.pw-one button { grid-column: 2; grid-row: 1 / span 2; }
+.pw-link { display: flex; gap: 8px; }
 .code-bad { animation: codeShake 0.35s; }
 @keyframes codeShake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
 

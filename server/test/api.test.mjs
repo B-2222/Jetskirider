@@ -79,6 +79,58 @@ test('a reset link works once, logs every device out, and runs out after an hour
   assert.ok((await post('/auth/login', { email: a.email, pass: 'brandnew1' })).ok);
 });
 
+test('a backup email: needs the password, and counts once confirmed', async () => {
+  const th = (t) => createHash('sha256').update('jetski/' + t).digest('hex');
+  const a = await account('kid' + run + '@student.school.wa.edu.au');
+  assert.deepEqual([(await post('/me', { k: a.k })).backup, (await post('/me', { k: a.k })).wait], ['', '']);
+  const mine = mail();
+  assert.equal((await post('/auth/backup', { k: a.k, email: mine, pass: 'wrong123' })).e, 'auth/invalid-credential');
+  assert.equal((await post('/auth/backup', { k: 'x'.repeat(43), email: mine, pass: a.pass })).e, 'login');
+  assert.equal((await post('/auth/backup', { k: a.k, email: a.email, pass: a.pass })).e, 'backup/same');
+  assert.equal((await post('/auth/backup', { k: a.k, email: 'kid@other.school.nz', pass: a.pass })).e, 'backup/school');
+  assert.equal((await post('/auth/backup', { k: a.k, email: 'nonsense', pass: a.pass })).e, 'auth/invalid-email');
+  const r = await post('/auth/backup', { k: a.k, email: mine.toUpperCase(), pass: a.pass });
+  assert.deepEqual(r, { ok: true, backup: '', wait: 't•••@example.com' });
+  assert.equal((await post('/me', { k: a.k })).wait, 't•••@example.com');
+  assert.equal(sql(`SELECT backup FROM users WHERE uid = '${a.uid}'`)[0].backup, null, 'not yet');
+  // (the link is only in the email: put ones here we know)
+  const t = 'B' + run + 'x'.repeat(30), old = 'C' + run + 'x'.repeat(30);
+  sql(`INSERT INTO backups (th, uid, email, exp) VALUES ('${th(t)}', '${a.uid}', '${mine}', ${Date.now() + 1e6}), ('${th(old)}', '${a.uid}', 'old@example.com', ${Date.now() - 1000})`);
+  assert.equal((await post('/auth/backup-ok', { token: old })).e, 'used');
+  assert.ok((await post('/auth/backup-ok', { token: t })).ok);
+  assert.equal((await post('/auth/backup-ok', { token: t })).e, 'used');
+  assert.equal((await post('/me', { k: a.k })).backup, 't•••@example.com');
+  assert.ok((await post('/auth/forgot', { email: a.email })).ok);
+  // a link the admin made takes the old backup off; an emailed one does not
+  const link = async (adm) => {
+    const x = 'D' + adm + run + 'x'.repeat(30);
+    sql(`INSERT INTO resets (th, uid, exp, adm) VALUES ('${th(x)}', '${a.uid}', ${Date.now() + 1e6}, ${adm})`);
+    assert.ok((await post('/auth/reset', { token: x, pass: 'another1' })).ok);
+    return sql(`SELECT backup FROM users WHERE uid = '${a.uid}'`)[0].backup;
+  };
+  assert.equal(await link(0), mine);
+  const b = await post('/auth/login', { email: a.email, pass: 'another1' });
+  assert.equal((await post('/auth/backup', { k: b.k, email: '', pass: 'another1' })).backup, '');
+  assert.equal((await post('/me', { k: b.k })).backup, '', 'taken off');
+  sql(`UPDATE users SET backup = '${mine}' WHERE uid = '${a.uid}'`);
+  assert.equal(await link(1), null);
+});
+
+test('only the admin, with the admin code, can look people up or make a link', async () => {
+  const a = await account(), boss = await account();
+  const j = (act, o) => JSON.stringify({ act, t: Date.now(), ...o });
+  for (const [act, o] of [['find', { q: a.email }], ['reset', { u: a.uid }]]) {
+    assert.equal((await post('/admin/' + act, { k: a.k, j: j(act, o), g: 'x' })).e, 'not the admin');
+    assert.equal((await post('/admin/' + act, { k: 'x'.repeat(43), j: j(act, o), g: 'x' })).e, 'login');
+  }
+  sql(`INSERT INTO admins (uid) VALUES ('${boss.uid}')`);
+  for (const [act, o] of [['find', { q: a.email }], ['reset', { u: a.uid }]]) {
+    assert.equal((await post('/admin/' + act, { k: boss.k })).e, 'code', 'logged in, but no signature');
+    assert.equal((await post('/admin/' + act, { k: boss.k, j: j(act, o), g: 'AAAA' })).e, 'code');
+  }
+  assert.equal(sql(`SELECT COUNT(*) AS n FROM resets WHERE uid = '${a.uid}'`)[0].n, 0);
+});
+
 test('a made-up Firebase login is not swapped', async () => {
   const enc = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
   const fake = enc({ alg: 'RS256', kid: 'nope' }) + '.' + enc({ sub: 'someone', aud: 'jetskirider-8883e' }) + '.' + enc('sig');

@@ -177,13 +177,14 @@ Rehearsed on the preview on 2026-12-16: one account was copied back into Firebas
 | Still logged in after the switch, cash and craft right | Pass (real account, Chrome) |
 | Going back to Firebase with a password made here | Pass (one account) |
 | Reset email arrives, link works | Pass on a personal address |
-| Reset email at a school address | **Fail**: delivered to the school's mail system, never seen in the inbox |
+| Reset email at a school address | **Fail**: delivered to the school's mail system, never seen in the inbox. Since then: a DMARC record, backup emails, and reset links from the admin panel (server/README.md) |
+| Backup email and the admin's reset link | Pass on a test copy with a made-up admin code |
 | Sign up, cash and craft kept after refresh, cheated cash removed | Pass |
 | Leaderboard submit and display | Pass |
 | Two tabs in one lobby, chat, full lobby refused | Pass |
 | Full lobby: 32 pretend riders for 20 s | Pass: all 85,312 updates arrived, about 75 ms there and back |
 | Guest play, and playing on with the server down | Pass |
 | CrazyGames build | Pass |
-| Phone | Pass at phone size with touch; **not tried on a real phone** |
-| Admin panel and a signed gift | **Not tested** (the panel is sealed) |
-| School laptop test page | **Not tested** |
+| Phone | Pass, at phone size and on the owner's phone |
+| Admin panel and a signed gift | Pass (the owner tried it; a gift to a guest, not to an account) |
+| School laptop test page | Pass (the owner tried it) |

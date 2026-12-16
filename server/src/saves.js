@@ -4,7 +4,8 @@ import { verify } from '../../src/world.js';
 import { dayNow } from '../../src/daily.js';
 import { judge, read, notesFor } from './save-rules.js';
 import { peerId } from './room.js';
-import { digest, str, Bad } from './util.js';
+import { digest, mask, str, Bad } from './util.js';
+import { isSchool } from '../../src/school.js';
 
 const MAX_C = 20000;
 const json = (s) => {
@@ -21,7 +22,7 @@ export async function who(env, k) {
   if (typeof k !== 'string' || k.length < 20 || k.length > 100) throw new Bad('login');
   const th = await digest(k);
   const r = await env.DB.prepare(
-    `SELECT s.uid, s.seen, u.email, v.c, v.n, v.t, v.rev, v.w, v.m, a.uid IS NOT NULL AS admin, b.uid IS NOT NULL AS banned
+    `SELECT s.uid, s.seen, u.email, u.backup, v.c, v.n, v.t, v.rev, v.w, v.m, a.uid IS NOT NULL AS admin, b.uid IS NOT NULL AS banned
      FROM sessions s JOIN users u ON u.uid = s.uid LEFT JOIN saves v ON v.uid = s.uid LEFT JOIN admins a ON a.uid = s.uid LEFT JOIN bans b ON b.uid = s.uid
      WHERE s.th = ?1`
   ).bind(th).first();
@@ -33,7 +34,9 @@ export async function who(env, k) {
 export async function me(env, b) {
   const r = await who(env, b.k);
   if (Date.now() - r.seen > 86400000) await env.DB.prepare('UPDATE sessions SET seen = ?2 WHERE th = ?1').bind(r.th, Date.now()).run();
-  return { ok: true, uid: r.uid, email: r.email, admin: !!r.admin, c: r.c || null, n: r.n || '', rev: r.rev || 0 };
+  // (a backup email still to be confirmed: only schools' players are asked for one)
+  const w = isSchool(r.email) ? await env.DB.prepare('SELECT email FROM backups WHERE uid = ?1 AND exp > ?2').bind(r.uid, Date.now()).first('email') : '';
+  return { ok: true, uid: r.uid, email: r.email, backup: mask(r.backup), wait: mask(w), admin: !!r.admin, c: r.c || null, n: r.n || '', rev: r.rev || 0 };
 }
 
 // the admin's signed gifts that came with a save: worth their money once, and

@@ -4,8 +4,8 @@
 // the browser never has to ask permission first (a "preflight"), which would
 // double the number of requests.
 import { Room, ROOM_MAX } from './room.js';
-import { testPage, resetPage } from './pages.js';
-import { signUp, logIn, logOut, forgot, reset, swap } from './auth.js';
+import { testPage, resetPage, backupPage } from './pages.js';
+import { signUp, logIn, logOut, forgot, reset, swap, backup, backupOk, find, resetFor } from './auth.js';
 import { me, save } from './saves.js';
 import * as boards from './boards.js';
 import { Bad, str, over } from './util.js';
@@ -42,6 +42,8 @@ const POST = {
   '/auth/forgot': (env, b, ip, ctx, url) => forgot(env, b, ip, ctx, url.origin),
   '/auth/reset': (env, b, ip) => reset(env, b, ip),
   '/auth/swap': (env, b, ip) => swap(env, b, ip),
+  '/auth/backup': (env, b, ip, ctx, url) => backup(env, b, ip, url.origin),
+  '/auth/backup-ok': (env, b, ip) => backupOk(env, b, ip),
   '/me': (env, b) => me(env, b),
   '/save': (env, b, ip, ctx) => save(env, b, ctx),
   '/score': (env, b) => boards.post(env, b),
@@ -49,6 +51,8 @@ const POST = {
   '/admin/remove': (env, b) => boards.remove(env, b),
   '/admin/ban': (env, b) => boards.ban(env, b),
   '/admin/unban': (env, b) => boards.unban(env, b),
+  '/admin/find': (env, b) => find(env, b),
+  '/admin/reset': (env, b, ip, ctx, url) => resetFor(env, b, url.origin),
   '/report': note('reports', ['who', 'who', 16], ['why', 'why', 12]),
   '/idea': note('ideas', ['idea', 'm', 200]),
   '/rider': async (env, b, ip) => {
@@ -77,6 +81,7 @@ export default {
       if (req.method === 'GET') {
         if (path === '/' || path === '/test') return html(testPage());
         if (path === '/reset') return html(resetPage());
+        if (path === '/backup') return html(backupPage());
         if (path.startsWith('/room/')) {
           const name = path.slice(6);
           if (req.headers.get('upgrade') !== 'websocket') return new Response('websocket only', { status: 426 });
@@ -118,6 +123,7 @@ export default {
     await env.DB.batch([
       env.DB.prepare('DELETE FROM throttle WHERE until < ?1').bind(now),
       env.DB.prepare('DELETE FROM resets WHERE exp < ?1').bind(now - 86400000),
+      env.DB.prepare('DELETE FROM backups WHERE exp < ?1').bind(now),
       env.DB.prepare('DELETE FROM sessions WHERE seen < ?1').bind(now - 365 * 86400000),
       env.DB.prepare('DELETE FROM flags WHERE t < ?1').bind(now - 120 * 86400000),
     ]);

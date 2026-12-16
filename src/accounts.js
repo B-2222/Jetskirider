@@ -39,6 +39,11 @@ const ERRORS = {
   'auth/too-many-requests': 'Too many tries. Wait a minute and try again.',
   'auth/network-request-failed': 'Could not reach the server. Check your connection.',
   'auth/operation-not-allowed': 'Email sign-up is not switched on for this game yet.',
+  'backup/same': 'That is the email you log in with. Use a different one.',
+  'backup/school': 'That looks like a school email too. Use a personal one, like Gmail or iCloud.',
+  'backup/full': 'We have sent all the emails we can for today. Try again tomorrow.',
+  'backup/send': 'That email could not be sent. Check the address and try again.',
+  login: 'You were logged out. Log in and try again.',
   'auth/unauthorized-domain': 'This website is not allowed to sign in yet (Firebase authorised domains).',
 };
 export const authError = (e) => ERRORS[e && e.code] || 'Something went wrong (' + ((e && e.code) || 'unknown') + ').';

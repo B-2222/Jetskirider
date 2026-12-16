@@ -2,8 +2,12 @@
 // from the Firebase days for one of ours. Error codes are Firebase's, so the
 // game shows the same messages it always has.
 import { makeHash, checkPass } from './passwords.js';
-import { token, digest, over, forget, Bad } from './util.js';
-import { sendReset } from './mail.js';
+import { token, digest, over, forget, mask, str, Bad } from './util.js';
+import { sendReset, sendBackup } from './mail.js';
+import { who } from './saves.js';
+import { admin } from './boards.js';
+import { isSchool } from '../../src/school.js';
+import { verify } from '../../src/world.js';
 
 const MIN = 60, HOUR = 3600, DAY = 86400;
 const EMAIL = /^[^\s@<>"',;:()[\]\\]{1,64}@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
@@ -69,19 +73,27 @@ export async function logOut(env, b) {
 }
 
 // ------------------------------------------------------------ password reset
+async function resetToken(env, uid, adm = 0) {
+  const t = token();
+  await env.DB.prepare('INSERT INTO resets (th, uid, exp, adm) VALUES (?1, ?2, ?3, ?4)').bind(await digest(t), uid, Date.now() + HOUR * 1000, adm).run();
+  return t;
+}
+
 // Always the same answer, whether or not there is such an account.
 export async function forgot(env, b, ip, ctx, origin) {
   const email = cleanEmail(b.email);
   if ((await over(env, 'resetip:' + ip, 30, HOUR)) || (await over(env, 'reset:' + email, 3, HOUR))) throw new Bad('auth/too-many-requests');
   ctx.waitUntil(
     (async () => {
-      const u = await env.DB.prepare('SELECT uid FROM users WHERE email = ?1').bind(email).first();
+      const u = await env.DB.prepare('SELECT uid, backup FROM users WHERE email = ?1').bind(email).first();
       if (!u) return;
-      // (Resend's free plan sends 100 a day)
-      if (await over(env, 'mails:all', 95, DAY)) return console.error('reset emails: the day is full');
-      const t = token();
-      await env.DB.prepare('INSERT INTO resets (th, uid, exp) VALUES (?1, ?2, ?3)').bind(await digest(t), u.uid, Date.now() + HOUR * 1000).run();
-      await sendReset(env, email, origin + '/reset#' + t);
+      const link = origin + '/reset#' + (await resetToken(env, u.uid));
+      // (the same link to both: whichever is used first uses it up)
+      for (const to of u.backup ? [u.backup, email] : [email]) {
+        // (Resend's free plan sends 100 a day)
+        if (await over(env, 'mails:all', 95, DAY)) return console.error('reset emails: the day is full');
+        await sendReset(env, to, link, to === email ? '' : mask(email)).catch((e) => console.error('reset email', e && e.message));
+      }
     })().catch((e) => console.error('reset email', e && e.message))
   );
   return { ok: true };
@@ -92,18 +104,107 @@ export async function reset(env, b, ip) {
   if (pass.length < 6) throw new Bad('auth/weak-password');
   if (await over(env, 'resetuse:' + ip, 60, HOUR)) throw new Bad('auth/too-many-requests');
   const now = Date.now();
-  const r = await env.DB.prepare('UPDATE resets SET used = 1 WHERE th = ?1 AND used = 0 AND exp > ?2 RETURNING uid').bind(await digest(String(b.token || '')), now).first();
+  const r = await env.DB.prepare('UPDATE resets SET used = 1 WHERE th = ?1 AND used = 0 AND exp > ?2 RETURNING uid, adm').bind(await digest(String(b.token || '')), now).first();
   if (!r) throw new Bad('used');
   const h = await makeHash(pass);
   // the new password, every other link dead, and every device logged out
-  // (and logins from the Firebase days can no longer be swapped)
+  // (and logins from the Firebase days can no longer be swapped). Through the
+  // admin: the backup email did not help them, so it goes too, and the game
+  // asks for a new one
   const [u] = await env.DB.batch([
     env.DB.prepare('UPDATE users SET algo = ?2, hash = ?3, salt = ?4, fb_off = 1 WHERE uid = ?1 RETURNING email').bind(r.uid, h.algo, h.hash, h.salt),
     env.DB.prepare('UPDATE resets SET used = 1 WHERE uid = ?1').bind(r.uid),
     env.DB.prepare('DELETE FROM sessions WHERE uid = ?1').bind(r.uid),
+    env.DB.prepare('DELETE FROM backups WHERE uid = ?1').bind(r.uid),
+    ...(r.adm ? [env.DB.prepare('UPDATE users SET backup = NULL WHERE uid = ?1').bind(r.uid)] : []),
   ]);
   if (u.results[0]) await forget(env, 'login:' + u.results[0].email);
   return { ok: true };
+}
+
+// ------------------------------------------------------------ backup email
+// A personal address that reset links go to as well. It takes the password
+// (so a friend on a shared computer cannot add theirs), and counts only once
+// the link sent to it has been opened (so a typo hands nobody the account).
+// email '': take it off.
+export async function backup(env, b, ip, origin) {
+  const r = await who(env, b.k);
+  const pass = cleanPass(b.pass);
+  const ke = 'login:' + r.email;
+  if (await over(env, ke, 10, 10 * MIN, false)) throw new Bad('auth/too-many-requests');
+  if (!(await checkPass(pass, await env.DB.prepare('SELECT algo, hash, salt FROM users WHERE uid = ?1').bind(r.uid).first(), env))) {
+    await over(env, ke, 10, 10 * MIN);
+    throw new Bad('auth/invalid-credential');
+  }
+  const drop = env.DB.prepare('DELETE FROM backups WHERE uid = ?1').bind(r.uid);
+  if (b.email === '') {
+    await env.DB.batch([drop, env.DB.prepare('UPDATE users SET backup = NULL WHERE uid = ?1').bind(r.uid)]);
+    return { ok: true, backup: '', wait: '' };
+  }
+  const email = cleanEmail(b.email);
+  if (email === r.email) throw new Bad('backup/same');
+  if (isSchool(email)) throw new Bad('backup/school');
+  if ((await over(env, 'backup:' + r.uid, 4, HOUR)) || (await over(env, 'backupto:' + email, 3, DAY)) || (await over(env, 'backupip:' + ip, 60, HOUR))) throw new Bad('auth/too-many-requests');
+  // (always leave some of the day's emails for password resets)
+  if ((await over(env, 'mails:backup', 50, DAY)) || (await over(env, 'mails:all', 95, DAY))) throw new Bad('backup/full');
+  const t = token();
+  await env.DB.batch([drop, env.DB.prepare('INSERT INTO backups (th, uid, email, exp) VALUES (?1, ?2, ?3, ?4)').bind(await digest(t), r.uid, email, Date.now() + 3 * DAY * 1000)]);
+  try {
+    await sendBackup(env, email, origin + '/backup#' + t, mask(r.email));
+  } catch (e) {
+    console.error('backup email', e && e.message);
+    await drop.run();
+    throw new Bad('backup/send');
+  }
+  return { ok: true, backup: mask(r.backup), wait: mask(email) };
+}
+
+export async function backupOk(env, b, ip) {
+  if (await over(env, 'resetuse:' + ip, 60, HOUR)) throw new Bad('auth/too-many-requests');
+  const r = await env.DB.prepare('DELETE FROM backups WHERE th = ?1 AND exp > ?2 RETURNING uid, email').bind(await digest(String(b.token || '')), Date.now()).first();
+  if (!r) throw new Bad('used');
+  await env.DB.prepare('UPDATE users SET backup = ?2 WHERE uid = ?1').bind(r.uid, r.email).run();
+  return { ok: true };
+}
+
+// -------------------------------------------------- the admin helps by hand
+// Being logged in as the admin is not enough here: each request is also signed
+// with the key the admin code unlocks, so a computer left logged in cannot be
+// used to get into other people's accounts.
+async function signed(env, b, act) {
+  const r = await admin(env, b);
+  let o = null;
+  try {
+    o = JSON.parse(b.j);
+  } catch {
+    /* not signed */
+  }
+  if (!o || o.act !== act || !(Math.abs(Date.now() - o.t) < 15 * MIN * 1000) || !(await verify(b.j, b.g))) throw new Bad('code');
+  return { r, o };
+}
+
+// accounts whose email or online name has this in it
+export async function find(env, b) {
+  const { o } = await signed(env, b, 'find');
+  const q = str(o.q, 100).trim().toLowerCase();
+  if (q.length < 3) throw new Bad('short');
+  const x = await env.DB.prepare(
+    `SELECT u.uid AS u, u.email, u.backup IS NOT NULL AS backup, a.uid IS NOT NULL AS admin, v.n, v.t
+     FROM users u LEFT JOIN saves v ON v.uid = u.uid LEFT JOIN admins a ON a.uid = u.uid
+     WHERE instr(u.email, ?1) > 0 OR instr(lower(v.n), ?1) > 0 ORDER BY u.email = ?1 DESC, v.t DESC LIMIT 8`
+  ).bind(q).all();
+  return { ok: true, rows: x.results };
+}
+
+// a reset link to hand to the player: the same kind as in the emails, so
+// nobody but them ever knows the new password
+export async function resetFor(env, b, origin) {
+  const { r, o } = await signed(env, b, 'reset');
+  const u = await env.DB.prepare('SELECT u.uid, a.uid AS admin FROM users u LEFT JOIN admins a ON a.uid = u.uid WHERE u.uid = ?1').bind(String(o.u)).first();
+  if (!u || u.admin) throw new Bad('what?');
+  if (await over(env, 'helped:' + r.uid, 60, DAY)) throw new Bad('auth/too-many-requests');
+  await env.DB.prepare('INSERT INTO helped (t, by_uid, uid) VALUES (?1, ?2, ?3)').bind(Date.now(), r.uid, u.uid).run();
+  return { ok: true, link: origin + '/reset#' + (await resetToken(env, u.uid, 1)) };
 }
 
 // ------------------------------------------------- a login from Firebase

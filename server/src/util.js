@@ -13,6 +13,9 @@ export async function digest(s) {
   return Array.from(h, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// enough of an email to know it by: b•••@gmail.com
+export const mask = (e) => (e ? String(e).replace(/^(.)[^@]*/, '$1•••') : '');
+
 export class Bad extends Error {
   constructor(code, status = 200) {
     super(code);

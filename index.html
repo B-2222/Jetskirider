@@ -253,6 +253,7 @@
           <div class="row"><span class="lbl">ONLINE</span><div class="seg" id="mpLobbies"><button id="mpL1" disabled>Lobby 1</button><button id="mpL2" disabled>Lobby 2</button><button id="mpL3" disabled>Lobby 3</button><button id="mpL4" disabled>Lobby 4</button><button id="mpL5" disabled>Lobby 5</button></div></div>
           <p class="mp-status" id="mpStatus">Connecting…</p>
           <p class="mp-status mp-stats" id="mpStats"></p>
+          <div class="row backup-row" id="backupRow" hidden><span class="lbl">BACKUP EMAIL</span><span class="world-val dim" id="backupNow"></span><button id="btnBackup" type="button">ADD</button></div>
           <div class="idea-box">
             <label class="lbl" for="ideaText">IDEAS</label>
             <p class="dim-note">What should be added to the game next? Barsa reads every one.</p>
@@ -358,6 +359,23 @@
         <button type="button" class="ghost" id="authLogIn">LOG IN</button>
       </div>
       <div class="auth-links"><button type="button" class="link" id="authForgot">Forgot password?</button><button type="button" class="link" id="authClose">Not now</button></div>
+    </form>
+  </div>
+
+  <!-- players with a school email: a second one for password resets -->
+  <div id="backupBox" hidden>
+    <form class="auth-panel" id="backupForm" autocomplete="on" novalidate role="dialog" aria-labelledby="bkTitle">
+      <h2 id="bkTitle">ADD A BACKUP EMAIL</h2>
+      <p class="auth-sub">Schools often block our emails. Add a personal email, or a parent's, and you can still get back in if you forget your password. We use it for nothing else.</p>
+      <p class="auth-sub" id="bkNow"></p>
+      <input id="bkUser" type="text" autocomplete="username" tabindex="-1" aria-hidden="true" readonly hidden>
+      <div class="bk-fields" id="bkFields">
+        <label><span class="lbl">PERSONAL EMAIL</span><input id="bkEmail" type="email" autocomplete="off" maxlength="120" spellcheck="false"></label>
+        <label><span class="lbl">YOUR JETSKI RIDER PASSWORD</span><input id="bkPass" type="password" autocomplete="current-password" maxlength="100"></label>
+      </div>
+      <p class="auth-msg" id="bkMsg" role="status" aria-live="polite"></p>
+      <div class="auth-btns"><button type="submit" class="go small" id="bkGo">ADD IT</button><button type="button" class="ghost" id="bkOff" hidden>REMOVE</button></div>
+      <div class="auth-links"><button type="button" class="link" id="bkClose">Not now</button></div>
     </form>
   </div>
 
