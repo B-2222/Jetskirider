@@ -84,6 +84,8 @@ Five lobbies: Lobbies 1 and 2 hold up to 32 riders each, Lobbies 3, 4 and 5 up t
 - Inside claude.ai it uses the page's built-in room (everyone needs the shared link and must be signed in).
 - On any other host (Vercel, Netlify, GitHub Pages...) it uses a free Firebase Realtime Database. Set it up once as below; without it the game stays solo there.
 
+**Which server:** `src/backend.js` picks one for lobbies, accounts, saves and leaderboards: `'cloudflare'` (our own, in [`server/`](server/README.md)) or `'firebase'` (the notes below). [MIGRATION.md](MIGRATION.md) has how to switch and how to go back.
+
 ### Put it online (Vercel + Firebase)
 
 1. **Firebase** (free Spark plan, no card needed): at [console.firebase.google.com](https://console.firebase.google.com) add a project (Analytics off). Open **Build > Realtime Database > Create database**, pick the nearest location (Singapore for Australia), start in **locked mode**.

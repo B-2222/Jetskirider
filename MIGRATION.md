@@ -1,6 +1,6 @@
 # Moving Jetski Rider from Firebase to Cloudflare
 
-Status: **audit only**. Nothing is built, and the live game still runs on Firebase.
+Status (16 December 2026): **built and tested on the preview. The live game still runs on Firebase** until the switch in section 6. Sections 1 to 5 are the audit and plan from before the build.
 Checked 16 December 2026 on commit 76c3647 (live and preview are the same).
 
 ## The short version
@@ -166,4 +166,24 @@ When: log in, saves or lobbies are broken for players and it cannot be fixed wit
 
 This only works while Firebase still answers. If Firebase has stopped for good, the way back is Cloudflare's own history instead: D1 can go back to any minute in the last 30 days (`npx wrangler d1 time-travel restore jetski --timestamp <time>`), and `npx wrangler rollback` puts back the last version of the server.
 
-Both directions were rehearsed on the preview on 2026-12-16 with one test account.
+Rehearsed on the preview on 2026-12-16: one account was copied back into Firebase and logged in there, and a real Firebase login was then swapped for one of ours with nothing typed. The full-size copy back has not been run.
+
+## 8. Test results (16 December 2026)
+
+| Test | Result |
+|---|---|
+| Counts match: 595 accounts, 593 saves, 735 scores | Pass, row by row |
+| Old account logs in with its old password | Pass (real account) |
+| Still logged in after the switch, cash and craft right | Pass (real account, Chrome) |
+| Going back to Firebase with a password made here | Pass (one account) |
+| Reset email arrives, link works | Pass on a personal address |
+| Reset email at a school address | **Fail**: delivered to the school's mail system, never seen in the inbox |
+| Sign up, cash and craft kept after refresh, cheated cash removed | Pass |
+| Leaderboard submit and display | Pass |
+| Two tabs in one lobby, chat, full lobby refused | Pass |
+| Full lobby: 32 pretend riders for 20 s | Pass: all 85,312 updates arrived, about 75 ms there and back |
+| Guest play, and playing on with the server down | Pass |
+| CrazyGames build | Pass |
+| Phone | Pass at phone size with touch; **not tried on a real phone** |
+| Admin panel and a signed gift | **Not tested** (the panel is sealed) |
+| School laptop test page | **Not tested** |
