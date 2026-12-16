@@ -11,7 +11,8 @@ import { Buffer } from 'node:buffer';
 
 const N = 16384, R = 8, P = 5, LEN = 64;
 const kdf = (pass, salt, len, o) => new Promise((yes, no) => scrypt(pass, salt, len, { ...o, maxmem: 96 * 1024 * 1024 }, (e, k) => (e ? no(e) : yes(k))));
-const b64 = (s) => Buffer.from(String(s || '').replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+// (a comma, quote or space copied along with a setting does no harm)
+const b64 = (s) => Buffer.from(String(s || '').replace(/-/g, '+').replace(/_/g, '/').replace(/[^A-Za-z0-9+/]/g, ''), 'base64');
 const same = (a, b) => a.length === b.length && timingSafeEqual(a, b);
 
 export async function makeHash(pass) {
