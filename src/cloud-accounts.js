@@ -137,9 +137,11 @@ export class CloudAccounts extends Accounts {
       if (document.visibilityState === 'hidden') this.flush(true);
     });
     addEventListener('online', () => this.retry());
+    // (an old login for somebody else is the newer one: they logged in while
+    // the game was back on Firebase)
     const l = parse(get(LOGIN));
-    if (l && l.k && l.uid) return this.enter(l);
     const old = await oldLogin();
+    if (l && l.k && l.uid && (!old || old.uid === l.uid)) return this.enter(l);
     if (old) return this.swap(old);
     return this.onUser(null);
   }
