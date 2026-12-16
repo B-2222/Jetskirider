@@ -322,6 +322,15 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   .pointers .hud-arrow { width: 18px; height: 18px; }
   .pointers .job-dir { position: static; }
 }
+/* (all three pointers at once: tighter, and the wave zone's is only its arrow
+   and distance, or the row runs over the cash) */
+@media (max-height: 520px) {
+  .pointers:has(#zoneDir:not([hidden])):has(#circleDir:not([hidden])):has(#jobDir:not([hidden])) { gap: 4px; }
+  .pointers:has(#zoneDir:not([hidden])):has(#circleDir:not([hidden])):has(#jobDir:not([hidden])) .zone-dir { padding: 3px 5px 2px; gap: 4px; }
+  .pointers:has(#zoneDir:not([hidden])):has(#circleDir:not([hidden])):has(#jobDir:not([hidden])) #zoneDir:not(.inside) .lbl { display: none; }
+  .pointers:has(#zoneDir:not([hidden])):has(#circleDir:not([hidden])):has(#jobDir:not([hidden])) #zoneDir.inside .lbl { font-size: 0; }
+  .pointers:has(#zoneDir:not([hidden])):has(#circleDir:not([hidden])):has(#jobDir:not([hidden])) #zoneDir.inside .lbl::after { content: 'IN THE ZONE'; font-size: 11px; }
+}
 /* (and on a touch screen the tips go under that row, not over it) */
 @media (pointer: coarse) and (max-height: 520px) {
   #hud .hint { top: max(90px, calc(env(safe-area-inset-top, 0px) + 84px)); }
