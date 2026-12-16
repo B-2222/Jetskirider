@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "jetski-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true, "head_sampling_rate": 0.1 },
+  // one Durable Object per lobby (src/room.js)
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  // accounts, saves, leaderboards (migrations/)
+  "d1_databases": [{ "binding": "DB", "database_name": "jetski", "database_id": "6782aee6-bf51-45a5-befa-2b6a38b30546", "migrations_dir": "migrations" }],
+  // posts a minute from one address (a whole school shares one)
+  "ratelimits": [{ "name": "BRAKE", "namespace_id": "8101", "simple": { "limit": 1500, "period": 60 } }],
+  "triggers": { "crons": ["30 18 * * *"] },
+  "vars": { "FB_PROJECT": "jetskirider-8883e", "MAIL_FROM": "Jetski Rider <noreply@deadrisegame.com>" }
+  // secrets (wrangler secret put <name>): FB_SIGNER_KEY, FB_SALT_SEPARATOR,
+  // FB_ROUNDS, FB_MEM_COST, RESEND_KEY
+}

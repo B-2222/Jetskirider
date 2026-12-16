@@ -1,0 +1,14 @@
+{
+  "name": "jetski-api",
+  "private": true,
+  "type": "module",
+  "description": "Jetski Rider's online backend: a Cloudflare Worker with Durable Objects (lobbies) and D1 (accounts, saves, leaderboards). See ../MIGRATION.md.",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "deploy": "wrangler deploy",
+    "test": "node --no-warnings --test test/rules.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  }
+}
