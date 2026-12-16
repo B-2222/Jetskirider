@@ -1,10 +1,10 @@
-// Build the web version that Vercel serves (vercel.json runs `npm run build`
-// and publishes dist/web). Fewer requests per player: the whole game (src/,
+// Build the web version that the website's host serves: Cloudflare Pages and
+// Vercel both run `npm run build` and publish dist/web. Fewer requests per player: the whole game (src/,
 // three.js and Firebase) goes into one minified file whose name carries a hash
 // of its contents, and style.css goes inline into index.html. So one visit is
 // index.html plus that one file, and a repeat visit is just index.html: the
-// game file is cached for a year (vercel.json) and a new build has a new name,
-// so updates still load. The fonts stay on Google Fonts (no Vercel requests).
+// game file is cached for a year (_headers below, and vercel.json) and a new
+// build has a new name, so updates still load. The fonts stay on Google Fonts.
 // Anything else static added later (fonts, pictures, sounds) belongs in
 // assets/ with a hash in its name too: everything in assets/ is cached for a
 // year, so a file there must never change under the same name.
@@ -72,13 +72,48 @@ fs.copyFileSync(path.join(root, 'vendor/THREE-LICENSE'), path.join(out, 'THREE-L
 // the craft guide's list is made again from the game's own. Players only load
 // these if they open them, and only Google and link previews ask for the rest
 const pageCss = (await esbuild.transform(fs.readFileSync(path.join(root, 'pages.css'), 'utf8'), { loader: 'css', minify: true })).code;
-for (const f of ['how-to-play.html', 'craft-guide.html', 'about.html', 'privacy.html']) {
+const PAGES = ['how-to-play.html', 'craft-guide.html', 'about.html', 'privacy.html'];
+for (const f of PAGES) {
   const page = f === 'craft-guide.html' ? await craftPage() : fs.readFileSync(path.join(root, f), 'utf8');
   const done = page.replace('<link rel="stylesheet" href="./pages.css">', () => '<style>' + pageCss.trim() + '</style>');
   if (done.includes('pages.css')) throw new Error(f + ' changed: could not put pages.css inside it');
   fs.writeFileSync(path.join(out, f), done);
 }
 for (const f of ['share.jpg', 'robots.txt', 'sitemap.xml']) fs.copyFileSync(path.join(root, f), path.join(out, f));
+
+// an address that does not exist. (Without this page Cloudflare answers every
+// wrong address with the game itself, so an old assets/ name would come back
+// as a web page.)
+fs.writeFileSync(
+  path.join(out, '404.html'),
+  `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Page not found - Jetski Rider</title>
+<link rel="icon" href="data:,">
+<style>${pageCss.trim()}</style>
+</head>
+<body>
+<header class="top"><a class="brand" href="/">JETSKI RIDER</a></header>
+<main>
+<h1>Nothing out here but water</h1>
+<p>That page does not exist. <a href="/">Play the game</a> or read <a href="/how-to-play.html">how to play</a>.</p>
+</main>
+</body>
+</html>
+`
+);
+
+// Cloudflare Pages' settings (Vercel's are in vercel.json, and it ignores
+// these). Everything outside assets/ is checked for a new version each visit,
+// which is what Pages does by itself.
+fs.writeFileSync(path.join(out, '_headers'), '/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n');
+// Pages wants to send /about.html to /about. The links, the sitemap and Google
+// all use the .html names, and so does every other host, so keep those.
+fs.writeFileSync(path.join(out, '_redirects'), PAGES.map((f) => `/${f} /${f.replace('.html', '')} 200\n`).join(''));
 
 const kb = (f) => (fs.statSync(f).size / 1024).toFixed(0) + ' KB';
 console.log('built ' + path.relative(root, out) + ': index.html ' + kb(path.join(out, 'index.html')) + ', assets/' + game + ' ' + kb(path.join(assets, game)));
