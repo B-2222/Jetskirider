@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
+import { craftPage } from './craft-guide.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.resolve(process.argv[2] || path.join(root, 'dist/web'));
@@ -61,6 +62,18 @@ if (!/rel="icon"/.test(html)) swap(/<\/title>/, '</title>\n<link rel="icon" href
 if (/\.\/(src|vendor)\//.test(html)) throw new Error('index.html still points at ' + html.match(/\.\/(src|vendor)\/[^"']*/)[0]);
 fs.writeFileSync(path.join(out, 'index.html'), html);
 fs.copyFileSync(path.join(root, 'vendor/THREE-LICENSE'), path.join(out, 'THREE-LICENSE.txt'));
+
+// the pages next to the game, one request each: pages.css goes inline, and
+// the craft guide's list is made again from the game's own. Players only load
+// these if they open them, and only Google and link previews ask for the rest
+const pageCss = (await esbuild.transform(fs.readFileSync(path.join(root, 'pages.css'), 'utf8'), { loader: 'css', minify: true })).code;
+for (const f of ['how-to-play.html', 'craft-guide.html', 'about.html', 'privacy.html']) {
+  const page = f === 'craft-guide.html' ? await craftPage() : fs.readFileSync(path.join(root, f), 'utf8');
+  const done = page.replace('<link rel="stylesheet" href="./pages.css">', () => '<style>' + pageCss.trim() + '</style>');
+  if (done.includes('pages.css')) throw new Error(f + ' changed: could not put pages.css inside it');
+  fs.writeFileSync(path.join(out, f), done);
+}
+for (const f of ['share.jpg', 'robots.txt', 'sitemap.xml']) fs.copyFileSync(path.join(root, f), path.join(out, f));
 
 const kb = (f) => (fs.statSync(f).size / 1024).toFixed(0) + ' KB';
 console.log('built ' + path.relative(root, out) + ': index.html ' + kb(path.join(out, 'index.html')) + ', assets/' + game + ' ' + kb(path.join(assets, game)));
