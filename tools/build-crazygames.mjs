@@ -6,16 +6,16 @@
 //
 //   node tools/build-crazygames.mjs [outDir]     (default dist/crazygames)
 //
-// Needs esbuild (NODE_PATH pointing at a node_modules that has it) and the
-// zip command. Test it locally with ?useLocalSdk=true or on localhost, where
+// Needs esbuild (npm install). Test it locally with ?useLocalSdk=true or on localhost, where
 // the SDK shows fake ads.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import zlib from 'node:zlib';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const esbuild = require('esbuild');
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.resolve(process.argv[2] || path.join(root, 'dist/crazygames'));
 
 // made-up names everywhere (src/brand.js reads this, here and in the game)
@@ -25,7 +25,12 @@ const { debrand, BRANDS } = await import('../src/brand.js');
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 
-// the game: one module, plus a chunk for Firebase (loaded when online starts)
+// Firebase stays out of the file unless the game uses it (src/backend.js)
+const cloud = /^const BACKEND = 'cloudflare'/m.test(fs.readFileSync(path.join(root, 'src/backend.js'), 'utf8'));
+const noFirebase = { name: 'no-firebase', setup: (b) => cloud && b.onLoad({ filter: /firebase-db\.js$/ }, () => ({ contents: 'export {}' })) };
+
+// the game: one module, plus a chunk for Firebase if it is in use (loaded when
+// online starts)
 await esbuild.build({
   entryPoints: { main: path.join(root, 'src/main.js') },
   bundle: true,
@@ -37,6 +42,7 @@ await esbuild.build({
   chunkNames: '[name]-[hash]',
   alias: { three: path.join(root, 'vendor/three.module.min.js') },
   define: { JR_BRANDFREE: 'true' },
+  plugins: [noFirebase],
   legalComments: 'none',
 });
 
@@ -84,8 +90,37 @@ for (const f of fs.readdirSync(out)) {
 
 // the zip to upload (index.html at the top level)
 const zip = out + '.zip';
-fs.rmSync(zip, { force: true });
-execFileSync('zip', ['-r', '-q', '-X', zip, '.'], { cwd: out });
+const inside = fs.readdirSync(out, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name)).sort();
+const parts = [], index = [];
+let at = 0;
+for (const f of inside) {
+  const name = Buffer.from(path.relative(out, f).split(path.sep).join('/'));
+  const data = fs.readFileSync(f);
+  const body = zlib.deflateRawSync(data, { level: 9 });
+  // (the same fields at the front of the file and in the list at the end:
+  // version, flags, deflate, a fixed date, checksum, both sizes, name length)
+  const head = Buffer.alloc(26);
+  head.writeUInt16LE(20, 0);
+  head.writeUInt16LE(8, 4);
+  head.writeUInt16LE(0x5a21, 8);
+  head.writeUInt32LE(zlib.crc32(data), 10);
+  head.writeUInt32LE(body.length, 14);
+  head.writeUInt32LE(data.length, 18);
+  head.writeUInt16LE(name.length, 22);
+  parts.push(Buffer.from([0x50, 0x4b, 3, 4]), head, name, body);
+  const tail = Buffer.alloc(14);
+  tail.writeUInt32LE(at, 10);
+  index.push(Buffer.from([0x50, 0x4b, 1, 2, 20, 0]), head, tail, name);
+  at += 30 + name.length + body.length;
+}
+const list = Buffer.concat(index);
+const end = Buffer.alloc(22);
+end.writeUInt32LE(0x06054b50, 0);
+end.writeUInt16LE(inside.length, 8);
+end.writeUInt16LE(inside.length, 10);
+end.writeUInt32LE(list.length, 12);
+end.writeUInt32LE(at, 16);
+fs.writeFileSync(zip, Buffer.concat([...parts, list, end]));
 
 let total = 0, files = 0;
 const walk = (d) => {

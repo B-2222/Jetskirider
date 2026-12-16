@@ -25,8 +25,12 @@ const assets = path.join(out, 'assets');
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(assets, { recursive: true });
 
-// the game: one module (Firebase, loaded with import() in the source, is
-// bundled in too, since every web visit loads it for the account anyway)
+// Firebase stays out of the file unless the game uses it (src/backend.js)
+const cloud = /^const BACKEND = 'cloudflare'/m.test(fs.readFileSync(path.join(root, 'src/backend.js'), 'utf8'));
+const noFirebase = { name: 'no-firebase', setup: (b) => cloud && b.onLoad({ filter: /firebase-db\.js$/ }, () => ({ contents: 'export {}' })) };
+
+// the game: one module (Firebase, if it is in use, is bundled in too, since
+// every web visit loads it for the account anyway)
 const r = await esbuild.build({
   entryPoints: { game: path.join(root, 'src/main.js') },
   bundle: true,
@@ -37,6 +41,7 @@ const r = await esbuild.build({
   outdir: assets,
   entryNames: '[name]-[hash]',
   alias: { three: path.join(root, 'vendor/three.module.min.js') },
+  plugins: [noFirebase],
   legalComments: 'eof',
   metafile: true,
   logLevel: 'warning',

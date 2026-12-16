@@ -50,6 +50,9 @@ const COP_WAKE = { boat: 'patrol', L: 11, B: 3.6 }; // (a police boat's wake)
 import { makeSlot, WakeTrail } from './wakes.js';
 import { QUAY as HQUAY, CANAL_W, BRIDGES as HBRIDGES, BRIDGE_W } from './harbour.js';
 import { firebase } from './fbapp.js';
+import { CLOUD, ask } from './backend.js';
+import { CloudAccounts } from './cloud-accounts.js';
+import { CloudBoards } from './cloud-boards.js';
 import { MAX_LEVEL, xpFor, trickXp, titleFor, PRESTIGE_BONUS } from './levels.js';
 import { dayNow, msToNextDay, SWEEP_PAY } from './daily.js';
 import { Boards, thisWeek, MX_BOARDS } from './boards.js';
@@ -316,10 +319,10 @@ class Game {
     this.map = MAP;
     this.career = new Career();
     this.career.onChange = () => this.refreshCareerUi();
-    // an email account keeps it (on the Firebase build)
-    this.accounts = new Accounts(this.career);
+    // an email account keeps it (on our own server, or Firebase: backend.js)
+    this.accounts = new (CLOUD ? CloudAccounts : Accounts)(this.career);
     this.accounts.onChange = () => this.onAccount();
-    this.boards = new Boards(this.accounts);
+    this.boards = new (CLOUD ? CloudBoards : Boards)(this.accounts);
     this.careerKey = this.career.key;
     // the garage in price order
     // skis by price, then the boats, then the admin's own
@@ -459,7 +462,8 @@ class Game {
     this.mp.onWorld = (w) => this.applyWorld(w);
     this.mp.onHelperAct = (a) => this.onHelperAct(a);
     this.mp.onTrial = (id) => this.startTrial(id);
-    this.mp.onXpGift = (a) => {
+    this.mp.onXpGift = (a, signed) => {
+      if (CLOUD) this.accounts.noteGift(signed);
       this.toast('XP FROM THE ADMIN', '+' + a.toLocaleString() + ' XP', 0);
       this.gainXp(a);
     };
@@ -471,6 +475,7 @@ class Game {
     };
     this.mp.onIdeaOut = async (r) => {
       try {
+        if (CLOUD) return void (await ask('/idea', { i: r.i, by: r.by || 'Rider', m: r.m }));
         const F = await firebase();
         if (!F) return;
         const d = new Date();
@@ -496,6 +501,7 @@ class Game {
     // reports also go to the database, where the admin can read them later
     this.mp.onReportOut = async (r) => {
       try {
+        if (CLOUD) return void (await ask('/report', { i: r.i, by: r.by || 'Rider', who: r.n, why: r.y }));
         const F = await firebase();
         if (!F) return;
         const d = new Date();
@@ -507,8 +513,9 @@ class Game {
     };
     // the admin's Check rider: answer with how this save got its money
     this.mp.onCheck = (q) => this.mp.answerCheck(q, checkReport(this.career, this.accounts && this.accounts.state === 'in'));
-    this.mp.onGift = (amount) => {
+    this.mp.onGift = (amount, signed) => {
       if (amount > 0) {
+        if (CLOUD) this.accounts.noteGift(signed);
         this.career.earn(amount, 'g');
         this.toast('GIFT FROM THE ADMIN', 'You got ' + money(amount) + '!', amount);
       } else {
@@ -3773,8 +3780,10 @@ class Game {
     $('btnAccount').hidden = A.state === 'loading';
     this.refreshRiderStats();
     // a different save: make sure the ski you are on is one you own
-    if (this.careerKey !== this.career.key) {
+    // (A.swapped: the server sent a different one back)
+    if (this.careerKey !== this.career.key || A.swapped) {
       this.careerKey = this.career.key;
+      A.swapped = false;
       if (!this.career.owns(this.spec.id)) this.selectSki(SKIS.findIndex((s) => s.id === START_SKI));
       else {
         this.spec = this.tuned(SKIS[this.skiIndex]);
@@ -5984,7 +5993,7 @@ class Game {
           ? 'Could not reach the online server. Check your connection and reload.'
           : window.claude
             ? 'Online riding works on the shared claude.ai link, signed in.'
-            : 'Online riding is not set up on this site yet (it needs Firebase: see the README).';
+            : 'Online riding is not set up on this site yet (it needs a server: see the README).';
     }
     else if (mp.status === 'connecting') st.textContent = 'Connecting…';
     else if (mp.joining) st.textContent = 'Joining…';

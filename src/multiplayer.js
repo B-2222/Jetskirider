@@ -27,6 +27,8 @@ import { clamp, smoothstep } from './util.js';
 import { makeFakeRoom } from './fakeroom.js';
 import { FIREBASE_CONFIG } from './firebase-config.js';
 import { firebase } from './fbapp.js';
+import { CLOUD } from './backend.js';
+import { makeCloudRoom } from './cloudroom.js';
 import { JetStream } from './jetstream.js';
 import { SkiEffects, jetParticles, washParticles, streamVel } from './effects.js';
 import { itemOf, skiLook, applyFinish, riderLook } from './cosmetics.js';
@@ -1028,9 +1030,18 @@ export class Multiplayer {
     } catch {
       this.room = null;
     }
-    // Firebase only outside claude.ai (inside it, the page's own room is the way)
-    const useFire = !!FIREBASE_CONFIG && !window.claude;
-    if (!this.room && useFire && !emu) {
+    // a server of our own only outside claude.ai (inside it, the page's own room
+    // is the way): backend.js says which
+    const useCloud = CLOUD && !window.claude;
+    const useFire = !CLOUD && !!FIREBASE_CONFIG && !window.claude;
+    if (!this.room && useCloud) {
+      try {
+        this.room = await makeCloudRoom();
+      } catch (e) {
+        console.warn('jetski online: could not start', e);
+        this.room = null;
+      }
+    } else if (!this.room && useFire && !emu) {
       try {
         const { makeFireRoom } = await import('./fireroom.js');
         const shared = await firebase();
@@ -1044,7 +1055,7 @@ export class Multiplayer {
     this.sendHz = (this.room && this.room.sendHz) || SEND_HZ;
     if (!this.room) {
       this.status = 'offline';
-      this.offlineWhy = useFire || emu ? 'failed' : 'none';
+      this.offlineWhy = useFire || useCloud || emu ? 'failed' : 'none';
       this.changed();
       return;
     }
@@ -1074,8 +1085,8 @@ export class Multiplayer {
     this.room.presence({ lobby: null, n: this.nick }).catch(() => {});
     this._hpk = null;
     this.helperPresence();
-    if (this.transport === 'firebase') {
-      // ready once Firebase has actually connected; say so if it cannot
+    if (this.transport === 'firebase' || this.transport === 'cloudflare') {
+      // ready once the server has actually connected; say so if it cannot
       // (e.g. a network that blocks it), and recover if it connects later
       this.status = 'connecting';
       const giveUp = setTimeout(() => {
@@ -1192,6 +1203,7 @@ export class Multiplayer {
     if (c[id] >= lobbyMax(id)) return 'full';
     this.joining = true;
     this.changed();
+    let full = false;
     try {
       await this.leaveLobby(true);
       const room = await this.room.join(id);
@@ -1200,13 +1212,14 @@ export class Multiplayer {
       this.unsub = room.onPeers((ch) => this.onPeers(ch), () => this.leaveLobby());
       this.room.presence({ lobby: id }).catch(() => {});
       this.sendT = 0;
-    } catch {
+    } catch (e) {
       this.lobby = null;
       this.lobbyId = null;
+      full = !!e && e.message === 'full'; // (our server counts for itself)
     }
     this.joining = false;
     this.changed();
-    return this.lobbyId ? 'ok' : 'error';
+    return this.lobbyId ? 'ok' : full ? 'full' : 'error';
   }
 
   async leaveLobby(quiet) {
@@ -1761,7 +1774,7 @@ export class Multiplayer {
         verify(gf.j, gf.g).then((ok) => {
           if (!ok) return;
           if (o.k === 'trial' && typeof o.w === 'string' && this.onTrial) this.onTrial(o.w);
-          if (o.k === 'xp' && Number.isFinite(o.a) && o.a > 0 && this.onXpGift) this.onXpGift(Math.min(1000000, Math.round(o.a)));
+          if (o.k === 'xp' && Number.isFinite(o.a) && o.a > 0 && this.onXpGift) this.onXpGift(Math.min(1000000, Math.round(o.a)), gf);
           if (o.k === 'rename' && typeof o.n === 'string') {
             const n = plainName(o.n);
             if (n) this.takeName(n, this.nick);
@@ -1800,7 +1813,7 @@ export class Multiplayer {
       }
       if (!Number.isFinite(o.a) || !o.a || Math.abs(o.a) > 1000000) continue;
       verify(gf.j, gf.g).then((ok) => {
-        if (ok && this.onGift) this.onGift(Math.round(o.a));
+        if (ok && this.onGift) this.onGift(Math.round(o.a), gf);
       });
     }
   }
