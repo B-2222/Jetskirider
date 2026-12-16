@@ -3,7 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<title>Jetski Rider</title>
+<title>Jetski Rider: free 3D jet ski game in your browser</title>
+<meta name="description" content="Ride jet skis, boats, surfboards, 4WDs and dirt bikes in a free 3D game. Land tricks, race friends online and surf giant waves. Nothing to install.">
+<link rel="canonical" href="https://jetski-rider.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Jetski Rider">
+<meta property="og:title" content="Jetski Rider: free 3D jet ski game in your browser">
+<meta property="og:description" content="Ride jet skis, boats, surfboards, 4WDs and dirt bikes in a free 3D game. Land tricks, race friends online and surf giant waves. Nothing to install.">
+<meta property="og:url" content="https://jetski-rider.com/">
+<meta property="og:image" content="https://jetski-rider.com/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A rider on a red jet ski throwing up a huge rooster tail off a beach, with the words Jetski Rider">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:wght@400;500;600&family=Saira+Extra+Condensed:ital,wght@0,600;0,800;1,700;1,900&display=swap">
 <link rel="stylesheet" href="./style.css">
@@ -316,6 +328,12 @@
         </section>
       </div>
     </aside>
+
+    <!-- web only (the CrazyGames and claude.ai builds leave this out): the
+         pages next to the game, and a note about what the browser keeps -->
+    <footer class="site-links" id="siteLinks" aria-label="About this site"><a href="./how-to-play.html" target="_blank" rel="noopener">How to play</a><a href="./craft-guide.html" target="_blank" rel="noopener">Craft guide</a><a href="./about.html" target="_blank" rel="noopener">About and contact</a><a href="./privacy.html" target="_blank" rel="noopener">Privacy</a></footer>
+    <div class="keep-note" id="keepNote" role="region" aria-label="Cookies and saved progress" hidden><p>This browser keeps your progress and login. No ads or tracking cookies. <a href="./privacy.html#cookies" target="_blank" rel="noopener">Read more</a></p><button id="keepOk" type="button">OK</button></div>
+    <!-- /web only -->
 
     <!-- pressing RIDE: where to ride -->
     <div id="lobbyPick" hidden>

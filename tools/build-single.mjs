@@ -9,7 +9,7 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const out = process.argv[2] || path.join(root, 'dist/jetski-rider.html');
 const r = await esbuild.build({ entryPoints: [path.join(root, 'src/main.js')], bundle: true, format: 'esm', minify: true, external: ['three', '../vendor/firebase-db.js'], write: false, target: 'es2020' });
 const js = r.outputFiles[0].text;
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/<!-- web only[\s\S]*?<!-- \/web only -->/, ''); // (no website pages beside it)
 const css = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
 const body = html.slice(html.indexOf('<body>') + 6, html.indexOf('<script type="module"'));
 const page = `<title>Jetski Rider</title>

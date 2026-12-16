@@ -3084,6 +3084,16 @@ class Game {
     $('pickClose').addEventListener('click', () => this.closePick(true));
     $('btnHelp').addEventListener('click', () => ($('help').hidden = false));
     $('btnHelpClose').addEventListener('click', () => ($('help').hidden = true));
+    // the web version's page links, and the note about what the browser keeps
+    // (until it has been read). Enter on one of them is not RIDE
+    if ($('keepNote')) {
+      $('keepNote').hidden = store.get('notice', '') === '1';
+      $('keepOk').addEventListener('click', () => {
+        store.set('notice', '1');
+        $('keepNote').hidden = true;
+      });
+      for (const id of ['siteLinks', 'keepNote']) $(id).addEventListener('keydown', (e) => e.stopPropagation());
+    }
     $('btnPause').addEventListener('click', () => this.openMenu());
     $('btnCam').addEventListener('click', () => (this.surf.on ? this.surf.nextCam() : this.nextCam()));
     $('btnChat').addEventListener('click', () => this.openChat());
