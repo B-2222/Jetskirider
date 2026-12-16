@@ -28,7 +28,7 @@ const st = [];
 const add = (table, cols, vals, more) => st.push(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${vals.map(lit).join(', ')}) ${more};`);
 for (const u of users) {
   if (!u.email || u.disabled) continue;
-  add('users', ['uid', 'email', 'algo', 'hash', 'salt', 'made', 'seen'], [u.localId, u.email.toLowerCase(), u.passwordHash ? 'fb' : null, u.passwordHash, u.salt, Number(u.createdAt) || 0, Number(u.lastSignedInAt) || null], "ON CONFLICT (uid) DO UPDATE SET hash = excluded.hash, salt = excluded.salt, email = excluded.email WHERE users.algo = 'fb' ON CONFLICT (email) DO NOTHING");
+  add('users', ['uid', 'email', 'algo', 'hash', 'salt', 'made', 'seen'], [u.localId, u.email.toLowerCase(), u.passwordHash ? 'fb' : null, u.passwordHash, u.salt, Number(u.createdAt) || 0, Number(u.lastSignedInAt) || null], "ON CONFLICT (uid) DO UPDATE SET hash = excluded.hash, salt = excluded.salt, email = excluded.email WHERE users.algo IS NULL OR users.algo = 'fb' ON CONFLICT (email) DO NOTHING");
 }
 for (const [uid, v] of E(db.accounts)) add('saves', ['uid', 'c', 'n', 't'], [uid, v.c, String(v.n || '').slice(0, 16), Number(v.t) || 0], "ON CONFLICT (uid) DO UPDATE SET c = excluded.c, n = excluded.n, t = excluded.t, rev = saves.rev + 1, w = 'import', m = '{}' WHERE excluded.t > saves.t");
 const scores = [];

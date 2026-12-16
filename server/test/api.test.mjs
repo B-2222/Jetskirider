@@ -6,12 +6,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, webcrypto } from 'node:crypto';
+import { createServer } from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 const { Career } = await import('../../src/career.js');
 const { SKIS } = await import('../../src/specs.js');
 const { thisWeek } = await import('../../src/boards.js');
 
-const H = 'http://127.0.0.1:8787';
+const H = 'http://127.0.0.1:' + (process.env.API_PORT || 8787);
 const SITE = process.env.SITE || 'https://jetski-rider.com'; // (as if from this page)
 const raw = (path, body, origin = SITE) => fetch(H + path, { method: 'POST', headers: { origin }, body: typeof body === 'string' ? body : JSON.stringify(body) });
 const post = async (path, body) => (await raw(path, body)).json();
@@ -151,6 +155,97 @@ test('a made-up Firebase login is not swapped', async () => {
   assert.equal(await readIdToken(await make({ aud: 'other' }), 'proj', [jwk]), null);
   const t = await make({});
   assert.equal(await readIdToken(t.slice(0, -8) + 'AAAAAAAA', 'proj', [jwk]), null);
+});
+
+// a stand-in for Firebase (FB_CERTS and FB_DB in .dev.vars point here): its
+// public keys, and each player's own save for whoever brings a login. (The
+// key is kept between runs: the server remembers it for an hour)
+const RSA = { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' };
+const keyFile = path.join(os.tmpdir(), 'jetski-test-key.json');
+if (!fs.existsSync(keyFile)) fs.writeFileSync(keyFile, JSON.stringify(await webcrypto.subtle.exportKey('jwk', (await webcrypto.subtle.generateKey(RSA, true, ['sign', 'verify'])).privateKey)));
+const jwk = JSON.parse(fs.readFileSync(keyFile, 'utf8'));
+const signer = await webcrypto.subtle.importKey('jwk', jwk, RSA, false, ['sign']);
+const old = new Map(); // uid -> save, or a number: fail with that status
+const firebase = createServer((req, res) => {
+  const u = new URL(req.url, 'http://x');
+  if (u.pathname === '/certs') return res.end(JSON.stringify({ keys: [{ kid: 'test', kty: 'RSA', n: jwk.n, e: jwk.e }] }));
+  const v = old.get(u.pathname.split('/')[2].replace('.json', ''));
+  if (typeof v === 'number' || (u.searchParams.get('auth') || '').split('.').length !== 3) res.statusCode = v || 401;
+  res.end(JSON.stringify(typeof v === 'number' ? { error: 'no' } : v || null));
+}).listen(9199, '127.0.0.1');
+test.after(() => firebase.close());
+const oldLogin = async (uid, email) => {
+  const enc = (o) => Buffer.from(JSON.stringify(o)).toString('base64url'), now = Math.floor(Date.now() / 1000);
+  const t = enc({ alg: 'RS256', kid: 'test' }) + '.' + enc({ sub: uid, email, aud: 'jetskirider-8883e', iss: 'https://securetoken.google.com/jetskirider-8883e', iat: now, exp: now + 3600 });
+  return t + '.' + Buffer.from(await webcrypto.subtle.sign('RSASSA-PKCS1-v1_5', signer, Buffer.from(t))).toString('base64url');
+};
+// somebody copied across an hour ago, who then rode on on the old page
+const copied = (nthOne, { w = '', off = 0 } = {}) => {
+  const uid = ('Old' + run + nthOne + 'x'.repeat(28)).slice(0, 28), email = 'old' + run + nthOne + '@example.com', t = Date.now() - 3600000;
+  const c = new Career();
+  c.earn(20000, 't');
+  sql(`INSERT INTO users (uid, email, algo, hash, salt, made, fb_off) VALUES ('${uid}', '${email}', 'fb', 'aGk=', 'aGk=', 1, ${off}); INSERT INTO saves (uid, c, n, t, w) VALUES ('${uid}', '${pack(c).replace(/'/g, "''")}', 'Olly', ${t}, '${w}')`);
+  return { uid, email, c, t };
+};
+
+test('moving over from the old page brings what was done there since the copy', async () => {
+  const a = copied(1);
+  a.c.earn(9000, 't');
+  a.c.buy(SKIS.find((s) => s.id === 'gti'));
+  old.set(a.uid, { c: pack(a.c), n: 'Olly', t: Date.now() - 5000 });
+  const r = await post('/auth/swap', { id: await oldLogin(a.uid, a.email) });
+  assert.ok(r.ok && r.k);
+  const m = await post('/me', { k: r.k });
+  assert.equal(m.c, pack(a.c));
+  // more on the old page, then a second device: still the old page's that counts
+  a.c.earn(3000, 't');
+  old.set(a.uid, { c: pack(a.c), n: 'Olly', t: Date.now() + 1 });
+  const r2 = await post('/auth/swap', { id: await oldLogin(a.uid, a.email) });
+  assert.equal((await post('/me', { k: r2.k })).c, pack(a.c));
+});
+
+test('moving over never undoes anything saved on the new page', async () => {
+  const a = copied(2, { w: 'page1234' });
+  const here = pack(a.c);
+  a.c.earn(9000, 't');
+  old.set(a.uid, { c: pack(a.c), n: 'Olly', t: Date.now() });
+  const r = await post('/auth/swap', { id: await oldLogin(a.uid, a.email) });
+  assert.equal((await post('/me', { k: r.k })).c, here);
+  // nor does an older save from over there
+  const b = copied(3);
+  old.set(b.uid, { c: pack(new Career()), n: 'Olly', t: b.t - 1000 });
+  const s = await post('/auth/swap', { id: await oldLogin(b.uid, b.email) });
+  assert.equal((await post('/me', { k: s.k })).c, pack(b.c));
+});
+
+test('made-up cash does not come along from the old page', async () => {
+  const a = copied(4);
+  a.c.earn(900000000, 't');
+  old.set(a.uid, { c: pack(a.c), n: 'Olly', t: Date.now() });
+  const r = await post('/auth/swap', { id: await oldLogin(a.uid, a.email) });
+  const cash = JSON.parse((await post('/me', { k: r.k })).c).cash;
+  assert.ok(cash >= 20000 && cash < 5000000, String(cash));
+});
+
+test('somebody who signed up on the old page since the copy can still move over', async () => {
+  const uid = ('New' + run + 'y'.repeat(28)).slice(0, 28), email = mail(), c = new Career();
+  c.earn(4000, 't');
+  old.set(uid, { c: pack(c), n: 'Nia', t: Date.now() });
+  const r = await post('/auth/swap', { id: await oldLogin(uid, email) });
+  assert.ok(r.ok && r.k);
+  assert.equal(JSON.parse((await post('/me', { k: r.k })).c).earned, c.data.earned);
+  // but not if that email has an account here already
+  const b = await account();
+  assert.equal((await post('/auth/swap', { id: await oldLogin(('Two' + run + 'z'.repeat(28)).slice(0, 28), b.email) })).e, 'login');
+});
+
+test('Firebase not answering keeps nobody out, and a reset password does', async () => {
+  const a = copied(5);
+  old.set(a.uid, 503);
+  const r = await post('/auth/swap', { id: await oldLogin(a.uid, a.email) });
+  assert.equal((await post('/me', { k: r.k })).c, pack(a.c));
+  const b = copied(6, { off: 1 });
+  assert.equal((await post('/auth/swap', { id: await oldLogin(b.uid, b.email) })).e, 'login');
 });
 
 test('a save comes back as it was', async () => {

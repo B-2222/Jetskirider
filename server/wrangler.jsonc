@@ -15,7 +15,7 @@
   // posts a minute from one address (a whole school shares one)
   "ratelimits": [{ "name": "BRAKE", "namespace_id": "8101", "simple": { "limit": 1500, "period": 60 } }],
   "triggers": { "crons": ["30 18 * * *"] },
-  "vars": { "FB_PROJECT": "jetskirider-8883e", "MAIL_FROM": "Jetski Rider <noreply@deadrisegame.com>" }
+  "vars": { "FB_PROJECT": "jetskirider-8883e", "FB_DB": "https://jetskirider-8883e-default-rtdb.asia-southeast1.firebasedatabase.app", "MAIL_FROM": "Jetski Rider <noreply@deadrisegame.com>" }
   // secrets (wrangler secret put <name>): FB_SIGNER_KEY, FB_SALT_SEPARATOR,
   // FB_ROUNDS, FB_MEM_COST, RESEND_KEY
 }

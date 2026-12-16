@@ -4,7 +4,7 @@
 import { makeHash, checkPass } from './passwords.js';
 import { token, digest, over, forget, mask, str, Bad } from './util.js';
 import { sendReset, sendBackup } from './mail.js';
-import { who } from './saves.js';
+import { who, save } from './saves.js';
 import { admin } from './boards.js';
 import { isSchool } from '../../src/school.js';
 import { verify } from '../../src/world.js';
@@ -228,16 +228,42 @@ export async function readIdToken(t, project, keys) {
   return body.sub;
 }
 
-export async function swap(env, b, ip) {
+// What they did on the old page after everybody was copied across: their own
+// save is fetched from Firebase (with their own login) as they move, and goes
+// through the same checks as any save. Only while nothing has been saved here
+// by the new page, which is then the one that counts.
+async function carry(env, uid, id, k, ctx) {
+  const r = await env.DB.prepare('SELECT t, w FROM saves WHERE uid = ?1').bind(uid).first();
+  if (r && !['', 'import', 'moved'].includes(r.w)) return;
+  const f = await fetch(env.FB_DB + '/accounts/' + uid + '.json?auth=' + id, { signal: AbortSignal.timeout(5000) });
+  if (!f.ok) throw new Error('Firebase said ' + f.status);
+  const v = await f.json();
+  if (!v || typeof v.c !== 'string' || !(v.t > (r ? r.t : 0))) return;
+  await save(env, { k, c: v.c, n: v.n, w: 'moved' }, ctx);
+}
+
+export async function swap(env, b, ip, ctx) {
   if (typeof b.id !== 'string' || b.id.length > 4000 || b.id.split('.').length !== 3) throw new Bad('login');
   if (await over(env, 'swap:' + ip, 300, HOUR)) throw new Bad('auth/too-many-requests');
   if (Date.now() - certs.at > HOUR * 1000) {
-    const r = await fetch(CERTS);
+    const r = await fetch(env.FB_CERTS || CERTS);
     if (!r.ok) throw new Bad('later', 503);
     certs = { at: Date.now(), keys: (await r.json()).keys || [] };
   }
   const uid = await readIdToken(b.id, env.FB_PROJECT, certs.keys).catch(() => null);
-  const u = uid && (await env.DB.prepare('SELECT uid, email FROM users WHERE uid = ?1 AND fb_off = 0').bind(uid).first());
-  if (!u) throw new Bad('login');
-  return login(env, u.uid, u.email);
+  if (!uid) throw new Bad('login');
+  const find = () => env.DB.prepare('SELECT uid, email, fb_off FROM users WHERE uid = ?1').bind(uid).first();
+  let u = await find();
+  if (!u) {
+    // they signed up on the old page since the last copy. (Their password
+    // comes with the next one; until then "Forgot password?" works)
+    const email = cleanEmail(part(b.id.split('.')[1]).email);
+    await env.DB.prepare('INSERT INTO users (uid, email, made) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING').bind(uid, email, Date.now()).run();
+    u = await find();
+  }
+  if (!u || u.fb_off) throw new Bad('login');
+  const l = await login(env, u.uid, u.email);
+  // (Firebase not answering must not keep anybody out)
+  await carry(env, u.uid, b.id, l.k, ctx).catch((e) => console.error('old save', String((e && e.code) || (e && e.message) || e).slice(0, 80)));
+  return l;
 }
