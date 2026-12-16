@@ -148,7 +148,8 @@ Pick a quiet time, such as early morning before school. It takes about 15 minute
    `node tools/import.mjs <that folder> --fresh --admin <your email>`
    `--fresh` clears out everything from testing first. Every line must say SAME or MATCH.
 2. **Publish.** Merge `claude/cloudflare-backend` into the preview branch, then into the public branch. Vercel and GitHub Pages update in a minute or two.
-3. **Check the live site.** Still logged in, cash and craft right, two tabs in one lobby, a trick on the leaderboard.
+3. **Check the live site**, on jetski-rider.com as well as jetskirider.vercel.app and GitHub Pages. Still logged in, cash and craft right, two tabs in one lobby, a trick on the leaderboard. Then bring `privacy.html` up to date: the "We are moving servers" part and the list of companies.
+   (A new web address has to be in `SITES` in `server/src/index.js`, and the server deployed, before the game is opened there. jetski-rider.com has been since 2026-12-16.)
 4. **Catch up.** Anyone with the old page still open keeps saving to Firebase until they refresh. Export and import again after an hour, and again that night, this time **without** `--fresh`: a save only goes in if it is newer, a score only if it is better.
 5. **Watch it for a few days.** Look at `flags` (server/README.md) for honest players being cut short. Leave the Firebase project alone for at least a month.
 

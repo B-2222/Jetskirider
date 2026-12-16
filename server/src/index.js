@@ -14,6 +14,7 @@ export { Room };
 // the sites that may use it: the game on Vercel (live and previews), GitHub
 // Pages, CrazyGames, this computer (testing) and the backend's own pages
 const SITES = [
+  /^https:\/\/(www\.)?jetski-rider\.com$/,
   /^https:\/\/jetskirider\.vercel\.app$/,
   /^https:\/\/jetskirider-[a-z0-9-]+-barsa4\.vercel\.app$/,
   /^https:\/\/b-2222\.github\.io$/,

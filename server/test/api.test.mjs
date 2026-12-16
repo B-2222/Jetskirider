@@ -12,7 +12,7 @@ const { SKIS } = await import('../../src/specs.js');
 const { thisWeek } = await import('../../src/boards.js');
 
 const H = 'http://127.0.0.1:8787';
-const SITE = 'https://jetskirider.vercel.app';
+const SITE = process.env.SITE || 'https://jetski-rider.com'; // (as if from this page)
 const raw = (path, body, origin = SITE) => fetch(H + path, { method: 'POST', headers: { origin }, body: typeof body === 'string' ? body : JSON.stringify(body) });
 const post = async (path, body) => (await raw(path, body)).json();
 const get = async (path) => (await fetch(H + path, { headers: { origin: SITE } })).json();
@@ -279,11 +279,11 @@ test('other websites, broken and huge requests are turned away', async () => {
   assert.equal(r.headers.get('access-control-allow-origin'), null);
   assert.equal((await raw('/me', 'not json')).status, 400);
   assert.equal((await raw('/save', { c: 'x'.repeat(70000) })).status, 413);
-  for (const o of ['https://jetskirider.vercel.app', 'https://jetskirider-git-claude-preview-major-update-barsa4.vercel.app', 'https://b-2222.github.io', 'https://jetski-rider.game-files.crazygames.com', 'http://localhost:8765']) {
+  for (const o of ['https://jetski-rider.com', 'https://www.jetski-rider.com', 'https://jetskirider.vercel.app', 'https://jetskirider-git-claude-preview-major-update-barsa4.vercel.app', 'https://b-2222.github.io', 'https://jetski-rider.game-files.crazygames.com', 'http://localhost:8765']) {
     const ok = await fetch(H + '/ping', { headers: { origin: o } });
     assert.equal(ok.headers.get('access-control-allow-origin'), o);
   }
-  for (const o of ['https://jetskirider.vercel.app.evil.com', 'https://evil-barsa4.vercel.app', 'https://crazygames.com.evil.org', 'null']) {
+  for (const o of ['http://jetski-rider.com', 'https://jetski-rider.com.evil.com', 'https://evil-jetski-rider.com', 'https://jetskiXrider.com', 'https://jetskirider.vercel.app.evil.com', 'https://evil-barsa4.vercel.app', 'https://crazygames.com.evil.org', 'null']) {
     assert.equal((await fetch(H + '/ping', { headers: { origin: o } })).headers.get('access-control-allow-origin'), null, o);
   }
 });
