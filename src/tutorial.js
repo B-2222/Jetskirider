@@ -50,7 +50,7 @@ const wrapPi = (a) => {
   while (a < -Math.PI) a += Math.PI * 2;
   return a;
 };
-const el = (tag, cls, html) => {
+export const el = (tag, cls, html) => {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
   if (html !== undefined) e.innerHTML = html;
@@ -61,9 +61,9 @@ const el = (tag, cls, html) => {
 // A glowing wall of light on the ground where you're headed, a beam you
 // can see from far off, and an arrow bobbing over it. A ring you have to
 // stop in gets a filled floor too.
-class Beacon {
-  constructor(scene) {
-    this.u = { uTime: { value: 0 }, uCol: { value: new THREE.Color(AMBER) } };
+export class Beacon {
+  constructor(scene, color = AMBER, glow = 0xc77800) {
+    this.u = { uTime: { value: 0 }, uCol: { value: new THREE.Color(color) } };
     const wallMat = new THREE.ShaderMaterial({
       uniforms: this.u,
       transparent: true,
@@ -91,7 +91,7 @@ class Beacon {
     wg.translate(0, 0.6, 0);
     this.wall = new THREE.Mesh(wg, wallMat);
     this.wall.renderOrder = 4;
-    const floorMat = new THREE.MeshBasicMaterial({ color: AMBER, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
+    const floorMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
     const fg = new THREE.CircleGeometry(1, 48);
     fg.rotateX(-Math.PI / 2);
     this.floor = new THREE.Mesh(fg, floorMat);
@@ -114,7 +114,7 @@ class Beacon {
     const bg = new THREE.CylinderGeometry(0.32, 0.32, 70, 12, 1, true);
     bg.translate(0, 35, 0);
     this.beam = new THREE.Mesh(bg, beamMat);
-    const am = new THREE.MeshStandardMaterial({ color: AMBER, emissive: 0xc77800, emissiveIntensity: 0.8, roughness: 0.4 });
+    const am = new THREE.MeshStandardMaterial({ color, emissive: glow, emissiveIntensity: 0.8, roughness: 0.4 });
     const ag = arrowGeometry(2.6, 0.45);
     ag.rotateX(Math.PI / 2); // tip down
     this.arrow = new THREE.Mesh(ag, am);

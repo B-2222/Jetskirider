@@ -1179,9 +1179,13 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
 .school-btn { font-family: var(--display); font-weight: 800; letter-spacing: 0.08em; font-size: 13px; color: #ffcc5c; background: rgba(255, 178, 31, 0.1); border: 1px solid rgba(255, 178, 31, 0.55); border-radius: 999px; padding: 5px 11px 4px; cursor: pointer; white-space: nowrap; }
 .school-btn:hover { background: rgba(255, 178, 31, 0.2); }
 .school-btn.new { color: #1a1000; background: #ffb21f; border-color: #ffb21f; }
+.school-btn.surf { color: #3fd2ff; background: rgba(63, 210, 255, 0.1); border-color: rgba(63, 210, 255, 0.55); }
+.school-btn.surf:hover { background: rgba(63, 210, 255, 0.2); }
+.school-btn.surf.new { color: #04121a; background: #3fd2ff; border-color: #3fd2ff; }
 .school-btn.new::before { content: 'NEW '; font-size: 10px; letter-spacing: 0.14em; opacity: 0.75; }
 .tut { --tut: #ffb21f; position: absolute; left: 50%; top: max(60px, calc(env(safe-area-inset-top, 0px) + 54px)); transform: translateX(-50%); width: min(430px, calc(100vw - 32px)); background: rgba(6, 18, 26, 0.9); border: 1px solid rgba(255, 178, 31, 0.45); border-radius: 12px; padding: 10px 14px 10px; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42); pointer-events: auto; text-shadow: none; display: grid; gap: 6px; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); transition: border-color 0.25s, box-shadow 0.25s; }
 .tut[hidden] { display: none; }
+.tut { grid-template-columns: minmax(0, 1fr); }
 .tut-head { display: flex; align-items: center; gap: 8px; font-family: var(--display); letter-spacing: 0.1em; font-size: 12px; }
 .tut-kick { color: #1a1000; background: var(--tut); border-radius: 4px; padding: 2px 6px 1px; font-weight: 800; }
 .tut-lesson { color: var(--mist); font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1319,7 +1323,7 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
 /* (the trick score means nothing in a 4WD lesson: out of the card's way) */
 #hud:has(.tut:not([hidden])) .score, #hud:has(.tut-offer:not([hidden])) .score { visibility: hidden; }
 /* the trim buttons sit over the school card on a phone; nothing in the school needs them */
-body:has(#hud .tut:not([hidden])) #touch .t-mid { visibility: hidden; }
+body:has(#hud .tut:not([hidden])) #touch:not(.surfing) .t-mid { visibility: hidden; }
 
 /* 4WD School in the garage: a bubble beside what to tap, and the thing lit up */
 .tut-gb { --tut: #ffb21f; position: fixed; left: 0; top: 0; z-index: 60; width: min(320px, calc(100vw - 16px)); background: rgba(6, 18, 26, 0.95); border: 1px solid #ffb21f; border-radius: 12px; padding: 10px 13px; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5); display: grid; gap: 5px; color: var(--foam); font-family: var(--text); pointer-events: auto; transition: transform 0.18s ease-out; }
@@ -1341,7 +1345,53 @@ body:has(#hud .tut:not([hidden])) #touch .t-mid { visibility: hidden; }
 @keyframes tutHl { from { box-shadow: 0 0 0 0 rgba(255, 178, 31, 0.55); } to { box-shadow: 0 0 0 8px rgba(255, 178, 31, 0); } }
 .tut-gb.right .tut-gb-arrow { top: 24px; left: -8px !important; margin: -7px 0 0; transform: rotate(-45deg); }
 .tut-gb.left .tut-gb-arrow { top: 24px; left: auto !important; right: -8px; margin: -7px 0 0; transform: rotate(135deg); }
+/* Surf School: the same card, in the surf's blue, in place of the surf card */
+.tut.surf { --tut: #3fd2ff; border-color: rgba(63, 210, 255, 0.5); }
+.tut.surf .tut-kick, .tut.surf .tut-act.main, .tut-offer.surf .tut-go { color: #04121a; }
+.tut.surf .tut-pips i.on { background: linear-gradient(90deg, var(--tut) 0 40%, rgba(63, 210, 255, 0.35) 40%); animation-name: surfPip; }
+@keyframes surfPip { to { background: rgba(63, 210, 255, 0.75); } }
+.tut.surf .tut-more { border-color: rgba(63, 210, 255, 0.6); }
+.tut.surf .tut-dir { background: rgba(63, 210, 255, 0.16); }
+.tut.surf .tut-coach { background: #bdeeff; color: #04202c; }
+.tut.surf .tut-coach.hard { background: #ff6a4d; color: #1d0500; font-size: 17px; }
+.tut.surf .tut-coach kbd { background: rgba(4, 18, 26, 0.82); border-color: rgba(4, 18, 26, 0.9); }
+.tut.surf.ok, .tut.surf.end { border-color: #39d36a; }
+.tut.surf.bad { border-color: #ff6a4d; animation-name: surfShake; }
+@keyframes surfShake { 30% { transform: translateX(-6px); } 60% { transform: translateX(5px); } }
+@media (min-width: 721px) and (min-height: 521px), (min-width: 721px) and (pointer: fine) {
+  /* (down the left: you need to see the marker and the wave ahead of you) */
+  .tut.surf:not(.end) { left: max(16px, env(safe-area-inset-left, 0px)); top: max(84px, calc(env(safe-area-inset-top, 0px) + 78px)); transform: none; width: 350px; }
+}
+.surf-call { position: absolute; left: 50%; top: 66%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; white-space: nowrap; font-family: var(--display); font-weight: 800; font-size: 26px; letter-spacing: 0.04em; color: #1d0500; background: #ff8a5c; border-radius: 10px; padding: 8px 18px 6px; box-shadow: 0 8px 26px rgba(0, 0, 0, 0.4); text-shadow: none; pointer-events: none; animation: sf-pulse 0.4s ease-in-out infinite alternate; }
+.surf-call[hidden] { display: none; }
+@media (pointer: coarse) and (max-height: 520px) {
+  /* (a phone on its side: the buttons the school doesn't need make way for the
+     card, and the calls go up over GAS, clear of your thumbs) */
+  #hud:has(.tut.surf:not([hidden]), .tut-offer.surf:not([hidden])) :is(#btnChat, #btnPhoto, #btnLineup) { display: none; }
+  .surf-call { left: auto; right: max(18px, env(safe-area-inset-right, 0px)); top: 66px; transform: none; font-size: 21px; padding: 7px 14px 5px; }
+}
+@media (pointer: coarse) and (min-height: 521px) {
+  .surf-call { top: auto; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 162px); font-size: 23px; padding: 8px 14px 6px; }
+  #hud:has(.surf-call:not([hidden])) .hint { opacity: 0; }
+}
+.surf-call b { font-style: italic; font-weight: 900; }
+.surf-call kbd { font-family: var(--text); font-weight: 700; font-size: 19px; color: var(--foam); background: rgba(4, 18, 26, 0.85); border-radius: 5px; padding: 2px 10px; }
+.tut-offer.surf { border-color: rgba(63, 210, 255, 0.6); }
+.tut-offer.surf > b { color: #3fd2ff; }
+.tut-offer.surf .tut-go { background: #3fd2ff; border-color: #3fd2ff; }
+#hud:has(.tut.surf:not([hidden]), .tut-offer.surf:not([hidden])) .surf-hud { display: none; }
+.help-go { padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 /* surfing: the card up top, and the screen going under when you're held down */
+@media (min-width: 721px) and (max-width: 900px) and (min-height: 521px) {
+  /* (a tablet held upright: LINE-UP and TOW make the row too long for it) */
+  #hud.surfing .hud-btns { gap: 5px; }
+  #hud.surfing .hud-btns .icon-btn { padding-left: 7px; padding-right: 7px; font-size: 13px; }
+}
+@media (pointer: coarse) and (max-height: 520px) and (max-width: 660px) {
+  #touch.surfing .t-mid { gap: 5px; }
+  #touch.surfing .t-mid button { padding-left: 5px; padding-right: 5px; }
+  #touch.surfing .t-mid #tTrick { min-width: 90px; }
+}
 #hud.surfing .cluster, #hud.surfing .pointers, #hud.surfing .drag-hud, #hud.surfing .job-hud, #hud.surfing .hud-prog, #hud.surfing #skiChip { visibility: hidden; }
 .surf-hud { position: absolute; left: 50%; top: max(56px, calc(env(safe-area-inset-top, 0px) + 50px)); transform: translateX(-50%); display: grid; justify-items: center; gap: 3px; min-width: 250px; max-width: min(92vw, 460px); background: var(--panel); border: 1px solid #3fd2ff; border-radius: 6px; padding: 6px 14px 7px; text-shadow: none; pointer-events: none; transition: border-color 0.3s, box-shadow 0.3s; }
 .surf-hud.scored { border-color: var(--accent); box-shadow: 0 0 14px rgba(216, 255, 47, 0.35); }

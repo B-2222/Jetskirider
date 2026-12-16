@@ -620,7 +620,8 @@ export class SurfRider {
   // duck dive (push the nose under, the whitewater goes over), or on a
   // longboard a turtle roll (roll under it, hang on)
   duck(dt, t, inp, w, wi, fx, fz) {
-    const T = this.board.duck ? DUCK_T : TURTLE_T;
+    // (easy, in Surf School: down a bit longer, so the timing needn't be perfect)
+    const T = (this.board.duck ? DUCK_T : TURTLE_T) * (this.easy ? 1.6 : 1);
     const u = this.modeT / T;
     // under the surge, the water barely moves you; your speed bleeds off
     const k = Math.exp(-dt * 1.2);

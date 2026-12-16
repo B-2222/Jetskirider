@@ -70,6 +70,11 @@ export class Surf {
   // minutes) one is huge and two are bigger, in no fixed order, so a big one
   // is never far away but you cannot quite tell when.
   setScale(set) {
+    // (Surf School: no big sets while you learn. calm 0..1 eases them in and out)
+    return 1 + (this.setSize(set) - 1) * (1 - (this.calm || 0));
+  }
+
+  setSize(set) {
     // admin extras: every set huge, or this one set huge right now
     if (this.allHuge || set === this.forcedSet) return 1.8;
     const block = Math.floor(set / 6);

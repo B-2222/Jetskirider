@@ -60,6 +60,7 @@ import { Police, COP_JOBS } from './police.js';
 import { Taxi, KINDS as TAXI_KINDS } from './taxi.js';
 import { Salvage, CARGO, CLEAR_PAY } from './salvage.js';
 import { CarSchool, SCHOOL_ID, savedLesson } from './tutorial.js';
+import { SurfSchool, SURF_SCHOOL_ID, SURF_SCHOOL_MAP, savedSurfLesson } from './surfschool.js';
 import { Rain } from './rain.js';
 import { Traffic } from './traffic.js';
 import { MiniMap } from './minimap.js';
@@ -400,6 +401,13 @@ class Game {
       store.set('tut4-go', '');
       this.schoolPending = !!this.school;
     }
+    // Surf School: offered the first time you grab a board (its lessons are at
+    // Breaker Beach)
+    this.surfSchool = new SurfSchool(this);
+    if (store.get('sfs-go', '')) {
+      store.set('sfs-go', '');
+      this.surfSchool.want = this.surfSchool.here;
+    }
     this.mp.onChange = () => this.refreshMp();
     this.mp.onChat = (name, text, kind) => this.addChat(name, text, kind);
     this.input.onPadChange = () => this.refreshPadUi();
@@ -547,7 +555,7 @@ class Game {
     this.setupCrazy();
     this.renderer.setAnimationLoop((t) => this.frame(t));
     if (params.get('autostart')) this.ride();
-    else if (this.jumpHint !== undefined) this.rideClick();
+    else if (this.jumpHint !== undefined || this.surfSchool.want) this.rideClick();
   }
 
   makeBuoyList() {
@@ -1528,18 +1536,22 @@ class Game {
     store.set(k, v);
   }
 
-  // the garage's 4WD School button: shown for a 4WD, says where you're up to
+  // the garage's school button: 4WD School for a 4WD, Surf School for a ski or
+  // a boat. It says where you're up to
   schoolChanged() {
     const b = $('btnSchool');
     if (!b) return;
     const s = SKIS[this.skiIndex];
-    const show = !!s.car && !isBike(s) && this.career.owns(s.id);
+    const show = !isBike(s) && this.career.owns(s.id);
     if (b.hidden === show) b.hidden = !show;
     if (!show) return;
-    const li = savedLesson(this);
-    const done = this.career.done(SCHOOL_ID);
-    const txt = li > 0 ? '4WD SCHOOL · LESSON ' + (li + 1) : done ? '4WD SCHOOL ✓' : '4WD SCHOOL';
+    const surf = !s.car, name = surf ? 'SURF SCHOOL' : '4WD SCHOOL';
+    const li = surf ? savedSurfLesson(this) : savedLesson(this);
+    const done = this.career.done(surf ? SURF_SCHOOL_ID : SCHOOL_ID);
+    const txt = name + (li > 0 ? ' · LESSON ' + (li + 1) : done ? ' ✓' : '');
     if (b.textContent !== txt) b.textContent = txt;
+    b.classList.toggle('surf', surf);
+    b.title = surf ? 'Surf School: 5 short lessons, from paddling out to getting barrelled' : '4WD School: 9 short lessons on the garage, trailers and driving a 4WD off road';
     b.classList.toggle('new', !done && li === 0);
   }
 
@@ -1555,6 +1567,27 @@ class Game {
     }
     if (this.school.on) return this.state === 'ride' ? null : this.ride();
     this.schoolPending = true;
+    this.rideClick();
+  }
+
+  // start (or pick up) Surf School: at Breaker Beach, off your ski or boat
+  openSurfSchool() {
+    const s = this.surfSchool;
+    if (s.on) return;
+    $('help').hidden = true;
+    // (in a 4WD, on a bike, or looking at something you don't own: a ski)
+    const b = SKIS[this.skiIndex];
+    if (b.car || !this.career.owns(b.id)) {
+      const i = SKIS.findIndex((x) => !x.car && this.career.owns(x.id));
+      if (this.state === 'menu') this.selectSki(i);
+      store.set('ski-id', SKIS[i].id);
+    } else store.set('ski-id', b.id);
+    if (!s.here) {
+      store.set('sfs-go', '1');
+      return this.switchMap(SURF_SCHOOL_MAP);
+    }
+    if (this.state === 'ride') return s.start();
+    s.want = true;
     this.rideClick();
   }
 
@@ -3015,7 +3048,8 @@ class Game {
     $('circleDir').addEventListener('click', () => this.openRaces());
     $('jobDir').addEventListener('click', () => this.openRaces());
     $('raceGoClose').addEventListener('click', () => this.closeRaces());
-    $('btnSchool').addEventListener('click', () => this.openSchool());
+    $('btnSchool').addEventListener('click', () => (SKIS[this.skiIndex].car ? this.openSchool() : this.openSurfSchool()));
+    $('helpSurf').addEventListener('click', () => this.openSurfSchool());
     $('specStop').addEventListener('click', () => this.stopSpectate());
     $('specPrev').addEventListener('click', () => this.stepSpectate(-1));
     $('specNext').addEventListener('click', () => this.stepSpectate(1));
@@ -3036,7 +3070,7 @@ class Game {
     this.setupTabs();
     this.riderUi = new RiderUI(this);
     this.news = new News(this);
-    $('pickClose').addEventListener('click', () => this.closePick());
+    $('pickClose').addEventListener('click', () => this.closePick(true));
     $('btnHelp').addEventListener('click', () => ($('help').hidden = false));
     $('btnHelpClose').addEventListener('click', () => ($('help').hidden = true));
     $('btnPause').addEventListener('click', () => this.openMenu());
@@ -3831,8 +3865,12 @@ class Game {
     if (this.input.usingGamepad) this.setPadFocus(list.querySelector('.best') || list.firstChild);
   }
 
-  closePick() {
+  // (back: changed your mind, so RIDE is just RIDE again, no school)
+  closePick(back) {
     $('lobbyPick').hidden = true;
+    if (!back) return;
+    this.surfSchool.want = false;
+    this.schoolPending = false;
   }
 
   async pickLobby(id) {
@@ -4103,7 +4141,7 @@ class Game {
     if (this.school) this.school.onRide();
     if (!store.get('mst-hint', '') && masteryWrapOf(SKIS[this.skiIndex].id) && this.career.owns(SKIS[this.skiIndex].id)) {
       store.set('mst-hint', '1');
-      setTimeout(() => this.showHint('<b>SKI MASTERY</b>: every ski levels up as you ride it (top left). Reach M10 and it unlocks its own animated wrap.', 7), 9500);
+      setTimeout(() => !this.surf.on && this.showHint('<b>SKI MASTERY</b>: every ski levels up as you ride it (top left). Reach M10 and it unlocks its own animated wrap.', 7), 9500);
     }
     if (!this.shownHint) {
       this.shownHint = true;
@@ -5695,7 +5733,7 @@ class Game {
     else if (inp.was('Escape') || inp.was('KeyP')) {
       if (!$('authBox').hidden) $('authBox').hidden = true;
       else if (!$('help').hidden) $('help').hidden = true;
-      else if (!$('lobbyPick').hidden) this.closePick();
+      else if (!$('lobbyPick').hidden) this.closePick(true);
       else if (!$('raceGo').hidden) this.closeRaces();
       else if (this.state === 'ride') this.openMenu();
       else if (this.hasRidden) this.ride();
@@ -5734,7 +5772,7 @@ class Game {
       if (inp.was('KeyC')) this.surf.nextCam();
       if (inp.was('KeyF')) this.surf.setCam(this.surf.camMode === 2 ? 0 : 2);
       if (inp.was('KeyB')) this.toggleLookBack();
-      if (inp.was('KeyR') && !this.wipe.on) this.respawn(true);
+      if (inp.was('KeyR') && !this.wipe.on) this.surfSchool.on ? this.surfSchool.again() : this.respawn(true);
     } else if (this.state === 'ride' && this.walker) {
       // on foot: the cameras, look behind, reset (back aboard first)
       if (inp.was('KeyC')) this.nextCam();
@@ -5793,11 +5831,11 @@ class Game {
       if (inp.padWas(PAD.Y)) this.padYAt = performance.now();
       if (this.surf.on) {
         if (inp.padWas(PAD.LS)) this.surf.toggle();
-        if (inp.padPressed.has(PAD.UP)) this.surf.lineup();
+        if (inp.padPressed.has(PAD.UP) && !this.surfSchool.padUp()) this.surf.lineup();
         if (inp.padPressed.has(PAD.RIGHT)) this.surf.callTow();
         if (inp.padWas(PAD.RS)) this.surf.nextCam();
         if (inp.padPressed.has(PAD.LEFT)) this.toggleLookBack();
-        if (inp.padPressed.has(PAD.DOWN) && !this.wipe.on) this.respawn(true);
+        if (inp.padPressed.has(PAD.DOWN) && !this.wipe.on) this.surfSchool.on ? this.surfSchool.again() : this.respawn(true);
         return;
       }
       if (this.walker) {
@@ -5834,7 +5872,7 @@ class Game {
     if (inp.padWas(PAD.A) && this.padFocusEl && document.contains(this.padFocusEl)) this.padFocusEl.click();
     if (inp.padWas(PAD.B)) {
       if (helpOpen) $('help').hidden = true;
-      else if (!$('lobbyPick').hidden) this.closePick();
+      else if (!$('lobbyPick').hidden) this.closePick(true);
       else if (this.hasRidden) this.ride();
     }
     if (inp.padWas(PAD.MENU)) {
@@ -6195,6 +6233,7 @@ class Game {
     this.updateRig(dt);
     this.updateCrawlHint();
     if (this.school) this.school.update(dt);
+    this.surfSchool.update(dt);
     if (this.riderShown(this.spec) && !(this.isBike && this.wipe.on)) this.rider.update(dt, this.model, this.skiGroup, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: T.superman || 0 });
 
     // --- effects -----------------------------------------------------------
@@ -6948,7 +6987,8 @@ class Game {
     if (inZone !== this.inZone) {
       this.inZone = inZone;
       if (inZone) {
-        if (!this.shownZoneHint) {
+        // (it's about the ski: not a word of it on a surfboard)
+        if (!this.shownZoneHint && !this.surf.on) {
           this.shownZoneHint = true;
           this.showHint(this.mobile ? 'Waves come in sets. Hit the faces before they break to launch, or ride along under the curl for a barrel. To spin, turn hard at the lip.' : 'Waves come in sets. Hit the faces before they break to launch, or ride along the face under the curl for a barrel. To spin, throw the ski into a hard turn at the lip.', 9);
         }
@@ -6960,7 +7000,7 @@ class Game {
     const dz = WAVE_ZONE.z - p.pz;
     const d = Math.hypot(dx, dz) - WAVE_ZONE.rIn;
     // a bigger set on the horizon: say so while there is time to get there
-    const taken = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || this.taxi.carrying || !!(this.school && this.school.on);
+    const taken = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || this.taxi.carrying || !!(this.school && this.school.on) || !!(this.surfSchool && this.surfSchool.on);
     if (d < 450 && this.state === 'ride' && !taken) {
       const S = this.waves.surf;
       S.update(p.time);
