@@ -4,6 +4,7 @@
 // come through, and takes a screenshot from Bo's side of Alex's 4WD.
 //   node tools/mp-coast-test.mjs <outDir>
 import { serve } from './shot.mjs';
+import { giveCraft } from './give.mjs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 let chromium;
@@ -20,8 +21,9 @@ const open = async (name, ski) => {
   pg.setDefaultTimeout(240000);
   pg.on('pageerror', (e) => console.log(`[${name} pageerror]`, e.message));
   pg.on('console', (m) => { if (m.type() === 'error') console.log(`[${name}]`, m.text().slice(0, 300)); });
-  await pg.goto(url + '&ski=' + ski);
+  await pg.goto(url);
   await pg.waitForFunction('window.game && window.game.frames > 0 && window.game.mp.status === "ready"', null, { timeout: 240000 });
+  await giveCraft(pg, ski);
   await pg.evaluate((n) => { const g = window.game; g.renderer.setAnimationLoop(null); g.fixedQuality = true; g.noRender = true; g.__now = performance.now();
     window.__adv = (secs) => { const k = Math.round(secs * 30); for (let i = 0; i < k; i++) { g.__now += 1000 / 30; g.frame(g.__now); } };
     window.__keys = (l) => { g.input.keys.clear(); for (const c of l) { g.input.keys.add(c); g.input.pressed.add(c); } };

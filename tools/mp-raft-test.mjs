@@ -3,6 +3,7 @@
 // ski and rafts up, then Alex pulls the anchor and Bo is cast off.
 //   node tools/mp-raft-test.mjs <outDir> [boat] [ski]
 import { serve } from './shot.mjs';
+import { giveCraft } from './give.mjs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 let chromium;
@@ -17,8 +18,9 @@ const open = async (name, craft) => {
   const pg = await ctx.newPage();
   pg.setDefaultTimeout(300000);
   pg.on('pageerror', (e) => console.log(`[${name} pageerror]`, e.message));
-  await pg.goto(url + '&ski=' + craft);
+  await pg.goto(url);
   await pg.waitForFunction('window.game && window.game.frames > 0 && window.game.mp.status === "ready"', null, { timeout: 240000 });
+  await giveCraft(pg, craft);
   await pg.evaluate((n) => { const g = window.game; g.renderer.setAnimationLoop(null); g.fixedQuality = true; g.noRender = true; g.__now = performance.now();
     window.__adv = (secs) => { const k = Math.round(secs * 30); for (let i = 0; i < k; i++) { g.__now += 1000 / 30; g.frame(g.__now); } };
     window.__keys = (l) => { g.input.keys.clear(); for (const c of l) { g.input.keys.add(c); g.input.pressed.add(c); } };
