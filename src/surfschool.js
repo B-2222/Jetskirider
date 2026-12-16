@@ -534,7 +534,6 @@ export class SurfSchool {
     this.cam0 = M.camMode;
     M.camMode = 1;
     g.ui.hint.classList.remove('show');
-    this.ui.card.hidden = false;
     this.ui.card.classList.remove('end');
     g.schoolChanged();
     this.lesson(li);
@@ -979,6 +978,7 @@ export class SurfSchool {
   renderIntro() {
     const u = this.ui, Ls = this.L[this.li];
     this.renderHead();
+    u.card.hidden = false;
     u.card.classList.add('intro');
     u.num.textContent = this.li + 1;
     u.title.textContent = Ls.name;
