@@ -110,7 +110,7 @@ fs.writeFileSync(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Page not found - Jetski Rider</title>
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/png" href="/icon.png">
 <style>${pageCss.trim()}</style>
 </head>
 <body>
