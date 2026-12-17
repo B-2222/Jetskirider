@@ -248,6 +248,29 @@ test('Firebase not answering keeps nobody out, and a reset password does', async
   assert.equal((await post('/auth/swap', { id: await oldLogin(b.uid, b.email) })).e, 'login');
 });
 
+test('a login moves to the new address with a code that is good once', async () => {
+  const a = await account();
+  const { code } = await post('/auth/move', { k: a.k });
+  assert.ok(code.length > 30 && code !== a.k);
+  const b = await post('/auth/arrive', { code });
+  assert.deepEqual([b.uid, b.email], [a.uid, a.email]);
+  assert.notEqual(b.k, a.k);
+  assert.ok((await post('/me', { k: b.k })).ok);
+  assert.ok((await post('/me', { k: a.k })).ok, 'the old address stays logged in');
+  assert.equal((await post('/auth/arrive', { code })).e, 'used');
+  assert.equal((await post('/auth/arrive', { code: 'x'.repeat(43) })).e, 'used');
+  assert.equal((await post('/auth/arrive', {})).e, 'used');
+  assert.equal((await post('/auth/move', { k: 'x'.repeat(43) })).e, 'login');
+  // too late, and after a new password
+  const late = (await post('/auth/move', { k: a.k })).code;
+  sql(`UPDATE moves SET exp = 1 WHERE uid = '${a.uid}'`);
+  assert.equal((await post('/auth/arrive', { code: late })).e, 'used');
+  // the code is no login, and a login is no code
+  const c2 = (await post('/auth/move', { k: a.k })).code;
+  assert.equal((await post('/me', { k: c2 })).e, 'login');
+  assert.equal((await post('/auth/arrive', { code: a.k })).e, 'used');
+});
+
 test('a save comes back as it was', async () => {
   const a = await account();
   const c = new Career();

@@ -73,6 +73,7 @@ import { MiniMap } from './minimap.js';
 import { Wildlife } from './wildlife.js';
 import { kv } from './storage.js';
 import { CG } from './crazy.js';
+import { arrive, welcome } from './arrive.js';
 import { BRANDFREE, MAKER } from './brand.js';
 
 // names come from other players: keep them out of anything read as HTML
@@ -3169,6 +3170,14 @@ class Game {
     this.setupAccountUi();
     this.setupEndgameUi();
     this.accounts.init();
+    // come from the old address: say so, inside the saves note if it is up
+    // (it would cover the message)
+    const hello = welcome(), note = $('keepNote');
+    if (hello && note && !note.hidden) {
+      const b = document.createElement('b');
+      b.textContent = 'Welcome to jetski-rider.com! ' + hello[1] + '.';
+      note.querySelector('p').prepend(b, document.createElement('br'));
+    } else if (hello) this.toast(...hello, 0);
   }
 
   // ------------------------------------------------------------- style shop,
@@ -7080,6 +7089,7 @@ class Game {
 async function boot() {
   // on CrazyGames their SDK starts first (it brings the saves with it)
   if (window.CrazyGames && (await CG.init())) CG.loading(true);
+  else await arrive(); // (from the old address, with their progress)
   try {
     const game = new Game();
     // the browser console cannot reach the game (no free cash from there);

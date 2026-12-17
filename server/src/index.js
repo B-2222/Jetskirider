@@ -5,7 +5,7 @@
 // double the number of requests.
 import { Room, ROOM_MAX } from './room.js';
 import { testPage, resetPage, backupPage } from './pages.js';
-import { signUp, logIn, logOut, forgot, reset, swap, backup, backupOk, find, resetFor } from './auth.js';
+import { signUp, logIn, logOut, forgot, reset, swap, moveCode, arrive, backup, backupOk, find, resetFor } from './auth.js';
 import { me, save } from './saves.js';
 import * as boards from './boards.js';
 import { Bad, str, over } from './util.js';
@@ -43,6 +43,8 @@ const POST = {
   '/auth/forgot': (env, b, ip, ctx, url) => forgot(env, b, ip, ctx, url.origin),
   '/auth/reset': (env, b, ip) => reset(env, b, ip),
   '/auth/swap': (env, b, ip, ctx) => swap(env, b, ip, ctx),
+  '/auth/move': (env, b) => moveCode(env, b),
+  '/auth/arrive': (env, b, ip) => arrive(env, b, ip),
   '/auth/backup': (env, b, ip, ctx, url) => backup(env, b, ip, url.origin),
   '/auth/backup-ok': (env, b, ip) => backupOk(env, b, ip),
   '/me': (env, b) => me(env, b),
@@ -125,6 +127,7 @@ export default {
       env.DB.prepare('DELETE FROM throttle WHERE until < ?1').bind(now),
       env.DB.prepare('DELETE FROM resets WHERE exp < ?1').bind(now - 86400000),
       env.DB.prepare('DELETE FROM backups WHERE exp < ?1').bind(now),
+      env.DB.prepare('DELETE FROM moves WHERE exp < ?1').bind(now),
       env.DB.prepare('DELETE FROM sessions WHERE seen < ?1').bind(now - 365 * 86400000),
       env.DB.prepare('DELETE FROM flags WHERE t < ?1').bind(now - 120 * 86400000),
     ]);

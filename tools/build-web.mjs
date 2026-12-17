@@ -19,6 +19,12 @@ import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 import { craftPage } from './craft-guide.mjs';
 
+// Send players from jetskirider.vercel.app on to jetski-rider.com, with their
+// progress (src/moveover.js)? false: the old address just keeps working.
+const SEND_ON = false;
+// (only the build on Vercel does it. MOVE_OVER=1: to test it on this computer)
+const MOVE_OVER = process.env.MOVE_OVER === '1' || (SEND_ON && !!process.env.VERCEL);
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.resolve(process.argv[2] || path.join(root, 'dist/web'));
 const assets = path.join(out, 'assets');
@@ -62,7 +68,16 @@ const swap = (from, to) => {
 };
 swap(/<link rel="stylesheet" href="\.\/style\.css">/, () => '<style>' + css.trim() + '</style>');
 swap(/<script type="importmap">[\s\S]*?<\/script>\n?/, '');
-swap(/<script type="module" src="\.\/src\/main\.js"><\/script>/, `<script type="module" src="./assets/${game}"></script>`);
+// (on the old address this runs first, then the game if they are staying)
+const mover = async (page, then) => {
+  const b = await esbuild.build({
+    stdin: { contents: `import { moveOver } from './src/moveover.js'; moveOver('${page}').then((gone) => { ${then} });`, resolveDir: root },
+    bundle: true, format: 'esm', minify: true, target: 'es2020', write: false, external: ['./assets/*'], logLevel: 'warning',
+  });
+  return '<script type="module">' + b.outputFiles[0].text.trim().replace(/<\/script/gi, '<\\/script') + '</script>';
+};
+const start = MOVE_OVER ? await mover('game', `gone || import('./assets/${game}')`) : `<script type="module" src="./assets/${game}"></script>`;
+swap(/<script type="module" src="\.\/src\/main\.js"><\/script>/, () => start);
 if (!/rel="icon"/.test(html)) swap(/<\/title>/, '</title>\n<link rel="icon" href="data:,">');
 if (/\.\/(src|vendor)\//.test(html)) throw new Error('index.html still points at ' + html.match(/\.\/(src|vendor)\/[^"']*/)[0]);
 fs.writeFileSync(path.join(out, 'index.html'), html);
@@ -72,10 +87,12 @@ fs.copyFileSync(path.join(root, 'vendor/THREE-LICENSE'), path.join(out, 'THREE-L
 // the craft guide's list is made again from the game's own. Players only load
 // these if they open them, and only Google and link previews ask for the rest
 const pageCss = (await esbuild.transform(fs.readFileSync(path.join(root, 'pages.css'), 'utf8'), { loader: 'css', minify: true })).code;
+const go = MOVE_OVER ? await mover('page', '') : '';
 const PAGES = ['how-to-play.html', 'craft-guide.html', 'about.html', 'privacy.html'];
 for (const f of PAGES) {
   const page = f === 'craft-guide.html' ? await craftPage() : fs.readFileSync(path.join(root, f), 'utf8');
-  const done = page.replace('<link rel="stylesheet" href="./pages.css">', () => '<style>' + pageCss.trim() + '</style>');
+  let done = page.replace('<link rel="stylesheet" href="./pages.css">', () => '<style>' + pageCss.trim() + '</style>');
+  if (MOVE_OVER) done = done.replace('</head>', () => go + '</head>');
   if (done.includes('pages.css')) throw new Error(f + ' changed: could not put pages.css inside it');
   fs.writeFileSync(path.join(out, f), done);
 }
@@ -116,4 +133,4 @@ fs.writeFileSync(path.join(out, '_headers'), '/assets/*\n  Cache-Control: public
 fs.writeFileSync(path.join(out, '_redirects'), PAGES.map((f) => `/${f} /${f.replace('.html', '')} 200\n`).join(''));
 
 const kb = (f) => (fs.statSync(f).size / 1024).toFixed(0) + ' KB';
-console.log('built ' + path.relative(root, out) + ': index.html ' + kb(path.join(out, 'index.html')) + ', assets/' + game + ' ' + kb(path.join(assets, game)));
+console.log('built ' + path.relative(root, out) + (MOVE_OVER ? ' (sends players to the new address)' : '') + ': index.html ' + kb(path.join(out, 'index.html')) + ', assets/' + game + ' ' + kb(path.join(assets, game)));
