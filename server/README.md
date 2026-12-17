@@ -49,7 +49,7 @@ node --test test/api.test.mjs     (accounts, saves, leaderboards)
 node test/room-live.mjs http://127.0.0.1:8787
 ```
 
-`.dev.vars` needs the made-up hash settings from Firebase's own example (see `test/api.test.mjs`) and `DEV="1"`, which prints reset links instead of emailing them. Then open the game from this computer with `?api=local`, or `?api=down` to see it with no server.
+`.dev.vars` needs the made-up hash settings from Firebase's own example (see `test/api.test.mjs`) and `DEV="1"`, which prints reset links instead of emailing them, and `FB_CERTS="http://127.0.0.1:9199/certs"` with `FB_DB="http://127.0.0.1:9199"` for the tests' stand-in Firebase. Then open the game from this computer with `?api=local`, or `?api=down` to see it with no server.
 
 ## Secrets
 
