@@ -5,8 +5,9 @@
 //   node tools/import.mjs <backup folder> [--local] [--admin <email>] [--check] [--fresh]
 //
 // Safe to run again, with a newer backup or the same one: a save only goes in
-// if it is newer than the one there, a score only if it is better, and a
-// password only while the account has not been used here yet.
+// if it is newer than the one there and the player has not saved here yet (an
+// old tab left open must not undo what they did since), a score only if it is
+// better, and a password only while the account has not been used here yet.
 // --check: change nothing, only compare the counts and contents.
 // --fresh: empty the database first. For the switch itself, so that nothing from
 // testing is left in it. It refuses once real players are using it.
@@ -30,7 +31,7 @@ for (const u of users) {
   if (!u.email || u.disabled) continue;
   add('users', ['uid', 'email', 'algo', 'hash', 'salt', 'made', 'seen'], [u.localId, u.email.toLowerCase(), u.passwordHash ? 'fb' : null, u.passwordHash, u.salt, Number(u.createdAt) || 0, Number(u.lastSignedInAt) || null], "ON CONFLICT (uid) DO UPDATE SET hash = excluded.hash, salt = excluded.salt, email = excluded.email WHERE users.algo IS NULL OR users.algo = 'fb' ON CONFLICT (email) DO NOTHING");
 }
-for (const [uid, v] of E(db.accounts)) add('saves', ['uid', 'c', 'n', 't'], [uid, v.c, String(v.n || '').slice(0, 16), Number(v.t) || 0], "ON CONFLICT (uid) DO UPDATE SET c = excluded.c, n = excluded.n, t = excluded.t, rev = saves.rev + 1, w = 'import', m = '{}' WHERE excluded.t > saves.t");
+for (const [uid, v] of E(db.accounts)) add('saves', ['uid', 'c', 'n', 't'], [uid, v.c, String(v.n || '').slice(0, 16), Number(v.t) || 0], "ON CONFLICT (uid) DO UPDATE SET c = excluded.c, n = excluded.n, t = excluded.t, rev = saves.rev + 1, w = 'import', m = '{}' WHERE excluded.t > saves.t AND saves.w IN ('', 'import', 'moved')");
 const scores = [];
 for (const [w, boards] of E(db.boards)) for (const [b, rows] of E(boards)) for (const [uid, v] of E(rows)) scores.push([Number(w.slice(1)), b, uid, v]);
 for (const [b, rows] of E(db.boardsAll)) for (const [uid, v] of E(rows)) scores.push([0, b, uid, v]);
@@ -88,11 +89,11 @@ for (const u of users) {
   if (d && d.algo === 's1') moved++;
 }
 const kept = new Map();
-for (let off = 0, page; (page = q(`SELECT uid, c, n, t FROM saves ORDER BY uid LIMIT 200 OFFSET ${off}`)).length; off += 200) for (const r of page) kept.set(r.uid, r);
+for (let off = 0, page; (page = q(`SELECT uid, c, n, t, w FROM saves ORDER BY uid LIMIT 200 OFFSET ${off}`)).length; off += 200) for (const r of page) kept.set(r.uid, r);
 let saves1 = 0, newer = 0;
 for (const [uid, v] of E(db.accounts)) {
   const d = kept.get(uid);
-  if (d && d.t > v.t) newer++;
+  if (d && (d.t > v.t || !['', 'import', 'moved'].includes(d.w))) newer++;
   else if (d && d.c === v.c && d.n === String(v.n || '').slice(0, 16)) saves1++;
 }
 const got = new Map(q('SELECT span, board, uid, v FROM scores').map((r) => [r.span + '|' + r.board + '|' + r.uid, r.v]));
