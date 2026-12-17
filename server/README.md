@@ -29,6 +29,14 @@ Cloudflare dashboard > Storage & databases > D1 > `jetski` > Console:
 - Who was given a reset link by hand: `SELECT datetime(h.t/1000,'unixepoch','+8 hours') AS time, u.email FROM helped h JOIN users u ON u.uid = h.uid ORDER BY h.t DESC LIMIT 50`
 - Make an account an admin: `INSERT INTO admins (uid) SELECT uid FROM users WHERE email = '...'`
 
+## Cheat watch (log only)
+
+`src/watch.js` writes notes about odd saves, scores and lobbies into `flags`. It never changes or refuses anything: what is enforced is in `src/save-rules.js` and `src/boards.js`, as before. Admin accounts are never noted. The admin reads the list, and bans, unbans or takes items off, under the admin panel in the game (CHEAT WATCH; `src/desk.js`). What an admin did is kept in `acts` for a year, notes for 120 days.
+
+- Off switch: the WATCH button there, or `npx wrangler d1 execute jetski --remote --command "INSERT OR REPLACE INTO settings VALUES ('watch','off')"`. Up to 20 seconds. Back on: the same with `'on'`.
+- Needs migration `0004_watch.sql` before the deploy. Going back to an older server is safe with it in place.
+- Tests: `node --test test/watch.test.mjs`, and the last five in `test/api.test.mjs`.
+
 ## When a reset email does not arrive
 
 Schools often block our emails. Three ways round it:

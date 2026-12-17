@@ -16,8 +16,8 @@ const json = (s) => {
     return null;
   }
 };
-// what the server has already put right by itself (save-rules.js)
-const FIXED = new Set(['earned', 'unpaid', 'cash', 'crates', 'elite']);
+// what the server has already stopped or put right by itself (save-rules.js, boards.js)
+const FIXED = new Set(['earned', 'unpaid', 'cash', 'crates', 'elite', 'score refused']);
 export const act = (env, by, uid, what, name = '', undo = null) =>
   env.DB.prepare('INSERT INTO acts (id, t, by_uid, uid, act, what, undo) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)').bind(token(12), Date.now(), by, uid, what, name, undo);
 
@@ -39,7 +39,7 @@ export async function list(env) {
     ),
     env.DB.prepare('SELECT x.id, x.t, x.uid AS u, x.act, x.what, x.undo IS NOT NULL AS undo, v.n FROM acts x LEFT JOIN saves v ON v.uid = x.uid ORDER BY x.t DESC LIMIT 20'),
   ]);
-  return { ok: true, on: await watching(env, true), rows: notes.results.map((r) => ({ ...r, fixed: FIXED.has(r.why) })), acts: acts.results };
+  return { ok: true, on: await watching(env, true), rows: notes.results.map((r) => ({ ...r, fixed: FIXED.has(r.why) || r.note.endsWith('(taken out)') })), acts: acts.results };
 }
 
 // "that one is fine" (or, with back, not after all)

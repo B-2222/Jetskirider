@@ -46,9 +46,10 @@ export function lookSave({ P, raw, N, was, m, now, giftXp = 0, had = [] }) {
     // the admin's own craft and styles. (Already taken back out of a save)
     const ids = new Set((Array.isArray(raw.owned) ? raw.owned : []).filter((id) => ADMIN_CRAFT.has(id)));
     for (const id of ADMIN_CRAFT) if ((N.mast[id] || 0) > ((P && P.mast[id]) || 0)) ids.add(id);
-    if (ids.size) out.push(['admin craft', [...ids].map(nameOf).join(', ') + ' in their save']);
+    const left = (there) => (there ? ' is in their save' : ' was in their save (taken out)');
+    if (ids.size) out.push(['admin craft', [...ids].map(nameOf).join(', ') + left([...ids].some((id) => N.owned.includes(id) || !raw.owned.includes(id)))]);
     const cos = (Array.isArray(raw.cos) ? raw.cos : []).filter(adminItem);
-    if (cos.length) out.push(['admin style', cos.slice(0, 4).join(', ') + ' in their save']);
+    if (cos.length) out.push(['admin style', cos.slice(0, 4).join(', ') + left(cos.some((k) => N.cos.includes(k)))]);
 
     // changed outside the game (the save's own seal)
     if (N.tamp > (P ? P.tamp : 0)) out.push(['edited save', 'changed outside the game, ' + N.tamp + (N.tamp === 1 ? ' time' : ' times')]);

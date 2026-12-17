@@ -47,7 +47,7 @@ const ridden = (c) => {
 // a score the game cannot make: turned away, and noted if we know who it is
 async function refused(env, b) {
   const r = await who(env, b.k).catch(() => null);
-  if (r && !r.admin) await note(env, r.uid, [['score refused', str(b.b, 12) + ': ' + Math.round(b.v)]]);
+  if (r && !r.admin) await note(env, r.uid, [['score refused', str(b.b, 12) + ': ' + Math.round(b.v).toLocaleString('en-US')]]);
 }
 
 export async function post(env, b, ctx) {

@@ -101,7 +101,7 @@ export function mountWatch(host, game) {
         el('b', { textContent: name + (x.banned ? ' (banned)' : '') }),
         el('span', { className: 'watch-tag', textContent: TITLE[x.why] || x.why }),
         el('small', { textContent: x.note }),
-        el('small', { textContent: when(x.t) + (x.times > 1 ? ' · ' + x.times + ' times that day' : '') + (x.fixed ? ' · the server already put this right' : ' · noted only, nothing changed') }),
+        el('small', { textContent: when(x.t) + (x.times > 1 ? ' · ' + x.times + ' times that day' : '') + (x.fixed ? ' · the server already stopped this' : ' · noted only, nothing changed') }),
       );
       const ok = btn('IT’S FINE', async () => {
         await send('fine', { u: x.u, day: x.day, why: x.why });
@@ -144,6 +144,21 @@ export function mountWatch(host, game) {
     note.textContent = '';
   };
 
+  // anybody at all, by online name
+  const q = el('input', { type: 'text', maxLength: 40, placeholder: "Player's online name", autocomplete: 'off', spellcheck: false });
+  q.setAttribute('aria-label', "Player's online name");
+  const find = async () => {
+    if (q.value.trim().length < 3) return (note.textContent = 'Type at least 3 letters.');
+    note.textContent = 'Looking…';
+    const { rows } = await send('find', { q: q.value.trim() });
+    note.textContent = rows.length ? '' : 'Nobody with that name.';
+    body.replaceChildren(...rows.map((r) => el('div', { className: 'pw-one' }, el('b', { textContent: (r.n || 'No name') + (r.admin ? ' (admin)' : '') }), el('small', { textContent: r.t ? 'last saved ' + when(r.t) : 'never saved' }), ...(r.t ? [acts(btn('LOOK', () => look(r.u)))] : []))));
+  };
+  const go = btn('FIND', find);
+  q.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') go.click();
+  });
   open.addEventListener('click', async () => {
     open.disabled = true;
     await list().catch(oops);
@@ -161,5 +176,5 @@ export function mountWatch(host, game) {
     }
     power.disabled = false;
   });
-  host.append(el('div', { className: 'pw-help watch-box' }, el('div', { className: 'row' }, el('span', { className: 'lbl', textContent: 'CHEAT WATCH' }), open, power), note, body));
+  host.append(el('div', { className: 'pw-help watch-box' }, el('div', { className: 'row' }, el('span', { className: 'lbl', textContent: 'CHEAT WATCH' }), open, power), el('div', { className: 'row' }, q, go), note, body));
 }
