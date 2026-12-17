@@ -5,9 +5,10 @@
 // double the number of requests.
 import { Room, ROOM_MAX } from './room.js';
 import { testPage, resetPage, backupPage } from './pages.js';
-import { signUp, logIn, logOut, forgot, reset, swap, moveCode, arrive, backup, backupOk, find, resetFor } from './auth.js';
+import { signUp, logIn, logOut, forgot, reset, swap, moveCode, arrive, backup, backupOk, find, resetFor, signed } from './auth.js';
 import { me, save } from './saves.js';
 import * as boards from './boards.js';
+import * as desk from './desk.js';
 import { Bad, str, over } from './util.js';
 export { Room };
 
@@ -37,6 +38,12 @@ const note = (table, a, b) => async (env, o, ip) => {
   return { ok: true };
 };
 
+// the admin's anti-cheat desk (desk.js): each request signed with the admin key
+const atDesk = (act, fn) => async (env, b) => {
+  const { r, o } = await signed(env, b, act);
+  return fn(env, r, o);
+};
+
 const POST = {
   '/auth/signup': (env, b, ip) => signUp(env, b, ip),
   '/auth/login': (env, b, ip) => logIn(env, b, ip),
@@ -50,13 +57,19 @@ const POST = {
   '/auth/backup-ok': (env, b, ip) => backupOk(env, b, ip),
   '/me': (env, b) => me(env, b),
   '/save': (env, b, ip, ctx) => save(env, b, ctx),
-  '/score': (env, b) => boards.post(env, b),
+  '/score': (env, b, ip, ctx) => boards.post(env, b, ctx),
   '/admin/bans': (env, b) => boards.bans(env, b),
   '/admin/remove': (env, b) => boards.remove(env, b),
   '/admin/ban': (env, b) => boards.ban(env, b),
   '/admin/unban': (env, b) => boards.unban(env, b),
   '/admin/find': (env, b) => find(env, b),
   '/admin/reset': (env, b, ip, ctx, url) => resetFor(env, b, url.origin),
+  '/admin/watch': atDesk('watch', desk.list),
+  '/admin/fine': atDesk('fine', desk.fine),
+  '/admin/power': atDesk('power', desk.power),
+  '/admin/look': atDesk('look', desk.look),
+  '/admin/take': atDesk('take', desk.take),
+  '/admin/back': atDesk('back', desk.back),
   '/report': note('reports', ['who', 'who', 16], ['why', 'why', 12]),
   '/idea': note('ideas', ['idea', 'm', 200]),
   '/rider': async (env, b, ip) => {
@@ -131,6 +144,7 @@ export default {
       env.DB.prepare('DELETE FROM moves WHERE exp < ?1').bind(now),
       env.DB.prepare('DELETE FROM sessions WHERE seen < ?1').bind(now - 365 * 86400000),
       env.DB.prepare('DELETE FROM flags WHERE t < ?1').bind(now - 120 * 86400000),
+      env.DB.prepare('DELETE FROM acts WHERE t < ?1').bind(now - 365 * 86400000),
     ]);
   },
 };

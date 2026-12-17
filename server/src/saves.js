@@ -6,6 +6,8 @@ import { judge, read, notesFor } from './save-rules.js';
 import { peerId } from './room.js';
 import { digest, mask, str, Bad } from './util.js';
 import { isSchool } from '../../src/school.js';
+import { lookSave, note } from './watch.js';
+import { dropTaken } from './desk.js';
 
 const MAX_C = 20000;
 const json = (s) => {
@@ -62,13 +64,14 @@ export async function save(env, b, ctx) {
   const raw = json(b.c);
   if (!raw) throw new Bad('not a save');
   const page = str(b.w, 16);
+  let took = false;
   for (let tries = 0; tries < 3; tries++) {
     const r = await who(env, b.k);
     const now = Date.now();
     const n = str(b.n, 16) || r.n || '';
     const old = r.c ? json(r.c) : null;
     const st = [];
-    let c, m, fix = false, flags = [];
+    let c, m, fix = false, flags = [], seen = [];
     if (r.admin) {
       // (the admin's account is not held to the rules)
       c = b.c;
@@ -78,14 +81,19 @@ export async function save(env, b, ctx) {
       const M0 = json(r.m || '');
       const M = P && (M0 && Number.isFinite(M0.bank) ? M0 : notesFor(P, r.t || now));
       const gifts = await readGifts(env, r.uid, b.gifts);
+      // (an item the admin took off, that their game still had)
+      if (M0 && M0.tk && dropTaken(raw, M0.tk)) took = true;
       const v = judge(P, M, raw, now, gifts);
       // it does not follow on from what is here (another device is ahead):
       // the game carries on from this one instead
       if (v.stale) return { ok: false, stale: true, c: r.c, n: r.n, rev: r.rev };
-      fix = v.changed;
+      fix = v.changed || took;
+      delete v.notes.tk;
       c = fix ? Career.pack(v.d) : b.c;
-      m = JSON.stringify(v.notes);
       flags = v.flags;
+      // (notes only: nothing below depends on it)
+      seen = lookSave({ P, raw, N: v.d, was: M0, m: v.notes, now, giftXp: gifts.xp, had: flags.map((f) => f[0]) });
+      m = JSON.stringify(v.notes);
       for (const g of gifts.use) st.push(env.DB.prepare('INSERT OR IGNORE INTO gifts (i, uid, a, t) VALUES (?1, ?2, ?3, ?4)').bind(g.id, r.uid, g.a, now));
       // started again (the admin's reset): keep what was there, just in case
       if (P && P.earned > 0 && v.d.earned === 0) st.push(env.DB.prepare('INSERT INTO wiped (uid, t, c) VALUES (?1, ?2, ?3)').bind(r.uid, now, r.c));
@@ -97,6 +105,7 @@ export async function save(env, b, ctx) {
     if (!done.meta.changes) continue; // saved from two places at once: look again
     for (const [why, note] of flags) st.push(env.DB.prepare('INSERT INTO flags (uid, day, why, note, t) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (uid, day, why) DO UPDATE SET times = times + 1, note = excluded.note, t = excluded.t').bind(r.uid, dayNow(), why, note.slice(0, 200), now));
     if (st.length) ctx.waitUntil(env.DB.batch(st).catch((e) => console.error('save extras', e && e.message)));
+    if (seen.length) ctx.waitUntil(note(env, r.uid, seen));
     return { ok: true, rev: r.rev ? r.rev + 1 : 1, ...(fix ? { c } : {}) };
   }
   throw new Bad('busy', 503);

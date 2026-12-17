@@ -172,7 +172,7 @@ export async function backupOk(env, b, ip) {
 // Being logged in as the admin is not enough here: each request is also signed
 // with the key the admin code unlocks, so a computer left logged in cannot be
 // used to get into other people's accounts.
-async function signed(env, b, act) {
+export async function signed(env, b, act) {
   const r = await admin(env, b);
   let o = null;
   try {

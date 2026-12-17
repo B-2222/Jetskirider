@@ -30,6 +30,8 @@ import { todAt, DAY_LEN, PRESET_PHASE, clockText, hourOf, phaseOfHour } from './
 import { FUN } from './world.js';
 import { openAdmin, resumeAdmin, forgetAdmin } from './admin-gate.js';
 import { mountReset } from './admin-reset.js';
+import { mountWatch, whoAmI } from './admin-watch.js';
+import { setWhoAmI } from './cloudroom.js';
 import { BackupBox } from './backupbox.js';
 import { isSchool } from './school.js';
 import { SURF } from './surf.js';
@@ -2861,6 +2863,7 @@ class Game {
         location.reload();
       },
     });
+    setWhoAmI(() => whoAmI(this));
     const open = (got, quiet) => {
       if (this.adm) return;
       if (!got) {
@@ -2886,6 +2889,7 @@ class Game {
         console.error(e);
       }
       mountReset($('codeBox'), this);
+      mountWatch($('codeBox'), this);
       this.career.isAdmin = true;
       for (const i of this.order) if (SKIS[i].admin) this.addSkiButton(i);
       this.buildStyleShop();

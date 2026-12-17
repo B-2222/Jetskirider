@@ -405,3 +405,84 @@ test('other websites, broken and huge requests are turned away', async () => {
     assert.equal((await fetch(H + '/ping', { headers: { origin: o } })).headers.get('access-control-allow-origin'), null, o);
   }
 });
+
+// ------------------------------------------------------- anti-cheat, log only
+const notes = async (uid) => {
+  await new Promise((r) => setTimeout(r, 500));
+  return sql(`SELECT why FROM flags WHERE uid = '${uid}'`).map((r) => r.why).sort();
+};
+
+test('a normal player: saves, buys, scores, and nothing is noted', async () => {
+  const a = await account(), c = new Career();
+  for (let i = 0; i < 4; i++) {
+    c.ridden(60, 900);
+    c.earn(9000, 't');
+    c.addXp(1500);
+    if (i === 2) c.spend(6000), c.data.owned.push('explorer');
+    assert.deepEqual(Object.keys(await post('/save', { k: a.k, c: pack(c), n: 'Normal' })).sort(), ['ok', 'rev']);
+  }
+  assert.equal((await post('/score', { k: a.k, b: 'tricks', v: 42000, n: 'Normal' })).week, true);
+  assert.equal((await post('/score', { k: a.k, b: 'race-lake', v: 71.5, n: 'Normal' })).week, true);
+  assert.deepEqual(await notes(a.uid), []);
+});
+
+test('a cheater is answered exactly as before, and noted', async () => {
+  const a = await account(), c = new Career();
+  c.earn(9000, 't');
+  await post('/save', { k: a.k, c: pack(c), n: 'Cheat' });
+  c.data.owned.push('hyper2000');
+  for (let i = 0; i < 9; i++) c.addXp(20000);
+  const r = await post('/save', { k: a.k, c: pack(c), n: 'Cheat' });
+  assert.ok(r.ok && !JSON.parse(r.c).owned.includes('hyper2000'));
+  assert.ok(JSON.parse(r.c).lv > 20, 'levels are only noted, not taken back');
+  assert.equal((await post('/score', { k: a.k, b: 'tricks', v: 9e9, n: 'Cheat' })).e, 'not possible');
+  assert.equal((await post('/score', { k: a.k, b: 'race-lake', v: 20, n: 'Cheat' })).week, true, 'still goes on the board');
+  assert.deepEqual(await notes(a.uid), ['admin craft', 'fast time', 'score refused', 'xp']);
+});
+
+test('the anti-cheat desk is for the signed-in admin with the admin code only', async () => {
+  const a = await account(), boss = await account();
+  sql(`INSERT INTO admins (uid) VALUES ('${boss.uid}')`);
+  for (const act of ['watch', 'fine', 'power', 'look', 'take', 'back']) {
+    const j = JSON.stringify({ act, t: Date.now(), u: a.uid });
+    assert.equal((await post('/admin/' + act, { k: a.k, j, g: 'x' })).e, 'not the admin', act);
+    assert.equal((await post('/admin/' + act, { k: boss.k })).e, 'code', act);
+    assert.equal((await post('/admin/' + act, { k: boss.k, j, g: 'AAAA' })).e, 'code', act);
+  }
+});
+
+test("a lobby asks who is on the admin's craft, lets them ride, and notes everybody but the admin", async () => {
+  const a = await account(), boss = await account();
+  sql(`INSERT INTO admins (uid) VALUES ('${boss.uid}')`);
+  const join = (k) => new Promise((yes, no) => {
+    const ws = new WebSocket(H.replace('http', 'ws') + '/room/lobby-4?k=' + k.padEnd(32, 'x'), { headers: { origin: SITE } });
+    ws.got = [];
+    ws.onmessage = (e) => (ws.got.push(e.data), e.data[0] === 'H' && yes(ws), e.data === 'A' && ws.say !== undefined && ws.send('A' + JSON.stringify(ws.say)));
+    ws.onerror = no;
+  });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const [w, x, y] = [await join('w' + run), await join('x' + run), await join('y' + run)];
+  Object.assign(x, { say: { k: a.k } }), Object.assign(y, { say: { k: boss.k } });
+  w.send(JSON.stringify({ k: 'trixx', n: 'Plain' }));
+  x.send(JSON.stringify({ k: 'hyper2000', n: 'Sneak' }));
+  y.send(JSON.stringify({ k: 'hyper1000', n: 'Boss' }));
+  await wait(800);
+  assert.ok(!w.got.includes('A'), 'an ordinary craft is never asked about');
+  assert.ok(x.got.includes('A') && y.got.includes('A'));
+  assert.equal(w.got.filter((m) => m[0] === 'U').length, 2, 'everybody still sees them ride');
+  assert.deepEqual(await notes(a.uid), ['admin craft online']);
+  assert.deepEqual(await notes(boss.uid), []);
+  for (const s of [w, x, y]) s.close();
+});
+
+test('switched off: the game answers the same, and nothing new is noted', async () => {
+  sql("INSERT OR REPLACE INTO settings (k, v) VALUES ('watch', 'off')");
+  await new Promise((r) => setTimeout(r, 21000));
+  const a = await account(), c = new Career();
+  c.data.owned.push('hyper2000');
+  assert.ok(!JSON.parse((await post('/save', { k: a.k, c: pack(c) })).c).owned.includes('hyper2000'), 'the old rule still holds');
+  c.data.owned.pop(), (c.data.cash = 1e12);
+  assert.equal(JSON.parse((await post('/save', { k: a.k, c: pack(c) })).c).cash, 500);
+  assert.deepEqual(await notes(a.uid), ['cash'], 'only what was noted before');
+  sql("DELETE FROM settings WHERE k = 'watch'");
+});
