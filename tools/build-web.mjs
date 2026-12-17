@@ -127,7 +127,8 @@ fs.writeFileSync(
 // Cloudflare Pages' settings (Vercel's are in vercel.json, and it ignores
 // these). Everything outside assets/ is checked for a new version each visit,
 // which is what Pages does by itself.
-fs.writeFileSync(path.join(out, '_headers'), '/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n');
+// The pages.dev address is for us: Google should only list jetski-rider.com.
+fs.writeFileSync(path.join(out, '_headers'), '/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n\nhttps://:project.pages.dev/*\n  X-Robots-Tag: noindex\n');
 // Pages wants to send /about.html to /about. The links, the sitemap and Google
 // all use the .html names, and so does every other host, so keep those.
 fs.writeFileSync(path.join(out, '_redirects'), PAGES.map((f) => `/${f} /${f.replace('.html', '')} 200\n`).join(''));
