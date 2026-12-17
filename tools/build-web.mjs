@@ -52,8 +52,9 @@ if (outputs.length !== 1) throw new Error('expected one game file, got ' + outpu
 const game = path.basename(outputs[0]);
 
 // the page: style.css inline, the import map gone (three.js is inside the
-// game file), the game file by its hashed name, and an empty icon so browsers
-// stop asking for /favicon.ico (a 404 that still counts as a request)
+// game file) and the game file by its hashed name. The icon is a file of its
+// own (icon.png, drawn in tools/icon.svg), because Google wants one it can
+// fetch. A browser asks for it once and then keeps it
 const css = (await esbuild.transform(fs.readFileSync(path.join(root, 'style.css'), 'utf8'), { loader: 'css', minify: true })).code;
 let html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const swap = (from, to) => {
@@ -67,6 +68,7 @@ if (!/rel="icon"/.test(html)) swap(/<\/title>/, '</title>\n<link rel="icon" href
 if (/\.\/(src|vendor)\//.test(html)) throw new Error('index.html still points at ' + html.match(/\.\/(src|vendor)\/[^"']*/)[0]);
 fs.writeFileSync(path.join(out, 'index.html'), html);
 fs.copyFileSync(path.join(root, 'vendor/THREE-LICENSE'), path.join(out, 'THREE-LICENSE.txt'));
+fs.copyFileSync(path.join(root, 'icon.png'), path.join(out, 'icon.png'));
 
 // the pages next to the game, one request each: pages.css goes inline, and
 // the craft guide's list is made again from the game's own. Players only load
