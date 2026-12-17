@@ -13,7 +13,7 @@
 //    moves with attitude: bow planted -> the stern whips round (180s);
 //    bow high (trim up / wheelie) -> loose, flat slides.
 //  - The jet pump thrust acts at the steering nozzle along the nozzle axis
-//    (steer yaw + VTS trim pitch). No water at the intake grate = no thrust.
+//    (steer yaw + trim pitch). No water at the intake grate = no thrust.
 
 import { clamp, smoothstep, damp, sign } from './util.js';
 
@@ -271,7 +271,7 @@ export class SkiPhysics {
     const upright = smoothstep(0.0, 0.5, uy);
 
     // --- launch control -----------------------------------------------------
-    // Brake + gas at a standstill: the iBR gate sits in neutral and the engine
+    // Brake + gas at a standstill: the brake gate sits in neutral and the engine
     // holds launch revs on the two-step. Let go of the brake to launch: the
     // gate lifts with the revs already up (and boost built on a turbo), and
     // the trim is held bow-down until the hull is on the plane.
@@ -503,7 +503,7 @@ export class SkiPhysics {
       // launch control: gate in neutral, no net thrust
       thrust = 0;
     } else if (brake > 0.05) {
-      // iBR: the reverse gate drops over the jet and throws it forward + down
+      // brake: the reverse gate drops over the jet and throws it forward + down
       reverse = brake;
       const tr = sp.thrust * 0.62 * power * this.pumpLoad;
       const lim = ucm < -4 ? smoothstep(-7, -4, ucm) : 1;

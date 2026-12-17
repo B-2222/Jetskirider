@@ -589,5 +589,5 @@ export const HARBOUR_RACE = {
   // round the corners at the canal mouths, up Canal A, across the top under
   // Top Bridge, down Canal B (narrow gates: the canals are 24 m wide)
   gates: [[0, -150, 26], [-150, -166, 18], [-150, -300, 18], [-150, -460, 18], [-150, -620, 18], [-108, -760, 18], [40, -760, 18], [108, -760, 18], [150, -620, 18], [150, -460, 18], [150, -300, 18], [150, -166, 18]],
-  medals: [110, 92, 78], // (autopilot laps with a wall hit or two: Trixx 99 s, GTI 93 s, RXP-X 325 99 s)
+  medals: [110, 92, 78], // (autopilot laps with a wall hit or two: Shenanigan 99 s, Bettong 93 s, DUGITE 325 99 s)
 };

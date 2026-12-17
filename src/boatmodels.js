@@ -1,6 +1,6 @@
 // Boats, built in code: the drivable ones (a 37 ft centre-console cat after
-// the Freeman 37, a 50 ft luxury RIB after the Pirelli P50, an offshore
-// racer and a cigarette go-fast) and the traffic (speedboat, cruiser, yacht
+// a 37 ft power cat, a 50 ft luxury RIB, an offshore
+// racer and a go-fast) and the traffic (speedboat, cruiser, yacht
 // under sail, fishing boat, wakeboard boat, ferry, container ship, patrol).
 //
 // Every boat is a group with the bow along +x, the waterline at y = 0 and the
@@ -10,7 +10,6 @@
 // x), so the drivable boats show them working.
 
 import * as THREE from 'three';
-import { BRANDFREE } from './brand.js';
 import { BoatHelm } from './cockpit.js';
 import { col, DEG, sm, tint, merge, box, cyl, tube, soft, profile, canvasTex } from './boatgeo.js';
 import { outboard, surfaceDrive, sternLeg, pod, shaftDrive, motorBracket, exhaustTips, engineHatch, spinProp, updateRams, tiltRange, driveAngle } from './boatmotors.js';
@@ -339,7 +338,7 @@ function seat(x, y, z, w, d, c, cushion, back = 0.45) {
 // ------------------------------------------------------------------ the drivable boats
 // Each returns { group, drives, L, B, hull, helm: {x, y, z}, stand }
 
-// After the Freeman 37: a stepped-hull power cat, grey topsides, a white
+// The 37 ft cat: a stepped-hull power cat, grey topsides, a white
 // deck, a T-top with outriggers and a rocket launcher of rods, three V8s.
 export function buildCat37(o = {}) {
   const hullC = o.hull ?? 0x646d74, deckC = 0xf3f3f0, cowl = o.cowl ?? 0x9ea5aa;
@@ -412,7 +411,7 @@ export function buildCat37(o = {}) {
   return { group, drives, L, B, hull: h, helm: { x: lx + 0.62, y: cy, z: 0 }, wheel: { x: cx - 0.86, y: cy + 1.12 }, stand: true, deckY: cy };
 }
 
-// After the Pirelli P50: a deep-V RIB with charcoal tubes, teak decks,
+// The 50 ft RIB: a deep-V RIB with charcoal tubes, teak decks,
 // cream sunpads, a white hardtop on swept pillars and twin white V8s.
 export function buildRib50(o = {}) {
   const tubeC = o.tube ?? 0x2a2e33, topC = 0xf6f6f4, cowl = o.cowl ?? 0xf3f3f1, teak = 0xb68558, cream = 0xece6d8;
@@ -569,7 +568,7 @@ export function buildRacer(o = {}) {
   return { group, drives, L, B, hull: h, helm: { x: h.x(0.31), y: h.sheerY(0.31) - 0.55, z: 0.45 }, stand: false, deckY: h.sheerY(0.31) - 0.55, seated: true };
 }
 
-// A cigarette go-fast: a very long sharp nose, champagne deck over bronze
+// A go-fast: a very long sharp nose, champagne deck over bronze
 // topsides with a gold pinstripe, a wraparound screen, a vented engine hatch.
 export function buildCigarette(o = {}) {
   const L = 14.2, B = 2.75;
@@ -625,7 +624,7 @@ function canopy(group, x, y, z, len, wid, hgt, frameC) {
   group.add(mesh(merge(fr), MAT.metal));
 }
 
-// After the Midnight Express 43 Open: a 43 ft deep-V centre console in gloss
+// The 43 ft console: a 43 ft deep-V centre console in gloss
 // black with a red and white interior, five black and red 450 hp outboards,
 // red T-top legs under a black hardtop with an open-array radar, horns and
 // tower speakers, four helm seats, a five-seat bench aft and a bow lounge.
@@ -634,19 +633,16 @@ function mxDecals() {
   if (MX_LOGO) return;
   const mat = (t) => new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.3, metalness: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
   MX_LOGO = mat(canvasTex(1024, 96, (g, w, hh) => {
-    g.font = 'italic 600 62px Arial, sans-serif';
+    g.font = '900 60px "Arial Black", Arial, sans-serif';
     g.textBaseline = 'middle';
     g.fillStyle = '#c9ccd0';
-    g.fillText(BRANDFREE ? 'NIGHT RUNNER' : 'MIDNIGHT EXPRESS', 150, hh / 2 + 4);
-    // the swept double chevron
-    g.strokeStyle = '#d71920';
-    g.lineWidth = 9;
-    for (const dx of [0, 34]) {
+    g.fillText('LIGHTS OUT', 290, hh / 2 + 4);
+    // a row of start lights, the last one gone out
+    for (let i = 0; i < 4; i++) {
       g.beginPath();
-      g.moveTo(14 + dx, 78);
-      g.lineTo(52 + dx, 18);
-      g.lineTo(90 + dx, 78);
-      g.stroke();
+      g.arc(44 + i * 62, hh / 2, 21, 0, Math.PI * 2);
+      g.fillStyle = i < 3 ? '#d71920' : '#2a2c30';
+      g.fill();
     }
   }));
 }
@@ -762,7 +758,7 @@ export function buildMx37(o = {}) {
   return { group, drives, L, B, hull: h, helm: { x: lx + 0.02, y: cy, z: 0.31 }, wheel: { x: cx - 0.78, y: cy + 1.0 }, stand: false, seated: true, deckY: cy };
 }
 
-// A top fuel jet boat: a low 24 ft metal-flake blue hull, the driver in a
+// A jet drag boat: a low 24 ft metal-flake blue hull, the driver in a
 // glass capsule up front, a nitro hemi behind with a huge blower, a
 // bug-catcher scoop and chrome zoomie pipes, and a big jet unit.
 export function buildJetHydro(o = {}) {

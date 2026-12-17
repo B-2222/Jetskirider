@@ -47,9 +47,9 @@ export const LC80 = {
   car: null, // (set below)
   style: 'car',
   price: 0,
-  name: 'LAND CRUISER 80',
+  name: 'MUSTERER DIESEL',
   tagline: '400,000 km and still going',
-  blurb: 'A tired old 80 series on its third diesel pump, with a little bolt-on turbo that whistles when you lean on it. Solid axles front and rear, all three diff locks, low range. Slow on the road, unstoppable off it.',
+  blurb: 'A tired old 4WD wagon on its third diesel pump, with a little bolt-on turbo that whistles when you lean on it. Solid axles front and rear, all three diff locks, low range. Slow on the road, unstoppable off it.',
   L: 4.82,
   B: 1.93,
   mass: 2350,
@@ -60,9 +60,9 @@ export const LC80 = {
   cyl: 6,
   stats: { speed: 3, accel: 3, grip: 8, tricks: 2 },
   colorways: [
-    { name: 'French Vanilla', hull: 0xe9e4d4, deck: 0xe9e4d4, accent: 0x6e6658, seat: 0x3a3530, trim: 0x2a2a2a, rim: 0x2b2c2e },
-    { name: 'Desert Gold', hull: 0xc7a462, deck: 0xc7a462, accent: 0x5e4a2a, seat: 0x3a3026, trim: 0x262626, rim: 0xb9bcbf },
-    { name: 'Thunder Blue', hull: 0x2f4a6a, deck: 0x2f4a6a, accent: 0x9aa6b2, seat: 0x2a2c30, trim: 0x202020, rim: 0xb9bcbf },
+    { name: 'Old Vanilla', hull: 0xe9e4d4, deck: 0xe9e4d4, accent: 0x6e6658, seat: 0x3a3530, trim: 0x2a2a2a, rim: 0x2b2c2e },
+    { name: 'Outback Gold', hull: 0xc7a462, deck: 0xc7a462, accent: 0x5e4a2a, seat: 0x3a3026, trim: 0x262626, rim: 0xb9bcbf },
+    { name: 'Storm Blue', hull: 0x2f4a6a, deck: 0x2f4a6a, accent: 0x9aa6b2, seat: 0x2a2c30, trim: 0x202020, rim: 0xb9bcbf },
     { name: 'Moss Green', hull: 0x4e5a3c, deck: 0x4e5a3c, accent: 0xa7a58c, seat: 0x2e2e28, trim: 0x222222 },
     { name: 'Rust Bucket', hull: 0x8a4a2c, deck: 0xb8a890, accent: 0x4a3a2c, seat: 0x30281f, trim: 0x252525 },
   ],
@@ -115,9 +115,9 @@ LC80.car = {
   lockers: 3, // centre, rear and front
 };
 
-// A TD42-style 4.2 litre diesel: the one that never dies (with a bolt-on
+// An old-school 4.2 litre diesel: the one that never dies (with a bolt-on
 // turbo you can hear: src/enginesounds.js)
-const DIESEL_TD42 = [
+const DIESEL_SIX = [
   [600, 140],
   [1000, 198],
   [1600, 236],
@@ -135,9 +135,9 @@ export const GQ = {
   car: null, // (set below)
   style: 'car',
   price: 18000,
-  name: 'PATROL GQ',
-  tagline: 'TD42 turbo · part-time 4WD · snorkel',
-  blurb: 'A square old GQ wagon with a turbo TD42: all torque, a big whistle, and it will not die. Part-time 4WD (2H, 4H, 4L), a rear locker and coils that flex forever. The snorkel is on, so it wades deep.',
+  name: 'BRIGALOW TURBO',
+  tagline: '4.2 turbo diesel · part-time 4WD · snorkel',
+  blurb: 'A square old 4WD wagon with a turbo 4.2 diesel: all torque, a big whistle, and it will not die. Part-time 4WD (2H, 4H, 4L), a rear locker and coils that flex forever. The snorkel is on, so it wades deep.',
   L: 4.87,
   B: 1.93,
   mass: 2250,
@@ -177,7 +177,7 @@ GQ.car = {
   Iw: 3.3,
   Ie: 0.33,
   steerMax: 0.52,
-  torque: DIESEL_TD42,
+  torque: DIESEL_SIX,
   idle: 700,
   stall: 2000,
   redline: 4300,
@@ -245,7 +245,7 @@ export const TROPHY = {
   car: null, // (set below)
   style: 'car',
   price: 350000,
-  name: 'TROPHY TRUCK',
+  name: 'DUST DEVIL',
   tagline: '850 hp V8 · long travel · 40s on beadlocks',
   blurb: 'A desert race truck: tube chassis, 850 hp V8, a three-speed race box and 40 inch tyres on beadlocks. Long-travel arms up front and a four-link out back with bypass shocks: it flies over jumps that would fold a stock 4WD. Rear-wheel drive with a locked rear, so it slides; 4WD if you need it. No low range.',
   L: 5.6,

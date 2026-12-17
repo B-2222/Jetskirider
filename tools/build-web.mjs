@@ -135,5 +135,12 @@ fs.writeFileSync(path.join(out, '_headers'), '/assets/*\n  Cache-Control: public
 // all use the .html names, and so does every other host, so keep those.
 fs.writeFileSync(path.join(out, '_redirects'), PAGES.map((f) => `/${f} /${f.replace('.html', '')} 200\n`).join(''));
 
+// no real brand names, in the game or on a page (src/brand.js)
+const { BRANDS } = await import('../src/brand.js');
+for (const f of [path.join(assets, game), ...['index.html', ...PAGES].map((p) => path.join(out, p))]) {
+  const s = fs.readFileSync(f, 'utf8'), m = s.match(BRANDS);
+  if (m) throw new Error('brand name left in ' + path.basename(f) + ': ' + s.slice(Math.max(0, m.index - 60), m.index + 60));
+}
+
 const kb = (f) => (fs.statSync(f).size / 1024).toFixed(0) + ' KB';
 console.log('built ' + path.relative(root, out) + (MOVE_OVER ? ' (sends players to the new address)' : '') + ': index.html ' + kb(path.join(out, 'index.html')) + ', assets/' + game + ' ' + kb(path.join(assets, game)));

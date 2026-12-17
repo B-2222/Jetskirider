@@ -76,7 +76,7 @@ const check = (name, ok, msg, info = false) => {
   console.log(`${info && !ok ? 'INFO' : ok ? 'PASS' : 'FAIL'}  ${name.padEnd(34)} ${msg}`);
 };
 // what each car has to get up: Red Gully is extreme, it wants all three
-// lockers (the Patrol has a rear one; the trophy truck has no low range)
+// lockers (the Brigalow has a rear one; the desert truck has no low range)
 const MUST = { lc80: ['crawl', 'gully'], gq: ['crawl'], trophy: ['crawl'] };
 const must = (k) => (MUST[carId] || []).includes(k);
 const crawl = land.tracks.find((t) => t.crawl);

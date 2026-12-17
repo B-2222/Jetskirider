@@ -1,5 +1,5 @@
 // Everything wet that the ski throws around: the jet stream and rooster tail,
-// bow spray, the wall of water in a powerslide, landing splashes, iBR braking
+// bow spray, the wall of water in a powerslide, landing splashes, brake braking
 // spray, and the foam wake left on the surface.
 
 import * as THREE from 'three';
@@ -151,7 +151,7 @@ export class SkiEffects {
       // how far the jet is aimed at the sky (trim up and bow up): the rooster
       const trimK = clamp(jd.y * 3, 0, 1);
       // how far up this ski is trimmed in its own range (most skis trim far
-      // less than a Trixx, but trimmed right up they still throw a tall tail)
+      // less than the starter ski, but trimmed right up they still throw a tall tail)
       const trimN = clamp(T.trimAngle / (phys.spec.trimUp || 1), 0, 1);
       const trimLift = Math.max(0, trimN - trimK) * 0.5 + (rx - 1) * 0.4 * trimN;
       const spread = 0.045 + 0.1 * (1 - e) + 0.03 * flow + trimK * 0.06 * (1 - e * 0.5);
@@ -205,7 +205,7 @@ export class SkiEffects {
         // What you see of the jet: a mass of little water particles along
         // the stream (the streams above are not drawn; they are what sprays
         // other riders and leaves the foam). Every ski's is as thick and
-        // solid as a Trixx trimmed right up (where the water goes is still
+        // solid as the starter ski trimmed right up (where the water goes is still
         // this ski's own trim). A jet boat's is its fan, from updateBoat.
         if (!phys.spec.boat) {
           // (at speed the nozzle is always throwing water, however it sits)
@@ -478,7 +478,7 @@ export class SkiEffects {
     const reversing = T.reverse > 0.05;
     const flow = clamp(T.power * (this.held || 0), 0, 1);
 
-    // ---------------------------------------------------------- iBR braking
+    // ---------------------------------------------------------- brake braking
     if (reversing && flow > 0.03) {
       const nv = T.nozzleVel;
       const rate = 1500 * flow * dn;

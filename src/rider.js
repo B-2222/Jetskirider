@@ -212,7 +212,7 @@ function vestTexture(k) {
     // brand on the back and a small one on the chest
     g.save();
     g.fillStyle = k.text;
-    g.font = 'italic 900 44px "Arial Black", Arial, sans-serif';
+    g.font = 'italic 900 33px "Arial Black", Arial, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText(MAKER, w * 0.5, Y(0.45));

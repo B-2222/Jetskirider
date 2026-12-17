@@ -1,6 +1,6 @@
-// Procedural Sea-Doo models. Every surface is lofted from hand-tuned section
+// Procedural jet ski models. Every surface is lofted from hand-tuned section
 // curves: deep-V hull with chines and strakes, bond-line bumper, footwells,
-// seat, hood, handlebars, pump, steering nozzle, VTS trim and iBR gate.
+// seat, hood, handlebars, pump, steering nozzle, trim and brake gate.
 //
 // Model frame matches physics: +X bow, +Y up, +Z starboard, origin at the
 // centre of mass on the bond line. Transom is at x = -0.385 L.
@@ -307,7 +307,7 @@ function hullSideTexture(spec, cw, mirror) {
       g.fillStyle = hex(cw.hull);
       g.fillRect(0, 0, w, h);
       barsaFlames(g, w, h, mirror, true);
-      barsaWord(g, w, h, mirror, 150, 0.16, MAKER);
+      barsaWord(g, w, h, mirror, 128, 0.16, MAKER);
     });
   }
   return canvasTexture(2048, 256, (g, w, h) => {
@@ -330,7 +330,7 @@ function hullSideTexture(spec, cw, mirror) {
       g.scale(-1, 1);
     }
     const tx = mirror ? w * (1 - 0.52) : w * 0.2;
-    g.font = 'italic 900 150px "Arial Black", "Helvetica Neue", Arial, sans-serif';
+    g.font = 'italic 900 128px "Arial Black", "Helvetica Neue", Arial, sans-serif';
     g.textBaseline = 'middle';
     g.fillStyle = dark ? '#f4f6f8' : '#14161a';
     g.transform(1, 0, -0.18, 1, 0, 0);
@@ -369,7 +369,12 @@ function upperSideTexture(spec, cw, mirror) {
     g.font = 'italic 800 78px "Arial Black", "Helvetica Neue", Arial, sans-serif';
     g.textBaseline = 'middle';
     const label = spec.name;
-    const tw = g.measureText(label).width;
+    let tw = g.measureText(label).width;
+    if (tw > 820) {
+      // (a long name: smaller, so that it stays off the stripes)
+      g.font = g.font.replace('78px', Math.floor((78 * 820) / tw) + 'px');
+      tw = g.measureText(label).width;
+    }
     const tx = mirror ? w * (1 - 0.33) - tw : w * 0.2;
     g.fillText(label, tx, h * 0.6);
     g.restore();
@@ -675,7 +680,7 @@ export class JetskiModel {
       add(tube([[x0 + 0.06, y0, 0.14], [x0 - 0.05, y0 + 0.05, 0.13], [x0 - 0.08, y0 + 0.07, 0], [x0 - 0.05, y0 + 0.05, -0.13], [x0 + 0.06, y0, -0.14]], 0.017, 8), mBlack);
     }
 
-    // --- Trixx step wedges ------------------------------------------------------
+    // --- Shenanigan step wedges ------------------------------------------------------
     if (spec.trixx) {
       for (const side of [1, -1]) {
         const g = new THREE.BoxGeometry(0.2, 0.09, 0.2);
@@ -762,7 +767,7 @@ export class JetskiModel {
         gg.rotateX(Math.PI / 2);
         const grip = add(gg, mRubber, top);
         grip.position.set(-sweep, rise, side * (half - 0.065));
-        // levers: throttle (right), iBR (left)
+        // levers: throttle (right), brake (left)
         const lv = add(tube([[-sweep + 0.03, rise - 0.005, side * (half - 0.16)], [-sweep + 0.06, rise - 0.01, side * (half - 0.1)], [-sweep + 0.055, rise - 0.012, side * (half - 0.02)]], 0.006, 5), mDarkMetal, top);
         void lv;
         const anchor = new THREE.Object3D();
@@ -780,7 +785,7 @@ export class JetskiModel {
       btn.position.set(-0.035, rise * 0.6, -half + 0.2);
     }
 
-    // --- jet pump, steering nozzle, VTS, iBR gate --------------------------------
+    // --- jet pump, steering nozzle, trim, brake gate --------------------------------
     const tx = P.xOf(0);
     this.addPump(add, { mDarkMetal, mBlack, mMetal }, tx, -0.245, P.yk(0), true);
 
@@ -1021,7 +1026,7 @@ export class JetskiModel {
   }
 
   // jet pump, steering nozzle (yaw for steering, pitch for trim) and the
-  // optional iBR reverse gate, at the transom
+  // optional brake reverse gate, at the transom
   addPump(add, M, tx, ny, ykStern, withGate) {
     const { mDarkMetal, mBlack, mMetal } = M;
     const group = this.group;
@@ -1054,7 +1059,7 @@ export class JetskiModel {
     const ringG = new THREE.TorusGeometry(0.08, 0.012, 8, 20);
     ringG.rotateY(Math.PI / 2);
     add(ringG, mMetal, pitchG);
-    // VTS trim ring arms
+    // trim ring arms
     for (const side of [1, -1]) {
       const arm = add(new THREE.BoxGeometry(0.1, 0.014, 0.012), mMetal, yawG);
       arm.position.set(0.03, 0, side * 0.092);
@@ -1065,7 +1070,7 @@ export class JetskiModel {
     this.nozzleYaw = yawG;
     this.nozzlePitch = pitchG;
     this.nozzleExit = exit;
-    // iBR reverse gate: a bucket that swings down over the jet
+    // brake reverse gate: a bucket that swings down over the jet
     const gatePivot = new THREE.Group();
     gatePivot.position.set(tx - 0.12, ny + 0.115, 0);
     group.add(gatePivot);

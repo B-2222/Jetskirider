@@ -412,7 +412,7 @@ function bone(m, a, b) {
   m.scale.set(1, len, 1);
 }
 
-// what you're wearing, from the rider (a race suit and gloves in the trophy truck)
+// what you're wearing, from the rider (a race suit and gloves in the desert truck)
 function driverLook(P, rider) {
   const r = rider || {};
   const skin = r.skin ?? 0xc78f6a;

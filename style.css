@@ -1,5 +1,5 @@
 /* Layout: full-bleed game canvas; instrument clusters pinned to the corners
-   like a Sea-Doo gauge pod; garage is a single column sheet over the water. */
+   like a jet ski gauge pod; garage is a single column sheet over the water. */
 :root {
   --abyss: #04121a;
   --panel: rgba(5, 20, 29, 0.78);

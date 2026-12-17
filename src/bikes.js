@@ -160,7 +160,7 @@ export const DB250 = {
   car: null,
   style: 'bike',
   price: 24000,
-  name: 'DINGO 250',
+  name: 'MAGPIE 250',
   tagline: '250cc two-stroke · 98 kg · a wild hit on the pipe',
   blurb: 'Old-school and angry. Soft and lazy down low, then it comes on the pipe with a bang and the front wheel lifts in the first three gears. Lean forward or it will loop you out.',
   L: 2.18,

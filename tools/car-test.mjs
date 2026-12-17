@@ -370,7 +370,7 @@ if (want('gq')) {
   check('gq', ok, `cg ${fmt(st.py, 3)} starts ${st.awd ? '4WD' : '2H'}  top ${fmt(top, 0)} km/h  30 deg: 2H rose ${fmt(up2.py - GQ.car.cgH, 1)} m, 4L rose ${fmt(up4.py - GQ.car.cgH, 1)} m  locks ${names.join(',')}`);
 }
 
-// 22. the trophy truck: rides high, goes fast, and lands a big jump that
+// 22. the desert truck: rides high, goes fast, and lands a big jump that
 // bottoms out the 80 (long travel, bypass shocks), and spins donuts
 if (want('trophy')) {
   const C = TROPHY.car;
