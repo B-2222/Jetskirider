@@ -643,19 +643,30 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .chat-row input { flex: 1; min-width: 0; }
 .chat-row button { display: none; pointer-events: auto; }
 /* (typing on a phone: its keyboard covers the bottom half of the screen, so
-   the chat goes to the top, and the riding buttons make way) */
+   the chat sits just under the top bar, and the riding buttons make way.
+   placeChat in main.js works out where, from what the keyboard leaves) */
 @media (pointer: coarse) {
-  #hud .chat.open { top: max(8px, env(safe-area-inset-top, 0px)); bottom: auto; left: max(10px, env(safe-area-inset-left, 0px)); right: max(10px, env(safe-area-inset-right, 0px)); width: auto; max-width: 620px; margin: 0 auto; z-index: 8; padding: 8px; background: rgba(4, 18, 26, 0.9); border: 1px solid var(--line); border-radius: 8px; flex-direction: column-reverse; }
-  .chat.open .chat-log { max-height: 92px; overflow: hidden; justify-content: flex-end; }
+  #hud .chat.open { top: var(--chat-top, max(62px, calc(env(safe-area-inset-top, 0px) + 58px))); bottom: auto; left: var(--chat-left, max(10px, env(safe-area-inset-left, 0px))); right: var(--chat-right, max(10px, env(safe-area-inset-right, 0px))); width: auto; max-width: 620px; margin: 0 auto; z-index: 8; padding: 8px; background: rgba(4, 18, 26, 0.9); border: 1px solid var(--line); border-radius: 8px; flex-direction: column-reverse; }
+  .chat.open .chat-log { max-height: var(--chat-log, 92px); overflow: hidden; justify-content: flex-end; }
   .chat.open #chatInput { min-height: 44px; font-size: 16px; }
   .chat.open .chat-row button { display: block; min-width: 56px; min-height: 44px; border-radius: 4px; border: 1px solid var(--line); background: transparent; font-family: var(--display); font-weight: 800; letter-spacing: 0.06em; font-size: 16px; }
   .chat.open .chat-row #chatSend { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
   #app:has(.chat.open) #touch { visibility: hidden; }
+  #hud:has(.chat.open) :is(.hint, .pointers) { visibility: hidden; }
   #app:has(#touch:not([hidden])):has(.chat.open) #steerZone { display: none; }
   /* (an iPhone zooms the page in on any box with smaller writing than this) */
   .auth-panel input, .idea-row textarea, .report select, .help-panel input, #codeIn, #helpBannerText, .row input:not([type='range']) { font-size: 16px !important; }
 }
 @media (max-width: 720px) { .chat { bottom: 230px; } }
+/* (what the chat would half cover: gone while you type) */
+@media (pointer: coarse) and (max-height: 520px) {
+  #hud .chat.open { right: max(16px, env(safe-area-inset-right, 0px)); }
+  /* (narrow here: the lit CHAT button right above it closes it) */
+  .chat.open .chat-row #chatX { display: none; }
+}
+@media (pointer: coarse) and (max-width: 720px) and (min-height: 521px) {
+  #hud:has(.chat.open) :is(.minimap, .hud-prog) { visibility: hidden; }
+}
 
 /* ---------- banner, spectate ---------- */
 .adm-banner { position: absolute; top: max(14px, env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 12px; max-width: min(92vw, 760px); padding: 11px 18px 10px; background: rgba(4, 18, 26, 0.92); border: 1px solid #ffc531; border-radius: 6px; box-shadow: 0 10px 34px rgba(0, 0, 0, 0.45); animation: banner-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); pointer-events: none; }
@@ -1630,17 +1641,31 @@ body:has(#hud .tut:not([hidden])) #touch:not(.surfing) .t-mid { visibility: hidd
 @media (pointer: coarse) and (max-height: 520px) {
   .rc-foot { min-height: 40px; gap: 4px; }
   .ride-card { grid-template-columns: minmax(0, 1fr); }
-  .rc-foot .link:not(.inline) { min-height: 40px; padding: 4px 2px; letter-spacing: 0.05em; }
+  .rc-foot .link:not(.inline) { min-height: 40px; padding: 4px 2px; letter-spacing: 0.05em; position: relative; }
+  .rc-foot .link:not(.inline)::before { content: ""; position: absolute; inset: -2px 0; }
   .school-btn { min-height: 40px; }
   .tabs { margin-block: -5px; }
   .tabs button { min-height: 42px; }
-  .pin-card .tag-edit input { min-height: 36px; }
-  .pin-card .boards .seg button { min-height: 34px; padding-block: 5px 4px; position: relative; }
-  .pin-card .boards .seg button::before { content: ""; position: absolute; inset: -5px 0; }
+  .pin-card .tag-edit input { min-height: 44px; }
+  .pin-card .boards .seg button { min-height: 40px; padding-block: 6px 5px; position: relative; }
+  .pin-card .boards .seg button::before { content: ""; position: absolute; inset: -3px 0; }
+  /* (the links to the other pages: a row of their own under the craft, as tall
+     as a thumb, and the RIDE card goes on down beside it) */
+  #menu:has(.site-links) { --foot: max(8px, env(safe-area-inset-bottom, 0px)); grid-template-rows: auto minmax(0, 1fr) auto max(0px, calc(36px - var(--foot))); grid-template-areas: "bar bar" "panel side" "panel ride" "links ride"; padding-bottom: var(--foot); }
+  .site-links { grid-area: links; position: static; align-self: start; height: 44px; margin-top: -8px; gap: 0; }
+  .site-links a { flex: auto; display: grid; place-items: center; padding: 0 4px; }
+  .site-links a::before { content: none; }
   /* (short: a dialog scrolls inside itself, its buttons always in reach) */
   #settings .pick-panel { gap: 8px; padding: 12px 18px; }
   #settings .pick-panel h2 { font-size: 26px; }
   .auth-panel { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; }
+}
+/* (very short: room for the scores, not the small print under them) */
+@media (pointer: coarse) and (max-height: 360px) {
+  .pin-card .board-list:not(:empty) + .mp-status { display: none; }
+}
+@media (pointer: coarse) and (max-height: 520px) and (max-width: 620px) {
+  .site-links a { padding: 0 2px; font-size: 11px; }
 }
 @media (pointer: coarse) and (max-width: 760px) and (min-height: 521px) {
   /* (the footer has the width of the card, so three things fit along it) */

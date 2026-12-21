@@ -3105,9 +3105,14 @@ class Game {
     }
     $('btnPause').addEventListener('click', () => this.openMenu());
     $('btnCam').addEventListener('click', () => (this.surf.on ? this.surf.nextCam() : this.nextCam()));
-    $('btnChat').addEventListener('click', () => this.openChat());
+    $('btnChat').addEventListener('click', () => ($('chat').classList.contains('open') ? this.closeChat() : this.openChat()));
     // (a phone: SEND and ✕ by the box, and tapping the water closes it too)
-    if (this.mobile) $('chatInput').placeholder = 'Say something';
+    if (this.mobile) {
+      $('chatInput').placeholder = 'Say something';
+      const place = () => this.placeChat();
+      addEventListener('resize', place);
+      if (window.visualViewport) for (const ev of ['resize', 'scroll']) visualViewport.addEventListener(ev, place);
+    }
     for (const id of ['chatSend', 'chatX']) $(id).addEventListener('pointerdown', (e) => e.preventDefault());
     $('chatX').addEventListener('click', () => this.closeChat());
     $('chatSend').addEventListener('click', () => $('chatInput').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })));
@@ -3126,6 +3131,7 @@ class Game {
     $('btnRear').addEventListener('click', () => this.toggleLookBack());
     // (a phone: the buttons there's no room for drop down from •••)
     const more = (on) => {
+      if (on) this.closeChat(); // (they drop down where it sits)
       $('hudMore').classList.toggle('open', on);
       $('btnMore').classList.toggle('on', on);
       $('btnMore').setAttribute('aria-expanded', String(on));
@@ -4335,13 +4341,43 @@ class Game {
     this.input.keys.clear(); // let go of the throttle while typing
     if (this.input.releaseTouch) this.input.releaseTouch();
     $('chat').classList.add('open');
+    $('btnChat').classList.add('on');
     const inp = $('chatInput');
     inp.hidden = false;
+    this.placeChat();
     inp.focus();
+  }
+
+  // a phone: under the top bar, never over it, and above the keyboard. Upright
+  // that is below your score and cash; sideways there's no room for that, so it
+  // goes beside them, below the buttons
+  placeChat() {
+    const box = $('chat');
+    if (!this.mobile || !box.classList.contains('open')) return;
+    const vv = window.visualViewport;
+    const seen = vv ? vv.height + vv.offsetTop : innerHeight; // (down to the keyboard)
+    const rects = (sel) => [...document.querySelectorAll(sel)].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
+    const low = (list) => Math.max(0, ...list.map((r) => r.bottom));
+    const btns = low(rects('.hud-btns'));
+    const row = 62;
+    let top = btns + 6;
+    let left = '';
+    let right = '';
+    if (innerHeight <= 520) left = Math.max(0, ...rects('#hud .score, #surfHud').filter((r) => r.top < btns).map((r) => r.right)) + 8 + 'px';
+    else top = Math.max(top, Math.min(low(rects('#skiChip, #fps, #hud .score, #surfHud').filter((r) => r.top < btns + 60)) + 8, seen - row - 60));
+    top = Math.max(4, Math.min(top, seen - row - 4));
+    // (a tablet has the mini map up there: beside it, not over it)
+    if (innerHeight > 520 && innerWidth > 720) right = Math.min(innerWidth, ...rects('.minimap:not(.big)').map((r) => r.left)) - 10;
+    const room = seen - top - row - 10;
+    box.style.setProperty('--chat-top', Math.round(top) + 'px');
+    box.style.setProperty('--chat-log', (room < 24 ? 0 : Math.min(92, Math.round(room))) + 'px');
+    box.style.setProperty('--chat-left', left);
+    box.style.setProperty('--chat-right', right ? innerWidth - right + 'px' : '');
   }
 
   closeChat() {
     $('chat').classList.remove('open');
+    $('btnChat').classList.remove('on');
     const inp = $('chatInput');
     inp.hidden = true;
     inp.blur();
