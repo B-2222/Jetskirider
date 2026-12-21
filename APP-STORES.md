@@ -6,7 +6,7 @@ Nothing here is built. Prices and rules checked on 21 December 2026; the links a
 
 1. **Play Store first.** It is cheap ($25 once) and the installable version on jetski-rider.com already does most of the work.
 2. **App Store second,** once Android has gone well. It costs $99 every year, needs a Mac to build on, and Apple is stricter.
-3. **Before either: finish the three "must do" jobs below.** Both stores turn an app away without them.
+3. **Before either: finish the two "must do" jobs left below.** Both stores turn an app away without them.
 
 ## What it costs
 
@@ -39,7 +39,7 @@ The game's servers cost the same as now: the apps would use the same accounts, l
 
 1. **Delete my account, inside the game.** Today people have to email us. Apple requires a button in the app that really deletes it.
 2. **Block a player, in chat.** There is already a word filter, a report button and an admin mute. Apple also wants each player to be able to block another.
-3. **Real craft names.** Selling an app with real makers' model names invites a complaint and a takedown. The new names are already approved and waiting on their own branch: they should go live first.
+3. **Real craft names: done.** Selling an app with real makers' model names invites a complaint and a takedown. The made-up names went live on the website on 21 December 2026, so the apps would have them from the start.
 
 **For the apps themselves**
 
@@ -59,7 +59,7 @@ The game's servers cost the same as now: the apps would use the same accounts, l
 
 | Step | What | Who |
 |---|---|---|
-| 1 | New craft names live, account deletion, block a player | Me, on the website, where everyone gets them |
+| 1 | Account deletion, block a player (the new craft names are already live) | Me, on the website, where everyone gets them |
 | 2 | Open the Play Console account, find 12 testers | You (or a parent) |
 | 3 | Android app with Capacitor, tested on a real phone | Me, with you testing |
 | 4 | 14 days of private testing, fix what comes up | Both |
