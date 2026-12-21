@@ -111,35 +111,41 @@ export function buildVegetation(terrain, veg = {}) {
   const dummy = new THREE.Object3D();
 
   // --- palms ---------------------------------------------------------------
-  const trunkG = new THREE.CylinderGeometry(0.11, 0.2, 7, 7, 8);
-  trunkG.translate(0, 3.5, 0);
-  {
+  const trunkOf = (sides, segs) => {
+    const trunkG = new THREE.CylinderGeometry(0.11, 0.2, 7, sides, segs);
+    trunkG.translate(0, 3.5, 0);
     const p = trunkG.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const y = p.getY(i) / 7;
       p.setX(i, p.getX(i) + y * y * 1.3);
     }
     trunkG.computeVertexNormals();
-  }
-  const frondParts = [];
-  const nF = 11;
-  for (let f = 0; f < nF; f++) {
-    const fg = new THREE.PlaneGeometry(3.4, 1.1, 7, 2);
-    const p = fg.attributes.position;
-    const droop = 0.35 + (f % 3) * 0.22;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i) + 1.7; // 0..3.4
-      const t = x / 3.4;
-      const y = p.getY(i);
-      p.setXYZ(i, x, 0.55 * t - droop * 2.4 * t * t - Math.abs(y) * 0.35, y);
+    return trunkG;
+  };
+  const crownOf = (long, across) => {
+    const frondParts = [];
+    const nF = 11;
+    for (let f = 0; f < nF; f++) {
+      const fg = new THREE.PlaneGeometry(3.4, 1.1, long, across);
+      const p = fg.attributes.position;
+      const droop = 0.35 + (f % 3) * 0.22;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i) + 1.7; // 0..3.4
+        const t = x / 3.4;
+        const y = p.getY(i);
+        p.setXYZ(i, x, 0.55 * t - droop * 2.4 * t * t - Math.abs(y) * 0.35, y);
+      }
+      fg.rotateY((f / nF) * Math.PI * 2 + (f % 2) * 0.2);
+      fg.translate(1.3, 7.0, 0);
+      frondParts.push(fg);
     }
-    fg.rotateY((f / nF) * Math.PI * 2 + (f % 2) * 0.2);
-    fg.translate(1.3, 7.0, 0);
-    frondParts.push(fg);
-  }
-  // merge fronds
-  const crownG = mergeGeometries(frondParts);
-  crownG.computeVertexNormals();
+    // merge fronds
+    const crownG = mergeGeometries(frondParts);
+    crownG.computeVertexNormals();
+    return crownG;
+  };
+  const trunkG = trunkOf(7, 8);
+  const crownG = crownOf(7, 2);
   const frondTex = palmFrondTexture();
   const trunkM = new THREE.MeshStandardMaterial({ color: 0x6b5a45, roughness: 1 });
   const crownM = new THREE.MeshStandardMaterial({ map: frondTex, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.8, color: 0xd8f0b0 });
@@ -157,6 +163,10 @@ export function buildVegetation(terrain, veg = {}) {
   }
   const trunks = new THREE.InstancedMesh(trunkG, trunkM, spots.length);
   const crowns = new THREE.InstancedMesh(crownG, crownM, spots.length);
+  // (the mobile graphics draw fewer of them, out of fewer triangles)
+  trunks.userData.thin = crowns.userData.thin = 0.7;
+  trunks.userData.plain = () => trunkOf(5, 3);
+  crowns.userData.plain = () => crownOf(4, 1);
   spots.forEach((s, i) => {
     dummy.position.set(s[0], s[1] - 0.3, s[2]);
     dummy.rotation.set((rng() - 0.5) * 0.25, rng() * Math.PI * 2, (rng() - 0.5) * 0.25);
@@ -193,6 +203,7 @@ export function buildVegetation(terrain, veg = {}) {
     blobs.push([x, h, z]);
   }
   const canopy = new THREE.InstancedMesh(blobG, blobM, blobs.length);
+  canopy.userData.thin = 0.6;
   const cc = new THREE.Color();
   blobs.forEach((s, i) => {
     const sc = 3.5 + rng() * 6;

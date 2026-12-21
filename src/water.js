@@ -150,6 +150,17 @@ export class FoamField {
     return this.rtA.texture;
   }
 
+  // (the mobile graphics use a smaller map)
+  setRes(n) {
+    if (n === this.res) return;
+    this.res = n;
+    this.rtA.setSize(n, n);
+    this.rtB.setSize(n, n);
+    this.decayMat.uniforms.uTexel.value = 1 / n;
+    this.stampMat.uniforms.uRes.value = n;
+    this.clear();
+  }
+
   clear() {
     const r = this.renderer;
     const prev = r.getRenderTarget();
@@ -216,16 +227,15 @@ export class FoamField {
   }
 }
 
-function makeOceanGeometry() {
+function makeOceanGeometry(SEG = 192, grow = 1.042) {
   // Radial grid: dense under the ski, stretching out to the horizon.
-  const SEG = 192;
   const radii = [0];
   let r = 0;
   let step = 0.3;
   while (r < 9500) {
     r += step;
     radii.push(r);
-    step *= 1.042;
+    step *= grow;
   }
   const rings = radii.length;
   const pos = new Float32Array(((rings - 1) * SEG + 1) * 3);
@@ -364,9 +374,14 @@ export class Ocean {
             gn.xz -= vec2(sx - sH, sz - sH) / se;
           }
           // boat wakes: their slope, and the white water they churn up
-          float wH = uWakeN > 0 && dist < 900.0 ? wakeField(vWorld.xz) : 0.0;
+          #ifdef LITE
+          const float wakeFar = 260.0, wakeNear = 90.0;
+          #else
+          const float wakeFar = 900.0, wakeNear = 350.0;
+          #endif
+          float wH = uWakeN > 0 && dist < wakeFar ? wakeField(vWorld.xz) : 0.0;
           // (its slope only up close: far off it is too small to see)
-          if (abs(wH) > 0.003 && dist < 350.0) {
+          if (abs(wH) > 0.003 && dist < wakeNear) {
             float we = 0.3;
             gn.xz -= vec2(wakeField(vWorld.xz + vec2(we, 0.0)) - wH, wakeField(vWorld.xz + vec2(0.0, we)) - wH) / we;
           }
@@ -379,7 +394,11 @@ export class Ocean {
           vec2 xz = vWorld.xz;
           float t = uTime;
           vec2 d1 = texture2D(uNormalMap, xz * 0.021 + t * vec2(0.006, 0.009)).xy * 2.0 - 1.0;
+          #ifdef LITE
+          vec2 d2 = vec2(0.0);
+          #else
           vec2 d2 = texture2D(uNormalMap, xz * 0.083 + t * vec2(-0.021, 0.014)).xy * 2.0 - 1.0;
+          #endif
           vec2 d3 = texture2D(uNormalMap, xz * 0.31 + t * vec2(0.035, -0.05)).xy * 2.0 - 1.0;
           vec2 d4 = texture2D(uNormalMap, xz * 1.13 + t * vec2(-0.08, -0.06)).xy * 2.0 - 1.0;
           float nearK = 1.0 / (1.0 + dist * 0.02);
@@ -413,16 +432,23 @@ export class Ocean {
           R.y = abs(R.y) + 0.015;
           R = normalize(R);
           vec3 refl = skyGradient(R);
+          #ifndef LITE
           vec4 cl = skyClouds(R);
           refl = mix(refl, cl.rgb, cl.a * 0.9);
+          #endif
           vec3 H = normalize(V + uSunDir);
           float NdH = max(dot(N, H), 0.0);
           float spec = pow(NdH, 900.0) * 34.0 + pow(NdH, 120.0) * 1.1 + pow(NdH, 18.0) * 0.05;
-          refl += uSunColor * spec * (1.0 - sh) * (1.0 - cl.a * 0.0);
+          refl += uSunColor * spec * (1.0 - sh);
 
           // --- water body -------------------------------------------------------
           vec2 cuv = xz * 0.11;
+          #ifdef LITE
+          float caust = 0.25;
+          if (depth < 6.0) caust = textureLod(uNormalMap, cuv + t * 0.02, 0.0).b * 0.55;
+          #else
           float caust = texture2D(uNormalMap, cuv + t * 0.02).b * texture2D(uNormalMap, cuv * 1.7 - t * 0.027).b;
+          #endif
           vec3 sand = uSand * (0.62 + caust * 1.5 * smoothstep(8.0, 0.5, depth));
           vec3 trans = exp(-depth * vec3(0.55, 0.14, 0.1));
           vec3 scat = mix(uShallow, uDeep, 1.0 - exp(-depth * 0.16));
@@ -461,7 +487,11 @@ export class Ocean {
           // (thin foam is see-through)
           foam *= 0.6 + 0.4 * smoothstep(0.12, 0.6, cov);
           // (lumps and hollows in it, lit from the sun's side)
+          #ifdef LITE
+          float lump = 0.0;
+          #else
           float lump = bub - texture2D(uNoise, mat2(0.8, 0.6, -0.6, 0.8) * (xz + normalize(uSunDir.xz + 1e-4) * 0.16) * 0.53).a;
+          #endif
           float relief = clamp(lump * 1.5, -0.3, 0.16) * smoothstep(0.15, 0.8, f);
           // whitewater rolling behind the break
           foam = max(foam, clamp((sFoam * 1.6 - lace * 0.85) * 2.4, 0.0, 1.0));
@@ -492,6 +522,17 @@ export class Ocean {
     this.mesh = new THREE.Mesh(makeOceanGeometry(), this.material);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = -10;
+  }
+
+  // the mobile graphics: a coarser mesh, and the finer touches left out of
+  // the shader (LITE)
+  setLite(on) {
+    if (!!this.lite === on) return;
+    this.lite = on;
+    this.material.defines = on ? { LITE: 1 } : {};
+    this.material.needsUpdate = true;
+    this.mesh.geometry.dispose();
+    this.mesh.geometry = on ? makeOceanGeometry(128, 1.056) : makeOceanGeometry();
   }
 
   setTime(tod) {

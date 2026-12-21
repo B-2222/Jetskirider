@@ -8,6 +8,11 @@ export class Spray {
   constructor({ max = 16000, noiseTex }) {
     this.max = max;
     this.count = 0;
+    // the wind (m/s, set by the game): the air drag slows a droplet towards
+    // the air it is in, so fine spray and mist drift off downwind while heavy
+    // drops hardly notice
+    this.windX = 0;
+    this.windZ = 0;
     const n = max;
     this.px = new Float32Array(n);
     this.py = new Float32Array(n);
@@ -31,7 +36,7 @@ export class Spray {
     // Droplets that fade out while still in the air keep falling, unseen,
     // until they reach the water and leave their foam where they land (a
     // rooster tail fades out up high but still rains down on the water).
-    const gm = (this.ghostMax = Math.min(12000, n));
+    const gm = (this.ghostMax = this.ghostAll = Math.min(12000, n));
     this.ghostN = 0;
     this.gx = new Float32Array(gm);
     this.gy = new Float32Array(gm);
@@ -67,6 +72,9 @@ export class Spray {
       uLit: { value: new THREE.Color(1, 1, 1) },
       uShade: { value: new THREE.Color(0.6, 0.7, 0.8) },
       uStretch: { value: 0.034 },
+      // your own craft, and how much to thin the spray between it and the
+      // camera (0..1, set by the game): a tall tail never hides what you ride
+      uMine: { value: new THREE.Vector4(0, 0, 0, 0) },
       // linked to the sky's sun by the game (spray lights up against the sun)
       uSunDir: { value: new THREE.Vector3(0, 1, 0) },
       uSunColor: { value: new THREE.Color(1, 1, 1) },
@@ -82,6 +90,7 @@ export class Spray {
         attribute vec4 iDat; // age01, size, seed, alpha
         attribute vec4 iTint; // jet colour, and how much of it
         uniform float uStretch;
+        uniform vec4 uMine;
         varying vec4 vTint;
         uniform vec3 uSunDir;
         varying vec2 vUv;
@@ -109,6 +118,10 @@ export class Spray {
           // water flying right past the lens is a blur you never see: a
           // stretched drop there would streak across the whole screen
           vAlpha *= smoothstep(0.8 + size * 1.5, 2.6 + size * 4.5, length(iPos - cameraPosition));
+          vec3 toMe = uMine.xyz - cameraPosition;
+          float along = dot(iPos - cameraPosition, toMe) / max(dot(toMe, toMe), 0.01);
+          float aside = length(iPos - cameraPosition - toMe * along);
+          vAlpha *= 1.0 - uMine.w * (1.0 - smoothstep(0.7 + size * 0.5, 2.0 + size, aside)) * smoothstep(0.0, 0.1, along) * (1.0 - smoothstep(0.94, 1.03, along));
           vSeed = iDat.z;
           vTint = iTint;
         }`,
@@ -222,14 +235,15 @@ export class Spray {
     const { gx, gy, gz, gvx, gvy, gvz, gGrav, gDrag, gFoam, gSize, gAge } = this;
     let n = this.ghostN;
     let i = 0;
+    const turn = this.turn, wx = this.windX, wz = this.windZ;
     while (i < n) {
       const dk = Math.max(0, 1 - gDrag[i] * dt);
-      gvx[i] *= dk; gvz[i] *= dk;
+      gvx[i] = wx + (gvx[i] - wx) * dk; gvz[i] = wz + (gvz[i] - wz) * dk;
       gvy[i] = gvy[i] * dk - 9.81 * gGrav[i] * dt;
       gx[i] += gvx[i] * dt; gy[i] += gvy[i] * dt; gz[i] += gvz[i] * dt;
       gAge[i] += dt;
       let done = gAge[i] > 6; // mist that never comes down
-      if (!done && gy[i] < bound && gvy[i] < 0) {
+      if (!done && gy[i] < bound && gvy[i] < 0 && (!turn || (i + turn) % 3 === 0)) {
         const h = surfaceAt(gx[i], gz[i], gy[i] - gvy[i] * dt);
         if (gy[i] < h) {
           done = true;
@@ -257,6 +271,10 @@ export class Spray {
     const P = this.aPos, V = this.aVel, D = this.aDat, TT = this.aTint;
     let n = this.count;
     let i = 0;
+    // (the mobile graphics: each drop looks for the water every other frame,
+    // the unseen ones every third)
+    const turn = (this.turn = this.lite ? ((this.turn || 0) % 6) + 1 : 0);
+    const wx = this.windX, wz = this.windZ;
     while (i < n) {
       let a = age[i] + dt;
       let dead = a >= life[i];
@@ -270,10 +288,10 @@ export class Spray {
       }
       if (!dead) {
         const dk = Math.max(0, 1 - drag[i] * dt);
-        vx[i] *= dk; vz[i] *= dk;
+        vx[i] = wx + (vx[i] - wx) * dk; vz[i] = wz + (vz[i] - wz) * dk;
         vy[i] = vy[i] * dk - 9.81 * grav[i] * dt;
         px[i] += vx[i] * dt; py[i] += vy[i] * dt; pz[i] += vz[i] * dt;
-        if (py[i] < bound && vy[i] < 0) {
+        if (py[i] < bound && vy[i] < 0 && (!turn || (i + turn) % 2 === 0)) {
           const h = surfaceAt(px[i], pz[i], py[i] - vy[i] * dt);
           if (py[i] < h) {
             dead = true;

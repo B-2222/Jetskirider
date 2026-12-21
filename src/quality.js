@@ -1,0 +1,182 @@
+// How hard the game works the graphics. FULL is the game as it was drawn for
+// a computer. MOBILE is for phones: a lower resolution, less spray, simpler
+// water, thinner trees and cheaper shadows, and it steps itself down (and
+// back up) through the tiers below until the frame rate holds steady.
+// AUTO, the default, is MOBILE on a phone or tablet and FULL anywhere else.
+
+import { kv } from './storage.js';
+
+const KEY = 'jetski-rider-gfx';
+export const GFX_MODES = ['auto', 'mobile', 'full'];
+
+// pr: pixels drawn per screen point; dens: how much spray; shadow: redraw the
+// shadow every so many frames (0: none at all)
+const TIERS = [
+  { pr: 1.3, dens: 0.5, shadow: 3 },
+  { pr: 1.1, dens: 0.42, shadow: 3 },
+  { pr: 0.95, dens: 0.34, shadow: 4 },
+  { pr: 0.8, dens: 0.28, shadow: 0 },
+  { pr: 0.66, dens: 0.22, shadow: 0 },
+];
+const LAST = TIERS.length - 1;
+const SPRAY_MAX = 6000;
+const FOAM_RES = 640;
+
+export class Quality {
+  constructor(game) {
+    this.g = game;
+    let m = 'auto';
+    try {
+      m = kv.getItem(KEY) || 'auto';
+    } catch {
+      /* storage unavailable */
+    }
+    this.mode = GFX_MODES.includes(m) ? m : 'auto';
+    this.lite = null;
+    this.tier = 0;
+    this.best = 0; // a tier that didn't hold is not tried again
+    this.full = null; // what FULL uses, kept to go back to
+    this.reset();
+  }
+
+  reset() {
+    this.t = 0; // since the last look
+    this.n = 0;
+    this.good = 0; // seconds it has been smooth
+    this.half = false; // every other frame, for a steady 30
+    this.capped = false; // the phone itself runs at 30 (power saving)
+    this.calm = 4; // (loading and the first seconds are always rough)
+    this.work = 0; // our own share of each frame (ms)
+  }
+
+  get wantsLite() {
+    return this.mode === 'mobile' || (this.mode === 'auto' && this.g.mobile);
+  }
+
+  set(mode) {
+    this.mode = mode;
+    try {
+      kv.setItem(KEY, mode);
+    } catch {
+      /* ignore */
+    }
+    this.apply();
+  }
+
+  // switch everything over (once the scene is built, and when you change it)
+  apply() {
+    const g = this.g;
+    const on = this.wantsLite;
+    if (on === this.lite) return;
+    if (!this.full) this.full = { pr: g.maxPR, dens: g.effects.density, spray: g.spray.max, shadow: g.sun.shadow.mapSize.x, bloom: g.bloomOn };
+    const F = this.full;
+    this.lite = on;
+    this.tier = this.best = 0;
+    this.reset();
+    g.spray.max = on ? Math.min(F.spray, SPRAY_MAX) : F.spray;
+    g.spray.count = Math.min(g.spray.count, g.spray.max);
+    g.spray.lite = on;
+    g.spray.ghostMax = on ? Math.min(g.spray.ghostAll, 3000) : g.spray.ghostAll;
+    g.spray.ghostN = Math.min(g.spray.ghostN, g.spray.ghostMax);
+    g.foam.setRes(on ? FOAM_RES : 1024);
+    g.ocean.setLite(on);
+    g.breakers.lite = on;
+    // (thinner woods: they are scattered at random, so the first half of them
+    // is an even half)
+    g.scene.traverse((o) => {
+      if (!o.isInstancedMesh || !o.userData.thin) return;
+      if (o.userData.all === undefined) o.userData.all = o.count;
+      o.count = on ? Math.ceil(o.userData.all * o.userData.thin) : o.userData.all;
+      if (o.userData.plain) {
+        if (!o.userData.fine) o.userData.fine = o.geometry;
+        else if (on) o.geometry.dispose();
+        o.geometry = on ? o.userData.plain() : o.userData.fine;
+      }
+    });
+    if (g.composer) g.bloomOn = !on && F.bloom;
+    const sh = g.sun.shadow;
+    const size = on ? 512 : F.shadow;
+    if (sh.mapSize.x !== size) {
+      sh.mapSize.set(size, size);
+      if (sh.map) {
+        sh.map.dispose();
+        sh.map = null;
+      }
+    }
+    if (on) this.use(0);
+    else {
+      g.maxPR = g.pr = F.pr;
+      g.effects.density = F.dens;
+      g.sun.castShadow = true;
+      g.renderer.shadowMap.autoUpdate = true;
+      g.resize();
+    }
+  }
+
+  use(i) {
+    const g = this.g, T = TIERS[i];
+    this.tier = i;
+    g.maxPR = g.pr = Math.min(T.pr, window.devicePixelRatio || 1, this.full.pr);
+    g.effects.density = T.dens;
+    g.sun.castShadow = T.shadow > 0;
+    g.renderer.shadowMap.autoUpdate = false;
+    g.renderer.shadowMap.needsUpdate = T.shadow > 0;
+    g.resize();
+  }
+
+  // true: leave this frame out (holding a steady 30 on a slow phone)
+  skip() {
+    if (!this.half) return false;
+    this.odd = !this.odd;
+    return this.odd;
+  }
+
+  // at the end of a frame that began at t0
+  frame(t0) {
+    if (!this.lite) return;
+    this.work += (performance.now() - t0 - this.work) * 0.05;
+    const every = TIERS[this.tier].shadow;
+    if (every && this.g.frames % every === 0) this.g.renderer.shadowMap.needsUpdate = true;
+  }
+
+  // real seconds since the last frame: every couple of seconds, step down if
+  // it's struggling, and back up once it has been smooth for a good while
+  tick(dt) {
+    if (!this.lite || document.hidden || dt > 0.4) return;
+    if (this.calm > 0) {
+      this.calm -= dt;
+      return;
+    }
+    this.t += dt;
+    this.n++;
+    if (this.t < 2) return;
+    const ms = (this.t / this.n) * 1000;
+    this.t = this.n = 0;
+    this.ms = ms;
+    if (this.half || this.capped) return; // (settled at 30)
+    if (ms > 20.5) {
+      this.good = 0;
+      if (this.tier < LAST) {
+        this.best = Math.max(this.best, this.tier + 1);
+        // (way off: two steps at once)
+        this.use(Math.min(LAST, this.tier + (ms > 34 ? 2 : 1)));
+        this.calm = 0.6;
+      } else if (ms > 31 && ms < 36 && this.work < 14) {
+        // still 30, and not from the work: the phone is saving power and
+        // runs everything at 30, so have the better picture
+        this.capped = true;
+        this.use(1);
+      } else if (ms > 24) {
+        // nothing left to turn down: an even 30 beats a jumpy 40
+        this.half = true;
+      }
+    } else {
+      this.good += 2;
+      if (this.good >= 20 && this.tier > this.best) {
+        this.good = 0;
+        this.use(this.tier - 1);
+        this.calm = 0.6;
+      }
+    }
+  }
+}

@@ -72,6 +72,8 @@ import { Traffic } from './traffic.js';
 import { MiniMap } from './minimap.js';
 import { Wildlife } from './wildlife.js';
 import { kv } from './storage.js';
+import { Quality } from './quality.js';
+import { Install } from './install.js';
 import { CG } from './crazy.js';
 import { BRANDFREE, MAKER } from './brand.js';
 
@@ -557,6 +559,10 @@ class Game {
         this.jumpHint = jump === 'drag' ? '' : 'circle';
       }
     }
+
+    this.quality = new Quality(this);
+    this.install = new Install(this);
+    this.quality.apply();
 
     this.last = performance.now();
     $('loading').classList.add('done');
@@ -3084,6 +3090,7 @@ class Game {
     $('pickClose').addEventListener('click', () => this.closePick(true));
     $('btnHelp').addEventListener('click', () => ($('help').hidden = false));
     $('btnHelpClose').addEventListener('click', () => ($('help').hidden = true));
+    this.setupSettings();
     // the web version's page links, and the note about what the browser keeps
     // (until it has been read; '2' because it says more since AdSense, so it
     // comes back once). Enter on one of them is not RIDE
@@ -3092,12 +3099,19 @@ class Game {
       $('keepOk').addEventListener('click', () => {
         store.set('notice', '2');
         $('keepNote').hidden = true;
+        if (this.install) this.install.offer();
       });
       for (const id of ['siteLinks', 'keepNote']) $(id).addEventListener('keydown', (e) => e.stopPropagation());
     }
     $('btnPause').addEventListener('click', () => this.openMenu());
     $('btnCam').addEventListener('click', () => (this.surf.on ? this.surf.nextCam() : this.nextCam()));
     $('btnChat').addEventListener('click', () => this.openChat());
+    // (a phone: SEND and ✕ by the box, and tapping the water closes it too)
+    if (this.mobile) $('chatInput').placeholder = 'Say something';
+    for (const id of ['chatSend', 'chatX']) $(id).addEventListener('pointerdown', (e) => e.preventDefault());
+    $('chatX').addEventListener('click', () => this.closeChat());
+    $('chatSend').addEventListener('click', () => $('chatInput').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })));
+    this.canvas.addEventListener('pointerdown', () => $('chat').classList.contains('open') && this.closeChat());
     $('chatInput').addEventListener('keydown', (e) => {
       e.stopPropagation();
       if (e.key === 'Enter') {
@@ -3110,6 +3124,17 @@ class Game {
       } else if (e.key === 'Escape') this.closeChat();
     });
     $('btnRear').addEventListener('click', () => this.toggleLookBack());
+    // (a phone: the buttons there's no room for drop down from •••)
+    const more = (on) => {
+      $('hudMore').classList.toggle('open', on);
+      $('btnMore').classList.toggle('on', on);
+      $('btnMore').setAttribute('aria-expanded', String(on));
+    };
+    $('btnMore').addEventListener('click', () => more(!$('hudMore').classList.contains('open')));
+    addEventListener('pointerdown', (e) => {
+      if ($('hudMore').classList.contains('open') && !e.target.closest('#hudMore, #btnMore')) more(false);
+    }, true);
+    $('hudMore').addEventListener('click', () => setTimeout(() => more(false), 150));
     $('btnFoot').addEventListener('click', () => this.footToggle());
     $('btnSurf').addEventListener('click', () => this.surf.toggle());
     $('btnLineup').addEventListener('click', () => this.surf.lineup());
@@ -4308,6 +4333,7 @@ class Game {
   openChat() {
     if (this.state !== 'ride' || this.mp.status !== 'ready' || this.chatOff) return;
     this.input.keys.clear(); // let go of the throttle while typing
+    if (this.input.releaseTouch) this.input.releaseTouch();
     $('chat').classList.add('open');
     const inp = $('chatInput');
     inp.hidden = false;
@@ -4320,6 +4346,53 @@ class Game {
     inp.hidden = true;
     inp.blur();
     this.canvas.focus?.();
+  }
+
+  // ------------------------------------------------------------- settings
+  setupSettings() {
+    const show = (id, v) => {
+      for (const b of $(id).children) b.setAttribute('aria-pressed', String((b.dataset.g || b.dataset.v) === v));
+    };
+    const buzz = this.mobile && !!navigator.vibrate;
+    $('setBuzzRow').hidden = !buzz;
+    this.input.haptics = store.get('buzz', '1') !== '0';
+    this.refreshSettings = () => {
+      const q = this.quality;
+      show('setGfx', q.mode);
+      $('setGfxNote').textContent =
+        q.mode === 'auto'
+          ? q.lite
+            ? 'Mobile graphics are on, as this is a phone or tablet. They turn themselves down if it gets slow.'
+            : 'Full graphics on this device. Phones and tablets get the lighter mobile ones.'
+          : q.mode === 'mobile'
+            ? 'Lighter: lower resolution, less spray, simpler water and shadows. It turns itself down further if it gets slow.'
+            : 'Everything on. On a phone this can be slow and use more battery.';
+      show('setFps', this.showFps ? '1' : '0');
+      show('setSnd', this.audio.muted ? '0' : '1');
+      show('setBuzz', this.input.haptics ? '1' : '0');
+    };
+    const on = (id, fn) =>
+      $(id).addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        fn(b.dataset.g || b.dataset.v);
+        this.refreshSettings();
+      });
+    on('setGfx', (v) => this.quality.set(v));
+    on('setFps', (v) => this.setFps(v === '1'));
+    on('setSnd', (v) => this.audio.muted === (v === '1') && this.toggleMute());
+    on('setBuzz', (v) => {
+      this.input.haptics = v === '1';
+      store.set('buzz', v);
+      this.input.buzz(40);
+    });
+    $('btnSet').addEventListener('click', () => {
+      this.refreshSettings();
+      this.install.refresh();
+      $('settings').hidden = false;
+    });
+    $('btnSetClose').addEventListener('click', () => ($('settings').hidden = true));
+    $('settings').addEventListener('click', (e) => e.target === $('settings') && ($('settings').hidden = true));
   }
 
   // frames per second, counted over half a second at a time
@@ -4422,6 +4495,13 @@ class Game {
   syncTouch(dt) {
     if (!this.mobile) return;
     const was = this._touch || (this._touch = {});
+    // (on foot the stick walks you any way you push it, and there's JUMP)
+    const foot = !!this.walker;
+    if (this.input.foot !== foot) {
+      this.input.foot = foot;
+      $('touch').classList.toggle('foot', foot);
+      document.querySelector('#touch .t-lbl').textContent = foot ? 'WALK' : 'STEER';
+    }
     const p = this.phys, T = p.tele;
     const on = this.state === 'ride' && !this.walker && !this.surf.on && !this.wipe.on;
     const four = on && this.isCar && !this.isBike;
@@ -4488,6 +4568,7 @@ class Game {
     this.cam.orbit = this.cam.yaw + 0.5;
     this.boardAt = 0; // fresh leaderboard each time the garage opens
     this.refreshMenu();
+    if (this.install && performance.now() - (this.rideAt || 0) > 45000) this.install.offer(true);
   }
 
   toggleMute() {
@@ -4782,7 +4863,7 @@ class Game {
     this.updateCamera(1, true);
     this.syncFootBtn();
     const word = this.craftWord();
-    this.showHint(this.input.usingGamepad ? `<b>ON FOOT</b> (beta). Left stick walks, click it or hold ${pb('RT')} to run, ${pb('A')} jumps. Back at your ${word}, hold ${pb('Y')} to get in.` : this.mobile ? `<b>ON FOOT</b> (beta). Steer and GAS to walk. Back at your ${word}, tap IN.` : `<b>ON FOOT</b> (beta). <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk, <kbd>Shift</kbd> runs, <kbd>Space</kbd> jumps${swim ? ' (you\'re swimming)' : ''}. Back at your ${word}, press <kbd>O</kbd> to get in.`, 5);
+    this.showHint(this.input.usingGamepad ? `<b>ON FOOT</b> (beta). Left stick walks, click it or hold ${pb('RT')} to run, ${pb('A')} jumps. Back at your ${word}, hold ${pb('Y')} to get in.` : this.mobile ? `<b>ON FOOT</b> (beta). Push the stick to walk, all the way to run. Back at your ${word}, tap IN.` : `<b>ON FOOT</b> (beta). <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk, <kbd>Shift</kbd> runs, <kbd>Space</kbd> jumps${swim ? ' (you\'re swimming)' : ''}. Back at your ${word}, press <kbd>O</kbd> to get in.`, 5);
   }
 
   getIn() {
@@ -5759,6 +5840,7 @@ class Game {
     else if (inp.was('Escape') || inp.was('KeyP')) {
       if (!$('authBox').hidden) $('authBox').hidden = true;
       else if (!$('backupBox').hidden) this.backupBox.close();
+      else if (!$('settings').hidden) $('settings').hidden = true;
       else if (!$('help').hidden) $('help').hidden = true;
       else if (!$('lobbyPick').hidden) this.closePick(true);
       else if (!$('raceGo').hidden) this.closeRaces();
@@ -5843,7 +5925,8 @@ class Game {
   handlePad() {
     const inp = this.input;
     if (!inp.padPressed.size) return;
-    const helpOpen = !$('help').hidden;
+    if (!$('settings').hidden && (inp.padWas(PAD.B) || inp.padWas(PAD.MENU))) return void ($('settings').hidden = true);
+    const helpOpen = !$('help').hidden || !$('settings').hidden;
     // the race teleporter open: the D-pad moves the highlight, A picks, B shuts it
     if (!helpOpen && !$('raceGo').hidden) {
       for (const [b, dx, dy] of [[PAD.UP, 0, -1], [PAD.DOWN, 0, 1], [PAD.LEFT, -1, 0], [PAD.RIGHT, 1, 0]]) {
@@ -5912,7 +5995,7 @@ class Game {
   }
 
   padNav(dx, dy) {
-    const root = !$('help').hidden ? $('help') : !$('raceGo').hidden ? $('raceGo') : !$('lobbyPick').hidden ? $('lobbyPick') : $('menu');
+    const root = !$('settings').hidden ? $('settings') : !$('help').hidden ? $('help') : !$('raceGo').hidden ? $('raceGo') : !$('lobbyPick').hidden ? $('lobbyPick') : $('menu');
     const items = [...root.querySelectorAll('button, input')].filter((el) => el.offsetParent !== null && !el.disabled);
     if (!items.length) return;
     let cur = this.padFocusEl;
@@ -6151,8 +6234,12 @@ class Game {
       this.last = now;
       return;
     }
+    // (a slow phone, holding a steady 30: every other frame)
+    if (this.quality.skip()) return;
+    const t0 = performance.now();
     let dt = (now - this.last) / 1000;
     this.last = now;
+    if (!this.fixedQuality) this.quality.tick(dt);
     if (CG.on) CG.gameplay(this.state === 'ride' && !document.hidden);
     if (!(dt > 0)) dt = 1 / 60;
     this.frameMs = lerp(this.frameMs, dt * 1000, 0.05);
@@ -6312,6 +6399,12 @@ class Game {
       const g = terrain.heightAt(x, z);
       return g > wy ? g : wy;
     });
+    // the wind: the way the swell runs, stronger in a rougher sea, with gusts
+    const wt = time;
+    const wind = (0.8 + 5.2 * (SEA_STATES[this.seaIndex] || SEA_STATES[1]).wind) * (1 + 0.2 * Math.sin(wt * 0.23) + 0.12 * Math.sin(wt * 0.71 + 1));
+    const windA = 0.4 + 0.25 * Math.sin(wt * 0.05);
+    this.spray.windX = Math.cos(windA) * wind;
+    this.spray.windZ = Math.sin(windA) * wind;
     this.spray.update(dt, surfAt, bound, this.foam);
     for (const j of this.effects.jets || [this.effects.jet]) j.update(dt, surfAt, this.foam, this.spray, this.effects.density);
     this.effects.wash.update(dt, surfAt, this.foam, null, this.effects.density);
@@ -6475,6 +6568,10 @@ class Game {
       if (this.news) this.news.update(dt);
     } else if (this.menuWalker) this.dropMenuWalker();
     this.updateCamera(dt);
+    // (see your ski through its own rooster tail: not in first person, on foot,
+    // surfing or taking photos)
+    const mine = this.state === 'ride' && !this.isCar && !this.spec.boat && this.camMode !== 4 && !this.walker && !this.surf.on && !(this.photo && this.photo.on);
+    this.spray.uniforms.uMine.value.set(p.px, p.py + 0.55, p.pz, mine ? 0.92 : 0);
     this.applyTime();
     this.worldUiT = (this.worldUiT || 0) - dt;
     if (this.worldUiT <= 0 && this.state === 'menu') {
@@ -6541,6 +6638,7 @@ class Game {
       if (this.bloomOn && this.composer) this.composer.render(dt);
       else this.renderer.render(this.scene, this.camera);
     }
+    this.quality.frame(t0);
     if (!this.fixedQuality) this.adaptQuality(dt);
     this.frames = (this.frames || 0) + 1;
   }
@@ -7061,6 +7159,8 @@ class Game {
   }
 
   adaptQuality(dt) {
+    // (the mobile graphics look after themselves: quality.js)
+    if (this.quality.lite) return;
     this.prTimer += dt;
     if (this.prTimer < 2) return;
     this.prTimer = 0;

@@ -62,13 +62,27 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .score-row .val { font-family: var(--display); font-weight: 800; font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; min-width: 3ch; }
 .score-row.dim .val { font-size: 18px; color: var(--mist); }
 .hud-btns { display: flex; gap: 6px; pointer-events: auto; }
+/* (REAR, PHOTO, ALS and SND: in the row with the rest, in the same places as
+   ever, or on a phone dropped down from the ••• button) */
+.hud-more { display: contents; }
+#btnMore { display: none; }
+#btnRear { order: -1; }
+#btnCam, #btnChat { order: -2; }
+@media (pointer: coarse) and (max-width: 960px), (pointer: coarse) and (max-height: 520px) {
+  .hud-btns { position: relative; }
+  #btnMore { display: block; letter-spacing: 0; }
+  .hud-more { display: none; position: absolute; right: 0; top: calc(100% + 6px); z-index: 6; gap: 6px; padding: 7px; background: rgba(5, 20, 29, 0.94); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45); }
+  .hud-more.open { display: flex; }
+  .hud-btns .icon-btn, .hud-more .icon-btn { min-width: 46px; min-height: 44px; }
+  .hud-more .icon-btn { min-width: 58px; min-height: 48px; }
+}
 #btnSwap { border-color: var(--accent); color: var(--accent); }
 /* (on a touch screen: a big button over the controls, where a thumb finds it) */
 @media (pointer: coarse) {
   #btnSwap { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 172px); z-index: 5; padding: 12px 20px 11px; font-size: 16px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
 }
 @media (pointer: coarse) and (max-height: 520px) {
-  #btnSwap { bottom: auto; top: 128px; left: max(16px, env(safe-area-inset-left, 0px)); transform: none; }
+  #btnSwap { bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 112px); left: calc(max(18px, env(safe-area-inset-left, 0px)) + 132px); transform: none; }
 }
 .icon-btn { white-space: nowrap; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 7px 10px 6px; font-family: var(--display); font-weight: 600; letter-spacing: 0.12em; font-size: 14px; }
 .icon-btn:hover { border-color: var(--accent); }
@@ -129,7 +143,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .race-results.mx-results { border-color: #ffb03a; }
 /* (a phone: beside the mini map on its side, under it upright, never behind it) */
 @media (max-height: 520px) { .race-results { top: max(96px, calc(env(safe-area-inset-top, 0px) + 90px)); right: calc(max(16px, env(safe-area-inset-right, 0px)) + 164px); width: 206px; padding: 8px 10px; } }
-@media (max-width: 720px) and (min-height: 521px) { .race-results { top: max(330px, calc(env(safe-area-inset-top, 0px) + 324px)); width: 210px; } }
+@media (max-width: 720px) and (min-height: 521px) { .race-results { top: max(120px, calc(env(safe-area-inset-top, 0px) + 114px)); right: auto; left: max(16px, env(safe-area-inset-left, 0px)); width: min(210px, calc(100vw - 162px)); z-index: 2; } }
 .mx-results .rr-title, .race-results.mx-results li.me { color: #ffb03a; }
 .circle-dir.mx .zone-arrow, .circle-dir.mx .lbl { color: #ffb03a; }
 /* the drag strip: its light tree, the clock, then the results */
@@ -216,20 +230,42 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 
 /* ---------- touch ---------- */
 #touch { position: absolute; inset: 0; pointer-events: none; }
+#touch { -webkit-touch-callout: none; }
 #touch > div { position: absolute; bottom: max(92px, calc(env(safe-area-inset-bottom, 0px) + 84px)); pointer-events: auto; }
 .t-left { left: max(18px, env(safe-area-inset-left, 0px)); }
 .t-right { right: max(18px, env(safe-area-inset-right, 0px)); display: grid; grid-template-columns: auto auto; gap: 10px; align-items: end; justify-items: end; }
 .t-mid { left: 50%; transform: translateX(-50%); display: flex; gap: 8px; bottom: max(150px, calc(env(safe-area-inset-bottom, 0px) + 150px)) !important; }
-.t-stick { position: relative; width: 170px; height: 76px; border-radius: 38px; background: rgba(5, 20, 29, 0.5); border: 1px solid var(--line); display: grid; place-items: center; touch-action: none; }
+/* (your thumb steers from wherever it lands on the left: the stick is only
+   drawn here, and moves to it. #steerZone takes the touch, under the HUD's
+   own buttons) */
+#steerZone { display: none; position: absolute; left: 0; bottom: 0; width: 50%; height: 52%; touch-action: none; }
+#app:has(#touch:not([hidden])) #steerZone { display: block; }
+@media (max-height: 520px) { #steerZone { width: 46%; height: 72%; } }
+#touch > .t-left { pointer-events: none; }
+.t-stick { position: relative; width: 112px; height: 112px; border-radius: 50%; background: radial-gradient(circle, rgba(5, 20, 29, 0.28) 40%, rgba(5, 20, 29, 0.55)); border: 2px solid rgba(241, 247, 249, 0.28); display: grid; place-items: center; }
+.t-stick::before, .t-stick::after { content: ""; position: absolute; top: 50%; border: 6px solid transparent; transform: translateY(-50%); opacity: 0.6; }
+.t-stick::before { left: 5px; border-left: 0; border-right-color: var(--foam); }
+.t-stick::after { right: 5px; border-right: 0; border-left-color: var(--foam); }
+.t-stick.on { border-color: rgba(216, 255, 47, 0.75); }
 .t-stick span { position: absolute; bottom: -20px; font-family: var(--display); letter-spacing: 0.16em; font-size: 12px; color: var(--mist); }
-.t-knob { width: 62px; height: 62px; border-radius: 50%; background: rgba(241, 247, 249, 0.85); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4); }
+.t-stick.on span { visibility: hidden; }
+.t-knob { width: 56px; height: 56px; border-radius: 50%; background: rgba(241, 247, 249, 0.85); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4); }
+.t-stick.on .t-knob { background: #fff; }
+/* (they share a spot on a phone held upright, and RECOVER is the one you need) */
+@media (pointer: coarse) and (max-width: 720px) and (min-height: 521px) {
+  #app:has(#tRecover:not([hidden])) #btnSwap { visibility: hidden; }
+}
+/* on foot: the stick and JUMP, nothing else */
+#touch .t-jump, #touch.foot .t-mid, #touch.foot .t-right > :not(.t-jump) { display: none; }
+#touch.foot .t-jump { display: block; }
 #touch button { touch-action: none; background: rgba(5, 20, 29, 0.55); border: 1px solid var(--line); border-radius: 10px; font-family: var(--display); font-weight: 800; letter-spacing: 0.1em; font-size: 15px; padding: 10px 12px; min-width: 72px; min-height: 44px; }
 #touch button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-#touch .t-gas { width: 92px; height: 92px; border-radius: 50%; font-size: 20px; }
-#touch .t-brake { width: 74px; height: 74px; border-radius: 50%; }
-#touch .t-small { font-size: 13px; max-width: 84px; padding: 6px 8px; line-height: 1.15; }
+#touch .t-gas, #touch .t-brake { border: 2px solid rgba(241, 247, 249, 0.3); transition: transform 0.06s; }
+#touch .t-gas.on, #touch .t-brake.on { transform: scale(0.95); border-color: var(--accent); }
+#touch .t-gas { width: 106px; height: 106px; border-radius: 50%; font-size: 21px; }
+#touch .t-brake { width: 84px; height: 84px; border-radius: 50%; }
+#touch .t-small { font-size: 13.5px; width: 84px; min-height: 50px; padding: 6px 6px; line-height: 1.15; }
 #touch button.lit { border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-#touch button[data-key]:active { background: var(--accent); color: var(--accent-ink); }
 #touch #tRecover { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); pointer-events: auto; padding: 12px 20px 11px; font-size: 17px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
 
 /* ---------- garage ---------- */
@@ -255,6 +291,11 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 /* the race teleporter (Z): this map's races, then the other maps' */
 #raceGo { position: absolute; inset: 0; z-index: 26; background: rgba(4, 18, 26, 0.72); display: grid; place-items: center; padding: 16px; overflow-y: auto; }
 #raceGo .pick-panel { width: min(100%, 420px); }
+#settings { position: absolute; inset: 0; z-index: 26; background: rgba(4, 18, 26, 0.72); display: grid; place-items: center; padding: 16px; overflow-y: auto; }
+#settings .pick-panel { width: min(100%, 420px); }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.set-row .seg button { min-width: 58px; min-height: 40px; }
+.set-note { margin: -4px 0 2px; font-size: 12.5px; line-height: 1.4; color: var(--mist); }
 #raceGo .pick-list { max-height: calc(100vh - 190px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 #raceGo .pick-list > button > span { white-space: nowrap; }
 #raceGo .pick-list > button > small { text-align: right; }
@@ -308,8 +349,6 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   .pointers .zone-dist { font-size: 15px; white-space: nowrap; }
   .pointers .zone-key { display: none; }
   .pointers .hud-arrow { width: 18px; height: 18px; }
-  /* (and the race, drag, police and taxi cards under them, clear of the map) */
-  #hud .race-hud, #hud .drag-hud, #hud .cops-hud, #hud .mx-hud { top: max(330px, calc(env(safe-area-inset-top, 0px) + 324px)); }
 }
 /* phones on their side: no room in the top bar for the pointers either, so
    they go in a compact row under the buttons, on the right */
@@ -330,10 +369,6 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   .pointers:has(#zoneDir:not([hidden])):has(#circleDir:not([hidden])):has(#jobDir:not([hidden])) #zoneDir:not(.inside) .lbl { display: none; }
   .pointers:has(#zoneDir:not([hidden])):has(#circleDir:not([hidden])):has(#jobDir:not([hidden])) #zoneDir.inside .lbl { font-size: 0; }
   .pointers:has(#zoneDir:not([hidden])):has(#circleDir:not([hidden])):has(#jobDir:not([hidden])) #zoneDir.inside .lbl::after { content: 'IN THE ZONE'; font-size: 11px; }
-}
-/* (and on a touch screen the tips go under that row, not over it) */
-@media (pointer: coarse) and (max-height: 520px) {
-  #hud .hint { top: max(90px, calc(env(safe-area-inset-top, 0px) + 84px)); }
 }
 /* laptops and tablets: the middle of the top bar is under the score and the
    buttons, so the pointers sit in the gap between the craft's name and the
@@ -604,6 +639,22 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .chat.open .chat-line.old { opacity: 1; }
 #chatInput { pointer-events: auto; background: rgba(8, 14, 20, 0.85); border: 1px solid var(--accent); border-radius: 4px; color: var(--foam); font: inherit; font-size: 15px; padding: 7px 10px; }
 #chatInput:focus { outline: none; }
+.chat-row { display: flex; gap: 6px; }
+.chat-row input { flex: 1; min-width: 0; }
+.chat-row button { display: none; pointer-events: auto; }
+/* (typing on a phone: its keyboard covers the bottom half of the screen, so
+   the chat goes to the top, and the riding buttons make way) */
+@media (pointer: coarse) {
+  #hud .chat.open { top: max(8px, env(safe-area-inset-top, 0px)); bottom: auto; left: max(10px, env(safe-area-inset-left, 0px)); right: max(10px, env(safe-area-inset-right, 0px)); width: auto; max-width: 620px; margin: 0 auto; z-index: 8; padding: 8px; background: rgba(4, 18, 26, 0.9); border: 1px solid var(--line); border-radius: 8px; flex-direction: column-reverse; }
+  .chat.open .chat-log { max-height: 92px; overflow: hidden; justify-content: flex-end; }
+  .chat.open #chatInput { min-height: 44px; font-size: 16px; }
+  .chat.open .chat-row button { display: block; min-width: 56px; min-height: 44px; border-radius: 4px; border: 1px solid var(--line); background: transparent; font-family: var(--display); font-weight: 800; letter-spacing: 0.06em; font-size: 16px; }
+  .chat.open .chat-row #chatSend { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  #app:has(.chat.open) #touch { visibility: hidden; }
+  #app:has(#touch:not([hidden])):has(.chat.open) #steerZone { display: none; }
+  /* (an iPhone zooms the page in on any box with smaller writing than this) */
+  .auth-panel input, .idea-row textarea, .report select, .help-panel input, #codeIn, #helpBannerText, .row input:not([type='range']) { font-size: 16px !important; }
+}
 @media (max-width: 720px) { .chat { bottom: 230px; } }
 
 /* ---------- banner, spectate ---------- */
@@ -823,23 +874,24 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
    buttons stand in a column by BRAKE (not over the rider), and the tips keep
    off them */
 @media (pointer: coarse) and (max-height: 520px) {
-  #hud .minimap:not(.big) { top: auto; right: auto; left: calc(max(18px, env(safe-area-inset-left, 0px)) + 182px); bottom: max(8px, env(safe-area-inset-bottom, 0px)); }
+  #hud .minimap:not(.big) { top: auto; right: auto; left: calc(max(18px, env(safe-area-inset-left, 0px)) + 142px); bottom: max(8px, env(safe-area-inset-bottom, 0px)); }
   #hud .minimap.big { right: auto; left: 50%; top: 54%; transform: translate(-50%, -50%); }
-  #touch:not(.surfing) .t-mid { left: auto; right: calc(max(18px, env(safe-area-inset-right, 0px)) + 188px); transform: none; display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, auto); gap: 0 8px; direction: rtl; bottom: max(92px, calc(env(safe-area-inset-bottom, 0px) + 84px)) !important; }
-  #touch:not(.surfing) .t-mid button { direction: ltr; margin-top: 8px; }
+  #touch:not(.surfing) .t-mid { left: auto; right: calc(max(18px, env(safe-area-inset-right, 0px)) + 212px); transform: none; display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, auto); gap: 0 8px; direction: rtl; bottom: max(92px, calc(env(safe-area-inset-bottom, 0px) + 84px)) !important; }
+  #touch:not(.surfing) .t-mid button { direction: ltr; margin-top: 6px; }
+  #touch .t-right { gap: 6px 10px; }
+  #touch .t-small { min-height: 44px; }
+  .t-stick { width: 104px; height: 104px; }
   #touch:not(.surfing) .t-mid [data-btn="trimUp"] { order: -1; }
-  #hud .hint { left: calc(max(16px, env(safe-area-inset-left, 0px)) + 176px); transform: none; max-width: min(calc(100vw - 476px), 560px); font-size: 12px; padding: 6px 12px; }
+  /* (the tips are a subtitle along the bottom, between the map and the speedo) */
+  #hud .hint { top: auto; bottom: max(8px, env(safe-area-inset-bottom, 0px)); left: calc(max(18px, env(safe-area-inset-left, 0px)) + 258px); right: calc(max(16px, env(safe-area-inset-right, 0px)) + clamp(170px, 24vw, 280px) + 8px); transform: none; width: fit-content; max-width: none; margin: 0 auto; z-index: 3; font-size: 12px; line-height: 1.35; padding: 5px 11px; background: rgba(6, 18, 26, 0.88); }
   #hud .cluster.left { transform: scale(0.66); transform-origin: left bottom; }
   .hud-btns { gap: 5px; }
-  .hud-btns .icon-btn { padding: 9px 7px 8px; letter-spacing: 0.05em; font-size: 13px; }
+  .hud-btns .icon-btn { padding: 9px 7px 8px; letter-spacing: 0.04em; font-size: 13px; }
   #skiChip, .score-row .lbl { white-space: nowrap; }
-  /* (with a race, lap or lesson card up there, the tips go along the bottom) */
-  #hud:has(.mx-hud:not([hidden]), .race-hud:not([hidden]), .drag-hud:not([hidden]), .cops-hud:not([hidden]), .tut:not([hidden]), .tut-offer:not([hidden])) .hint { top: auto; left: calc(max(16px, env(safe-area-inset-left, 0px)) + 176px); bottom: max(8px, env(safe-area-inset-bottom, 0px)); max-width: min(calc(100vw - 400px), 560px); z-index: 3; background: rgba(6, 18, 26, 0.92); }
   /* (those cards sit between the craft's name and the trim buttons, under the score) */
-  #hud .race-hud, #hud .drag-hud, #hud .cops-hud, #hud .mx-hud { left: calc(50% - 46px); top: max(90px, calc(env(safe-area-inset-top, 0px) + 84px)); max-width: calc(100vw - 470px); }
+  #hud .race-hud, #hud .drag-hud, #hud .cops-hud, #hud .mx-hud { left: calc(50% - 82px); top: max(90px, calc(env(safe-area-inset-top, 0px) + 84px)); max-width: calc(100vw - 460px); }
   /* (a 4WD has one more column of buttons) */
-  body:has(#tLow:not([hidden])) #hud :is(.race-hud, .drag-hud, .cops-hud, .mx-hud) { left: calc(50% - 100px); max-width: calc(100vw - 516px); }
-  body:has(#tLock:not([hidden])) #hud:not(:has(.mx-hud:not([hidden]), .race-hud:not([hidden]), .drag-hud:not([hidden]), .cops-hud:not([hidden]), .tut:not([hidden]), .tut-offer:not([hidden]))) .hint { left: calc(max(16px, env(safe-area-inset-left, 0px)) + 74px); max-width: min(calc(100vw - 462px), 480px); }
+  body:has(#tLow:not([hidden])) #hud :is(.race-hud, .drag-hud, .cops-hud, .mx-hud) { left: calc(50% - 122px); max-width: calc(100vw - 526px); }
   /* (RECOVER keeps off the tips, the map and the buttons) */
   #touch #tRecover { top: 50%; }
   body:has(#tLock:not([hidden])) #touch #tRecover { left: calc(50% - 90px); top: 52%; padding: 9px 14px 8px; font-size: 15px; }
@@ -853,17 +905,39 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
    tucks in under it, the top buttons fit on one row, and the tips go beside
    the mini map, not over your score */
 @media (pointer: coarse) and (max-width: 720px) and (min-height: 521px) {
-  #touch #tRecover { left: auto; right: max(16px, env(safe-area-inset-right, 0px)); top: max(348px, calc(env(safe-area-inset-top, 0px) + 342px)); transform: none; }
-  body:has(#hud :is(.race-hud, .drag-hud, .cops-hud, .mx-hud):not([hidden])) #touch #tRecover { top: max(282px, calc(env(safe-area-inset-top, 0px) + 276px)); }
-  /* (a 4WD's buttons come up higher on the left: the pointers keep right) */
-  body:has(#tLock:not([hidden])) #hud .pointers { left: auto; right: max(16px, env(safe-area-inset-right, 0px)); transform: none; width: 160px; justify-content: flex-end; }
-  #touch:not(.surfing) .t-mid { left: max(18px, env(safe-area-inset-left, 0px)); width: 170px; transform: none; flex-wrap: wrap-reverse; justify-content: flex-end; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 88px) !important; }
+  #touch #tRecover { left: auto; right: max(18px, env(safe-area-inset-right, 0px)); top: auto; transform: none; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 178px); }
+  /* (the race, drag, police, taxi and lap cards: up the left beside the map,
+     where the mission was, and the tips under them) */
+  #hud .race-hud, #hud .drag-hud, #hud .cops-hud, #hud .mx-hud { left: max(16px, env(safe-area-inset-left, 0px)); top: max(120px, calc(env(safe-area-inset-top, 0px) + 114px)); transform: none; min-width: 0; width: max-content; max-width: calc(100vw - 162px); padding: 6px 10px; z-index: 2; }
+  #hud :is(.race-hud, .drag-hud, .cops-hud, .mx-hud) :is(.race-main, .dg-main, .mx-main, .cp-main, .mx-rows, .cp-top) { flex-wrap: wrap; gap: 0 8px; }
+  #hud :is(.race-hud, .drag-hud, .cops-hud, .mx-hud) :is(.race-main b, .dg-main b, .mx-main b, .cp-num) { font-size: 25px; }
+  #hud :is(.race-hud, .drag-hud, .cops-hud, .mx-hud) :is(.race-main span, .dg-main span, .mx-main span, .cp-what) { font-size: 12px; letter-spacing: 0.06em; white-space: normal; }
+  #hud .race-arrow { width: 32px; height: 32px; }
+  #hud .cp-bar { width: min(170px, calc(100vw - 186px)); }
+  #hud .dg-res th, #hud .dg-res td { padding: 1px 4px; font-size: 11.5px; letter-spacing: 0; }
+  #hud:has(:is(.mx-hud, .race-hud, .drag-hud, .cops-hud, .race-results):not([hidden])) .mst-chip { visibility: hidden; }
+  #hud:not(.surfing):has(:is(.mx-hud, .race-hud, .drag-hud, .cops-hud, .race-results):not([hidden])) .hint { top: max(224px, calc(env(safe-area-inset-top, 0px) + 218px)); font-size: 11.5px; padding: 5px 9px; }
+  /* (the buttons over the steering come up on the left: the pointers keep right) */
+  #hud .pointers { left: auto; right: max(16px, env(safe-area-inset-right, 0px)); transform: none; width: 184px; flex-wrap: wrap; justify-content: flex-end; }
+  .pointers .job-dir { position: static; }
+  #touch:not(.surfing) .t-mid { left: max(16px, env(safe-area-inset-left, 0px)); width: 150px; transform: none; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; direction: ltr; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 124px) !important; }
+  #touch:not(.surfing) .t-mid button { min-width: 0; min-height: 48px; padding: 8px 4px; font-size: 14px; letter-spacing: 0.03em; }
+  /* (jumping between your 4WD and your boat: over SLIDE and PULL BACK) */
+  #btnSwap { left: auto; right: max(18px, env(safe-area-inset-right, 0px)); transform: none; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 178px); }
   #hud .cluster.left { transform: scale(0.66); transform-origin: left bottom; }
-  .hud-top .hud-btns { gap: 4px; }
-  .hud-btns .icon-btn { padding: 10px 5px 9px; letter-spacing: 0.02em; font-size: 12.5px; }
+  .hud-top .hud-btns { gap: 5px; }
+  .hud-btns .icon-btn { padding: 10px 5px 9px; letter-spacing: 0.02em; font-size: 13px; }
   #skiChip, .score-row .lbl { white-space: nowrap; }
   #hud:has(.mx-hud:not([hidden]), .race-hud:not([hidden]), .drag-hud:not([hidden]), .cops-hud:not([hidden])) .banner { top: 57%; font-size: 34px; white-space: nowrap; }
   #hud:not(.surfing) .hint { top: max(170px, calc(env(safe-area-inset-top, 0px) + 164px)); bottom: auto; left: max(16px, env(safe-area-inset-left, 0px)); transform: none; max-width: calc(100vw - 162px); font-size: 12.5px; padding: 7px 11px; }
+}
+/* (sideways and narrow: the tips a touch smaller, or a long one reaches the buttons) */
+@media (pointer: coarse) and (max-height: 520px) and (max-width: 720px) {
+  #hud .hint { font-size: 11px; line-height: 1.28; padding: 4px 8px; }
+}
+@media (pointer: coarse) and (max-width: 720px) and (min-height: 521px) and (max-height: 660px) {
+  .pointers:has(#zoneDir:not([hidden])):has(#circleDir:not([hidden])):has(#jobDir:not([hidden])) .zone-dir:not(.inside) .lbl { display: none; }
+  #hud .pointers { width: 240px; gap: 4px; }
 }
 /* (long craft names: smaller, and no badge, or they push MENU off the edge or
    the score down onto the mini map) */
@@ -881,13 +955,35 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 }
 @media (pointer: coarse) and (max-width: 400px) and (min-height: 521px) {
   #skiChip { font-size: 22px; }
-  .t-stick { width: 150px; }
-  #touch:not(.surfing) .t-mid { width: 154px; }
 }
 /* (the narrowest phones: the two columns by the steering keep off HAND BRAKE) */
-@media (pointer: coarse) and (max-width: 374px) and (min-height: 521px) {
-  #touch:not(.surfing) .t-mid { width: 136px; column-gap: 6px; }
-  #touch:not(.surfing) .t-mid button { min-width: 64px; padding-left: 5px; padding-right: 5px; font-size: 13px; letter-spacing: 0.04em; margin-left: 0; margin-right: 0; }
+@media (pointer: coarse) and (max-width: 379px) and (min-height: 521px) {
+  #touch:not(.surfing) .t-mid { width: 132px; }
+  #touch:not(.surfing) .t-mid button { font-size: 13px; letter-spacing: 0; }
+  #touch .t-right { gap: 8px; }
+  #touch .t-gas { width: 98px; height: 98px; }
+  #touch .t-brake { width: 78px; height: 78px; }
+}
+/* (short ones, an iPhone SE with Safari's bars showing: one row of three by
+   the steering, the map higher, and the pointers only an arrow and how far) */
+@media (pointer: coarse) and (max-width: 720px) and (min-height: 521px) and (max-height: 600px) {
+  #hud .minimap:not(.big) { top: max(132px, calc(env(safe-area-inset-top, 0px) + 126px)); }
+  #hud .pointers { top: max(250px, calc(env(safe-area-inset-top, 0px) + 244px)); width: 200px; }
+  #hud .pointers .lbl { display: none; }
+  #hud .pointers .zone-dir.inside .lbl { display: inline; }
+  #hud:not(.surfing) .hint { top: max(158px, calc(env(safe-area-inset-top, 0px) + 152px)); font-size: 11.5px; line-height: 1.3; padding: 5px 9px; }
+  #hud .lv-row { display: none; }
+  #touch:not(.surfing) .t-mid { width: 152px; grid-template-columns: repeat(3, 1fr); gap: 4px; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 118px) !important; }
+  #touch:not(.surfing) .t-mid button { min-height: 44px; font-size: 12px; letter-spacing: 0; padding: 6px 2px; }
+  #touch .t-right { gap: 8px; }
+  #touch .t-gas { width: 92px; height: 92px; }
+  #touch .t-brake { width: 74px; height: 74px; }
+  #touch .t-small { min-height: 46px; }
+  .t-stick { width: 104px; height: 104px; }
+  #btnSwap { right: auto; left: max(16px, env(safe-area-inset-left, 0px)); bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 166px); padding: 8px 14px 7px; font-size: 14px; }
+  #touch #tRecover { right: auto; left: max(16px, env(safe-area-inset-left, 0px)); bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 166px); padding: 9px 14px 8px; font-size: 15px; }
+  #hud .race-hud, #hud .drag-hud, #hud .cops-hud, #hud .mx-hud, #hud .race-results { top: max(114px, calc(env(safe-area-inset-top, 0px) + 108px)); }
+  #hud:not(.surfing):has(:is(.mx-hud, .race-hud, .drag-hud, .cops-hud, .race-results):not([hidden])) .hint { top: max(204px, calc(env(safe-area-inset-top, 0px) + 198px)); }
 }
 
 /* 4WD tuning (garage) */
@@ -1192,6 +1288,8 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
 .site-links a:focus-visible, .keep-note :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .keep-note { grid-area: stage; align-self: start; justify-self: center; z-index: 3; display: flex; align-items: center; gap: 14px; max-width: 420px; padding: 10px 10px 10px 16px; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 10px; font-size: 13px; line-height: 1.4; }
 .keep-note p { margin: 0; }
+.app-btns { flex: none; display: grid; gap: 6px; }
+.keep-note button.no { background: none; color: var(--mist); font-size: 14px; font-weight: 600; }
 .keep-note a { color: var(--accent); white-space: nowrap; }
 .keep-note button { flex: none; min-width: 58px; background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 7px; padding: 9px 14px 7px; font-family: var(--display); font-weight: 800; font-size: 17px; line-height: 1; }
 /* (tablets and phones on their side have no middle: along the bottom of the open tab) */
@@ -1305,9 +1403,12 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
 .tut-later { color: var(--mist); background: transparent; border: 1px solid var(--line); }
 @media (pointer: coarse) and (min-height: 521px) {
   /* (the hint sits at the top on touch screens: below the card when it's up) */
-  #hud:has(.tut:not([hidden])) .hint { top: auto; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 180px); }
-  #hud:has(.tut-offer:not([hidden])) .hint { top: auto; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 270px); }
+  #hud:not(.surfing):has(.tut:not([hidden]), .tut-offer:not([hidden])) .hint { top: auto; left: 16px; right: 16px; width: fit-content; max-width: 560px; margin: 0 auto; transform: none; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 232px); }
   #hud:has(.tut:not([hidden]), .tut-offer:not([hidden])) .chip-col > :not(.chip) { visibility: hidden; }
+}
+@media (pointer: coarse) and (max-width: 720px) and (min-height: 521px) {
+  /* (between the card and the buttons, and over the card where they meet) */
+  #hud:not(.surfing):has(.tut:not([hidden]), .tut-offer:not([hidden])) .hint { z-index: 3; max-width: none; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 164px); }
 }
 @media (max-width: 720px) {
   .tut, .tut-offer { top: max(104px, calc(env(safe-area-inset-top, 0px) + 98px)); left: max(12px, env(safe-area-inset-left, 0px)); transform: none; width: min(430px, calc(100vw - 150px)); padding: 8px 10px; gap: 4px; }
@@ -1439,7 +1540,7 @@ body:has(#hud .tut:not([hidden])) #touch:not(.surfing) .t-mid { visibility: hidd
   #touch.surfing .t-mid button { padding-left: 5px; padding-right: 5px; }
   #touch.surfing .t-mid #tTrick { min-width: 90px; }
 }
-#hud.surfing .cluster, #hud.surfing .pointers, #hud.surfing .drag-hud, #hud.surfing .job-hud, #hud.surfing .hud-prog, #hud.surfing #skiChip { visibility: hidden; }
+#hud.surfing .fps, #hud.surfing .cluster, #hud.surfing .pointers, #hud.surfing .drag-hud, #hud.surfing .job-hud, #hud.surfing .hud-prog, #hud.surfing #skiChip { visibility: hidden; }
 .surf-hud { position: absolute; left: 50%; top: max(56px, calc(env(safe-area-inset-top, 0px) + 50px)); transform: translateX(-50%); display: grid; justify-items: center; gap: 3px; min-width: 250px; max-width: min(92vw, 460px); background: var(--panel); border: 1px solid #3fd2ff; border-radius: 6px; padding: 6px 14px 7px; text-shadow: none; pointer-events: none; transition: border-color 0.3s, box-shadow 0.3s; }
 .surf-hud.scored { border-color: var(--accent); box-shadow: 0 0 14px rgba(216, 255, 47, 0.35); }
 .sf-top { display: flex; align-items: baseline; gap: 10px; }
@@ -1477,8 +1578,10 @@ body:has(#hud .tut:not([hidden])) #touch:not(.surfing) .t-mid { visibility: hidd
 @media (pointer: coarse) and (min-height: 521px) {
   /* (a phone held upright: that row clear of GAS, the tips above it, not over
      the surf card) */
-  #touch.surfing .t-mid { bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 104px) !important; }
-  #hud.surfing .hint { top: auto; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 180px); }
+  #touch.surfing .t-mid { bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 122px) !important; }
+  #hud.surfing .score { display: none; }
+  #hud.surfing .hint { top: auto; left: 16px; right: 16px; width: fit-content; margin: 0 auto; transform: none; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 182px); }
+  @media (max-height: 600px) { #hud.surfing .hint { right: 148px; margin-left: 0; } }
 }
 @media (pointer: coarse) and (max-height: 520px) {
   /* (on its side: the card in the top left corner, in place of the trick
@@ -1488,9 +1591,59 @@ body:has(#hud .tut:not([hidden])) #touch:not(.surfing) .t-mid { visibility: hidd
   /* (the craft's name is off the screen while you surf: no room kept for it) */
   #hud.surfing .score, #hud.surfing .chip-col { display: none; }
   #hud.surfing .hud-btns { margin-left: auto; }
-  #touch.surfing .t-mid { left: auto; right: calc(max(18px, env(safe-area-inset-right, 0px)) + 188px); transform: none; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 8px) !important; }
+  #touch.surfing .t-mid { left: auto; right: calc(max(18px, env(safe-area-inset-right, 0px)) + 212px); transform: none; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 8px) !important; }
   .surf-hud { left: max(12px, env(safe-area-inset-left, 0px)); transform: none; justify-items: start; top: max(10px, env(safe-area-inset-top, 0px)); min-width: 0; max-width: min(236px, 32vw); padding: 5px 10px 6px; }
   .sf-top { flex-wrap: wrap; gap: 0 8px; }
   .sf-prompt:not(.hot) { display: none; }
   .sf-score { flex-wrap: wrap; gap: 0 8px; white-space: normal; }
+}
+
+/* ------------------------------------------------- phones: room to tap */
+/* (a thumb needs about 44 points. Where there's space the button itself is
+   that tall; in the tight rows only the part that takes the tap is) */
+@media (pointer: coarse) {
+  .seg button, .pick-list .rg-row button { min-height: 44px; padding: 8px 12px 7px; font-size: 14px; }
+  .seg { gap: 7px; }
+  .ski-cats button { min-height: 44px; }
+  .ski-opt { min-height: 48px; }
+  .link:not(.inline):not(.help-go) { min-height: 44px; min-width: 44px; padding: 4px 6px; }
+  .help-go { padding: 12px 2px; }
+  .school-btn { min-height: 42px; }
+  .go.small, .crate-actions .go.small, #backupForm .go.small, .auth-btns .go.small, .auth-btns .ghost { min-height: 46px; }
+  .sw, .ch-swatches button { width: 42px; height: 42px; }
+  .crate-actions button { min-height: 44px; }
+  .report select, #btnIdea, .report button, .row button { min-height: 44px; }
+  .style-row .seg button small { font-size: 11.5px; }
+  .pin-card .boards .seg button { min-height: 40px; }
+  #pinCrateNote { white-space: normal; }
+  .tune-row button { min-height: 44px; }
+  .tune-sl input[type="range"], .ph-row input[type="range"] { height: 36px; }
+  .tabs button, .site-links a, .tut-x, .tut-more, .tut-skip, .tut-reset, .keep-note a, .account button, .race-results button { position: relative; }
+  .tabs button::before { content: ""; position: absolute; inset: -5px 0; }
+  .site-links a::before { content: ""; position: absolute; inset: -9px -8px -8px; }
+  .tut-x::before, .tut-more::before { content: ""; position: absolute; inset: -9px; }
+  .tut-skip::before, .tut-reset::before, .keep-note a::before { content: ""; position: absolute; inset: -8px -6px; }
+  .account button::before { content: ""; position: absolute; inset: -8px -4px; }
+  .keep-note button { min-height: 44px; }
+  .set-row .seg button { min-height: 44px; }
+}
+@media (pointer: coarse) and (max-height: 520px) {
+  .rc-foot { min-height: 40px; gap: 4px; }
+  .ride-card { grid-template-columns: minmax(0, 1fr); }
+  .rc-foot .link:not(.inline) { min-height: 40px; padding: 4px 2px; letter-spacing: 0.05em; }
+  .school-btn { min-height: 40px; }
+  .tabs { margin-block: -5px; }
+  .tabs button { min-height: 42px; }
+  .pin-card .tag-edit input { min-height: 36px; }
+  .pin-card .boards .seg button { min-height: 34px; padding-block: 5px 4px; position: relative; }
+  .pin-card .boards .seg button::before { content: ""; position: absolute; inset: -5px 0; }
+  /* (short: a dialog scrolls inside itself, its buttons always in reach) */
+  #settings .pick-panel { gap: 8px; padding: 12px 18px; }
+  #settings .pick-panel h2 { font-size: 26px; }
+  .auth-panel { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; }
+}
+@media (pointer: coarse) and (max-width: 760px) and (min-height: 521px) {
+  /* (the footer has the width of the card, so three things fit along it) */
+  .ride-card { grid-template-areas: "top go" "name go" "foot foot"; }
+  .rc-foot { justify-content: space-between; }
 }

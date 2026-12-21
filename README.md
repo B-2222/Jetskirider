@@ -40,7 +40,7 @@ Then go to `http://localhost:8000`.
 
 On the sit-down skis there is one trick in the air, the Superman: off a wave jump press `X` right after take-off and the rider hangs on to the bars with their legs kicked out behind the ski. Let go before you land or you bail. To spin, throw the ski into a hard turn right at the lip and the rotation carries through the air (a Superman on top makes it a SUPERMAN + 360). Otherwise `Space` / `Shift` only shift the rider's weight to nudge the nose.
 
-Touch controls work too.
+Touch controls work too: put a thumb anywhere on the lower left of the screen and the steering stick comes to it. Phones and tablets get a lighter set of graphics by themselves (`src/quality.js`), which steps down until it runs smoothly; SETTINGS in the garage has the switch. On jetski-rider.com the game can be installed as an app (`tools/pwa.mjs`, `app/sw.js`, `src/install.js`).
 
 ### Xbox controller
 

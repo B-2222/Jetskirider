@@ -138,6 +138,17 @@ export class Breakers {
     S.update(t);
     this.material.uniforms.uTime.value = t;
     this.material.uniforms.uCrest.value.set(S.nx, 0, S.nz);
+    // (the mobile graphics: from a long way off the lips are redrawn a few
+    // times a second, not every frame)
+    if (this.lite) {
+      const off = Math.hypot(ski.px - S.cx, ski.pz - S.cz);
+      this.owed = Math.min(0.2, (this.owed || 0) + dt);
+      this.wait = (this.wait || 0) - 1;
+      if (off > 380 && this.wait > 0) return;
+      this.wait = off > 900 ? 6 : 3;
+      dt = this.owed;
+      this.owed = 0;
+    }
     const P = this.pos;
     const X = this.aux;
     let strip = 0;
@@ -164,8 +175,11 @@ export class Breakers {
         // along the crest), to test them against the lip below
         const rs = (ski.px - S.cx) * S.dx + (ski.pz - S.cz) * S.dz - w.sc;
         const rl = (ski.px - S.cx) * S.nx + (ski.pz - S.cz) * S.nz;
+        // (and one that isn't close by is worked out at every other section,
+        // the ones between being halfway)
+        const thin = this.lite && Math.abs(rs) + Math.max(0, Math.abs(rl - lf) - ddMax) > 90;
         const jSki = Math.abs(rs) < 14 ? Math.round(((side * (lf - rl)) / ddMax) * NS) : -1;
-        for (let j = 0; j <= NS; j++) {
+        for (let j = 0; j <= NS; j += thin ? 2 : 1) {
           const dd = (j / NS) * ddMax;
           const l = lf - side * dd;
           const q = dd / SURF.curl;
@@ -302,6 +316,15 @@ export class Breakers {
                   0.9 + Math.random() * 1.2, big ? 0.22 : 0.08 + Math.random() * 0.07, big ? 1.4 + Math.random() : 0.4 + Math.random() * 0.6,
                   1, big ? 1.1 : 0.45, big ? 0.35 : 0.85, 0.35);
               }
+            }
+          }
+        }
+        if (thin) {
+          const R = NP + 1;
+          for (let j = 1; j < NS; j += 2) {
+            for (let v = base + j * R, e = v + R; v < e; v++) {
+              for (let c = 0; c < 3; c++) P[v * 3 + c] = (P[(v - R) * 3 + c] + P[(v + R) * 3 + c]) / 2;
+              for (let c = 0; c < 4; c++) X[v * 4 + c] = (X[(v - R) * 4 + c] + X[(v + R) * 4 + c]) / 2;
             }
           }
         }

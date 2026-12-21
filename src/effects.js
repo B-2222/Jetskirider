@@ -79,6 +79,49 @@ export function jetParticles(S, dt, acc, x, y, z, nvx, nvy, nvz, dx, dy, dz, sp,
   return n;
 }
 
+// A ski's rooster tail at speed, the way a jet boat's works (updateBoat): the
+// water leaves about as fast backwards as the ski goes forwards, so it is
+// thrown up where it left and hangs there while the ski rides away from it. It
+// grows with the speed and the gas (R, 0..1), and stands up to about half as
+// tall as a boat's: a tight white column with a looser curtain round it, and
+// mist off the top that the wind carries away. dx, dz: the way the nozzle
+// points (unit, flat); speed: the ski's; tall: a trim kit throws it higher.
+export function tailSize(flow, speed, trimN) {
+  return clamp(flow * smoothstep(6, 26, speed) * (0.8 + 0.2 * trimN), 0, 1);
+}
+export function tailParticles(S, dt, acc, x, y, z, vx, vz, dx, dz, speed, R, tall, scale, tint) {
+  if (R < 0.03) return 0;
+  acc.t = (acc.t || 0) + (200 + 1700 * R) * scale * dt;
+  let n = acc.t | 0;
+  acc.t -= n;
+  if (n > 160) n = 160;
+  S.setTint(tint);
+  for (let i = 0; i < n; i++) {
+    const core = rnd() < 0.6;
+    const up = (4 + 13 * R * (0.5 + 0.5 * rnd())) * tall * (core ? 1 : 0.82);
+    const back = speed * 0.93 + 1 + 2.5 * rnd();
+    const side = rs() * (0.2 + (core ? 0.6 : 1.9) * R * rnd());
+    const ex = vx + dx * back - dz * side, ez = vz + dz * back + dx * side;
+    const t = rnd() * dt;
+    S.emit(x + ex * t + rs() * 0.08, y + rnd() * 0.12, z + ez * t + rs() * 0.08, ex, up, ez,
+      (core ? 2.3 + rnd() * 1.1 : 2.9 + rnd() * 1.4) * (0.6 + 0.4 * R),
+      core ? 0.12 + rnd() * 0.1 : 0.22 + rnd() * 0.18, (core ? 0.75 + rnd() * 0.7 : 1.4 + rnd() * 1.0) * (0.65 + 0.45 * R),
+      core ? 1 : 0.9, core ? 0.1 : 0.26, core ? 1 : 0.8, 0.2);
+  }
+  S.setTint(null);
+  // (the mist: light, slow to fall, and the first to go with the wind)
+  acc.m = (acc.m || 0) + (24 + 210 * R) * scale * dt;
+  let m = acc.m | 0;
+  acc.m -= m;
+  if (m > 24) m = 24;
+  for (let i = 0; i < m; i++) {
+    const carry = 0.05 + rnd() * 0.08;
+    S.emit(x + rs() * 0.2, y + 0.25, z + rs() * 0.2, vx * carry + rs() * 1.3, (3.5 + 9 * R) * tall * (0.6 + rnd() * 0.5), vz * carry + rs() * 1.3,
+      (2.8 + rnd() * 2.2) * (0.7 + R * 0.4), 0.4, (1.8 + rnd() * 1.7) * (0.7 + 0.4 * R), 0.3, 0.85, 0.24, 0.02);
+  }
+  return n;
+}
+
 export class SkiEffects {
   constructor(spray, foam, world) {
     this.spray = spray;
@@ -213,8 +256,14 @@ export class SkiEffects {
           // (and always thrown back and up out of the water: a jet that left
           // slower than the ski goes would fall straight back in under it)
           const v = streamVel(fdx, fdy, fdz, fsp, T.speed, flow, this._sv || (this._sv = {}));
+          // (at speed the tall tail takes over from the low stream: fewer, bigger
+          // drops, so it costs no more to draw)
+          const R = tailSize(flow * (0.55 + 0.45 * outV), T.speed, trimN);
           jetParticles(S, dt, this.pAcc, nx, ny, nz, nv.x, nv.y, nv.z, v.x, v.y, v.z, v.s, Math.min(1, flow * outV), Math.max(trimK, 0.55),
-            dn * mg * (1 + (rx - 1) * trimN * 0.6), (spread + 0.03) * 1.3 * Math.sqrt(mg), this.jet.tint);
+            dn * mg * (1 + (rx - 1) * trimN * 0.6) * (1 - 0.6 * R), (spread + 0.03) * 1.3 * Math.sqrt(mg), this.jet.tint);
+          const jh = Math.hypot(jd.x, jd.z) || 1;
+          tailParticles(S, dt, this.pAcc, nx, ny, nz, nv.x, nv.z, jd.x / jh, jd.z / jh, T.speed, R,
+            (1 + (rx - 1) * 0.3 * trimN) * (1 + 0.15 * smoothstep(25, 60, T.speed)), dn * mg * (1 + (rx - 1) * trimN * 0.5), this.jet.tint);
         }
       }
       // hanging mist around the tail

@@ -103,7 +103,7 @@ export class MiniMap {
     const m = MODES[this.mode];
     if (!m) return;
     this.t += dt;
-    if (this.t < 0.05) return; // 20 times a second is plenty
+    if (this.t < (this.touch ? 0.1 : 0.05)) return; // 20 times a second is plenty (10 on a phone)
     this.t = 0;
     const cv = this.canvas;
     const g = cv.getContext('2d');

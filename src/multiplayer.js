@@ -30,7 +30,7 @@ import { firebase } from './fbapp.js';
 import { CLOUD } from './backend.js';
 import { makeCloudRoom } from './cloudroom.js';
 import { JetStream } from './jetstream.js';
-import { SkiEffects, jetParticles, washParticles, streamVel } from './effects.js';
+import { SkiEffects, jetParticles, washParticles, streamVel, tailParticles, tailSize } from './effects.js';
 import { itemOf, skiLook, applyFinish, riderLook } from './cosmetics.js';
 import { addFlair } from './flair.js';
 import { applyPaint } from './paint.js';
@@ -827,8 +827,14 @@ export class Remote {
         const outV = Math.max(e, 0.6 * clamp((speed - 3) / 7, 0, 1));
         this.pAcc = this.pAcc || {};
         const sv = streamVel(fdx, fdy, fdz, fsp, speed, power, this._sv || (this._sv = {}));
+        // (and the tall tail it hangs in the air at speed)
+        const near = budget * (dist < 90 ? 1 : dist < 160 ? 0.75 : 0.5);
+        const R = tailSize(Math.min(1, power * (0.55 + 0.45 * outV)) * over, speed, trimN);
         jetParticles(g.spray, dt, this.pAcc, ex, ey, ez, vx0, vy0, vz0, sv.x, sv.y, sv.z, sv.s, Math.min(1, power * outV) * over, Math.max(trimK, 0.55),
-          budget * (dist < 90 ? 1 : dist < 160 ? 0.75 : 0.5) * (1 + (rx - 1) * trimN * 0.6), (spr + 0.03) * 1.3, this.jet.tint);
+          near * (1 + (rx - 1) * trimN * 0.6) * (1 - 0.6 * R), (spr + 0.03) * 1.3, this.jet.tint);
+        const jh = Math.hypot(jd.x, jd.z) || 1;
+        tailParticles(g.spray, dt, this.pAcc, ex, ey, ez, vx0, vz0, jd.x / jh, jd.z / jh, speed, R,
+          (1 + (rx - 1) * 0.3 * trimN) * (1 + 0.15 * clamp((speed - 25) / 35, 0, 1)), near * (1 + (rx - 1) * trimN * 0.5), this.jet.tint);
         const rate = 5600 * Math.pow(Math.min(1, jo * 1.3), 0.75) * (1 + trimK * 0.9) * (1 + e * 0.6) * budget * 0.24;
         this.mistAcc = (this.mistAcc || 0) + rate * (0.035 + e * 0.04) * dt;
         const n = Math.min(40, this.mistAcc | 0);

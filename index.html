@@ -26,6 +26,8 @@
 <body>
 <div id="app">
   <canvas id="gl" aria-label="Jetski Rider game view"></canvas>
+  <!-- (phones: anywhere on the left of the screen steers) -->
+  <div id="steerZone" aria-hidden="true"></div>
   <div id="tags" aria-hidden="true"></div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -60,15 +62,19 @@
       <div class="hud-btns">
         <button class="icon-btn" id="btnChat" title="Chat (Enter)" hidden>CHAT</button>
         <button class="icon-btn" id="btnCam" title="Change camera (C)">CAM</button>
-        <button class="icon-btn" id="btnRear" title="Look behind you (B)">REAR</button>
         <button class="icon-btn" id="btnFoot" title="Get out and walk about, or get back in (O) · beta" hidden>OUT</button>
         <button class="icon-btn" id="btnSurf" title="Grab a surfboard, or get back on (U)" hidden>SURF</button>
         <button class="icon-btn" id="btnLineup" title="Paddle straight out to the line-up at the break (G)" hidden>LINE-UP</button>
         <button class="icon-btn" id="btnTowIn" title="Call the tow buddy for a tow-in, or send it home (T)" hidden>TOW</button>
         <button class="icon-btn" id="btnSwap" title="Launch, load, or jump between your 4WD and your ski or boat (Tab)" hidden>TO 4WD</button>
-        <button class="icon-btn" id="btnPhoto" title="Photo mode (P)">PHOTO</button>
-        <button class="icon-btn" id="btnAls" title="Rolling anti-lag (N)" hidden>ALS</button>
-        <button class="icon-btn" id="btnMute" title="Sound on/off (M)">SND</button>
+        <!-- (on a phone these drop down from the ••• button) -->
+        <div class="hud-more" id="hudMore">
+          <button class="icon-btn" id="btnRear" title="Look behind you (B)">REAR</button>
+          <button class="icon-btn" id="btnPhoto" title="Photo mode (P)">PHOTO</button>
+          <button class="icon-btn" id="btnAls" title="Rolling anti-lag (N)" hidden>ALS</button>
+          <button class="icon-btn" id="btnMute" title="Sound on/off (M)">SND</button>
+        </div>
+        <button class="icon-btn" id="btnMore" title="More buttons" aria-label="More buttons" aria-expanded="false">•••</button>
         <button class="icon-btn" id="btnPause" title="Garage / pause (Esc)">MENU</button>
       </div>
     </div>
@@ -93,7 +99,7 @@
     <div class="surf-hud" id="surfHud" hidden><div class="sf-top"><span id="surfBoard">6'0" SHORTBOARD</span><b id="surfState">SITTING</b></div><div class="sf-prompt" id="surfPrompt"></div><div class="sf-moves" id="surfMoves"></div><div class="sf-score"><span id="surfScore">NO WAVES YET</span><span id="surfHeat"></span></div></div>
     <div class="surf-under" id="surfUnder" hidden><b id="surfWhy"></b><div class="sf-breath"><i id="surfBreath"></i></div><span class="sf-swim" id="surfSwim"></span></div>
 
-    <div class="chat" id="chat"><div class="chat-log" id="chatLog"></div><input id="chatInput" maxlength="90" autocomplete="off" spellcheck="false" placeholder="Say something (Enter sends, Esc closes)" hidden></div>
+    <div class="chat" id="chat"><div class="chat-log" id="chatLog"></div><div class="chat-row"><input id="chatInput" maxlength="90" autocomplete="off" spellcheck="false" enterkeyhint="send" placeholder="Say something (Enter sends, Esc closes)" hidden><button type="button" id="chatSend">SEND</button><button type="button" id="chatX" aria-label="Close chat">✕</button></div></div>
     <div class="cluster left">
       <div class="vts" title="VTS trim">
         <div class="vts-bars" id="vtsBars"></div>
@@ -124,7 +130,7 @@
   <!-- ===================== touch controls ===================== -->
   <div id="touch" hidden>
     <div class="t-left">
-      <div class="t-stick" data-stick><div class="t-knob" data-knob></div><span>STEER</span></div>
+      <div class="t-stick" data-stick><div class="t-knob" data-knob></div><span class="t-lbl">STEER</span></div>
     </div>
     <div class="t-mid">
       <button data-btn="trimDown">TRIM −</button>
@@ -142,6 +148,7 @@
       <button class="t-small" data-btn="back">PULL BACK</button>
       <button class="t-brake" data-btn="brake">BRAKE</button>
       <button class="t-gas" data-btn="gas">GAS</button>
+      <button class="t-gas t-jump" data-btn="jump">JUMP</button>
     </div>
     <button data-key="KeyR" id="tRecover" hidden>RECOVER</button>
   </div>
@@ -301,7 +308,7 @@
       <div class="rc-top"><span class="lbl">YOUR RIDE</span><small id="rcWhere"></small></div>
       <b class="rc-name" id="rcName"></b>
       <button class="go" id="btnRide">RIDE</button>
-      <div class="rc-foot"><button class="link" id="btnHelp">Controls</button><button class="school-btn" id="btnSchool" type="button" title="4WD School: 9 short lessons on the garage, trailers and driving a 4WD off road" hidden>4WD SCHOOL</button><p class="credit">Made by <b>Barsa</b></p></div>
+      <div class="rc-foot"><button class="link" id="btnHelp">Controls</button><button class="link" id="btnSet">Settings</button><button class="school-btn" id="btnSchool" type="button" title="4WD School: 9 short lessons on the garage, trailers and driving a 4WD off road" hidden>4WD SCHOOL</button><p class="credit">Made by <b>Barsa</b></p></div>
     </div>
 
     <!-- on the right: what's new, crates and mastery, your tag and the board -->
@@ -335,6 +342,7 @@
          pages next to the game, and a note about what the browser keeps -->
     <footer class="site-links" id="siteLinks" aria-label="About this site"><a href="./how-to-play.html" target="_blank" rel="noopener">How to play</a><a href="./craft-guide.html" target="_blank" rel="noopener">Craft guide</a><a href="./about.html" target="_blank" rel="noopener">About and contact</a><a href="./privacy.html" target="_blank" rel="noopener">Privacy</a></footer>
     <div class="keep-note" id="keepNote" role="region" aria-label="Cookies and saved progress" hidden><p>This browser keeps your progress and login. jetski-rider.com uses Google AdSense, and Google may use cookies to show and measure ads. No ads are showing yet. <a href="./privacy.html#ads" target="_blank" rel="noopener">Read more</a></p><button id="keepOk" type="button">OK</button></div>
+    <div class="keep-note app-note" id="appNote" role="region" aria-label="Add to your home screen" hidden><p id="appText"></p><span class="app-btns"><button id="appAdd" type="button">ADD</button><button id="appNo" class="no" type="button">Not now</button></span></div>
     <!-- /web only -->
 
     <!-- pressing RIDE: where to ride -->
@@ -406,6 +414,21 @@
       <div class="pick-list" id="raceGoList"></div>
       <p class="mp-status" id="raceGoNote"></p>
       <button class="link" id="raceGoClose">Back</button>
+    </div>
+  </div>
+
+  <!-- settings (garage) -->
+  <div id="settings" hidden>
+    <div class="pick-panel" role="dialog" aria-labelledby="setTitle">
+      <h2 id="setTitle">SETTINGS</h2>
+      <div class="set-row"><span class="lbl">GRAPHICS</span><div class="seg" id="setGfx"><button data-g="auto">Auto</button><button data-g="mobile">Mobile</button><button data-g="full">Full</button></div></div>
+      <p class="set-note" id="setGfxNote"></p>
+      <div class="set-row"><span class="lbl">FPS COUNTER</span><div class="seg" id="setFps"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
+      <div class="set-row"><span class="lbl">SOUND</span><div class="seg" id="setSnd"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
+      <div class="set-row" id="setBuzzRow" hidden><span class="lbl">VIBRATION</span><div class="seg" id="setBuzz"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
+      <div class="set-row" id="setAppRow" hidden><span class="lbl">HOME SCREEN APP</span><div class="seg"><button id="btnApp">Add</button></div></div>
+      <p class="set-note" id="setAppNote" hidden></p>
+      <button class="go small" id="btnSetClose">DONE</button>
     </div>
   </div>
 
