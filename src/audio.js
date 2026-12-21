@@ -528,7 +528,7 @@ export class Audio {
     this.bangBufs = [1, 2, 3].map((seed) => mkBuf(synthBang(sr, seed, true)));
     this.popBufs = [4, 5, 6, 7].map((seed) => mkBuf(synthBang(sr, seed, false)));
     this.nextBang = 0;
-    // a nitrous shot (the trophy truck's boost button)
+    // a nitrous shot (the desert truck's boost button)
     this.nos = noise('highpass', 3200, 0.7);
     this.nos.g.connect(master);
 

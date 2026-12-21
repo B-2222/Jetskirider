@@ -8,7 +8,7 @@
 //
 // What it models
 //  - The body: a 6-DOF rigid body on four wheels.
-//  - Solid axles front and rear, like a real 80 series or Patrol: each wheel
+//  - Solid axles front and rear, like a real old 4WD: each wheel
 //    has its own travel (bump to full droop) and its own coil and shock, but
 //    the two ends of an axle are tied together. The coils sit inboard of the
 //    wheels, so the axle twists much more easily than it lifts: it flexes

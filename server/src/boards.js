@@ -6,6 +6,8 @@ import { BOARDS, MX_BOARDS, possible, thisWeek } from '../../src/boards.js';
 import { cleanWords } from '../../src/filter.js';
 import { who } from './saves.js';
 import { over, str, Bad } from './util.js';
+import { lookScore, note, BIG_TRICK } from './watch.js';
+import { act } from './desk.js';
 
 const low = (b) => b.startsWith('race-') || b.startsWith('mx-');
 const kind = (k) => (typeof k === 'string' && /^[a-z0-9]{1,12}$/.test(k) ? k : '');
@@ -30,9 +32,30 @@ export async function top(env, url) {
   return { ok: true, week: thisWeek(), rows: c.rows };
 }
 
-export async function post(env, b) {
+// (for the notes only: their best so far this week, before a big one goes on)
+const before = async (env, board, v, uid) => {
+  if (board !== 'tricks' || v <= BIG_TRICK) return null;
+  return env.DB.prepare('SELECT v FROM scores WHERE span = ?1 AND board = ?2 AND uid = ?3').bind(thisWeek(), board, uid).first('v').catch(() => null);
+};
+const ridden = (c) => {
+  try {
+    return JSON.parse(c).rt || 0;
+  } catch {
+    return undefined;
+  }
+};
+// a score the game cannot make: turned away, and noted if we know who it is
+async function refused(env, b) {
+  const r = await who(env, b.k).catch(() => null);
+  if (r && !r.admin) await note(env, r.uid, [['score refused', str(b.b, 12) + ': ' + Math.round(b.v).toLocaleString('en-US')]]);
+}
+
+export async function post(env, b, ctx) {
   const board = b.b, v0 = b.v;
-  if (!BOARDS.includes(board) || typeof v0 !== 'number' || !possible(board, v0)) throw new Bad('not possible');
+  if (!BOARDS.includes(board) || typeof v0 !== 'number' || !possible(board, v0)) {
+    if (BOARDS.includes(board) && typeof v0 === 'number') ctx.waitUntil(refused(env, b));
+    throw new Bad('not possible');
+  }
   const r = await who(env, b.k);
   if (r.banned) throw new Bad('banned');
   if (await over(env, 'score:' + r.uid, 60, 600)) throw new Bad('auth/too-many-requests');
@@ -44,9 +67,11 @@ export async function post(env, b) {
   const st = (span) =>
     env.DB.prepare(`INSERT INTO scores (span, board, uid, n, v, k, t) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (span, board, uid) DO UPDATE SET n = excluded.n, v = excluded.v, k = excluded.k, t = excluded.t WHERE excluded.v ${low(board) ? '<' : '>'} scores.v`).bind(span, board, r.uid, n, v, mx ? kind(b.kind) : '', now);
   const week = thisWeek();
+  const best = r.admin ? null : await before(env, board, v, r.uid);
   const res = await env.DB.batch(mx ? [st(week), st(0)] : [st(week)]);
   seen.delete(week + '|' + board);
   seen.delete('0|' + board);
+  if (!r.admin && (res[0].meta.changes > 0 || (mx && res[1].meta.changes > 0))) ctx.waitUntil(note(env, r.uid, lookScore(board, v, best, ridden(r.c))));
   return { ok: true, week: res[0].meta.changes > 0, all: mx && res[1].meta.changes > 0 };
 }
 
@@ -78,14 +103,16 @@ export async function ban(env, b) {
   await env.DB.batch([
     env.DB.prepare('INSERT INTO bans (uid, n, t) VALUES (?1, ?2, ?3) ON CONFLICT (uid) DO UPDATE SET n = excluded.n').bind(b.u, str(b.n, 16) || 'Rider', Date.now()),
     env.DB.prepare('DELETE FROM scores WHERE uid = ?1 AND span IN (0, ?2)').bind(b.u, thisWeek()),
+    act(env, r.uid, b.u, 'ban'),
   ]);
   seen.clear();
   return { ok: true };
 }
 
 export async function unban(env, b) {
-  await admin(env, b);
-  await env.DB.prepare('DELETE FROM bans WHERE uid = ?1').bind(String(b.u)).run();
+  const r = await admin(env, b);
+  const done = await env.DB.prepare('DELETE FROM bans WHERE uid = ?1').bind(String(b.u)).run();
+  if (done.meta.changes) await act(env, r.uid, String(b.u), 'unban').run();
   seen.clear();
   return { ok: true };
 }

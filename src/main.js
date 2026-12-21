@@ -30,6 +30,8 @@ import { todAt, DAY_LEN, PRESET_PHASE, clockText, hourOf, phaseOfHour } from './
 import { FUN } from './world.js';
 import { openAdmin, resumeAdmin, forgetAdmin } from './admin-gate.js';
 import { mountReset } from './admin-reset.js';
+import { mountWatch, whoAmI } from './admin-watch.js';
+import { setWhoAmI } from './cloudroom.js';
 import { BackupBox } from './backupbox.js';
 import { isSchool } from './school.js';
 import { SURF } from './surf.js';
@@ -75,7 +77,8 @@ import { kv } from './storage.js';
 import { Quality } from './quality.js';
 import { Install } from './install.js';
 import { CG } from './crazy.js';
-import { BRANDFREE, MAKER } from './brand.js';
+import { arrive, welcome } from './arrive.js';
+import { MAKER } from './brand.js';
 
 // names come from other players: keep them out of anything read as HTML
 const plain = (s) => String(s || '').replace(/[<>&"'`]/g, '');
@@ -2866,6 +2869,7 @@ class Game {
         location.reload();
       },
     });
+    setWhoAmI(() => whoAmI(this));
     const open = (got, quiet) => {
       if (this.adm) return;
       if (!got) {
@@ -2891,6 +2895,7 @@ class Game {
         console.error(e);
       }
       mountReset($('codeBox'), this);
+      mountWatch($('codeBox'), this);
       this.career.isAdmin = true;
       for (const i of this.order) if (SKIS[i].admin) this.addSkiButton(i);
       this.buildStyleShop();
@@ -3201,6 +3206,14 @@ class Game {
     this.setupAccountUi();
     this.setupEndgameUi();
     this.accounts.init();
+    // come from the old address: say so, inside the saves note if it is up
+    // (it would cover the message)
+    const hello = welcome(), note = $('keepNote');
+    if (hello && note && !note.hidden) {
+      const b = document.createElement('b');
+      b.textContent = 'Welcome to jetski-rider.com! ' + hello[1] + '.';
+      note.querySelector('p').prepend(b, document.createElement('br'));
+    } else if (hello) this.toast(...hello, 0);
   }
 
   // ------------------------------------------------------------- style shop,
@@ -4498,7 +4511,7 @@ class Game {
     $('btnAls').hidden = !turbo;
     $('btnAls').classList.toggle('on', turbo && this.phys.als);
     $('tTrick').hidden = !!this.spec.standup; // Superman on sit-downs
-    // stand-ups have no trim system, so no VTS gauge
+    // stand-ups have no trim system, so no trim gauge
     document.querySelector('#hud .vts').hidden = !!this.spec.standup;
     // (a ship has no trim; a 4WD's top row is its range)
     $('trimVal').parentElement.hidden = !this.isCar && (!!this.spec.standup || !this.spec.trimUp);
@@ -5803,7 +5816,7 @@ class Game {
       u.pumpVal.textContent = pump;
       u.pumpVal.classList.toggle('warn', pump === 'AIR' || pump === 'VENTING');
     }
-    set('mode', u.modeVal, T.lcArmed ? 'LAUNCH' : T.lcLaunch > 0 ? 'GO' : lim > 0.5 ? 'LIMIT' : T.reverse > 0.05 ? (T.u < 0.5 ? 'R' : BRANDFREE ? 'BRK' : 'iBR') : T.power > 0.02 ? 'F' : 'N');
+    set('mode', u.modeVal, T.lcArmed ? 'LAUNCH' : T.lcLaunch > 0 ? 'GO' : lim > 0.5 ? 'LIMIT' : T.reverse > 0.05 ? (T.u < 0.5 ? 'R' : 'BRK') : T.power > 0.02 ? 'F' : 'N');
     if (this.spec.turbo) set('boost', u.boostVal, Math.round((T.boost || 0) * 32) + ' psi');
     set('score', u.score, this.tricks.score.toLocaleString());
     set('best', u.best, this.tricks.best.toLocaleString());
@@ -7217,6 +7230,7 @@ class Game {
 async function boot() {
   // on CrazyGames their SDK starts first (it brings the saves with it)
   if (window.CrazyGames && (await CG.init())) CG.loading(true);
+  else await arrive(); // (from the old address, with their progress)
   try {
     const game = new Game();
     // the browser console cannot reach the game (no free cash from there);

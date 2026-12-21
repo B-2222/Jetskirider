@@ -37,7 +37,7 @@
   <div id="hud" hidden>
     <div class="hud-top">
       <div class="chip-col">
-        <div class="chip" id="skiChip"><span class="chip-brand">SEA-DOO</span><span id="skiName">SPARK TRIXX</span><span class="chip-tag" id="alsTag" hidden>ALS</span></div>
+        <div class="chip" id="skiChip"><span class="chip-brand">KICKTIDE</span><span id="skiName">SHENANIGAN 90</span><span class="chip-tag" id="alsTag" hidden>ALS</span></div>
         <div class="fps" id="fps" title="Frames per second (I to hide)"><b id="fpsVal">--</b> FPS <span id="fpsMs"></span></div>
         <div class="hud-prog">
           <div class="mst-chip" id="mstChip" title="Ski mastery: ride this ski to level it up"><b id="mstChipLv">M0</b><span class="mst-pips" id="mstChipPips"></span><small id="mstChipNext"></small></div>
@@ -101,9 +101,9 @@
 
     <div class="chat" id="chat"><div class="chat-log" id="chatLog"></div><div class="chat-row"><input id="chatInput" maxlength="90" autocomplete="off" spellcheck="false" enterkeyhint="send" placeholder="Say something (Enter sends, Esc closes)" hidden><button type="button" id="chatSend">SEND</button><button type="button" id="chatX" aria-label="Close chat">✕</button></div></div>
     <div class="cluster left">
-      <div class="vts" title="VTS trim">
+      <div class="vts" title="Trim">
         <div class="vts-bars" id="vtsBars"></div>
-        <div class="vts-lbl">VTS</div>
+        <div class="vts-lbl">TRIM</div>
       </div>
       <div class="mini">
         <div class="mini-row"><span class="lbl">TRIM</span><span class="val" id="trimVal">0</span></div>
@@ -180,9 +180,9 @@
         <div class="tab" data-tab="garage" role="tabpanel">
         <section class="garage" aria-label="Choose your ski">
           <div class="ski-cats" id="skiCats" aria-label="What kind"></div>
-          <div class="ski-list" id="skiList" role="listbox" aria-label="Sea-Doo models"></div>
+          <div class="ski-list" id="skiList" role="listbox" aria-label="Skis and boats"></div>
           <div class="ski-detail">
-            <div class="ski-title"><h2 id="mName">SPARK TRIXX</h2><span id="mTag">Rotax 900 ACE · 90 hp</span></div>
+            <div class="ski-title"><h2 id="mName">SHENANIGAN 90</h2><span id="mTag">900 cc · 90 hp</span></div>
             <p id="mBlurb"></p>
             <div class="stats" id="mStats"></div>
             <div class="mastery" id="mastery">
@@ -437,14 +437,14 @@
       <h2>CONTROLS</h2>
       <div class="help-grid">
         <div><kbd>W</kbd> / <kbd>↑</kbd></div><div>Throttle</div>
-        <div><kbd>S</kbd> / <kbd>↓</kbd></div><div>iBR brake, then reverse</div>
+        <div><kbd>S</kbd> / <kbd>↓</kbd></div><div>Brake, then reverse</div>
         <div><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd></div><div>Steer. No throttle means almost no steering, like a real ski</div>
-        <div><kbd>E</kbd> / <kbd>Q</kbd></div><div>VTS trim up / down. Trim up for huge rooster tails</div>
-        <div><kbd>Space</kbd></div><div>Pull back. Wheelies and tail stands (best on the Trixx)</div>
+        <div><kbd>E</kbd> / <kbd>Q</kbd></div><div>Trim up / down. Trim up for huge rooster tails</div>
+        <div><kbd>Space</kbd></div><div>Pull back. Wheelies and tail stands (best on the Shenanigan)</div>
         <div><kbd>Shift</kbd></div><div>Slide. Hold while turning to break the hull loose (lean forward in the air)</div>
         <div><kbd>C</kbd> · <kbd>F</kbd></div><div>Change camera · first person</div>
         <div><kbd>B</kbd></div><div>Look behind you (toggle)</div>
-        <div><kbd>S</kbd> + <kbd>W</kbd> stopped</div><div>Launch control (RXP-X skis): hold both, let go of <kbd>S</kbd> to launch</div>
+        <div><kbd>S</kbd> + <kbd>W</kbd> stopped</div><div>Launch control (Dugite skis): hold both, let go of <kbd>S</kbd> to launch</div>
         <div><kbd>N</kbd></div><div>Rolling anti-lag on/off (600 turbo)</div>
         <div><kbd>X</kbd></div><div>Superman in the air (sit-down skis)</div>
         <div><kbd>K</kbd></div><div>Drop or pull up the anchor (slow, in the water). Next to someone anchored, raft up with them</div>
@@ -482,7 +482,7 @@
         <div><kbd>Shift</kbd></div><div>Boost. Empties in a few seconds and fills itself back up</div>
         <div><kbd>Space</kbd></div><div>Handbrake. Locks the back wheels for fishtails and cyclone skids (best in 2WD)</div>
         <div><kbd>C</kbd></div><div>2WD / 4WD (below 30 km/h)</div>
-        <div><kbd>Z</kbd></div><div>High / low range (4WD, nearly stopped; the trophy truck has none)</div>
+        <div><kbd>Z</kbd></div><div>High / low range (4WD, nearly stopped; the desert truck has none)</div>
         <div><kbd>X</kbd></div><div>Diff locks: open, centre, centre + rear, all (some only have a rear locker)</div>
         <div><kbd>F</kbd></div><div>Change camera</div>
         <div><kbd>U</kbd></div><div>Hook up the boat trailer (pick the boat under TOW in the garage), unhitch it, or hitch back on</div>
@@ -524,7 +524,7 @@
         <li><b>Money jobs</b> (<kbd>Z</kbd>): water taxi fares (and a 4WD taxi on the Turquoise Coast) pay by distance, with a tip for a happy passenger. Lost cargo pays for every barrel, crate and gold case you pick up, and more for the lot. Ski hire shacks take money while you ride on any map: collect the takings before the till fills up.</li>
         <li><b>Police missions</b> (<kbd>Z</kbd>): Getaway, Hot Delivery and Most Wanted, on every map but the Gorge. Lose the police (and the helicopter) and get paid; get busted and you're fined.</li>
         <li><b>Drag strip:</b> every map with open water has a quarter-mile strip. Ride slowly into a lane box, pointing up the strip, then go on green against a rival.</li>
-        <li><b>Garage:</b> you start on the Spark Trixx. Pick a locked ski to see it, then BUY it once you have the cash.</li>
+        <li><b>Garage:</b> you start on the Shenanigan 90. Pick a locked ski to see it, then BUY it once you have the cash.</li>
         <li><b>TRIM-X:</b> a kit for each sit-down ski. Stage 1 adds trim range for a proper rooster tail; Stage 2 trims even further for a massive one. Trim up with <kbd>E</kbd>.</li>
         <li><b>Maps:</b> Palm Bay, Thunder Reef (giant fast surf), Glass Lake (flat water and quick rollers), Storm Coast (rough, rain, heavy surf), The Gorge (river drops and chutes), Breaker Beach (clean waves on a sandbar), The Bombie (giant waves way out deep: made for tow-in surfing), Harbour City (canals, bridges and big ship wakes) and the Turquoise Coast (4WD tracks and a sheltered bay). Each one has its own cash bonus.</li>
         <li><b>Buoy race:</b> ride into the glowing race circle (follow the green RACE arrow at the top, or pick <i>Race circle</i> in the garage) and stay in it for 10 seconds. Anyone in the circle with you races you. Everyone goes to the start line, then 3, 2, 1, GO: cross the start line, take every gate in order and come back to the finish. Follow the green arrow over your ski. Faster times win better medals, and beating mates pays extra.</li>

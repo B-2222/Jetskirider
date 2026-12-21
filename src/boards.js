@@ -33,7 +33,7 @@ export const TRICK_MAX = 500000;
 export const RACE_MIN = 14;
 export const RACE_MAX = 360;
 // The MX track is 918 m round. The quickest scripted laps are about a minute
-// on the 450 and 72 s in the trophy truck flat out over the jumps; these
+// on the 450 and 72 s in the desert truck flat out over the jumps; these
 // leave room to ride better than the script, but nothing like twice as fast.
 export const MX_BOARDS = ['mx-bike', 'mx-4wd'];
 export const MX_MIN = { 'mx-bike': 40, 'mx-4wd': 45 };

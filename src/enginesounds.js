@@ -49,14 +49,14 @@ function skiVoice(spec) {
     return { ...base, name: 'ski2t', fires: 4, cylOff: [0, 0.012, 0.004, 0.016], cylAmp: [1, 0.86, 0.97, 0.9], f: [160, 440, 1020, 2450], bw: [85, 170, 360, 1000], g: [0.8, 0.8, 0.52, 0.3], noise: 0.95, lump: 0.15, thump: 0.7, seed: 13 };
   }
   if (spec.style === 'spark') {
-    // 900 ACE: smaller, raspier, higher resonances
+    // the small 900: smaller, raspier, higher resonances
     return { ...base, name: 'spark', f: [124, 350, 840, 1950], bw: [70, 140, 300, 900], g: [1.0, 0.62, 0.36, 0.16], noise: 0.55, lump: 0.1, thump: 0.9, seed: 3 };
   }
   if (spec.turbo) {
     // built motor with a big cam: deeper, lumpier, more bark
     return { ...base, name: 'skiturbo', f: [82, 240, 560, 1320], bw: [52, 110, 240, 700], g: [1.0, 0.72, 0.44, 0.22], noise: 0.75, lump: 0.17, thump: 1.15, seed: 9 };
   }
-  // 1630 ACE
+  // 1630 cc
   return { ...base, name: 'ace', f: [92, 272, 645, 1540], bw: [58, 120, 260, 760], g: [1.0, 0.64, 0.38, 0.18], noise: 0.6, lump: 0.11, thump: 1.0, seed: 5 };
 }
 
@@ -93,7 +93,7 @@ const VOICES = {
   },
 
   // ---- 4WDs
-  // Land Cruiser: a 4.2 straight-six diesel with a little bolt-on turbo.
+  // the Musterer: a 4.2 straight-six diesel with a little bolt-on turbo.
   // Clatter at idle, a soft chug, and the turbo whistling in from 1500 rpm
   // and winding down when you lift. The transfer case whines in low range.
   lc80: {
@@ -105,7 +105,7 @@ const VOICES = {
     turbo: { gain: 0.05, f0: 1500, f1: 5200, from: 0.2, up: 0.45, down: 1.5, whoosh: 0.05, lift: 0.7, curve: 1 },
     shiftCut: 0.4,
   },
-  // Patrol: the TD42, rougher and louder, a bigger turbo that comes in later,
+  // the Brigalow: the same size, rougher and louder, a bigger turbo that comes in later,
   // and the snorkel's roar right outside your window
   gq: {
     kind: 'diesel', fires: 6, cylOff: [0, 0.018, -0.012, 0.02, -0.016, 0.01], cylAmp: [1, 0.86, 0.94, 0.84, 0.97, 0.9],
@@ -116,7 +116,7 @@ const VOICES = {
     turbo: { gain: 0.055, f0: 1200, f1: 4400, from: 0.28, up: 0.8, down: 1.9, whoosh: 0.07, lift: 0.7, curve: 1 },
     shiftCut: 0.4,
   },
-  // Trophy truck: a big race V8 on open pipes. A lumpy cam at idle, a howl
+  // the desert truck: a big race V8 on open pipes. A lumpy cam at idle, a howl
   // at the top, straight-cut gears whining, and it crackles when you lift.
   // (Its boost button is a nitrous shot: you hear the hiss.)
   trophy: {

@@ -1,4 +1,4 @@
-// The 4WDs, built in code. The first is a Land Cruiser 80 series style
+// The 4WDs, built in code. The first is a 1990s
 // wagon, stock: boxy body with soft edges, a chrome grille between square
 // headlights, a body-colour bumper with amber corners, dark flares, a
 // two-tone lower body with pinstripes, roof rails, right-hand drive.
@@ -209,7 +209,7 @@ function coilGeo(r, wire, turns, c) {
 }
 
 // ------------------------------------------------------------------ the 80
-// A 1990s 80 series wagon: a high flat bonnet and a blunt face (grille bars
+// A 1990s wagon: a high flat bonnet and a blunt face (grille bars
 // between square headlights, corner lamps wrapping round), soft rounded
 // corners, big glass leaning in toward the roof, wide flat flares, the waist
 // crease and a grey lower moulding, barn doors with tall corner tail lights.
@@ -797,7 +797,7 @@ export function buildGQ(spec, cw) {
   return { group: g, corners, axles, springs, steerWheel: swSpin, tail: tailMesh, yHub, yArch, springTopY };
 }
 
-// ------------------------------------------------------------------ the trophy truck
+// ------------------------------------------------------------------ the desert truck
 // A desert race truck: fibreglass nose and fenders, a cab with a roof scoop
 // and a light bar, two spares in the bed under the cage. Long travel: A-arms
 // and coilovers up front, a four-link rear axle on big bypass shocks. The

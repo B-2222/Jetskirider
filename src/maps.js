@@ -37,7 +37,7 @@ export const MAPS = [
     slalom: true,
     // circle: where the race circle floats (wait in it to race)
     // medals: bronze, silver, gold times (s), set from autopilot laps: bronze
-    // on the Spark Trixx, silver on a GTI, gold on an RXP-X 325
+    // on the Shenanigan 90, silver on a Bettong, gold on a DUGITE 325
     race: { name: 'Lagoon Loop', circle: [40, -190], gates: [[-60, -160], [180, -170], [420, 40], [350, 380], [60, 330], [-220, 360], [-300, 120], [-200, -120]], medals: [113, 99, 77] },
     // the drag strip: its start line [x, z] and the way the lanes run (yaw),
     // on open water clear of the shore, the boat routes and the buoy race
@@ -238,7 +238,7 @@ export const MAPS = [
     name: 'TURQUOISE COAST',
     blurb: 'A stretch of the WA coast: white sand tracks through the heath, a limestone rock garden, axle twisters, a mud bog and a creek, orange clay hill climbs, big dunes, and a calm sheltered bay for the skis and boats.',
     waves: 'Calm and sheltered: glassy most days',
-    bonus: { id: 'land', text: '4WDs welcome: bring the 80 series' },
+    bonus: { id: 'land', text: '4WDs welcome: bring the Musterer' },
     load: 'Letting the tyres down…',
     land: 'coast', // its own land, tracks and bay (see coastland.js)
     noZone: true,

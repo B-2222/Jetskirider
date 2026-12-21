@@ -303,7 +303,7 @@ export class Career {
     // the admin's own skis come with the admin code, never from a save
     const sk = SKIS.find((s) => s.id === id);
     if (sk && sk.admin) return !!this.isAdmin;
-    // (the old 80 series is free: everyone has one)
+    // (the old wagon is free: everyone has one)
     if (sk && sk.car && !sk.price) return true;
     return this.data.owned.includes(id);
   }
@@ -316,7 +316,7 @@ export class Career {
     return 'ok';
   }
 
-  // TRIM-X stage fitted to this ski (the Trixx comes with stage 1)
+  // TRIM-X stage fitted to this ski (the Shenanigan comes with stage 1)
   trimx(spec) {
     return Math.max(trimxBase(spec), this.data.trimx[spec.id] || 0);
   }

@@ -1,4 +1,4 @@
-// Drive the 80 series round the Turquoise Coast with a simple autopilot
+// Drive the Musterer round the Turquoise Coast with a simple autopilot
 // (follows the track a few metres ahead) and report where it struggles.
 //   node tools/coast-drive.mjs [loop|climb-green|climb-blue|climb-black] [lock] [low] [startS]
 // (CAR=gq to drive another 4WD; a part-time one goes into 4WD for the climbs)

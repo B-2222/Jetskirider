@@ -1,5 +1,5 @@
 /* Layout: full-bleed game canvas; instrument clusters pinned to the corners
-   like a Sea-Doo gauge pod; garage is a single column sheet over the water. */
+   like a jet ski gauge pod; garage is a single column sheet over the water. */
 :root {
   --abyss: #04121a;
   --panel: rgba(5, 20, 29, 0.78);
@@ -625,6 +625,15 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .pw-one small { grid-column: 1; color: var(--mist); font-size: 12px; overflow-wrap: anywhere; }
 .pw-one button { grid-column: 2; grid-row: 1 / span 2; }
 .pw-link { display: flex; gap: 8px; }
+/* the admin: the cheat watch list */
+.watch-box { margin-top: 6px; }
+.watch-box .row { flex-wrap: wrap; }
+.watch-box .pw-one button { grid-row: auto; }
+.watch-acts { display: flex; flex-wrap: wrap; gap: 6px; grid-column: 1 / -1; padding: 4px 0; }
+.watch-tag { color: var(--accent); font-size: 12px; letter-spacing: 0.04em; }
+.watch-facts { margin: 0; color: var(--mist); font-size: 13px; line-height: 1.5; }
+.watch-items { display: grid; gap: 4px; max-height: 220px; overflow-y: auto; }
+.watch-items div { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
 .code-bad { animation: codeShake 0.35s; }
 @keyframes codeShake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
 

@@ -1,10 +1,9 @@
-// The garage. Sea-Doo only. Masses include an 80 kg rider.
-// Numbers are tuned to feel like the real machines: the Spark Trixx is light,
-// loose and happy to stand on its tail; the RXP-X is brutally fast and rails
+// The garage. Masses include an 80 kg rider.
+// Numbers are tuned to feel like the real machines: the Shenanigan 90 is light,
+// loose and happy to stand on its tail; the DUGITE is brutally fast and rails
 // through turns on its deep-V hull.
 
 import { DEG } from './util.js';
-import { debrandSpecs } from './brand.js';
 import { CARS } from './cars.js';
 import { BIKES } from './bikes.js';
 
@@ -12,9 +11,9 @@ export const SKIS = [
   {
     id: 'trixx',
     price: 0,
-    name: 'SPARK TRIXX',
-    tagline: 'Rotax 900 ACE · 90 hp',
-    blurb: 'Extended VTS trim, step wedges and a riser bar. Built to wheelie, slide and spin.',
+    name: 'SHENANIGAN 90',
+    tagline: '900 cc · 90 hp',
+    blurb: 'Extended trim, step wedges and a riser bar. Built to wheelie, slide and spin.',
     style: 'spark',
     turnR: 3.2,
     trixx: true,
@@ -39,16 +38,16 @@ export const SKIS = [
     supercharged: false,
     stats: { speed: 0.40, accel: 0.44, grip: 0.45, tricks: 1.0 },
     colorways: [
-      { name: 'Dragon Red / Neon', hull: 0x16181c, deck: 0xe8222e, accent: 0xd8ff2f, seat: 0x15171a, trim: 0xd8ff2f },
-      { name: 'Manta Green / Blue', hull: 0x12161c, deck: 0x1fd67a, accent: 0x1b6dff, seat: 0x15171a, trim: 0x1b6dff },
-      { name: 'Sunrise Orange', hull: 0x15171c, deck: 0xff7a1a, accent: 0x18c9d6, seat: 0x15171a, trim: 0x18c9d6 },
+      { name: 'Chilli Red / Neon', hull: 0x16181c, deck: 0xe8222e, accent: 0xd8ff2f, seat: 0x15171a, trim: 0xd8ff2f },
+      { name: 'Ray Green / Blue', hull: 0x12161c, deck: 0x1fd67a, accent: 0x1b6dff, seat: 0x15171a, trim: 0x1b6dff },
+      { name: 'Sunset Orange', hull: 0x15171c, deck: 0xff7a1a, accent: 0x18c9d6, seat: 0x15171a, trim: 0x18c9d6 },
     ],
   },
   {
     id: 'spark',
     price: 1000,
-    name: 'SPARK 2UP',
-    tagline: 'Rotax 900 ACE · 60 hp',
+    name: 'TIDDLER 60',
+    tagline: '900 cc · 60 hp',
     blurb: 'The lightweight that started it all. Playful, flickable, easy to slide.',
     style: 'spark',
     turnR: 3.2,
@@ -74,16 +73,16 @@ export const SKIS = [
     supercharged: false,
     stats: { speed: 0.29, accel: 0.32, grip: 0.45, tricks: 0.7 },
     colorways: [
-      { name: 'Vapor Blue', hull: 0x14171c, deck: 0x35b6ff, accent: 0xffffff, seat: 0x15171a, trim: 0xff3b6b },
-      { name: 'Pineapple', hull: 0x14171c, deck: 0xffd21f, accent: 0x18c9d6, seat: 0x15171a, trim: 0x18c9d6 },
+      { name: 'Haze Blue', hull: 0x14171c, deck: 0x35b6ff, accent: 0xffffff, seat: 0x15171a, trim: 0xff3b6b },
+      { name: 'Lemonade', hull: 0x14171c, deck: 0xffd21f, accent: 0x18c9d6, seat: 0x15171a, trim: 0x18c9d6 },
       { name: 'Bubble Gum', hull: 0x14171c, deck: 0xff4fa3, accent: 0x29e0c8, seat: 0x15171a, trim: 0x29e0c8 },
     ],
   },
   {
     id: 'gti',
     price: 7500,
-    name: 'GTI SE 170',
-    tagline: 'Rotax 1630 ACE · 170 hp',
+    name: 'BETTONG 170',
+    tagline: '1630 cc · 170 hp',
     blurb: 'The all-rounder. Stable, predictable, quick enough to grin.',
     style: 'full',
     turnR: 4.4,
@@ -108,16 +107,16 @@ export const SKIS = [
     supercharged: false,
     stats: { speed: 0.43, accel: 0.48, grip: 0.65, tricks: 0.3 },
     colorways: [
-      { name: 'Ice Metal / Neo Mint', hull: 0xdfe5ea, deck: 0x9aa7b1, accent: 0x3df5c5, seat: 0x1b1e22, trim: 0x3df5c5 },
-      { name: 'Reef Blue', hull: 0xf2f4f5, deck: 0x1273d6, accent: 0xff7a1a, seat: 0x1b1e22, trim: 0xff7a1a },
+      { name: 'Ice Silver / Mint', hull: 0xdfe5ea, deck: 0x9aa7b1, accent: 0x3df5c5, seat: 0x1b1e22, trim: 0x3df5c5 },
+      { name: 'Lagoon Blue', hull: 0xf2f4f5, deck: 0x1273d6, accent: 0xff7a1a, seat: 0x1b1e22, trim: 0xff7a1a },
     ],
   },
   {
     id: 'gtr',
     price: 14000,
-    name: 'GTR 230',
-    tagline: 'Supercharged 1630 ACE · 230 hp',
-    blurb: 'Supercharged muscle on the playful GTI hull. Loud pedal, loose tail.',
+    name: 'BETTONG S 230',
+    tagline: 'Supercharged 1630 cc · 230 hp',
+    blurb: 'Supercharged muscle on the playful Bettong hull. Loud pedal, loose tail.',
     style: 'full',
     turnR: 4.4,
     L: 3.32,
@@ -141,16 +140,16 @@ export const SKIS = [
     supercharged: true,
     stats: { speed: 0.58, accel: 0.64, grip: 0.65, tricks: 0.35 },
     colorways: [
-      { name: 'Eclipse Black / Orange', hull: 0x14161a, deck: 0x1c1f24, accent: 0xff6a13, seat: 0x16181b, trim: 0xff6a13 },
-      { name: 'Millenium Yellow', hull: 0x14161a, deck: 0xffd500, accent: 0x14161a, seat: 0x16181b, trim: 0xffd500 },
+      { name: 'Night Black / Orange', hull: 0x14161a, deck: 0x1c1f24, accent: 0xff6a13, seat: 0x16181b, trim: 0xff6a13 },
+      { name: 'Sun Yellow', hull: 0x14161a, deck: 0xffd500, accent: 0x14161a, seat: 0x16181b, trim: 0xffd500 },
     ],
   },
   {
     id: 'rxp',
     price: 38000,
-    name: 'RXP-X 325',
-    tagline: 'Supercharged 1630 ACE · 325 hp',
-    blurb: 'The race ski. Violent launches, T3-R hull that carves like it is on rails.',
+    name: 'DUGITE 325',
+    tagline: 'Supercharged 1630 cc · 325 hp',
+    blurb: 'The race ski. Violent launches, a hull that carves like it is on rails.',
     launchControl: true,
     launchRpm: 0.6,
     style: 'race',
@@ -176,17 +175,17 @@ export const SKIS = [
     supercharged: true,
     stats: { speed: 0.72, accel: 0.80, grip: 1.0, tricks: 0.3 },
     colorways: [
-      { name: 'Ice Metal / Manta Green', hull: 0x101216, deck: 0x8f9aa3, accent: 0x2dff8f, seat: 0x15171a, trim: 0x2dff8f },
-      { name: 'Triple Black', hull: 0x0c0d10, deck: 0x17191d, accent: 0xff2a2a, seat: 0x101114, trim: 0xff2a2a },
-      { name: 'Gulfstream Blue', hull: 0x101216, deck: 0x0f8fd9, accent: 0xffe14a, seat: 0x15171a, trim: 0xffe14a },
+      { name: 'Ice Silver / Ray Green', hull: 0x101216, deck: 0x8f9aa3, accent: 0x2dff8f, seat: 0x15171a, trim: 0x2dff8f },
+      { name: 'Blackout', hull: 0x0c0d10, deck: 0x17191d, accent: 0xff2a2a, seat: 0x101114, trim: 0xff2a2a },
+      { name: 'Gulf Blue', hull: 0x101216, deck: 0x0f8fd9, accent: 0xffe14a, seat: 0x15171a, trim: 0xffe14a },
     ],
   },
   {
     id: 'rxt',
     price: 28000,
-    name: 'RXT-X 325',
-    tagline: 'Supercharged 1630 ACE · 325 hp',
-    blurb: 'Big-water bruiser. The ST3 hull swallows chop at full throttle.',
+    name: 'GROUNDSWELL 325',
+    tagline: 'Supercharged 1630 cc · 325 hp',
+    blurb: 'Big-water bruiser. The deep-V hull swallows chop at full throttle.',
     style: 'full',
     turnR: 4.4,
     big: true,
@@ -211,14 +210,14 @@ export const SKIS = [
     supercharged: true,
     stats: { speed: 0.70, accel: 0.74, grip: 0.8, tricks: 0.2 },
     colorways: [
-      { name: 'Premium Triple Black', hull: 0x0d0e11, deck: 0x191b20, accent: 0xffd21f, seat: 0x121316, trim: 0xffd21f },
-      { name: 'Asphalt Grey / Lava Red', hull: 0x16181c, deck: 0x5b636b, accent: 0xff3b1f, seat: 0x15171a, trim: 0xff3b1f },
+      { name: 'All Black', hull: 0x0d0e11, deck: 0x191b20, accent: 0xffd21f, seat: 0x121316, trim: 0xffd21f },
+      { name: 'Road Grey / Ember Red', hull: 0x16181c, deck: 0x5b636b, accent: 0xff3b1f, seat: 0x15171a, trim: 0xff3b1f },
     ],
   },
   {
     id: 'rxp600',
     price: 120000,
-    name: 'RXP-X 600 TUNED',
+    name: 'DUGITE 600 TUNED',
     tagline: 'Built 1630 · big turbo · 600 hp',
     blurb: 'Not a factory ski. A fully built race hull that does 160 km/h and tries to rip your arms off. Just for fun.',
     launchControl: true,
@@ -256,7 +255,7 @@ export const SKIS = [
     price: 9000,
     name: 'FREESTYLE STANDUP',
     tagline: 'Built 1100 two-stroke · 160 hp',
-    blurb: 'A custom freestyle stand-up (Sea-Doo never built one). Tiny, light, no trim. Lean it, slide it, flip it.',
+    blurb: 'A custom freestyle stand-up (no factory builds one). Tiny, light, no trim. Lean it, slide it, flip it.',
     style: 'standup',
     standup: true,
     turnR: 2.3,
@@ -344,8 +343,8 @@ SKIS.push(
   from('gti', {
     id: 'explorer',
     price: 6000,
-    name: 'EXPLORER PRO 170',
-    tagline: 'Rotax 1630 ACE · 170 hp',
+    name: 'FAR CAPE 170',
+    tagline: '1630 cc · 170 hp',
     blurb: 'The adventure ski. Long, heavy and planted: it shrugs off chop and goes all day. Not one for tricks.',
     big: true,
     L: 3.6,
@@ -366,8 +365,8 @@ SKIS.push(
   from('gtr', {
     id: 'wake',
     price: 16000,
-    name: 'WAKE PRO 230',
-    tagline: 'Supercharged 1630 ACE · 230 hp',
+    name: 'TOWLINE 230',
+    tagline: 'Supercharged 1630 cc · 230 hp',
     blurb: 'Built to tow riders, with a wide stable hull. Extra trim range out of the box for a fat rooster tail.',
     L: 3.45,
     B: 1.27,
@@ -387,8 +386,8 @@ SKIS.push(
   from('rxt', {
     id: 'gtx',
     price: 32000,
-    name: 'GTX LIMITED 325',
-    tagline: 'Supercharged 1630 ACE · 325 hp',
+    name: 'SILVERTAIL 325',
+    tagline: 'Supercharged 1630 cc · 325 hp',
     blurb: 'The luxury tourer: everything on it, and 325 supercharged horses to make it fly. Smooth and very fast.',
     mass: 470,
     thrust: 5250,
@@ -424,7 +423,7 @@ SKIS.push(
   from('rxp600', {
     id: 'rxp450',
     price: 70000,
-    name: 'RXP-X 450 TURBO',
+    name: 'DUGITE 450 TURBO',
     tagline: 'Built 1630 · turbo · 450 hp',
     blurb: 'A turbo build on the race hull (not a factory ski). 145 km/h and a launch that pins you to the back of the seat.',
     thrust: 6600,
@@ -444,7 +443,7 @@ SKIS.push(
   from('rxp600', {
     id: 'rxp800',
     price: 250000,
-    name: 'RXP-X 800 R',
+    name: 'DUGITE 800 R',
     tagline: 'Twin-turbo race build · 800 hp',
     blurb: 'The fastest ski you can buy. A twin-turbo race build on a stiffened hull: 172 km/h, 0 to 100 in under two seconds with launch control, and more grip in the turns than the 600.',
     launchRpm: 0.68,
@@ -496,7 +495,7 @@ SKIS.push(
   from('rxp600', {
     id: 'rxp1500',
     price: 500000,
-    name: 'RXP-X 1500 APEX',
+    name: 'DUGITE 1500 FANG',
     tagline: 'Quad-turbo race build · 1500 hp',
     blurb: 'The fastest ski in the shop. 1500 hp in a stretched race hull: 0 to 100 in under a second and a half with launch control, 0 to 200 in four and a half, and about 205 flat out. Start your turns early.',
     launchRpm: 0.69,
@@ -533,7 +532,7 @@ SKIS.push(
     id: 'hyper2000',
     admin: true,
     price: 0,
-    name: 'RXP-X 2000 HYPER',
+    name: 'DUGITE 2000 HYPER',
     tagline: 'Quad-turbo build · 2000 hp',
     blurb: 'The admin\'s own. 2000 hp in a stretched, stiffened race hull: 0 to 200 km/h in 3.5 seconds with launch control and about 220 flat out. Carve early: at that speed the turns get very wide.',
     launchRpm: 0.7,
@@ -589,9 +588,9 @@ SKIS.push(
   {
     id: 'cat37', boat: 'cat37', style: 'boat',
     price: 160000,
-    name: 'CAT 37 CONSOLE',
+    name: 'TWIN-HULL 37',
     tagline: 'Power catamaran · triple 425 hp outboards',
-    blurb: 'A 37 ft centre-console power cat (think Freeman 37): grey topsides, a T-top bristling with rods, three big V8 outboards. Trim them out on the plane and it flies, with three rooster tails behind you.',
+    blurb: 'A 37 ft centre-console power cat: grey topsides, a T-top bristling with rods, three big V8 outboards. Trim them out on the plane and it flies, with three rooster tails behind you.',
     L: 11.3, B: 3.45, mass: 8200,
     thrust: 56000, top: 34.5, jet: 30, // ~124 km/h trimmed out
     trimUp: 18 * DEG, trimDown: 6 * DEG, steerMax: 34 * DEG,
@@ -605,9 +604,9 @@ SKIS.push(
   {
     id: 'rib50', boat: 'rib50', style: 'boat',
     price: 260000,
-    name: 'P50 RIB',
+    name: 'LONG LUNCH 50',
     tagline: 'Luxury RIB · twin 600 hp V12 outboards',
-    blurb: 'A 50 ft luxury RIB (think Pirelli P50): charcoal tubes, teak decks, cream sunpads and a hardtop, pushed by two V12 outboards. Big, soft riding and very quick for its size.',
+    blurb: 'A 50 ft luxury RIB: charcoal tubes, teak decks, cream sunpads and a hardtop, pushed by two V12 outboards. Big, soft riding and very quick for its size.',
     L: 15.2, B: 3.3, mass: 9600,
     thrust: 62000, top: 32.5, jet: 29, // ~117 km/h trimmed out
     trimUp: 16 * DEG, trimDown: 6 * DEG, steerMax: 30 * DEG,
@@ -621,9 +620,9 @@ SKIS.push(
   {
     id: 'cigarette', boat: 'cigarette', style: 'boat',
     price: 420000,
-    name: 'CIGARETTE 46',
+    name: 'SCARPER 46',
     tagline: 'Go-fast · twin 1350 hp, surface drives',
-    blurb: 'A 46 ft cigarette go-fast (think Cigarette or Fountain): a nose that goes on forever, bronze and champagne paint and two monster engines on surface drives. Trim the drives out and it rides on a few feet of hull at 200 km/h.',
+    blurb: 'A 46 ft offshore go-fast: a nose that goes on forever, bronze and champagne paint and two monster engines on surface drives. Trim the drives out and it rides on a few feet of hull at 200 km/h.',
     L: 14.2, B: 2.75, mass: 7400,
     thrust: 66000, top: 55, jet: 40, // ~198 km/h trimmed out
     trimUp: 14 * DEG, trimDown: 5 * DEG, steerMax: 30 * DEG,
@@ -670,9 +669,9 @@ SKIS.push(
   {
     id: 'mx37', boat: 'mx37', style: 'boat',
     price: 5500000,
-    name: 'MIDNIGHT EXPRESS 43',
+    name: 'LIGHTS OUT 43',
     tagline: 'Centre console · five 450 hp outboards',
-    blurb: 'The Midnight Express 43 Open: a 43 ft deep-V centre console in gloss black with a red and white interior, and five black and red 450 hp outboards across the transom, 2250 hp in all. Four bolster seats at the helm and five more on the bench aft, red T-top legs under a black hardtop with an open-array radar, horns and tower speakers. Trim the five up sitting still and they throw a wall of water; flat out it runs 240 km/h.',
+    blurb: 'A 43 ft deep-V centre console in gloss black with a red and white interior, and five black and red 450 hp outboards across the transom, 2250 hp in all. Four bolster seats at the helm and five more on the bench aft, red T-top legs under a black hardtop with an open-array radar, horns and tower speakers. Trim the five up sitting still and they throw a wall of water; flat out it runs 240 km/h.',
     L: 13.1, B: 3.5, mass: 7200,
     thrust: 92000, top: 66.7, jet: 44, // ~240 km/h trimmed out
     trimUp: 14 * DEG, trimDown: 5 * DEG, steerMax: 26 * DEG,
@@ -686,7 +685,7 @@ SKIS.push(
   {
     id: 'jethydro', boat: 'jethydro', style: 'boat',
     price: 6500000,
-    name: 'TOP FUEL JET',
+    name: 'DRAG JET',
     tagline: 'Jet drag boat · 3000 hp blown hemi, jet drive',
     blurb: 'The blown jet boat turned up to the limit: a low 24 ft metal-flake blue hull, the driver sealed in a glass capsule up front, and behind them a nitro-burning hemi with a huge blower, bug-catcher scoop and chrome zoomie pipes. It hits 270 km/h, steers like a jet ski and throws a roost you can see from across the map.',
     L: 7.3, B: 2.3, mass: 1700,
@@ -757,11 +756,9 @@ SKIS.push(...CARS);
 // src/bikemodel.js)
 SKIS.push(...BIKES);
 
-// made-up names in the CrazyGames build (brand.js; nothing changes elsewhere)
-debrandSpecs(SKIS);
 
 // TRIM-X kits (bought per ski): more trim range for a taller rooster tail.
-// The Trixx has stage 1 built in. Stand-ups have no trim to extend.
+// The Shenanigan has stage 1 built in. Stand-ups have no trim to extend.
 export const TRIMX = [
   { name: 'STOCK' },
   { name: 'TRIM-X STAGE 1', price: 3000, trimUp: 17, rooster: 1.3 },

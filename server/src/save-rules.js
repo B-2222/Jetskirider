@@ -26,8 +26,8 @@ export const RATE = 40000; // $ a minute of real time (more with prestige stars)
 export const BURST = 400000; // how full the bank gets
 export const DAY_MAX = 8e6; // and at most this in a day
 export const FIRST_MAX = 3e6; // a guest's progress moving into a new account
-const XP_RATE = 9000, XP_BURST = 150000; // XP a minute
-const MAST_RATE = 15000, MAST_BURST = 60000; // mastery XP a minute
+export const XP_RATE = 9000, XP_BURST = 150000; // XP a minute
+export const MAST_RATE = 15000, MAST_BURST = 60000; // mastery XP a minute
 const DAILY_MAX = 3 * 4000 + SWEEP_PAY + streakPay(10);
 const SCHOOLS = { 'tut-4wd': 2500, 'tut-surf': 1500 }; // (src/tutorial.js, src/surfschool.js)
 const DAY_MS = 86400000;
@@ -51,7 +51,7 @@ export function notesFor(d, now) {
 }
 
 // levels gone up between two saves (prestige starts again at 1), and the XP it took
-function climb(P, N) {
+export function climb(P, N) {
   const lvs = [];
   let pr = P.pr, lv = P.lv, xp = -P.xp;
   while ((pr < N.pr || (pr === N.pr && lv < N.lv)) && lvs.length < 700) {
@@ -153,9 +153,8 @@ export function judge(P, M, raw, now, gifts = {}) {
   exact('d', Math.max(0, daily));
   exact('h', P.till + rate * (mins + 1) + (first ? rate * HIRE.cap : 0) - N.till);
   exact('g', first ? 1e6 : gifts.cash || 0);
-  // (guests from before sources were kept)
-  if (first) exact('old', 0);
-  else exact('old', P.src.old === undefined ? Infinity : 0);
+  // (from before sources were kept: set once, by read(), and never more after that)
+  exact('old', 0);
   for (const k of ['t', 'r', 's', 'j', 'k', 'v', 'a', 'o']) riding += got(k);
   riding += Math.max(0, N.earned - P.earned - Object.keys(N.src).reduce((a, k) => a + got(k), 0));
   M.dd += Math.max(0, Math.min(got('d'), daily));

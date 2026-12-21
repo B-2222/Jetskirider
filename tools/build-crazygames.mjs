@@ -1,8 +1,7 @@
 // Build the CrazyGames version: a folder (and a zip of it) to upload in the
 // CrazyGames Developer Portal. Everything the game needs is inside (three.js,
 // Firebase, the fonts); the only thing loaded from outside is the CrazyGames
-// SDK itself, which their site needs. It is brand-free: JR_BRANDFREE swaps
-// Sea-Doo, its models and the boat builders for made-up names (src/brand.js).
+// SDK itself, which their site needs.
 //
 //   node tools/build-crazygames.mjs [outDir]     (default dist/crazygames)
 //
@@ -18,9 +17,7 @@ const esbuild = require('esbuild');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.resolve(process.argv[2] || path.join(root, 'dist/crazygames'));
 
-// made-up names everywhere (src/brand.js reads this, here and in the game)
-globalThis.JR_BRANDFREE = true;
-const { debrand, BRANDS } = await import('../src/brand.js');
+const { BRANDS } = await import('../src/brand.js');
 
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
@@ -41,7 +38,6 @@ await esbuild.build({
   outdir: out,
   chunkNames: '[name]-[hash]',
   alias: { three: path.join(root, 'vendor/three.module.min.js') },
-  define: { JR_BRANDFREE: 'true' },
   plugins: [noFirebase],
   legalComments: 'none',
 });
@@ -57,7 +53,7 @@ const fonts = fs.readFileSync(path.join(root, 'vendor/fonts/fonts.css'), 'utf8')
 // CrazyGames does not want links to a site where the game can be played)
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/<!-- web only[\s\S]*?<!-- \/web only -->/, '');
 const css = fs.readFileSync(path.join(root, 'style.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); // (no comments)
-const body = debrand(html.slice(html.indexOf('<body>') + 6, html.indexOf('<script type="module"')));
+const body = html.slice(html.indexOf('<body>') + 6, html.indexOf('<script type="module"'));
 const page = `<!doctype html>
 <html lang="en">
 <head>
@@ -77,15 +73,13 @@ ${css}
 fs.writeFileSync(path.join(out, 'index.html'), page);
 fs.copyFileSync(path.join(root, 'vendor/THREE-LICENSE'), path.join(out, 'THREE-LICENSE.txt'));
 
-// No real brand names left: not on the page, and not even inside the code
-// (the same renames run over the built files), checked here.
+// No real brand names: not on the page, and not inside the code
 const hit = page.match(BRANDS);
 if (hit) throw new Error('brand name left on the page: ' + hit[0]);
 for (const f of fs.readdirSync(out)) {
   if (!f.endsWith('.js')) continue;
   const p = path.join(out, f);
-  const js = debrand(fs.readFileSync(p, 'utf8'));
-  fs.writeFileSync(p, js);
+  const js = fs.readFileSync(p, 'utf8');
   const m = js.match(BRANDS);
   if (m) throw new Error('brand name left in ' + f + ': ' + m[0] + ' … ' + js.slice(Math.max(0, m.index - 60), m.index + 60));
 }
