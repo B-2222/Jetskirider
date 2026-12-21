@@ -26,8 +26,8 @@ export const RATE = 40000; // $ a minute of real time (more with prestige stars)
 export const BURST = 400000; // how full the bank gets
 export const DAY_MAX = 8e6; // and at most this in a day
 export const FIRST_MAX = 3e6; // a guest's progress moving into a new account
-const XP_RATE = 9000, XP_BURST = 150000; // XP a minute
-const MAST_RATE = 15000, MAST_BURST = 60000; // mastery XP a minute
+export const XP_RATE = 9000, XP_BURST = 150000; // XP a minute
+export const MAST_RATE = 15000, MAST_BURST = 60000; // mastery XP a minute
 const DAILY_MAX = 3 * 4000 + SWEEP_PAY + streakPay(10);
 const SCHOOLS = { 'tut-4wd': 2500, 'tut-surf': 1500 }; // (src/tutorial.js, src/surfschool.js)
 const DAY_MS = 86400000;
@@ -51,7 +51,7 @@ export function notesFor(d, now) {
 }
 
 // levels gone up between two saves (prestige starts again at 1), and the XP it took
-function climb(P, N) {
+export function climb(P, N) {
   const lvs = [];
   let pr = P.pr, lv = P.lv, xp = -P.xp;
   while ((pr < N.pr || (pr === N.pr && lv < N.lv)) && lvs.length < 700) {

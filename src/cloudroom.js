@@ -19,6 +19,10 @@ const GAP_MS = 260; // the general lobby: at most about 4 updates a second
 // write under it; everyone else just sees the label.
 const secret = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[b & 63]).join('');
 export const roomSecret = () => secret;
+// What to answer when the lobby asks who this is (it only asks somebody riding
+// the admin's own craft): set in main.js
+let whoAmI = null;
+export const setWhoAmI = (fn) => (whoAmI = fn);
 const random12 = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
 async function label() {
   if (!crypto.subtle) return random12(); // (the server says which one it is)
@@ -146,6 +150,10 @@ export async function makeCloudRoom() {
           skew = Number(m.slice(bar + 1)) + trip / 2 - Date.now();
         }
         return;
+      }
+      if (c === 'A') {
+        const to = ws;
+        return void (async () => to.send('A' + JSON.stringify((whoAmI && (await whoAmI())) || {})))().catch(() => {});
       }
       if (c !== 'H') return;
       // we are in: who is here

@@ -115,6 +115,7 @@ export async function reset(env, b, ip) {
     env.DB.prepare('UPDATE users SET algo = ?2, hash = ?3, salt = ?4, fb_off = 1 WHERE uid = ?1 RETURNING email').bind(r.uid, h.algo, h.hash, h.salt),
     env.DB.prepare('UPDATE resets SET used = 1 WHERE uid = ?1').bind(r.uid),
     env.DB.prepare('DELETE FROM sessions WHERE uid = ?1').bind(r.uid),
+    env.DB.prepare('DELETE FROM moves WHERE uid = ?1').bind(r.uid),
     env.DB.prepare('DELETE FROM backups WHERE uid = ?1').bind(r.uid),
     ...(r.adm ? [env.DB.prepare('UPDATE users SET backup = NULL WHERE uid = ?1').bind(r.uid)] : []),
   ]);
@@ -171,7 +172,7 @@ export async function backupOk(env, b, ip) {
 // Being logged in as the admin is not enough here: each request is also signed
 // with the key the admin code unlocks, so a computer left logged in cannot be
 // used to get into other people's accounts.
-async function signed(env, b, act) {
+export async function signed(env, b, act) {
   const r = await admin(env, b);
   let o = null;
   try {
@@ -205,6 +206,27 @@ export async function resetFor(env, b, origin) {
   if (await over(env, 'helped:' + r.uid, 60, DAY)) throw new Bad('auth/too-many-requests');
   await env.DB.prepare('INSERT INTO helped (t, by_uid, uid) VALUES (?1, ?2, ?3)').bind(Date.now(), r.uid, u.uid).run();
   return { ok: true, link: origin + '/reset#' + (await resetToken(env, u.uid, 1)) };
+}
+
+// ------------------------------------------------- moving to a new address
+// The browser keeps a login for one web address only. The old address asks for
+// a code, good once and for 5 minutes, and the new one swaps it for a login of
+// its own (src/moveover.js, src/arrive.js). So the login itself is never in a
+// link.
+export async function moveCode(env, b) {
+  const r = await who(env, b.k);
+  if (await over(env, 'move:' + r.uid, 60, HOUR)) throw new Bad('auth/too-many-requests');
+  const t = token();
+  await env.DB.prepare('INSERT INTO moves (th, uid, exp) VALUES (?1, ?2, ?3)').bind(await digest('move/' + t), r.uid, Date.now() + 5 * MIN * 1000).run();
+  return { ok: true, code: t };
+}
+
+export async function arrive(env, b, ip) {
+  if (await over(env, 'arrive:' + ip, 300, HOUR)) throw new Bad('auth/too-many-requests');
+  const r = await env.DB.prepare('DELETE FROM moves WHERE th = ?1 AND exp > ?2 RETURNING uid').bind(await digest('move/' + String(b.code || '')), Date.now()).first();
+  const u = r && (await env.DB.prepare('SELECT uid, email FROM users WHERE uid = ?1').bind(r.uid).first());
+  if (!u) throw new Bad('used');
+  return login(env, u.uid, u.email);
 }
 
 // ------------------------------------------------- a login from Firebase

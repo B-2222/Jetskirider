@@ -9,20 +9,26 @@
 //   client: {...}        my whole presence, as JSON
 //           T<ms>        what time is it there? (for the clock difference)
 //           p            still here (answered with q without waking the room)
+//           A{k, j, g}   who I am, when asked: my login, or the admin's signature
 //   server: H{id,t,peers:[[id, age in ms, presence JSON]]}   on joining
 //           U<id><server ms>|<presence JSON>                 an update
 //           L<id>        a rider left
 //           T<ms>|<server ms>
+//           A            who are you? (only to somebody on the admin's own craft)
 //
 // A rider's id is a hash of a secret their page made up, so the same page has
 // the same id in every room and nobody else can use it.
 import { DurableObject } from 'cloudflare:workers';
+import { verify } from '../../src/world.js';
+import { ADMIN_CRAFT, note } from './watch.js';
+import { digest, str } from './util.js';
 
 export const ROOM_MAX = { lobby: 1000, 'lobby-1': 32, 'lobby-2': 32, 'lobby-3': 8, 'lobby-4': 8, 'lobby-5': 8, test: 100 };
 const MAX_S = 1200; // characters (the game stops at 1100)
 const STALE_MS = 8000; // a rider who has said nothing for this long does not hold a place
 const LOBBY_STALE_MS = 45000; // the room everyone is in: they check in every 15 s
 const DEAD_MS = 150000; // not even a ping: the connection is gone
+const ANSWER_MS = 10000; // to say who you are, before it is noted without a name
 const FULL = 4001, REPLACED = 4002, BUSY = 4003;
 
 export async function peerId(secret) {
@@ -112,9 +118,14 @@ export class Room extends DurableObject {
       if (msg.length < 24) ws.send(msg + '|' + now);
       return;
     }
+    if (msg[0] === 'A') {
+      if (a.ask) this.ctx.waitUntil(this.answer(a, msg.slice(1)));
+      return;
+    }
     if (msg[0] !== '{' || msg.length > MAX_S) return;
+    let o;
     try {
-      JSON.parse(msg);
+      o = JSON.parse(msg);
     } catch {
       return;
     }
@@ -122,6 +133,48 @@ export class Room extends DurableObject {
     a.t = now;
     ws.serializeAttachment({ id: a.id, t: now, s: msg, j: a.j, g: a.g });
     this.tell('U' + a.id + now + '|' + msg, ws);
+    if (!a.g && !a.asked && ADMIN_CRAFT.has(o.k)) this.askWho(ws, a, o);
+  }
+
+  // Somebody is on the admin's own craft. Noted unless it is the admin; they
+  // ride on either way (log only, see watch.js)
+  askWho(ws, a, o) {
+    a.asked = true;
+    a.ask = { k: o.k, n: str(o.n, 16), end: setTimeout(() => this.answer(a, ''), ANSWER_MS) };
+    try {
+      ws.send('A');
+    } catch {
+      /* closing */
+    }
+  }
+
+  async answer(a, text) {
+    const q = a.ask;
+    if (!q) return;
+    a.ask = null;
+    clearTimeout(q.end);
+    try {
+      let b = null;
+      try {
+        b = JSON.parse(text);
+      } catch {
+        /* no answer: an older page, or nothing to say */
+      }
+      let uid = '';
+      if (b && typeof b.k === 'string') {
+        const r = await this.env.DB.prepare('SELECT s.uid, a.uid IS NOT NULL AS admin FROM sessions s LEFT JOIN admins a ON a.uid = s.uid WHERE s.th = ?1').bind(await digest(b.k)).first();
+        if (r && r.admin) return;
+        if (r) uid = r.uid;
+      }
+      // (the admin code, without the admin's account)
+      if (b && typeof b.j === 'string' && b.j.length < 200) {
+        const j = JSON.parse(b.j);
+        if (j && j.act === 'here' && Math.abs(Date.now() - j.t) < 15 * 60000 && (await verify(b.j, b.g))) return;
+      }
+      await note(this.env, uid || 'guest:' + a.id, [['admin craft online', (q.n || 'Rider') + ' rode ' + q.k + ' in a lobby' + (uid ? '' : ' (not logged in)')]]);
+    } catch (e) {
+      console.error('watch lobby', e && e.message);
+    }
   }
 
   webSocketClose(ws) {
