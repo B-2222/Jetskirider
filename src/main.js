@@ -3085,11 +3085,12 @@ class Game {
     $('btnHelp').addEventListener('click', () => ($('help').hidden = false));
     $('btnHelpClose').addEventListener('click', () => ($('help').hidden = true));
     // the web version's page links, and the note about what the browser keeps
-    // (until it has been read). Enter on one of them is not RIDE
+    // (until it has been read; '2' because it says more since AdSense, so it
+    // comes back once). Enter on one of them is not RIDE
     if ($('keepNote')) {
-      $('keepNote').hidden = store.get('notice', '') === '1';
+      $('keepNote').hidden = store.get('notice', '') === '2';
       $('keepOk').addEventListener('click', () => {
-        store.set('notice', '1');
+        store.set('notice', '2');
         $('keepNote').hidden = true;
       });
       for (const id of ['siteLinks', 'keepNote']) $(id).addEventListener('keydown', (e) => e.stopPropagation());
