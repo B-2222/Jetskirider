@@ -99,6 +99,15 @@ test('cash and earnings made up together are held to what the time allows', () =
   assert.ok(r.d.cash <= P.cash + BURST + 40001);
 });
 
+test('made-up money called "old" is held to the same limit', () => {
+  const c = rich(), { P, M } = start(raw(c));
+  assert.equal(P.src.old, undefined);
+  c.earn(5e7, 'old');
+  const r = judge(P, M, raw(c), T0 + 60000);
+  assert.ok(r.d.cash <= P.cash + BURST + 40001, String(r.d.cash));
+  assert.equal(r.flags[0][0], 'earned');
+});
+
 test('a gift counts only with the admin signature', () => {
   const c = rich(), { P, M } = start(raw(c));
   c.earn(1e6, 'g');

@@ -153,9 +153,8 @@ export function judge(P, M, raw, now, gifts = {}) {
   exact('d', Math.max(0, daily));
   exact('h', P.till + rate * (mins + 1) + (first ? rate * HIRE.cap : 0) - N.till);
   exact('g', first ? 1e6 : gifts.cash || 0);
-  // (guests from before sources were kept)
-  if (first) exact('old', 0);
-  else exact('old', P.src.old === undefined ? Infinity : 0);
+  // (from before sources were kept: set once, by read(), and never more after that)
+  exact('old', 0);
   for (const k of ['t', 'r', 's', 'j', 'k', 'v', 'a', 'o']) riding += got(k);
   riding += Math.max(0, N.earned - P.earned - Object.keys(N.src).reduce((a, k) => a + got(k), 0));
   M.dd += Math.max(0, Math.min(got('d'), daily));
