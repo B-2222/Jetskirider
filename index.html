@@ -33,6 +33,118 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <div id="loading"><div class="load-inner"><div class="load-title">JETSKI RIDER</div><div class="load-sub" id="loadText">Filling the lagoon…</div></div></div>
 
+  <!-- When the game can't start here (no 3D graphics, a social app's own
+       browser, or it failed to load): what to do, instead of a blank screen.
+       The check below runs before the game, in plain old JavaScript, so even
+       a browser too old for the game gets to see it. -->
+  <div id="nogo" role="alertdialog" aria-labelledby="nogoTitle" aria-describedby="nogoWhy" hidden>
+    <div class="nogo-in">
+      <div class="nogo-brand">JETSKI RIDER</div>
+      <h2 id="nogoTitle">OPEN IN CHROME OR SAFARI</h2>
+      <p id="nogoWhy"></p>
+      <p id="nogoHow"></p>
+      <div class="nogo-btns">
+        <a class="nogo-main" id="nogoOpen" href="#" hidden>OPEN IN BROWSER</a>
+        <button class="nogo-main" id="nogoReload" type="button" hidden>RELOAD</button>
+        <button class="nogo-alt" id="nogoCopy" type="button">COPY LINK</button>
+      </div>
+      <p class="nogo-addr" id="nogoAddr"></p>
+      <button class="nogo-try" id="nogoTry" type="button" hidden>Try here anyway</button>
+    </div>
+  </div>
+  <script>
+  (function () {
+    var ua = navigator.userAgent || '';
+    var alone = true;
+    try { alone = window.top === window.self; } catch (e) { alone = false; }
+    // (a social app's own browser; not when the game is inside another site)
+    var app = !alone ? '' : /Instagram/i.test(ua) ? 'Instagram' : /FBAN|FBAV|FB_IAB|FBIOS|Messenger/i.test(ua) ? 'Facebook' : /musical_ly|BytedanceWebview|TikTok/i.test(ua) ? 'TikTok' : /Snapchat/i.test(ua) ? 'Snapchat' : /LinkedInApp/i.test(ua) ? 'LinkedIn' : /\bLine\//.test(ua) ? 'LINE' : '';
+    var ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    var android = /Android/i.test(ua);
+    var shown = false;
+    var go = null;
+    function el(id) { return document.getElementById(id); }
+    function say(id, text) { el(id).textContent = text; }
+    // (the address to show, and the whole one to open)
+    var here = location.host + location.pathname.replace(/\/(index\.html)?$/, '');
+    var link = location.host + location.pathname + location.search;
+    function show(kind) {
+      if (shown || (window.jrStarted && kind !== 'engine')) return;
+      shown = true;
+      if (kind === 'app') {
+        say('nogoWhy', 'Jetski Rider can\'t run inside the ' + app + ' app. Open it in your phone\'s own browser to play.');
+        say('nogoHow', 'Tap the ••• menu at the top of the screen, then Open in browser (or Open in external browser).');
+        el('nogoTry').hidden = false;
+      } else if (kind === 'webgl') {
+        say('nogoWhy', 'This browser can\'t show the game\'s 3D graphics: WebGL is turned off or not there.');
+        say('nogoHow', 'Open the game in Chrome or Safari. On a computer, check that hardware acceleration is on in the browser\'s settings (a school may have turned it off).');
+      } else if (kind === 'old') {
+        say('nogoWhy', 'This browser is too old for Jetski Rider.');
+        say('nogoHow', 'Open the game in an up-to-date Chrome or Safari.');
+      } else {
+        say('nogoWhy', 'The game couldn\'t start in this browser.');
+        say('nogoHow', 'Reload to try again, or open the game in Chrome or Safari.');
+        el('nogoReload').hidden = false;
+      }
+      // (straight to the phone's browser: Safari on an iPhone, the usual one on Android)
+      if (kind === 'app' && (ios || android)) {
+        el('nogoOpen').href = ios ? 'x-safari-https://' + link : 'intent://' + link + '#Intent;scheme=https;end';
+        el('nogoOpen').textContent = ios ? 'OPEN IN SAFARI' : 'OPEN IN BROWSER';
+        el('nogoOpen').hidden = false;
+      }
+      say('nogoAddr', here);
+      el('nogo').hidden = false;
+      var l = el('loading');
+      if (l) l.style.visibility = 'hidden';
+    }
+    window.jrNoGo = show;
+    el('nogoReload').onclick = function () { location.reload(); };
+    el('nogoCopy').onclick = function () {
+      var b = this, done = function () { b.textContent = 'LINK COPIED'; };
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(location.href).then(done, function () { window.prompt('Copy this link:', location.href); });
+      } catch (e) { /* (below) */ }
+      window.prompt('Copy this link:', location.href);
+    };
+    el('nogoTry').onclick = function () {
+      el('nogo').hidden = true;
+      var l = el('loading');
+      if (l) l.style.visibility = '';
+      if (go) go();
+    };
+    function webgl2() {
+      try {
+        var gl = document.createElement('canvas').getContext('webgl2');
+        if (!gl) return false;
+        var x = gl.getExtension('WEBGL_lose_context');
+        if (x) x.loseContext();
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+    if (app && window.Promise) {
+      // (the game waits until they choose to try it here anyway)
+      window.jrHold = new Promise(function (r) { go = r; });
+      show('app');
+    } else if (!('noModule' in document.createElement('script'))) show('old');
+    else if (!webgl2()) show('webgl');
+    // the game's file not loading, or breaking before it starts
+    var late = 0;
+    window.addEventListener('error', function (e) {
+      if (window.jrStarted || shown) return;
+      var t = e && e.target;
+      if (t && t.tagName === 'SCRIPT') {
+        if (t.type === 'module' && (!t.src || t.src.indexOf(location.origin) === 0)) show('load');
+        return;
+      }
+      if (!e.filename || e.filename.indexOf(location.origin) !== 0 || late) return;
+      // (unless the game is still on its way: then it says itself if it can't start)
+      late = setTimeout(function () { if (!window.jrStarted && !window.jrBooting) show('load'); }, 12000);
+    }, true);
+  })();
+  </script>
+
   <!-- ===================== HUD ===================== -->
   <div id="hud" hidden>
     <div class="hud-top">

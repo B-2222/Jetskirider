@@ -7266,11 +7266,16 @@ class Game {
 }
 
 async function boot() {
+  window.jrBooting = true;
+  // (a social app's own browser: only once they choose to try it there; see
+  // #nogo in index.html)
+  if (window.jrHold) await window.jrHold;
   // on CrazyGames their SDK starts first (it brings the saves with it)
   if (window.CrazyGames && (await CG.init())) CG.loading(true);
   else await arrive(); // (from the old address, with their progress)
   try {
     const game = new Game();
+    window.jrStarted = true;
     // the browser console cannot reach the game (no free cash from there);
     // automated tests can
     if (navigator.webdriver) window.game = game;
@@ -7278,6 +7283,8 @@ async function boot() {
     console.error(err);
     const t = document.getElementById('loadText');
     if (t) t.textContent = 'Could not start the 3D engine: ' + (err && err.message ? err.message : err);
+    // (and what to do about it: open it in Chrome or Safari)
+    if (window.jrNoGo) window.jrNoGo('engine');
   }
 }
 // let the loading screen paint first
