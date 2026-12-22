@@ -66,6 +66,41 @@ const WS_MAX = 620;
 
 const rx0 = (s) => (Number.isFinite(s.rx) ? clamp(s.rx, 1, 2.5) : 1);
 
+// A ski's rooster tail as its rider's own game draws it (effects.js
+// tailNet), so everyone else draws the very same one: the jet's way (turned
+// into the ski's own frame, so on their screen it turns with the ski), its
+// speed and scatter, how big the tail is, how much water, how tall, how
+// heavy, and the mist round it with its speed and lift.
+const _tq = new THREE.Quaternion();
+const _tv = new THREE.Vector3();
+const r1 = (v) => Math.round(v * 10) / 10;
+const r3 = (v) => Math.round(v * 1000) / 1000;
+function packTail(N, p) {
+  _tv.set(N.x, N.y, N.z).applyQuaternion(_tq.set(p.qx, p.qy, p.qz, p.qw).invert());
+  return [r3(_tv.x), r3(_tv.y), r3(_tv.z), r1(N.s), r3(N.a), r2(N.R), r2(N.k), r2(N.tall), r2(N.sc), Math.round(N.mist), r1(N.vjet), r2(N.boost)];
+}
+// ...and read back, checked (null: not sent, from an older version, or bad)
+function unpackTail(a, quat, out) {
+  if (!Array.isArray(a) || a.length !== 12) return null;
+  for (let i = 0; i < 12; i++) if (!Number.isFinite(a[i])) return null;
+  _tv.set(a[0], a[1], a[2]);
+  if (_tv.lengthSq() < 0.25 || _tv.lengthSq() > 4) return null;
+  _tv.normalize().applyQuaternion(quat);
+  out.x = _tv.x;
+  out.y = _tv.y;
+  out.z = _tv.z;
+  out.s = clamp(a[3], 0, 120);
+  out.a = clamp(a[4], 0, 1);
+  out.R = clamp(a[5], 0, 1);
+  out.k = clamp(a[6], 0, 1);
+  out.tall = clamp(a[7], 0.5, 2.5);
+  out.sc = clamp(a[8], 0, 3);
+  out.mist = clamp(a[9], 0, 30000);
+  out.vjet = clamp(a[10], 0, 120);
+  out.boost = clamp(a[11], 1, 3);
+  return out;
+}
+
 // (surfing: what each mode is called in what everyone sends, sf[6])
 const SURF_MODES = ['sit', 'lie', 'paddle', 'pop', 'ride', 'air', 'duck', 'wipe', 'tow'];
 
@@ -774,7 +809,10 @@ export class Remote {
     // jet stream of its own; a jet boat keeps one at the core of its tail)
     const propBoat = !!this.spec.boat && this.spec.drive !== 'jet';
     if (this.spec.boat) this.boatSpray(dt, s, dist, speed, budget, surf);
-    if (!propBoat && dist < 260 && !s.w && power > 0.03 && !(s.f & 1) && this.model && surf) {
+    // their rooster tail exactly as their own game draws it (older versions
+    // send none: then it is worked out here from what else they send)
+    const J = !this.spec.boat && dist < 220 && !s.w && this.model ? unpackTail(s.jt, this.quat, this._jt || (this._jt = {})) : null;
+    if (!propBoat && dist < 260 && !s.w && (power > 0.03 || J) && !(s.f & 1) && this.model && surf) {
       const exit = this._exit || (this._exit = new THREE.Vector3());
       this.model.nozzleExit.getWorldPosition(exit);
       const q = this._q || (this._q = new THREE.Quaternion());
@@ -815,7 +853,7 @@ export class Remote {
       // their jet: its rooster tail, the same as your own (within the shared
       // spray budget), and the mist round it. A jet boat's is its fan, from
       // boatSpray.
-      if (dist < 220 && jo > 0.03 && !this.spec.boat) {
+      if (dist < 220 && (jo > 0.03 || J) && !this.spec.boat) {
         const e = clamp(jo / Math.max(power, 0.05), 0, 1);
         const rnd = Math.random;
         const rs = () => Math.random() * 2 - 1;
@@ -825,22 +863,34 @@ export class Remote {
         const vx0 = this.vel.x, vy0 = this.vel.y, vz0 = this.vel.z;
         const outV = Math.max(e, 0.6 * clamp((speed - 3) / 7, 0, 1));
         this.pAcc = this.pAcc || {};
-        const sv = streamVel(fdx, fdy, fdz, fsp, speed, power, this._sv || (this._sv = {}));
-        sv.a = (0.075 + 0.1 * (1 - e) + 0.03 * power + trimK * 0.06 * (1 - e * 0.5)) * 1.3;
         const near = budget * (dist < 90 ? 1 : dist < 160 ? 0.75 : 0.5);
-        const R = tailSize(Math.min(1, power * (0.55 + 0.45 * outV)) * over, speed, trimN);
-        const jh = Math.hypot(jd.x, jd.z) || 1;
-        tailParticles(g.spray, dt, this.pAcc, ex, ey, ez, vx0, vy0, vz0, jd.x / jh, jd.z / jh, speed, R,
-          (1 + (rx - 1) * 0.3 * trimN) * (1 + 0.15 * clamp((speed - 25) / 35, 0, 1)), near * (1 + (rx - 1) * trimN * 0.5), this.jet.tint,
-          Math.min(1, power * outV) * over, sv);
-        const rate = 5600 * Math.pow(Math.min(1, jo * 1.3), 0.75) * (1 + trimK * 0.9) * (1 + e * 0.6) * budget * 0.24;
-        this.mistAcc = (this.mistAcc || 0) + rate * (0.035 + e * 0.04) * dt;
+        let mist, mv = vjet, mb = boost;
+        if (J) {
+          // (what they sent: the same jet, size, height and weight of water
+          // as on their own screen, thinned only by distance and how many
+          // riders are about, the same way as everything else of theirs)
+          const jh = Math.hypot(J.x, J.z) || 1;
+          tailParticles(g.spray, dt, this.pAcc, ex, ey, ez, vx0, vy0, vz0, J.x / jh, J.z / jh, speed, J.R, J.tall, near * J.sc, this.jet.tint, J.k, J);
+          mist = J.mist * near;
+          mv = J.vjet;
+          mb = J.boost;
+        } else {
+          const sv = streamVel(fdx, fdy, fdz, fsp, speed, power, this._sv || (this._sv = {}));
+          sv.a = (0.075 + 0.1 * (1 - e) + 0.03 * power + trimK * 0.06 * (1 - e * 0.5)) * 1.3;
+          const R = tailSize(Math.min(1, power * (0.55 + 0.45 * outV)) * over, speed, trimN);
+          const jh = Math.hypot(jd.x, jd.z) || 1;
+          tailParticles(g.spray, dt, this.pAcc, ex, ey, ez, vx0, vy0, vz0, jd.x / jh, jd.z / jh, speed, R,
+            (1 + (rx - 1) * 0.3 * trimN) * (1 + 0.15 * clamp((speed - 25) / 35, 0, 1)), near * (1 + (rx - 1) * trimN * 0.5), this.jet.tint,
+            Math.min(1, power * outV) * over, sv);
+          mist = 5600 * Math.pow(Math.min(1, jo * 1.3), 0.75) * (1 + trimK * 0.9) * (1 + e * 0.6) * budget * 0.24 * (0.035 + e * 0.04);
+        }
+        this.mistAcc = (this.mistAcc || 0) + mist * dt;
         const n = Math.min(40, this.mistAcc | 0);
         this.mistAcc -= this.mistAcc | 0;
         for (let i = 0; i < n; i++) {
-          const sv = vjet * (0.35 + rnd() * 0.4);
+          const sv = mv * (0.35 + rnd() * 0.4);
           g.spray.emit(ex + rs() * 0.1, ey + rnd() * 0.1, ez + rs() * 0.1,
-            vx0 * 0.4 + (jd.x + rs() * 0.25) * sv, vy0 * 0.3 + (jd.y * boost + rnd() * 0.25) * sv, vz0 * 0.4 + (jd.z + rs() * 0.25) * sv,
+            vx0 * 0.4 + (jd.x + rs() * 0.25) * sv, vy0 * 0.3 + (jd.y * mb + rnd() * 0.25) * sv, vz0 * 0.4 + (jd.z + rs() * 0.25) * sv,
             (1.5 + rnd() * 1.3) * (1 + trimK * 0.4), 0.2, (0.8 + rnd() * 0.75) * (1 + trimK * 0.4), 0.3, 1.4, 0.14, 0.03);
         }
       }
@@ -1919,6 +1969,10 @@ export class Multiplayer {
     // a boat: engine power, how hard the prop bites and how deep it runs
     // (what everyone else needs to draw its rooster tail and standing blast)
     if (g.spec.boat) st.bp = [r2(T.power || 0), r2(T.pumpLoad || 0), r2(T.nozzleDepth || 0)];
+    // a ski: its rooster tail exactly as I see it (presence merges: null
+    // clears it when the jet stops)
+    const J = g.effects.tailNet;
+    st.jt = !idle && !g.spec.boat && !g.isCar && J && J.on && performance.now() - J.t < 400 ? packTail(J, p) : null;
     // a 4WD: how far each wheel is up or down, the steering, the brake lights
     // and what it's driving on (for the dust)
     if (g.isCar && T.wheels) {
@@ -1958,6 +2012,9 @@ export class Multiplayer {
     const R = g.mxRace;
     st.mq = R ? R.q || R.closed || null : null;
     st.mr = R && R.run ? R.run : null;
+    // (the rooster tail is the one thing that can go: if all of it would not
+    // fit, everyone else works the tail out from the rest, as before)
+    if (st.jt && JSON.stringify(st).length > 1040) st.jt = null;
     this.lobby.presence(st).catch(() => {});
   }
 

@@ -83,6 +83,10 @@ export function tailParticles(S, dt, acc, x, y, z, vx, vy, vz, dx, dz, speed, R,
     let up = (4 + 13 * W * (core ? 0.62 + 0.26 * rnd() : 0.42 + 0.5 * rnd())) * tall;
     let back = speed * 0.93 + 1 + (core ? 1.5 : 3) * rnd();
     let drag = core ? 0.08 : 0.26;
+    // (thrown about as much sideways as up and down, so it is a round jet
+    // seen from in front or behind, not a flat sheet: tight at the nozzle,
+    // and the longer it flies the wider it gets)
+    let side = rs() * (core ? 0.3 + 1.4 * W : 0.6 + 2.6 * W);
     if (jet) {
       // (the jet's own throw, as the jet stream had it: where that is higher,
       // the water flies its arc, with its air drag and its scatter, a: how
@@ -94,11 +98,10 @@ export function tailParticles(S, dt, acc, x, y, z, vx, vy, vz, dx, dz, speed, R,
         up = ju;
         back = Math.max(back, jh * sv);
         drag = core ? 0.55 : 0.95;
+        // (and its scatter is round too: as wide as it is tall)
+        side = rs() * a * sv * 1.25;
       }
     }
-    // (hardly sideways at all as it leaves: tight at the nozzle, and the
-    // longer it flies the wider it gets)
-    const side = rs() * rnd() * (core ? 0.15 + 0.8 * W : 0.35 + 2.2 * W);
     const ex = vx + dx * back - dz * side, ez = vz + dz * back + dx * side;
     const t = rnd() * dt;
     // (thick from the start: the water leaves the nozzle as one chunky jet)
@@ -182,6 +185,7 @@ export class SkiEffects {
     const reversing = T.reverse > 0.05;
     this.burstCool -= dt;
     this.rooster = 0;
+    if (this.tailNet) this.tailNet.on = false;
 
     if (flow > 0.015 && !reversing) {
       // TRIM-X: a kit throws a taller, heavier rooster tail when trimmed up
@@ -254,9 +258,14 @@ export class SkiEffects {
           v.a = (0.075 + 0.1 * (1 - e) + 0.03 * flow + trimK * 0.06 * (1 - e * 0.5)) * 1.3 * Math.sqrt(mg);
           const R = tailSize(flow * (0.55 + 0.45 * outV), T.speed, trimN);
           const jh = Math.hypot(jd.x, jd.z) || 1;
-          tailParticles(S, dt, this.pAcc, nx, ny, nz, nv.x, nv.y, nv.z, jd.x / jh, jd.z / jh, T.speed, R,
-            (1 + (rx - 1) * 0.3 * trimN) * (1 + 0.15 * smoothstep(25, 60, T.speed)), dn * mg * (1 + (rx - 1) * trimN * 0.5), this.jet.tint,
-            Math.min(1, flow * outV), v);
+          const tall = (1 + (rx - 1) * 0.3 * trimN) * (1 + 0.15 * smoothstep(25, 60, T.speed));
+          const sc = mg * (1 + (rx - 1) * trimN * 0.5);
+          const k = Math.min(1, flow * outV);
+          tailParticles(S, dt, this.pAcc, nx, ny, nz, nv.x, nv.y, nv.z, jd.x / jh, jd.z / jh, T.speed, R, tall, dn * sc, this.jet.tint, k, v);
+          // (all of it, so everyone else's game draws the very same tail:
+          // multiplayer.js sends it)
+          const N = this.tailNet || (this.tailNet = {});
+          Object.assign(N, { on: true, t: performance.now(), x: v.x, y: v.y, z: v.z, s: v.s, a: v.a, R, k, tall, sc, mist: rate * (0.035 + e * 0.04) / Math.max(dn, 0.05), vjet, boost });
         }
       }
       // hanging mist around the tail
