@@ -36,4 +36,12 @@ export async function over(env, k, limit, secs, add = true) {
     : await env.DB.prepare('SELECT n FROM throttle WHERE k = ?1 AND until >= ?2').bind(key, now).first();
   return !!row && (add ? row.n > limit : row.n >= limit);
 }
+// Has this account gone by this name before: as its saved name, or on a
+// leaderboard? (Accounts that had a kept name before names were kept, the
+// admin's or one dressed up as staff, keep using it: src/filter.js)
+export async function hadName(env, uid, n) {
+  const k = String(n || '').trim().toLowerCase();
+  if (!uid || !k) return false;
+  return !!(await env.DB.prepare('SELECT 1 AS y FROM saves WHERE uid = ?1 AND lower(trim(n)) = ?2 UNION ALL SELECT 1 FROM scores WHERE uid = ?1 AND lower(trim(n)) = ?2 LIMIT 1').bind(uid, k).first());
+}
 export const forget = async (env, k) => env.DB.prepare('DELETE FROM throttle WHERE k = ?1').bind(k.split(':')[0] + ':' + (await digest(k)).slice(0, 32)).run();

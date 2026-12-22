@@ -31,7 +31,7 @@ import { FUN } from './world.js';
 import { openAdmin, resumeAdmin, forgetAdmin } from './admin-gate.js';
 import { mountReset } from './admin-reset.js';
 import { mountWatch, whoAmI } from './admin-watch.js';
-import { setWhoAmI } from './cloudroom.js';
+import { setWhoAmI, setStaffKey } from './cloudroom.js';
 import { BackupBox } from './backupbox.js';
 import { isSchool } from './school.js';
 import { SURF } from './surf.js';
@@ -420,7 +420,7 @@ class Game {
       this.surfSchool.want = this.surfSchool.here;
     }
     this.mp.onChange = () => this.refreshMp();
-    this.mp.onChat = (name, text, kind) => this.addChat(name, text, kind);
+    this.mp.onChat = (name, text, kind, staff) => this.addChat(name, text, kind, staff);
     this.input.onPadChange = () => this.refreshPadUi();
     this.input.onPadConnect = (gp) => {
       if (gp && gp.mapping === 'standard') this.showHint('Controller connected. ' + this.ctlHint(), 6);
@@ -2875,6 +2875,9 @@ class Game {
       },
     });
     setWhoAmI(() => whoAmI(this));
+    // (only the admin's own account: the server checks the login and tells
+    // everyone, so the ADMIN badge can't be put on by anyone else)
+    setStaffKey(() => (this.accounts.admin && this.accounts.k) || null);
     const open = (got, quiet) => {
       if (this.adm) return;
       if (!got) {
@@ -3183,7 +3186,7 @@ class Game {
         e.target.value = this.mp.nick;
         return this.showHint('The admin set your name. You can change it again in ' + Math.ceil(lock / 60000) + ' min.', 3);
       }
-      this.mp.setNick(e.target.value);
+      if (this.mp.setNick(e.target.value) === 'kept') this.showHint("That name is kept for the game's admin. Pick another one.", 3.5);
       $('stageNick').textContent = (this.mp.nick || 'Rider').toUpperCase();
       e.target.value = this.mp.nick; // (a name the admin changed comes out as the new one)
       this.accounts.setNick(this.mp.nick);
@@ -4344,7 +4347,7 @@ class Game {
   }
 
   // ------------------------------------------------------------- chat
-  addChat(name, text, kind) {
+  addChat(name, text, kind, staff) {
     if (!text || (this.chatOff && kind !== 'sys')) return;
     const log = $('chatLog');
     const el = document.createElement('div');
@@ -4353,6 +4356,13 @@ class Game {
     else {
       const b = document.createElement('b');
       b.textContent = name;
+      // (the admin, as the server checked)
+      if (staff) {
+        const i = document.createElement('i');
+        i.className = 'adm';
+        i.textContent = 'ADMIN';
+        el.append(i);
+      }
       el.append(b, document.createTextNode(text));
     }
     log.appendChild(el);

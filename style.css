@@ -605,6 +605,10 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .tag .crown { width: 18px; height: 14px; margin-bottom: 1px; }
 .tag b { font-family: var(--display); font-weight: 800; font-size: 15px; letter-spacing: 0.04em; background: rgba(5, 20, 29, 0.6); padding: 1px 7px; border-radius: 3px; }
 .tag span { font-size: 11px; color: var(--mist); }
+/* (the ADMIN badge: only on the account the server checked) */
+.tag i.adm, .chat-line i.adm { font-style: normal; font-family: var(--display); font-weight: 800; font-size: 10px; letter-spacing: 0.14em; line-height: 1; color: #fff; background: #e8432e; padding: 3px 6px 2px; border-radius: 3px; text-shadow: none; }
+.tag i.adm { margin-bottom: 2px; }
+.chat-line i.adm { margin-right: 6px; vertical-align: 1px; }
 @media (max-width: 720px) { .mp-panel { width: 170px; } }
 @media (max-height: 560px) { .mp-feed { display: none; } }
 
