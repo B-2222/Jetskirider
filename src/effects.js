@@ -46,80 +46,69 @@ export function washParticles(S, dt, acc, x, y, z, nvx, nvz, dx, dy, dz, sp, k, 
   return n;
 }
 
-// A ski's rooster tail, the way a jet boat's works (updateBoat): the water
-// leaves about as fast backwards as the ski goes forwards, so it is thrown up
-// where it left and hangs there while the ski rides away from it. It is all
-// the jet you see: it leaves the nozzle as one thick, tight body of water,
-// and the longer it flies the more it fans out, swells and breaks up, until
-// the top drifts off as mist that the wind carries away. R (0..1): how big,
-// from the speed and the gas (tailSize); k (0..1): how much water the jet is
-// throwing at all, so slow it is still a small kick of water off the stern.
-// It stands up to about half as tall as a boat's. dx, dz: the way the nozzle
-// points (unit, flat); speed: the ski's; tall: a trim kit throws it higher.
+// A ski's rooster tail, made the way a jet boat's is (updateBoat): the jet
+// leaves about as fast backwards as the ski goes forwards, so in the world
+// the water is thrown straight up where it left and hangs there while the ski
+// rides away from it: one smooth white plume that rises, spreads and falls
+// back as a curtain, in big soft drops slow to fade, with a veil of mist
+// hanging off the top. R (0..1): how big, from the speed and the gas
+// (tailSize); k (0..1): how much water the jet is throwing at all, so slow it
+// is still a small kick of water off the stern. It stands about half as tall
+// as a boat's. dx, dz: the way the nozzle points (unit, flat, so it swings
+// with the bars); speed: the ski's; tall: a trim kit throws it higher.
 // jet: the jet itself as it leaves the nozzle (unit x, y, z and speed s, from
-// streamVel), and vy the nozzle's own up and down speed: the water goes at
-// least where the jet's own physics throws it, so trimmed up, with the bow
-// up or coming off a bump it climbs as high and as far as the jet sends it.
+// streamVel), and vy the nozzle's own up and down speed: trimmed up, with
+// the bow up or coming off a bump the jet throws the water higher, and the
+// plume goes as high as the jet sends it.
 export function tailSize(flow, speed, trimN) {
   return clamp(flow * smoothstep(6, 26, speed) * (0.8 + 0.2 * trimN), 0, 1);
 }
 export function tailParticles(S, dt, acc, x, y, z, vx, vy, vz, dx, dz, speed, R, tall, scale, tint, k = 0, jet = null) {
   const W = Math.max(R, 0.15 * k);
   if (W < 0.03) return 0;
-  // (thrown higher than the tail by the jet itself: more water, so a taller
-  // tail is just as thick)
-  const lift = jet ? clamp((vy + jet.y * jet.s) / ((4 + 10 * W) * tall) - 1, 0, 1) : 0;
-  acc.t = (acc.t || 0) + (300 + 3400 * W) * (1 + 0.8 * lift) * scale * dt;
+  // how fast the top of it leaves: the tail's own throw, or the jet's where
+  // that is higher (lift: how much higher, so a taller plume is as thick:
+  // more water, and bigger drops rather than ever more of them)
+  const base = (4.5 + 12.5 * W) * tall;
+  const U = Math.max(base, jet ? vy + jet.y * jet.s : 0);
+  const lift = clamp(U / base - 1, 0, 1);
+  // (thinned spray, on a phone or far away: fewer drops again, each bigger)
+  const few = 0.55 + 0.45 * clamp(scale, 0, 1);
+  acc.t = (acc.t || 0) + (360 + 3800 * W) * (1 + 0.45 * lift) * scale * few * dt;
   let n = acc.t | 0;
   acc.t -= n;
   if (n > 340) n = 340;
   S.setTint(tint);
-  const big = 0.65 + 0.45 * W;
-  const jh = jet ? Math.hypot(jet.x, jet.z) : 0;
+  const rx = -dz, rz = dx;
+  const big = ((0.7 + 0.5 * W) * (1 + 0.4 * lift)) / Math.sqrt(few);
+  const life = (0.6 + 0.4 * W) * (1 + 0.25 * lift);
   for (let i = 0; i < n; i++) {
-    const core = rnd() < 0.72;
-    // (the core leaves at nearly one speed and one angle, so it rises as one
-    // body of water; the fringe is thrown more loosely round it)
-    let up = (4 + 13 * W * (core ? 0.62 + 0.26 * rnd() : 0.42 + 0.5 * rnd())) * tall;
-    let back = speed * 0.93 + 1 + (core ? 1.5 : 3) * rnd();
-    let drag = core ? 0.08 : 0.26;
-    // (thrown about as much sideways as up and down, so it is a round jet
-    // seen from in front or behind, not a flat sheet: tight at the nozzle,
-    // and the longer it flies the wider it gets)
-    let side = rs() * (core ? 0.3 + 1.4 * W : 0.6 + 2.6 * W);
-    if (jet) {
-      // (the jet's own throw, as the jet stream had it: where that is higher,
-      // the water flies its arc, with its air drag and its scatter, a: how
-      // fast the jet fans out, so some of it is thrown higher still)
-      const sv = jet.s * (core ? 0.8 + 0.3 * rnd() : 0.6 + 0.45 * rnd());
-      const a = (jet.a || 0) * (core ? 0.15 + rnd() * 0.6 : 0.5 + rnd() * rnd() * 2.4);
-      const ju = vy + (jet.y + rs() * a * 0.8 + a * 0.2) * sv;
-      if (ju > up) {
-        up = ju;
-        back = Math.max(back, jh * sv);
-        drag = core ? 0.55 : 0.95;
-        // (and its scatter is round too: as wide as it is tall)
-        side = rs() * a * sv * 1.25;
-      }
-    }
-    const ex = vx + dx * back - dz * side, ez = vz + dz * back + dx * side;
+    const core = rnd() < 0.6;
+    // (all of it thrown up, some higher and some lower, so it fills in as
+    // one curtain under the top; the fringe a little lower and looser)
+    const up = U * (0.55 + 0.45 * rnd()) * (core ? 1 : 0.86);
+    const back = speed * 0.93 + 1 + 3 * rnd();
+    // (round: it spreads sideways as it rises, more the higher it goes)
+    const side = rs() * (0.35 + (core ? 1.3 : 3.4) * W * rnd()) * (1 + 0.7 * lift);
+    const ex = vx + dx * back + rx * side, ez = vz + dz * back + rz * side;
     const t = rnd() * dt;
-    // (thick from the start: the water leaves the nozzle as one chunky jet)
-    S.emit(x + ex * t + rs() * 0.04, y + rnd() * 0.08, z + ez * t + rs() * 0.04, ex, up, ez,
-      (core ? 2.4 + rnd() * 1.0 : 2.9 + rnd() * 1.4) * (0.6 + 0.4 * W),
-      core ? 0.25 + rnd() * 0.12 : 0.24 + rnd() * 0.14, (core ? 1.2 + rnd() * 0.8 : 1.9 + rnd() * 1.3) * big,
-      core ? 1 : 0.9, drag, core ? 1 : 0.82, 0.2);
+    // (big and slow to fade, so the plume reads as one white curtain)
+    S.emit(x + ex * t + rs() * 0.12, y + rnd() * 0.2, z + ez * t + rs() * 0.12, ex, up, ez,
+      (core ? 3.0 + rnd() * 1.3 : 3.5 + rnd() * 1.5) * life,
+      core ? 0.28 + rnd() * 0.18 : 0.45 + rnd() * 0.35, (core ? 1.4 + rnd() * 1.2 : 2.4 + rnd() * 1.6) * big,
+      1, core ? 0.06 : 0.18, core ? 1 : 0.84, 0.25);
   }
   S.setTint(null);
-  // (the mist: light, slow to fall, and the first to go with the wind)
-  acc.m = (acc.m || 0) + (24 + 210 * W) * scale * dt;
+  // a veil of mist hanging off the top, left behind with the water
+  acc.m = (acc.m || 0) + (50 + 600 * W) * (1 + 0.5 * lift) * scale * dt;
   let m = acc.m | 0;
   acc.m -= m;
-  if (m > 24) m = 24;
+  if (m > 30) m = 30;
   for (let i = 0; i < m; i++) {
-    const carry = 0.05 + rnd() * 0.08;
-    S.emit(x + rs() * 0.2, y + 0.25, z + rs() * 0.2, vx * carry + rs() * 1.3, (3.5 + 9 * W) * tall * (0.6 + rnd() * 0.5), vz * carry + rs() * 1.3,
-      (2.8 + rnd() * 2.2) * (0.7 + W * 0.4), 0.4, (1.8 + rnd() * 1.7) * (0.7 + 0.4 * W), 0.3, 0.85, 0.24, 0.02);
+    const carry = 0.06 + rnd() * 0.08;
+    const sw = rs() * 2.6;
+    S.emit(x + rs() * 0.3, y + 0.3, z + rs() * 0.3, vx * carry + rx * sw, U * (0.45 + 0.42 * rnd()), vz * carry + rz * sw,
+      (3.2 + rnd() * 2.2) * (0.7 + 0.4 * W), 0.55, (3.0 + rnd() * 2.6) * (0.8 + 0.3 * W), 0.3, 0.9, 0.26, 0.03);
   }
   return n;
 }
