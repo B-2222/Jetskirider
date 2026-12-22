@@ -11,6 +11,22 @@ const _pv = new THREE.Vector3();
 const rnd = Math.random;
 const rs = () => rnd() * 2 - 1;
 
+// The way the jet's water leaves (unit x, y, z and speed s, relative to the
+// nozzle): along the stream, but always back at least as fast as the ski is
+// going (so the water stays behind it, as it does on a jet boat) and up off
+// the water at a few metres a second at least.
+export function streamVel(dx, dy, dz, sp, speed, flow, o) {
+  const hl = Math.hypot(dx, dz) || 1;
+  const hs = Math.max(sp * hl, speed * 0.9 + 3);
+  const us = Math.max(sp * dy, 3 + 4 * flow);
+  const s = Math.hypot(hs, us) || 1;
+  o.x = ((dx / hl) * hs) / s;
+  o.z = ((dz / hl) * hs) / s;
+  o.y = us / s;
+  o.s = s;
+  return o;
+}
+
 // The pump wash as particles: white water boiling up behind the stern and
 // thrown a little way back (k: how much, 0..1).
 export function washParticles(S, dt, acc, x, y, z, nvx, nvz, dx, dy, dz, sp, k, scale) {
@@ -40,24 +56,46 @@ export function washParticles(S, dt, acc, x, y, z, nvx, nvz, dx, dy, dz, sp, k, 
 // throwing at all, so slow it is still a small kick of water off the stern.
 // It stands up to about half as tall as a boat's. dx, dz: the way the nozzle
 // points (unit, flat); speed: the ski's; tall: a trim kit throws it higher.
+// jet: the jet itself as it leaves the nozzle (unit x, y, z and speed s, from
+// streamVel), and vy the nozzle's own up and down speed: the water goes at
+// least where the jet's own physics throws it, so trimmed up, with the bow
+// up or coming off a bump it climbs as high and as far as the jet sends it.
 export function tailSize(flow, speed, trimN) {
   return clamp(flow * smoothstep(6, 26, speed) * (0.8 + 0.2 * trimN), 0, 1);
 }
-export function tailParticles(S, dt, acc, x, y, z, vx, vz, dx, dz, speed, R, tall, scale, tint, k = 0) {
+export function tailParticles(S, dt, acc, x, y, z, vx, vy, vz, dx, dz, speed, R, tall, scale, tint, k = 0, jet = null) {
   const W = Math.max(R, 0.15 * k);
   if (W < 0.03) return 0;
-  acc.t = (acc.t || 0) + (300 + 3400 * W) * scale * dt;
+  // (thrown higher than the tail by the jet itself: more water, so a taller
+  // tail is just as thick)
+  const lift = jet ? clamp((vy + jet.y * jet.s) / ((4 + 10 * W) * tall) - 1, 0, 1) : 0;
+  acc.t = (acc.t || 0) + (300 + 3400 * W) * (1 + 0.8 * lift) * scale * dt;
   let n = acc.t | 0;
   acc.t -= n;
-  if (n > 280) n = 280;
+  if (n > 340) n = 340;
   S.setTint(tint);
   const big = 0.65 + 0.45 * W;
+  const jh = jet ? Math.hypot(jet.x, jet.z) : 0;
   for (let i = 0; i < n; i++) {
     const core = rnd() < 0.72;
     // (the core leaves at nearly one speed and one angle, so it rises as one
     // body of water; the fringe is thrown more loosely round it)
-    const up = (4 + 13 * W * (core ? 0.62 + 0.26 * rnd() : 0.42 + 0.5 * rnd())) * tall;
-    const back = speed * 0.93 + 1 + (core ? 1.5 : 3) * rnd();
+    let up = (4 + 13 * W * (core ? 0.62 + 0.26 * rnd() : 0.42 + 0.5 * rnd())) * tall;
+    let back = speed * 0.93 + 1 + (core ? 1.5 : 3) * rnd();
+    let drag = core ? 0.08 : 0.26;
+    if (jet) {
+      // (the jet's own throw, as the jet stream had it: where that is higher,
+      // the water flies its arc, with its air drag and its scatter, a: how
+      // fast the jet fans out, so some of it is thrown higher still)
+      const sv = jet.s * (core ? 0.8 + 0.3 * rnd() : 0.6 + 0.45 * rnd());
+      const a = (jet.a || 0) * (core ? 0.15 + rnd() * 0.6 : 0.5 + rnd() * rnd() * 2.4);
+      const ju = vy + (jet.y + rs() * a * 0.8 + a * 0.2) * sv;
+      if (ju > up) {
+        up = ju;
+        back = Math.max(back, jh * sv);
+        drag = core ? 0.55 : 0.95;
+      }
+    }
     // (hardly sideways at all as it leaves: tight at the nozzle, and the
     // longer it flies the wider it gets)
     const side = rs() * rnd() * (core ? 0.15 + 0.8 * W : 0.35 + 2.2 * W);
@@ -67,7 +105,7 @@ export function tailParticles(S, dt, acc, x, y, z, vx, vz, dx, dz, speed, R, tal
     S.emit(x + ex * t + rs() * 0.04, y + rnd() * 0.08, z + ez * t + rs() * 0.04, ex, up, ez,
       (core ? 2.4 + rnd() * 1.0 : 2.9 + rnd() * 1.4) * (0.6 + 0.4 * W),
       core ? 0.25 + rnd() * 0.12 : 0.24 + rnd() * 0.14, (core ? 1.2 + rnd() * 0.8 : 1.9 + rnd() * 1.3) * big,
-      core ? 1 : 0.9, core ? 0.08 : 0.26, core ? 1 : 0.82, 0.2);
+      core ? 1 : 0.9, drag, core ? 1 : 0.82, 0.2);
   }
   S.setTint(null);
   // (the mist: light, slow to fall, and the first to go with the wind)
@@ -158,6 +196,10 @@ export class SkiEffects {
       // less than the starter ski, but trimmed right up they still throw a tall tail)
       const trimN = clamp(T.trimAngle / (phys.spec.trimUp || 1), 0, 1);
       const trimLift = Math.max(0, trimN - trimK) * 0.5 + (rx - 1) * 0.4 * trimN;
+      const rate = 5600 * Math.pow(flow, 0.75) * (0.06 + 0.94 * out) * dn * (1 + trimK * 0.9) * (1 + e * 0.6) * (1 + (rx - 1) * trimN);
+      this.acc.jet += rate * dt;
+      this.acc.jet -= this.acc.jet | 0;
+      const boost = 1 + trimK * 1.15;
       // The jet as one connected stream of water: a rope at the nozzle that
       // spreads into spray and mist as it flies. Held together longer when it
       // comes out clean in the air with the trim up.
@@ -205,12 +247,29 @@ export class SkiEffects {
         if (!phys.spec.boat) {
           // (at speed the nozzle is always throwing water, however it sits)
           const outV = Math.max(out, 0.6 * smoothstep(3, 10, T.speed));
+          // (and always thrown back and up out of the water: a jet that left
+          // slower than the ski goes would fall straight back in under it)
+          const v = streamVel(fdx, fdy, fdz, fsp, T.speed, flow, this._sv || (this._sv = {}));
+          // (how fast the jet fans out: looser when it leaves under the water)
+          v.a = (0.075 + 0.1 * (1 - e) + 0.03 * flow + trimK * 0.06 * (1 - e * 0.5)) * 1.3 * Math.sqrt(mg);
           const R = tailSize(flow * (0.55 + 0.45 * outV), T.speed, trimN);
           const jh = Math.hypot(jd.x, jd.z) || 1;
-          tailParticles(S, dt, this.pAcc, nx, ny, nz, nv.x, nv.z, jd.x / jh, jd.z / jh, T.speed, R,
+          tailParticles(S, dt, this.pAcc, nx, ny, nz, nv.x, nv.y, nv.z, jd.x / jh, jd.z / jh, T.speed, R,
             (1 + (rx - 1) * 0.3 * trimN) * (1 + 0.15 * smoothstep(25, 60, T.speed)), dn * mg * (1 + (rx - 1) * trimN * 0.5), this.jet.tint,
-            Math.min(1, flow * outV));
+            Math.min(1, flow * outV), v);
         }
+      }
+      // hanging mist around the tail
+      if (!phys.spec.boat) this.acc.mist += rate * (0.035 + e * 0.04) * dt;
+      let m = this.acc.mist | 0;
+      this.acc.mist -= m;
+      for (let i = 0; i < m; i++) {
+        const sv = vjet * (0.35 + rnd() * 0.4);
+        S.emit(
+          nx + rs() * 0.1, ny + rnd() * 0.1, nz + rs() * 0.1,
+          nv.x * 0.4 + (jd.x + rs() * 0.25) * sv, nv.y * 0.3 + (jd.y * boost + rnd() * 0.25) * sv, nv.z * 0.4 + (jd.z + rs() * 0.25) * sv,
+          (1.5 + rnd() * 1.3) * (1 + trimK * 0.4), 0.2, (0.8 + rnd() * 0.75) * (1 + trimK * 0.4), 0.3, 1.4, 0.14, 0.03
+        );
       }
       // hitting the gas with the nozzle clear of the water: the pump coughs
       // out everything it has in one fat burst

@@ -30,7 +30,7 @@ import { firebase } from './fbapp.js';
 import { CLOUD } from './backend.js';
 import { makeCloudRoom } from './cloudroom.js';
 import { JetStream } from './jetstream.js';
-import { SkiEffects, washParticles, tailParticles, tailSize } from './effects.js';
+import { SkiEffects, washParticles, streamVel, tailParticles, tailSize } from './effects.js';
 import { itemOf, skiLook, applyFinish, riderLook } from './cosmetics.js';
 import { addFlair } from './flair.js';
 import { applyPaint } from './paint.js';
@@ -813,18 +813,36 @@ export class Remote {
       }
       this.jet.feed(dt, exit.x, Math.max(exit.y, wy + 0.02), exit.z, this.vel.x, this.vel.y, this.vel.z, fdx, fdy, fdz, fsp, fam, fsw);
       // their jet: its rooster tail, the same as your own (within the shared
-      // spray budget). A jet boat's is its fan, from boatSpray.
+      // spray budget), and the mist round it. A jet boat's is its fan, from
+      // boatSpray.
       if (dist < 220 && jo > 0.03 && !this.spec.boat) {
         const e = clamp(jo / Math.max(power, 0.05), 0, 1);
+        const rnd = Math.random;
+        const rs = () => Math.random() * 2 - 1;
+        const vjet = vj * (0.5 + 0.5 * e);
+        const boost = 1 + trimK * 1.15 + trimLift;
         const ex = exit.x, ey = Math.max(exit.y, wy + 0.02), ez = exit.z;
+        const vx0 = this.vel.x, vy0 = this.vel.y, vz0 = this.vel.z;
         const outV = Math.max(e, 0.6 * clamp((speed - 3) / 7, 0, 1));
         this.pAcc = this.pAcc || {};
+        const sv = streamVel(fdx, fdy, fdz, fsp, speed, power, this._sv || (this._sv = {}));
+        sv.a = (0.075 + 0.1 * (1 - e) + 0.03 * power + trimK * 0.06 * (1 - e * 0.5)) * 1.3;
         const near = budget * (dist < 90 ? 1 : dist < 160 ? 0.75 : 0.5);
         const R = tailSize(Math.min(1, power * (0.55 + 0.45 * outV)) * over, speed, trimN);
         const jh = Math.hypot(jd.x, jd.z) || 1;
-        tailParticles(g.spray, dt, this.pAcc, ex, ey, ez, this.vel.x, this.vel.z, jd.x / jh, jd.z / jh, speed, R,
+        tailParticles(g.spray, dt, this.pAcc, ex, ey, ez, vx0, vy0, vz0, jd.x / jh, jd.z / jh, speed, R,
           (1 + (rx - 1) * 0.3 * trimN) * (1 + 0.15 * clamp((speed - 25) / 35, 0, 1)), near * (1 + (rx - 1) * trimN * 0.5), this.jet.tint,
-          Math.min(1, power * outV) * over);
+          Math.min(1, power * outV) * over, sv);
+        const rate = 5600 * Math.pow(Math.min(1, jo * 1.3), 0.75) * (1 + trimK * 0.9) * (1 + e * 0.6) * budget * 0.24;
+        this.mistAcc = (this.mistAcc || 0) + rate * (0.035 + e * 0.04) * dt;
+        const n = Math.min(40, this.mistAcc | 0);
+        this.mistAcc -= this.mistAcc | 0;
+        for (let i = 0; i < n; i++) {
+          const sv = vjet * (0.35 + rnd() * 0.4);
+          g.spray.emit(ex + rs() * 0.1, ey + rnd() * 0.1, ez + rs() * 0.1,
+            vx0 * 0.4 + (jd.x + rs() * 0.25) * sv, vy0 * 0.3 + (jd.y * boost + rnd() * 0.25) * sv, vz0 * 0.4 + (jd.z + rs() * 0.25) * sv,
+            (1.5 + rnd() * 1.3) * (1 + trimK * 0.4), 0.2, (0.8 + rnd() * 0.75) * (1 + trimK * 0.4), 0.3, 1.4, 0.14, 0.03);
+        }
       }
       const hl = Math.hypot(jd.x, jd.z) || 1;
       const up = (1.0 + 4.2 * power) * (0.4 + 0.6 * Math.min(1, speed / 12)) * (1 - 0.65 * this.trimIn);
