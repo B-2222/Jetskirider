@@ -20,7 +20,7 @@
 // The game now builds these with draw: false: the water is still followed
 // here (who it sprays, the foam where it lands) but what you see of every
 // jet is a mass of little spray particles thrown along it (see
-// jetParticles in effects.js), the look of a jet boat's rooster tail.
+// tailParticles in effects.js), the look of a jet boat's rooster tail.
 
 import * as THREE from 'three';
 
