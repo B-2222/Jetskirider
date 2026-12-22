@@ -62,6 +62,9 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .score-row .val { font-family: var(--display); font-weight: 800; font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; min-width: 3ch; }
 .score-row.dim .val { font-size: 18px; color: var(--mist); }
 .hud-btns { display: flex; gap: 6px; pointer-events: auto; }
+/* (a narrow window with every button out: they go onto a second row rather
+   than off the edge, MENU and all) */
+@media (pointer: fine) { .hud-btns { flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; } }
 /* (REAR, PHOTO, ALS and SND: in the row with the rest, in the same places as
    ever, or on a phone dropped down from the ••• button) */
 .hud-more { display: contents; }
@@ -1124,6 +1127,15 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
 .mbar .account { flex-wrap: nowrap; gap: 8px; }
 .mbar .account span { max-width: 20ch; font-size: 12.5px; }
 .mbar .account button { border-radius: 9px; padding: 7px 12px 6px; background: rgba(4, 18, 26, 0.7); white-space: nowrap; }
+/* SETTINGS in the top bar, where it is easy to find */
+.set-btn { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); border-radius: 9px; padding: 6px 12px 5px 9px; background: rgba(4, 18, 26, 0.7); color: var(--foam); font-family: var(--display); font-weight: 800; font-style: italic; letter-spacing: 0.08em; font-size: 15px; white-space: nowrap; }
+.set-btn:hover { border-color: var(--accent); color: var(--accent); }
+.set-btn svg, .set-hud svg { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+.set-hud { display: inline-flex; align-items: center; gap: 6px; }
+.set-hud svg { width: 15px; height: 15px; margin-top: -1px; }
+/* (narrow: the cog alone) */
+@media (max-width: 1240px) { .set-btn { padding: 6px 7px 5px; } .set-btn span { display: none; } }
+@media (pointer: fine) and (max-width: 900px) { .set-hud span { display: none; } .set-hud { padding-inline: 8px; } }
 
 /* the open tab */
 .menu-panel { grid-area: panel; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: rgba(4, 18, 26, 0.76); border: 1px solid var(--line); border-radius: 14px; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 14px 40px rgba(0, 0, 0, 0.28); }

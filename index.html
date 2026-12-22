@@ -73,6 +73,7 @@
           <button class="icon-btn" id="btnPhoto" title="Photo mode (P)">PHOTO</button>
           <button class="icon-btn" id="btnAls" title="Rolling anti-lag (N)" hidden>ALS</button>
           <button class="icon-btn" id="btnMute" title="Sound on/off (M)">SND</button>
+          <button class="icon-btn set-hud" id="btnSetHud" title="Settings: graphics, sound, FPS counter" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.15 10.1L22.07 10.37L22.07 13.63L19.15 13.9L18.4 15.71L20.27 17.97L17.97 20.27L15.71 18.4L13.9 19.15L13.63 22.07L10.37 22.07L10.1 19.15L8.29 18.4L6.03 20.27L3.73 17.97L5.6 15.71L4.85 13.9L1.93 13.63L1.93 10.37L4.85 10.1L5.6 8.29L3.73 6.03L6.03 3.73L8.29 5.6L10.1 4.85L10.37 1.93L13.63 1.93L13.9 4.85L15.71 5.6L17.97 3.73L20.27 6.03L18.4 8.29Z"/><circle cx="12" cy="12" r="3.3"/></svg><span>SETTINGS</span></button>
         </div>
         <button class="icon-btn" id="btnMore" title="More buttons" aria-label="More buttons" aria-expanded="false">•••</button>
         <button class="icon-btn" id="btnPause" title="Garage / pause (Esc)">MENU</button>
@@ -169,6 +170,7 @@
         <button role="tab" data-tab="online"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.4-3.7 2.8-6.2 6-6.2s5.6 2.5 6 6.2"/><circle cx="17.2" cy="9" r="2.5"/><path d="M16.8 14c2.5.3 4 2.3 4.3 5.2"/></svg><span>ONLINE</span></button>
       </nav>
       <div class="mbar-end">
+        <button class="set-btn" id="btnSetTop" type="button" title="Settings: graphics, sound, FPS counter" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.15 10.1L22.07 10.37L22.07 13.63L19.15 13.9L18.4 15.71L20.27 17.97L17.97 20.27L15.71 18.4L13.9 19.15L13.63 22.07L10.37 22.07L10.1 19.15L8.29 18.4L6.03 20.27L3.73 17.97L5.6 15.71L4.85 13.9L1.93 13.63L1.93 10.37L4.85 10.1L5.6 8.29L3.73 6.03L6.03 3.73L8.29 5.6L10.1 4.85L10.37 1.93L13.63 1.93L13.9 4.85L15.71 5.6L17.97 3.73L20.27 6.03L18.4 8.29Z"/><circle cx="12" cy="12" r="3.3"/></svg><span>SETTINGS</span></button>
         <div class="wallet" title="Your cash"><span class="lbl">CASH</span><b id="wallet">$0</b></div>
         <button class="ad-btn" id="btnFreeCash" hidden></button>
         <div class="account" id="account" hidden><span id="accountText">Guest</span><button id="btnAccount">SIGN UP / LOG IN</button></div>
@@ -418,11 +420,11 @@
     </div>
   </div>
 
-  <!-- settings (garage) -->
+  <!-- settings (the garage's top bar, the ride card, and SETTINGS while riding) -->
   <div id="settings" hidden>
     <div class="pick-panel" role="dialog" aria-labelledby="setTitle">
       <h2 id="setTitle">SETTINGS</h2>
-      <div class="set-row"><span class="lbl">GRAPHICS</span><div class="seg" id="setGfx"><button data-g="auto">Auto</button><button data-g="mobile">Mobile</button><button data-g="full">Full</button></div></div>
+      <div class="set-row"><span class="lbl">GRAPHICS</span><div class="seg" id="setGfx"><button data-g="auto">Auto</button><button data-g="mobile">Light</button><button data-g="full">Full</button></div></div>
       <p class="set-note" id="setGfxNote"></p>
       <div class="set-row"><span class="lbl">FPS COUNTER</span><div class="seg" id="setFps"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
       <div class="set-row"><span class="lbl">SOUND</span><div class="seg" id="setSnd"><button data-v="1">On</button><button data-v="0">Off</button></div></div>

@@ -4423,12 +4423,14 @@ class Game {
         q.mode === 'auto'
           ? q.lite
             ? this.mobile
-              ? 'Mobile graphics are on, as this is a phone or tablet. They turn themselves down if it gets slow.'
-              : 'Lighter graphics are on, as this computer was running slow with the full ones. Pick Full to go back to them.'
-            : 'Full graphics on this computer. If it runs slow, lighter ones turn on by themselves.'
+              ? 'Light graphics are on, as this is a phone or tablet. They turn themselves down if it gets slow.'
+              : 'Light graphics are on, as this computer was running slow with the full ones. Pick Full to go back to them.'
+            : this.mobile
+              ? 'Full graphics on this device. Phones and tablets get the light ones.'
+              : 'Full graphics on this computer. If it runs slow, light ones turn on by themselves.'
           : q.mode === 'mobile'
-            ? 'Lighter: lower resolution, less spray, simpler water and shadows. It turns itself down further if it gets slow.'
-            : 'Everything on. On a phone this can be slow and use more battery.';
+            ? 'Light: lower resolution, less spray, simpler water and shadows. Smoother on slow computers and phones, and it turns itself down further if it needs to.'
+            : 'Everything on. On a phone or a slow computer this can be choppy and use more battery.';
       show('setFps', this.showFps ? '1' : '0');
       show('setSnd', this.audio.muted ? '0' : '1');
       show('setBuzz', this.input.haptics ? '1' : '0');
@@ -4448,13 +4450,21 @@ class Game {
       store.set('buzz', v);
       this.input.buzz(40);
     });
-    $('btnSet').addEventListener('click', () => {
+    // from the ride card, the garage's top bar, and SETTINGS while riding
+    // (the ride goes on behind it: it is online, there is no pausing)
+    const open = () => {
       this.refreshSettings();
       this.install.refresh();
       $('settings').hidden = false;
-    });
-    $('btnSetClose').addEventListener('click', () => ($('settings').hidden = true));
-    $('settings').addEventListener('click', (e) => e.target === $('settings') && ($('settings').hidden = true));
+      if (this.input.usingGamepad) this.setPadFocus($('setGfx').querySelector('[aria-pressed="true"]') || $('btnSetClose'));
+    };
+    const close = () => {
+      $('settings').hidden = true;
+      if (this.state === 'ride') this.canvas.focus?.();
+    };
+    for (const id of ['btnSet', 'btnSetTop', 'btnSetHud']) $(id).addEventListener('click', open);
+    $('btnSetClose').addEventListener('click', close);
+    $('settings').addEventListener('click', (e) => e.target === $('settings') && close());
   }
 
   // frames per second, counted over half a second at a time
@@ -5898,7 +5908,7 @@ class Game {
     inp.grabTab = this.state === 'ride' && !!MAP.coast;
     if ((inp.was('Escape') || inp.was('KeyP')) && this.showcaseOn) this.closeShowcase(false);
     else if ((inp.was('Escape') || inp.was('KeyP')) && this.watching) this.stopSpectate();
-    else if (inp.was('KeyP') && this.state === 'ride' && $('authBox').hidden && $('help').hidden && $('lobbyPick').hidden && $('raceGo').hidden) this.photo.enter();
+    else if (inp.was('KeyP') && this.state === 'ride' && $('authBox').hidden && $('help').hidden && $('settings').hidden && $('lobbyPick').hidden && $('raceGo').hidden) this.photo.enter();
     else if (inp.was('Escape') || inp.was('KeyP')) {
       if (!$('authBox').hidden) $('authBox').hidden = true;
       else if (!$('backupBox').hidden) this.backupBox.close();
