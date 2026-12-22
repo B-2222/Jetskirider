@@ -37,9 +37,14 @@ export class Breakers {
     const g = new THREE.BufferGeometry();
     this.aPos = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
     this.aAux = new THREE.BufferAttribute(this.aux, 4).setUsage(THREE.DynamicDrawUsage);
+    // (the normals are worked out here only for the strips in use: see normals())
+    this.nrm = new Float32Array(STRIPS * VPS * 3);
+    this.aNrm = new THREE.BufferAttribute(this.nrm, 3).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', this.aPos);
     g.setAttribute('aAux', this.aAux);
+    g.setAttribute('normal', this.aNrm);
     g.setIndex(idx);
+    this.idx = g.index.array;
     g.setDrawRange(0, 0);
     this.geo = g;
 
@@ -363,8 +368,34 @@ export class Breakers {
       this.aAux.addUpdateRange(0, strip * VPS * 4);
       this.aPos.needsUpdate = true;
       this.aAux.needsUpdate = true;
-      this.geo.computeVertexNormals();
+      this.normals(strip);
     }
     this.mesh.visible = strip > 0;
+  }
+
+  // Smooth normals for the first n strips, the same sums three.js's
+  // computeVertexNormals does, but not for the strips nobody can see (it went
+  // through all 16 every frame, the biggest part of this whole update).
+  normals(n) {
+    const P = this.pos, N = this.nrm, I = this.idx;
+    const nv = n * VPS * 3;
+    N.fill(0, 0, nv);
+    for (let k = 0, e = n * NS * NP * 6; k < e; k += 3) {
+      const a = I[k] * 3, b = I[k + 1] * 3, c = I[k + 2] * 3;
+      const cbx = P[c] - P[b], cby = P[c + 1] - P[b + 1], cbz = P[c + 2] - P[b + 2];
+      const abx = P[a] - P[b], aby = P[a + 1] - P[b + 1], abz = P[a + 2] - P[b + 2];
+      const x = cby * abz - cbz * aby, y = cbz * abx - cbx * abz, z = cbx * aby - cby * abx;
+      N[a] += x; N[a + 1] += y; N[a + 2] += z;
+      N[b] += x; N[b + 1] += y; N[b + 2] += z;
+      N[c] += x; N[c + 1] += y; N[c + 2] += z;
+    }
+    for (let v = 0; v < nv; v += 3) {
+      const x = N[v], y = N[v + 1], z = N[v + 2];
+      const s = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+      N[v] = x * s; N[v + 1] = y * s; N[v + 2] = z * s;
+    }
+    this.aNrm.clearUpdateRanges();
+    this.aNrm.addUpdateRange(0, nv);
+    this.aNrm.needsUpdate = true;
   }
 }

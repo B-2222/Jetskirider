@@ -564,6 +564,11 @@ class Game {
     }
 
     this.quality = new Quality(this);
+    // (AUTO found this computer too slow for the full graphics)
+    this.onLighter = () => {
+      if (this.state === 'ride') this.showHint('<b>LIGHTER GRAPHICS ON</b> to keep it smooth on this computer. Change it in Settings.', 5);
+      this.refreshSettings?.();
+    };
     this.install = new Install(this);
     this.quality.apply();
 
@@ -4417,8 +4422,10 @@ class Game {
       $('setGfxNote').textContent =
         q.mode === 'auto'
           ? q.lite
-            ? 'Mobile graphics are on, as this is a phone or tablet. They turn themselves down if it gets slow.'
-            : 'Full graphics on this device. Phones and tablets get the lighter mobile ones.'
+            ? this.mobile
+              ? 'Mobile graphics are on, as this is a phone or tablet. They turn themselves down if it gets slow.'
+              : 'Lighter graphics are on, as this computer was running slow with the full ones. Pick Full to go back to them.'
+            : 'Full graphics on this computer. If it runs slow, lighter ones turn on by themselves.'
           : q.mode === 'mobile'
             ? 'Lighter: lower resolution, less spray, simpler water and shadows. It turns itself down further if it gets slow.'
             : 'Everything on. On a phone this can be slow and use more battery.';
@@ -7221,11 +7228,16 @@ class Game {
     this.prTimer = 0;
     const ms = this.frameMs;
     let pr = this.pr;
-    if (ms > 26 && pr > 0.6) pr = Math.max(0.6, pr - 0.2);
+    // AUTO on a computer: a sharp screen comes down to one pixel a point, no
+    // further, and if that is still too slow the lighter graphics take over
+    // (quality.js) rather than a blurry picture with the glow gone
+    const auto = this.quality.watching;
+    const low = auto ? Math.min(1, this.maxPR) : 0.6;
+    if (ms > 26 && pr > low) pr = Math.max(low, pr - 0.2);
     else if (ms < 14 && pr < this.maxPR) pr = Math.min(this.maxPR, pr + 0.1);
-    if (ms > 30) this.effects.density = Math.max(0.35, this.effects.density - 0.15);
+    if (ms > 30 && !auto) this.effects.density = Math.max(0.35, this.effects.density - 0.15);
     // struggling: the glow goes first
-    if (ms > 30 && this.bloomOn) this.bloomOn = false;
+    if (ms > 30 && this.bloomOn && !auto) this.bloomOn = false;
     if (pr !== this.pr) {
       this.pr = pr;
       this.resize();

@@ -2,11 +2,15 @@
 // a computer. MOBILE is for phones: a lower resolution, less spray, simpler
 // water, thinner trees and cheaper shadows, and it steps itself down (and
 // back up) through the tiers below until the frame rate holds steady.
-// AUTO, the default, is MOBILE on a phone or tablet and FULL anywhere else.
+// AUTO, the default, is MOBILE on a phone or tablet and FULL anywhere else,
+// unless a computer turns out too slow for FULL (a school Chromebook, say):
+// then it gets the lighter set too, and keeps it for a fortnight.
 
 import { kv } from './storage.js';
 
 const KEY = 'jetski-rider-gfx';
+const SLOW_KEY = 'jetski-rider-gfx-slow'; // when this computer was found too slow
+const SLOW_DAYS = 14;
 export const GFX_MODES = ['auto', 'mobile', 'full'];
 
 // pr: pixels drawn per screen point; dens: how much spray; shadow: redraw the
@@ -32,6 +36,15 @@ export class Quality {
       /* storage unavailable */
     }
     this.mode = GFX_MODES.includes(m) ? m : 'auto';
+    // a computer found too slow for the full graphics, not long ago
+    let at = 0;
+    try {
+      at = +kv.getItem(SLOW_KEY) || 0;
+    } catch {
+      /* storage unavailable */
+    }
+    this.slowPC = Date.now() - at < SLOW_DAYS * 86400000;
+    this.slowRun = 0; // slow stretches in a row (full graphics on a computer)
     this.lite = null;
     this.tier = 0;
     this.best = 0; // a tier that didn't hold is not tried again
@@ -50,10 +63,17 @@ export class Quality {
   }
 
   get wantsLite() {
-    return this.mode === 'mobile' || (this.mode === 'auto' && this.g.mobile);
+    return this.mode === 'mobile' || (this.mode === 'auto' && (this.g.mobile || this.slowPC));
+  }
+
+  // AUTO on a computer is watching the frame rate (and may go lighter)
+  get watching() {
+    return this.mode === 'auto' && !this.g.mobile && !this.lite;
   }
 
   set(mode) {
+    // (picking AUTO again gives this computer a fresh look at full graphics)
+    if (mode === 'auto' && this.mode !== 'auto') this.forgetSlow();
     this.mode = mode;
     try {
       kv.setItem(KEY, mode);
@@ -61,6 +81,16 @@ export class Quality {
       /* ignore */
     }
     this.apply();
+  }
+
+  forgetSlow() {
+    this.slowPC = false;
+    this.slowRun = 0;
+    try {
+      kv.removeItem(SLOW_KEY);
+    } catch {
+      /* ignore */
+    }
   }
 
   // switch everything over (once the scene is built, and when you change it)
@@ -133,20 +163,55 @@ export class Quality {
 
   // at the end of a frame that began at t0
   frame(t0) {
-    if (!this.lite) return;
     this.work += (performance.now() - t0 - this.work) * 0.05;
+    if (!this.lite) return;
     const every = TIERS[this.tier].shadow;
     if (every && this.g.frames % every === 0) this.g.renderer.shadowMap.needsUpdate = true;
+  }
+
+  // AUTO on a computer: full graphics, unless it is clearly too slow for them.
+  // Every couple of seconds: the middle frame time of the last two seconds (so
+  // the odd stall, loading or another program busy, doesn't count) over 28 ms
+  // (under ~36 frames a second) at a sharpness of 1 (on a sharp screen,
+  // game.adaptQuality brings it down to that first), five times in a row, and
+  // it goes lighter. Not a browser held to 30 (battery saver) when the game's
+  // own work is light, and only out riding.
+  watch(dt) {
+    const g = this.g;
+    const W = this.wBuf || (this.wBuf = new Float32Array(240));
+    if (this.wn === undefined) this.wn = this.wt = 0;
+    if (this.wn < W.length) W[this.wn++] = dt;
+    this.wt += dt;
+    if (this.wt < 2) return;
+    const ms = W.subarray(0, this.wn).sort()[this.wn >> 1] * 1000;
+    this.wt = this.wn = 0;
+    this.ms = ms;
+    if (g.state === 'menu' || g.photo?.on) return;
+    const floor = g.pr <= Math.min(1, g.maxPR) + 0.01;
+    const capped = ms > 31 && ms < 36 && this.work < 10;
+    if (ms > 28 && floor && !capped) this.slowRun++;
+    else this.slowRun = 0;
+    if (this.slowRun < 5) return;
+    this.slowPC = true;
+    try {
+      kv.setItem(SLOW_KEY, Date.now());
+    } catch {
+      /* ignore */
+    }
+    this.apply();
+    g.onLighter?.();
   }
 
   // real seconds since the last frame: every couple of seconds, step down if
   // it's struggling, and back up once it has been smooth for a good while
   tick(dt) {
-    if (!this.lite || document.hidden || dt > 0.4) return;
+    if (document.hidden || dt > 0.4) return;
     if (this.calm > 0) {
       this.calm -= dt;
       return;
     }
+    if (this.watching) return this.watch(dt);
+    if (!this.lite) return;
     this.t += dt;
     this.n++;
     if (this.t < 2) return;
