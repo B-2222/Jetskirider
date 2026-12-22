@@ -4003,14 +4003,17 @@ class Game {
       if (pr.textContent !== t) pr.textContent = t;
       pr.classList.toggle('owned', own);
     }
-    // buy / owned
+    // buy / owned: a craft you don't own has BUY in the ride card, where RIDE
+    // goes, so it is in sight on any screen without scrolling
     const own = C.owns(s.id);
-    $('buyRow').hidden = own;
+    const short = own ? 0 : s.price - C.cash;
+    $('btnBuy').hidden = own;
+    $('btnRide').hidden = !own;
+    $('rcLbl').textContent = own ? 'YOUR RIDE' : 'FOR SALE';
     if (!own) {
       $('btnBuy').textContent = 'BUY ' + money(s.price);
-      const short = s.price - C.cash;
       $('btnBuy').disabled = short > 0;
-      $('buyNote').textContent = short > 0 ? money(short) + ' more to go' : 'You can afford it!';
+      $('btnBuy').classList.toggle('long', money(s.price).length > 9);
     }
     // TRIM-X
     const base = SKIS[this.skiIndex];
@@ -4041,6 +4044,8 @@ class Game {
       $('towVal').textContent = t ? t.name : 'Nothing';
     }
     $('btnRide').disabled = !own;
+    // (a controller on RIDE stays on the button in its place)
+    if (this.padFocusEl && this.padFocusEl.hidden && (this.padFocusEl === $('btnRide') || this.padFocusEl === $('btnBuy'))) this.setPadFocus(own ? $('btnRide') : $('btnBuy'));
     if (this.adm) this.adm.refreshMenu(s);
     // map
     for (const b of $('segMap').children) b.setAttribute('aria-pressed', b.dataset.map === MAP.id ? 'true' : 'false');
@@ -4155,7 +4160,8 @@ class Game {
     // the ride card: what you're on and where
     const sn = this.spotNames();
     const spot = !this.isCar && this.spotIndex !== undefined && sn[this.spotIndex] ? ' · ' + sn[this.spotIndex] : '';
-    const where = this.carPreview ? (isBike(this.spec) ? 'Rides on the Turquoise Coast' : 'Drives on the Turquoise Coast') : MAP.name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ') + spot;
+    const where = !own ? (short > 0 ? money(short) + ' more to go' : 'You can afford it!') : this.carPreview ? (isBike(this.spec) ? 'Rides on the Turquoise Coast' : 'Drives on the Turquoise Coast') : MAP.name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ') + spot;
+    $('rcWhere').classList.toggle('can-buy', !own && short <= 0);
     if ($('rcName').textContent !== s.name) $('rcName').textContent = s.name;
     this.schoolChanged();
     if ($('rcWhere').textContent !== where) $('rcWhere').textContent = where;
@@ -6089,7 +6095,7 @@ class Game {
     const on = this.input.usingGamepad;
     document.body.classList.toggle('pad', on);
     if (!on && this.padFocusEl) this.setPadFocus(null);
-    if (on && this.state === 'menu' && !this.padFocusEl) this.setPadFocus($('btnRide'));
+    if (on && this.state === 'menu' && !this.padFocusEl) this.setPadFocus($('btnRide').hidden ? $('btnBuy') : $('btnRide'));
   }
 
   ctlHint() {

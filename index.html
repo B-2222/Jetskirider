@@ -205,7 +205,6 @@
               <p class="tune-note" id="tuNote"></p>
               <div class="tune-actions"><button type="button" id="tuStock">BACK TO STOCK</button><button type="button" class="go small" id="tuDone">DONE</button></div>
             </div>
-            <div class="buy-row" id="buyRow" hidden><button class="buy" id="btnBuy">BUY</button><span id="buyNote"></span></div>
           </div>
         </section>
         </div>
@@ -305,9 +304,11 @@
 
     <!-- always in reach: your ride and the RIDE button -->
     <div class="ride-card" id="rideCard">
-      <div class="rc-top"><span class="lbl">YOUR RIDE</span><small id="rcWhere"></small></div>
+      <div class="rc-top"><span class="lbl" id="rcLbl">YOUR RIDE</span><small id="rcWhere"></small></div>
       <b class="rc-name" id="rcName"></b>
       <button class="go" id="btnRide">RIDE</button>
+      <!-- a craft you don't own yet: BUY takes RIDE's place, so it is always in sight -->
+      <button class="buy rc-buy" id="btnBuy" hidden>BUY</button>
       <div class="rc-foot"><button class="link" id="btnHelp">Controls</button><button class="link" id="btnSet">Settings</button><button class="school-btn" id="btnSchool" type="button" title="4WD School: 9 short lessons on the garage, trailers and driving a 4WD off road" hidden>4WD SCHOOL</button><p class="credit">Made by <b>Barsa</b></p></div>
     </div>
 

@@ -483,9 +483,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .trimx button, .buy { background: transparent; border: 1px solid var(--cash); color: var(--cash); border-radius: 4px; padding: 6px 12px 5px; font-family: var(--display); font-weight: 800; letter-spacing: 0.08em; font-size: 15px; }
 .trimx button:hover:not(:disabled), .buy:hover:not(:disabled) { background: var(--cash); color: var(--abyss); }
 .trimx button:disabled, .buy:disabled, .go:disabled { opacity: 0.45; cursor: default; }
-.buy-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .buy { background: var(--cash); color: var(--abyss); font-size: 22px; font-style: italic; font-weight: 900; padding: 8px 22px 6px; transform: skewX(-10deg); }
-.buy-row span { color: var(--mist); font-size: 13px; }
 .missions { display: grid; gap: 8px; }
 .mission-list { list-style: none; margin: 0; padding: 0 6px 0 0; display: flex; flex-direction: column; gap: 3px; max-height: 172px; overflow-y: auto; }
 .mission-list li { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 4px 8px; background: var(--panel); border-radius: 3px; }
@@ -1155,6 +1153,12 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
 .ride-card .go:hover { transform: scale(1.015); }
 .ride-card .go:active { transform: scale(0.99); }
 .ride-card .go:disabled { transform: none; }
+/* (a craft you don't own yet: BUY where RIDE goes) */
+.ride-card .rc-buy { transform: none; width: 100%; font-size: 40px; line-height: 1; padding: 13px 18px 9px; border-radius: 10px; box-shadow: 0 10px 28px rgba(255, 213, 74, 0.16); white-space: nowrap; }
+.ride-card .rc-buy.long { font-size: 30px; padding-block: 16px 12px; }
+.ride-card .rc-buy:hover:not(:disabled) { background: var(--cash); color: var(--abyss); transform: scale(1.015); }
+.ride-card .rc-buy:disabled { background: rgba(255, 213, 74, 0.06); color: var(--cash); border: 2px solid rgba(255, 213, 74, 0.45); box-shadow: none; opacity: 0.85; }
+.rc-top small.can-buy { color: var(--cash); }
 .rc-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .rc-foot .link { font-family: var(--display); font-weight: 700; letter-spacing: 0.12em; font-size: 14px; text-decoration: none; text-transform: uppercase; }
 .rc-foot .credit { margin: 0; }
@@ -1229,6 +1233,10 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
   .stage, .stage-name { display: none; }
   .news-card { grid-template-rows: 112px auto; }
   .mbar .account span { display: none; }
+  /* (short windows: the right column scrolls in its own space, and never
+     spills over RIDE / BUY under it) */
+  .menu-side { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(241, 247, 249, 0.25) transparent; }
+  .menu-side > * { flex-shrink: 0; }
 }
 /* phones: everything in one column that scrolls, with RIDE along the bottom */
 @media (max-width: 760px) and (min-height: 521px) {
@@ -1265,6 +1273,8 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
   .ride-card .go { grid-area: go; width: auto; font-size: 38px; padding: 10px 22px 6px; }
   .ride-card .go.long { font-size: 22px; max-width: 46vw; white-space: normal; line-height: 1; }
   .ride-card .go::after { display: none; }
+  .ride-card .rc-buy { grid-area: go; width: auto; font-size: 26px; padding: 10px 16px 7px; }
+  .ride-card .rc-buy.long { font-size: 20px; }
 }
 /* phones on their side: the tab on the left, a column on the right */
 @media (max-height: 520px) {
@@ -1293,6 +1303,7 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
   .ride-card .go { font-size: 30px; padding: 8px 12px 5px 14px; }
   .ride-card .go.long { font-size: 18px; }
   .ride-card .go::after { display: none; }
+  .ride-card .rc-buy, .ride-card .rc-buy.long { font-size: 22px; padding: 8px 12px 6px; }
   .rc-foot .credit { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
