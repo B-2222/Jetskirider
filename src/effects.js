@@ -27,22 +27,30 @@ export function streamVel(dx, dy, dz, sp, speed, flow, o) {
   return o;
 }
 
-// The pump wash as particles: white water boiling up behind the stern and
-// thrown a little way back (k: how much, 0..1).
-export function washParticles(S, dt, acc, x, y, z, nvx, nvz, dx, dy, dz, sp, k, scale) {
-  acc.v = (acc.v || 0) + 2600 * Math.pow(Math.max(k, 0), 0.7) * scale * dt;
-  let n = acc.v | 0;
-  acc.v -= n;
+// A stand-up's jet: it leaves under the water and stays there, so there is
+// no rooster tail, only white water boiling up behind the stern. It is thrown
+// back about as fast as the craft goes (so it stays where it came up) and
+// kicked out to the side with the nozzle in a turn. k (0..1): how hard the
+// pump is working; dx, dz: the way the nozzle points (unit, flat).
+export function boilParticles(S, dt, acc, x, y, z, vx, vz, dx, dz, speed, k, scale, tint) {
+  if (k < 0.02) return 0;
+  acc.b = (acc.b || 0) + (220 + 1500 * k) * scale * dt;
+  let n = acc.b | 0;
+  acc.b -= n;
   if (n > 120) n = 120;
+  S.setTint(tint);
+  const rx = -dz, rz = dx;
+  const fast = Math.min(1, speed / 20);
   for (let i = 0; i < n; i++) {
-    const a = 0.25 + rnd() * 0.45;
-    const ex = dx + rs() * a, ey = dy * (0.5 + rnd() * 0.8), ez = dz + rs() * a;
-    const sv = sp * (0.45 + rnd() * 0.6);
-    const vx = nvx + ex * sv, vy = ey * sv, vz = nvz + ez * sv;
+    const back = speed * 0.93 + 0.6 + 1.8 * rnd();
+    const side = rs() * (0.25 + 0.9 * rnd()) * (0.5 + 0.5 * k);
+    const ex = vx + dx * back + rx * side, ez = vz + dz * back + rz * side;
     const t = rnd() * dt;
-    S.emit(x + vx * t + rs() * 0.25, y + rnd() * 0.08, z + vz * t + rs() * 0.25, vx, vy, vz,
-      0.7 + rnd() * 0.7, 0.09 + rnd() * 0.06, 0.4 + rnd() * 0.45, 1, 0.9, 0.95, 0.2);
+    // (only just up off the surface, and soon back in, leaving foam)
+    S.emit(x + ex * t + rs() * 0.15, y + rnd() * 0.06, z + ez * t + rs() * 0.15, ex, (0.5 + rnd()) * (0.6 + 0.4 * k), ez,
+      0.7 + rnd() * 0.6, 0.2 + rnd() * 0.1, (0.6 + rnd() * 0.7) * (0.8 + 0.4 * fast), 0.35, 0.5, 0.9, 0.3);
   }
+  S.setTint(null);
   return n;
 }
 
@@ -172,6 +180,8 @@ export class SkiEffects {
     let out = e + (1 - e) * Math.exp(-d / 0.15) * clamp(0.4 + jd.y * 3.2, 0.3, 1.4);
     out = clamp(out, 0, 1);
     const reversing = T.reverse > 0.05;
+    // a stand-up's jet stays in the water: no rooster tail (boilParticles)
+    const standup = !!phys.spec.standup;
     this.burstCool -= dt;
     this.rooster = 0;
     if (this.tailNet) this.tailNet.on = false;
@@ -190,13 +200,15 @@ export class SkiEffects {
       const trimN = clamp(T.trimAngle / (phys.spec.trimUp || 1), 0, 1);
       const trimLift = Math.max(0, trimN - trimK) * 0.5 + (rx - 1) * 0.4 * trimN;
       const rate = 5600 * Math.pow(flow, 0.75) * (0.06 + 0.94 * out) * dn * (1 + trimK * 0.9) * (1 + e * 0.6) * (1 + (rx - 1) * trimN);
-      this.acc.jet += rate * dt;
-      this.acc.jet -= this.acc.jet | 0;
       const boost = 1 + trimK * 1.15;
       // The jet as one connected stream of water: a rope at the nozzle that
       // spreads into spray and mist as it flies. Held together longer when it
       // comes out clean in the air with the trim up.
-      if (this.jet) {
+      if (this.jet && standup) {
+        // (a stand-up throws none of it into the air)
+        this.jet.last = null;
+        this.jetOut = 0;
+      } else if (this.jet) {
         // trimmed up the jet climbs, and leaving right at the waterline it
         // kicks up off the surface: that is what throws the rooster tail high
         const kick = (1 - e) * Math.exp(-d / 0.12) * (0.08 + 0.2 * trimK);
@@ -257,23 +269,15 @@ export class SkiEffects {
           Object.assign(N, { on: true, t: performance.now(), x: v.x, y: v.y, z: v.z, s: v.s, a: v.a, R, k, tall, sc, mist: rate * (0.035 + e * 0.04) / Math.max(dn, 0.05), vjet, boost });
         }
       }
-      // hanging mist around the tail
-      if (!phys.spec.boat) this.acc.mist += rate * (0.035 + e * 0.04) * dt;
-      let m = this.acc.mist | 0;
-      this.acc.mist -= m;
-      for (let i = 0; i < m; i++) {
-        const sv = vjet * (0.35 + rnd() * 0.4);
-        S.emit(
-          nx + rs() * 0.1, ny + rnd() * 0.1, nz + rs() * 0.1,
-          nv.x * 0.4 + (jd.x + rs() * 0.25) * sv, nv.y * 0.3 + (jd.y * boost + rnd() * 0.25) * sv, nv.z * 0.4 + (jd.z + rs() * 0.25) * sv,
-          (1.5 + rnd() * 1.3) * (1 + trimK * 0.4), 0.2, (0.8 + rnd() * 0.75) * (1 + trimK * 0.4), 0.3, 1.4, 0.14, 0.03
-        );
-      }
+      // (no second, lower stream of mist and wash under the rooster tail: it
+      // trailed straight behind and did not swing with the nozzle; the tail
+      // has its own veil of mist)
       // hitting the gas with the nozzle clear of the water: the pump coughs
-      // out everything it has in one fat burst
+      // out everything it has in one fat burst (not a stand-up: its jet
+      // stays in the water)
       const rising = T.power - this.prevPower;
       const sp_jet = phys.spec.jet;
-      if (e > 0.45 && rising > 0.012 && this.burstCool <= 0 && T.pumpLoad > 0.4) {
+      if (!standup && e > 0.45 && rising > 0.012 && this.burstCool <= 0 && T.pumpLoad > 0.4) {
         this.burstCool = 0.55;
         const nb = (520 * dn) | 0;
         for (let i = 0; i < nb; i++) {
@@ -284,14 +288,19 @@ export class SkiEffects {
         }
       }
       level += flow * out;
-      this.rooster = flow * out * clamp(jd.y * 3.2, 0, 1);
+      this.rooster = standup ? 0 : flow * out * clamp(jd.y * 3.2, 0, 1);
+
+      // A stand-up's jet in the water: white water boiling up behind it,
+      // kicked out to the side with the nozzle in a turn
+      if (standup) {
+        const jh = Math.hypot(jd.x, jd.z) || 1;
+        boilParticles(S, dt, this.wAcc, nx, T.waterAtNozzle + 0.04, nz, nv.x, nv.z, jd.x / jh, jd.z / jh, T.speed, flow, dn * this.mega, this.jet ? this.jet.tint : null);
+      }
 
       // Pump wash: with the nozzle under the surface the jet boils up behind
-      // the stern and throws a low plume back, bigger the harder the pump is
-      // working and the closer to the surface it is.
+      // the stern, bigger the harder the pump is working and the closer to
+      // the surface it is (not drawn: it leaves foam and wets other riders).
       if (this.wash) {
-        // (it boils under a rooster tail too, whenever the nozzle is near the
-        // surface: the white water underneath the arch)
         const nd = T.nozzleDepth;
         const shallow = nd >= 0 ? Math.exp(-nd / 0.3) : 1 - smoothstep(0, 0.4, -nd);
         const hx = jd.x, hz = jd.z;
@@ -302,9 +311,6 @@ export class SkiEffects {
         this.washAmt = Math.min(1, flow * shallow * clamp(flow * 1.6, 0, 1) * 0.85 * this.mega);
         this.wash.feed(dt, nx - (hx / hl) * 0.25, T.waterAtNozzle + 0.04, nz - (hz / hl) * 0.25, nv.x * 0.55, 0, nv.z * 0.55,
           ((hx / hl) * wv) / wl, up / wl, ((hz / hl) * wv) / wl, wl, this.washAmt, 1);
-        // (drawn as particles too: a low boil of white water off the stern)
-        washParticles(S, dt, this.wAcc, nx - (hx / hl) * 0.25, T.waterAtNozzle + 0.04, nz - (hz / hl) * 0.25, nv.x * 0.55, nv.z * 0.55,
-          ((hx / hl) * wv) / wl, up / wl, ((hz / hl) * wv) / wl, wl, this.washAmt, dn);
       }
       // prop wash on the surface right behind the pump
       if (T.wet > 0.05 || d > 0) {
