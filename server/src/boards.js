@@ -3,9 +3,9 @@
 // and nothing from a banned account. Everyone can look; posting needs an
 // account.
 import { BOARDS, MX_BOARDS, possible, thisWeek } from '../../src/boards.js';
-import { cleanWords } from '../../src/filter.js';
+import { cleanWords, reservedName } from '../../src/filter.js';
 import { who } from './saves.js';
-import { over, str, Bad } from './util.js';
+import { over, str, hadName, Bad } from './util.js';
 import { lookScore, note, BIG_TRICK } from './watch.js';
 import { act } from './desk.js';
 
@@ -62,7 +62,9 @@ export async function post(env, b, ctx) {
   const mx = MX_BOARDS.includes(board);
   const p = mx ? 1000 : 100;
   const v = Math.round(v0 * p) / p;
-  const n = cleanWords(str(b.n, 16).replace(/[<>&"'`]/g, '').trim()) || 'Rider';
+  const n0 = cleanWords(str(b.n, 16).replace(/[<>&"'`]/g, '').trim()) || 'Rider';
+  // (a kept name: the admin's own account, or a name this account already went by)
+  const n = r.admin || n0 === (r.n || '') || !reservedName(n0) || (await hadName(env, r.uid, n0)) ? n0 : 'Rider';
   const now = Date.now();
   const st = (span) =>
     env.DB.prepare(`INSERT INTO scores (span, board, uid, n, v, k, t) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (span, board, uid) DO UPDATE SET n = excluded.n, v = excluded.v, k = excluded.k, t = excluded.t WHERE excluded.v ${low(board) ? '<' : '>'} scores.v`).bind(span, board, r.uid, n, v, mx ? kind(b.kind) : '', now);

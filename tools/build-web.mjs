@@ -84,6 +84,8 @@ if (/\.\/(src|vendor)\//.test(html)) throw new Error('index.html still points at
 fs.writeFileSync(path.join(out, 'index.html'), html);
 fs.copyFileSync(path.join(root, 'vendor/THREE-LICENSE'), path.join(out, 'THREE-LICENSE.txt'));
 fs.copyFileSync(path.join(root, 'icon.png'), path.join(out, 'icon.png'));
+// (the same picture at the address browsers and Google try by themselves)
+fs.copyFileSync(path.join(root, 'favicon.ico'), path.join(out, 'favicon.ico'));
 
 // the pages next to the game, one request each: pages.css goes inline, and
 // the craft guide's list is made again from the game's own. Players only load

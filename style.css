@@ -42,6 +42,31 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 #loading.done { opacity: 0; pointer-events: none; }
 .load-title { font-family: var(--display); font-style: italic; font-weight: 900; font-size: clamp(48px, 12vw, 120px); line-height: 0.9; letter-spacing: 0.01em; }
 .load-sub { color: var(--mist); margin-top: 10px; letter-spacing: 0.08em; }
+/* the game can't start here: open it in Chrome or Safari */
+#nogo { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: max(20px, env(safe-area-inset-top, 0px)) 20px 20px; background: var(--abyss); color: var(--foam); overflow-y: auto; text-align: center; }
+#nogo[hidden] { display: none; }
+.nogo-in { width: min(100%, 460px); display: grid; gap: 14px; justify-items: center; }
+.nogo-brand { font-family: var(--display); font-style: italic; font-weight: 900; font-size: clamp(40px, 11vw, 64px); line-height: 0.9; }
+#nogoTitle { margin: 4px 0 0; font-family: var(--display); font-style: italic; font-weight: 800; font-size: clamp(26px, 7vw, 34px); line-height: 1; color: var(--accent); letter-spacing: 0.02em; }
+#nogo p { margin: 0; font-size: 16px; line-height: 1.45; color: var(--foam); }
+#nogoHow { color: var(--mist); }
+.nogo-btns { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 4px; }
+.nogo-main, .nogo-alt { display: inline-block; min-height: 48px; padding: 12px 22px 9px; border-radius: 8px; font-family: var(--display); font-style: italic; font-weight: 800; font-size: 20px; letter-spacing: 0.05em; text-decoration: none; }
+.nogo-main { background: var(--accent); color: var(--accent-ink); border: 0; }
+.nogo-alt { background: transparent; color: var(--foam); border: 1px solid var(--line); }
+.nogo-main[hidden], .nogo-alt[hidden], .nogo-try[hidden] { display: none; }
+.nogo-addr { font-family: var(--display); font-weight: 700; font-size: 18px; letter-spacing: 0.04em; color: var(--mist); user-select: all; -webkit-user-select: all; }
+.nogo-try { background: none; border: 0; color: var(--mist); text-decoration: underline; font-size: 14px; padding: 8px; }
+@media (max-height: 460px) {
+  .nogo-in { gap: 8px; width: min(100%, 620px); }
+  .nogo-brand { font-size: 34px; }
+  #nogoTitle { font-size: 24px; margin: 0; }
+  #nogo p { font-size: 14px; line-height: 1.35; }
+  .nogo-btns { margin-top: 0; }
+  .nogo-main, .nogo-alt { min-height: 44px; padding: 10px 18px 7px; font-size: 18px; }
+  .nogo-addr { font-size: 15px; }
+  .nogo-try { padding: 4px 8px; }
+}
 
 /* ---------- HUD ---------- */
 #hud::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 190px; background: linear-gradient(0deg, rgba(4, 18, 26, 0.55), rgba(4, 18, 26, 0)); z-index: -1; }
@@ -62,6 +87,9 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .score-row .val { font-family: var(--display); font-weight: 800; font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; min-width: 3ch; }
 .score-row.dim .val { font-size: 18px; color: var(--mist); }
 .hud-btns { display: flex; gap: 6px; pointer-events: auto; }
+/* (a narrow window with every button out: they go onto a second row rather
+   than off the edge, MENU and all) */
+@media (pointer: fine) { .hud-btns { flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; } }
 /* (REAR, PHOTO, ALS and SND: in the row with the rest, in the same places as
    ever, or on a phone dropped down from the ••• button) */
 .hud-more { display: contents; }
@@ -483,9 +511,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .trimx button, .buy { background: transparent; border: 1px solid var(--cash); color: var(--cash); border-radius: 4px; padding: 6px 12px 5px; font-family: var(--display); font-weight: 800; letter-spacing: 0.08em; font-size: 15px; }
 .trimx button:hover:not(:disabled), .buy:hover:not(:disabled) { background: var(--cash); color: var(--abyss); }
 .trimx button:disabled, .buy:disabled, .go:disabled { opacity: 0.45; cursor: default; }
-.buy-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .buy { background: var(--cash); color: var(--abyss); font-size: 22px; font-style: italic; font-weight: 900; padding: 8px 22px 6px; transform: skewX(-10deg); }
-.buy-row span { color: var(--mist); font-size: 13px; }
 .missions { display: grid; gap: 8px; }
 .mission-list { list-style: none; margin: 0; padding: 0 6px 0 0; display: flex; flex-direction: column; gap: 3px; max-height: 172px; overflow-y: auto; }
 .mission-list li { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 4px 8px; background: var(--panel); border-radius: 3px; }
@@ -604,6 +630,10 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .tag .crown { width: 18px; height: 14px; margin-bottom: 1px; }
 .tag b { font-family: var(--display); font-weight: 800; font-size: 15px; letter-spacing: 0.04em; background: rgba(5, 20, 29, 0.6); padding: 1px 7px; border-radius: 3px; }
 .tag span { font-size: 11px; color: var(--mist); }
+/* (the ADMIN badge: only on the account the server checked) */
+.tag i.adm, .chat-line i.adm { font-style: normal; font-family: var(--display); font-weight: 800; font-size: 10px; letter-spacing: 0.14em; line-height: 1; color: #fff; background: #e8432e; padding: 3px 6px 2px; border-radius: 3px; text-shadow: none; }
+.tag i.adm { margin-bottom: 2px; }
+.chat-line i.adm { margin-right: 6px; vertical-align: 1px; }
 @media (max-width: 720px) { .mp-panel { width: 170px; } }
 @media (max-height: 560px) { .mp-feed { display: none; } }
 
@@ -1126,6 +1156,15 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
 .mbar .account { flex-wrap: nowrap; gap: 8px; }
 .mbar .account span { max-width: 20ch; font-size: 12.5px; }
 .mbar .account button { border-radius: 9px; padding: 7px 12px 6px; background: rgba(4, 18, 26, 0.7); white-space: nowrap; }
+/* SETTINGS in the top bar, where it is easy to find */
+.set-btn { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); border-radius: 9px; padding: 6px 12px 5px 9px; background: rgba(4, 18, 26, 0.7); color: var(--foam); font-family: var(--display); font-weight: 800; font-style: italic; letter-spacing: 0.08em; font-size: 15px; white-space: nowrap; }
+.set-btn:hover { border-color: var(--accent); color: var(--accent); }
+.set-btn svg, .set-hud svg { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+.set-hud { display: inline-flex; align-items: center; gap: 6px; }
+.set-hud svg { width: 15px; height: 15px; margin-top: -1px; }
+/* (narrow: the cog alone) */
+@media (max-width: 1240px) { .set-btn { padding: 6px 7px 5px; } .set-btn span { display: none; } }
+@media (pointer: fine) and (max-width: 900px) { .set-hud span { display: none; } .set-hud { padding-inline: 8px; } }
 
 /* the open tab */
 .menu-panel { grid-area: panel; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: rgba(4, 18, 26, 0.76); border: 1px solid var(--line); border-radius: 14px; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 14px 40px rgba(0, 0, 0, 0.28); }
@@ -1155,6 +1194,12 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
 .ride-card .go:hover { transform: scale(1.015); }
 .ride-card .go:active { transform: scale(0.99); }
 .ride-card .go:disabled { transform: none; }
+/* (a craft you don't own yet: BUY where RIDE goes) */
+.ride-card .rc-buy { transform: none; width: 100%; font-size: 40px; line-height: 1; padding: 13px 18px 9px; border-radius: 10px; box-shadow: 0 10px 28px rgba(255, 213, 74, 0.16); white-space: nowrap; }
+.ride-card .rc-buy.long { font-size: 30px; padding-block: 16px 12px; }
+.ride-card .rc-buy:hover:not(:disabled) { background: var(--cash); color: var(--abyss); transform: scale(1.015); }
+.ride-card .rc-buy:disabled { background: rgba(255, 213, 74, 0.06); color: var(--cash); border: 2px solid rgba(255, 213, 74, 0.45); box-shadow: none; opacity: 0.85; }
+.rc-top small.can-buy { color: var(--cash); }
 .rc-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .rc-foot .link { font-family: var(--display); font-weight: 700; letter-spacing: 0.12em; font-size: 14px; text-decoration: none; text-transform: uppercase; }
 .rc-foot .credit { margin: 0; }
@@ -1229,6 +1274,10 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
   .stage, .stage-name { display: none; }
   .news-card { grid-template-rows: 112px auto; }
   .mbar .account span { display: none; }
+  /* (short windows: the right column scrolls in its own space, and never
+     spills over RIDE / BUY under it) */
+  .menu-side { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(241, 247, 249, 0.25) transparent; }
+  .menu-side > * { flex-shrink: 0; }
 }
 /* phones: everything in one column that scrolls, with RIDE along the bottom */
 @media (max-width: 760px) and (min-height: 521px) {
@@ -1265,6 +1314,8 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
   .ride-card .go { grid-area: go; width: auto; font-size: 38px; padding: 10px 22px 6px; }
   .ride-card .go.long { font-size: 22px; max-width: 46vw; white-space: normal; line-height: 1; }
   .ride-card .go::after { display: none; }
+  .ride-card .rc-buy { grid-area: go; width: auto; font-size: 26px; padding: 10px 16px 7px; }
+  .ride-card .rc-buy.long { font-size: 20px; }
 }
 /* phones on their side: the tab on the left, a column on the right */
 @media (max-height: 520px) {
@@ -1293,6 +1344,7 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
   .ride-card .go { font-size: 30px; padding: 8px 12px 5px 14px; }
   .ride-card .go.long { font-size: 18px; }
   .ride-card .go::after { display: none; }
+  .ride-card .rc-buy, .ride-card .rc-buy.long { font-size: 22px; padding: 8px 12px 6px; }
   .rc-foot .credit { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {

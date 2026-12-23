@@ -4,8 +4,9 @@ import { verify } from '../../src/world.js';
 import { dayNow } from '../../src/daily.js';
 import { judge, read, notesFor } from './save-rules.js';
 import { peerId } from './room.js';
-import { digest, mask, str, Bad } from './util.js';
+import { digest, mask, str, hadName, Bad } from './util.js';
 import { isSchool } from '../../src/school.js';
+import { reservedName } from '../../src/filter.js';
 import { lookSave, note } from './watch.js';
 import { dropTaken } from './desk.js';
 
@@ -68,7 +69,10 @@ export async function save(env, b, ctx) {
   for (let tries = 0; tries < 3; tries++) {
     const r = await who(env, b.k);
     const now = Date.now();
-    const n = str(b.n, 16) || r.n || '';
+    let n = str(b.n, 16) || r.n || '';
+    // a kept name (the admin's, or one dressed up as staff) is only taken on
+    // by the admin's account; an account that already went by it keeps it
+    if (!r.admin && n !== (r.n || '') && reservedName(n) && !(await hadName(env, r.uid, n))) n = r.n || '';
     const old = r.c ? json(r.c) : null;
     const st = [];
     let c, m, fix = false, flags = [], seen = [];

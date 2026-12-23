@@ -23,6 +23,11 @@ export const roomSecret = () => secret;
 // the admin's own craft): set in main.js
 let whoAmI = null;
 export const setWhoAmI = (fn) => (whoAmI = fn);
+// The admin's own page says who it is without being asked (its login, which
+// the server checks against its admins table), so everyone sees the ADMIN
+// badge on it: set in main.js, null for everyone else
+let staffKey = null;
+export const setStaffKey = (fn) => (staffKey = fn);
 const random12 = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
 async function label() {
   if (!crypto.subtle) return random12(); // (the server says which one it is)
@@ -39,6 +44,8 @@ export async function makeCloudRoom() {
   function room(name, stale) {
     const general = name === 'lobby';
     const peers = new Map();
+    // riders the server says are the admin (D, and H's adm): only it can say so
+    const staff = new Set();
     const listeners = new Set();
     const errFns = new Set();
     const connFns = new Set();
@@ -48,7 +55,7 @@ export async function makeCloudRoom() {
     let waiting = []; // presence() calls to answer once it has
     let lastSent = 0, sendTimer = 0;
     let closed = false;
-    let ws = null, up = false, heard = 0, tries = 0, again = 0;
+    let ws = null, up = false, heard = 0, tries = 0, again = 0, claimed = false;
     let first; // join(): answered once we are in, or told it is full
 
     const self = () =>
@@ -83,7 +90,7 @@ export async function makeCloudRoom() {
       age = Math.max(0, age);
       if (age > stale) return drop(id);
       const existed = peers.has(id);
-      const p = Object.freeze({ peer: id, by: null, isMe: false, sameTab: false, kind: 'viewer', guest: false, presence: Object.freeze(pr), updatedAt: Date.now() - age });
+      const p = Object.freeze({ peer: id, by: null, isMe: false, sameTab: false, kind: 'viewer', guest: false, staff: staff.has(id), presence: Object.freeze(pr), updatedAt: Date.now() - age });
       peers.set(id, p);
       emit(existed ? [] : [p], [], existed ? [p] : []);
     };
@@ -108,6 +115,7 @@ export async function makeCloudRoom() {
         return retry();
       }
       ws = s;
+      claimed = false;
       heard = Date.now();
       s.onmessage = (e) => {
         if (s !== ws || typeof e.data !== 'string') return;
@@ -141,7 +149,12 @@ export async function makeCloudRoom() {
         const bar = m.indexOf('|');
         return upsert(m.slice(1, 13), serverNow() - Number(m.slice(13, bar)), m.slice(bar + 1));
       }
-      if (c === 'L') return drop(m.slice(1));
+      if (c === 'L') {
+        staff.delete(m.slice(1));
+        return drop(m.slice(1));
+      }
+      // (the badge shows from their next update)
+      if (c === 'D') return void staff.add(m.slice(1, 13));
       if (c === 'T') {
         const bar = m.indexOf('|');
         const trip = Date.now() - Number(m.slice(1, bar));
@@ -165,6 +178,8 @@ export async function makeCloudRoom() {
       }
       tries = 0;
       if (best === Infinity) skew = h.t - Date.now();
+      staff.clear();
+      for (const id of Array.isArray(h.adm) ? h.adm : []) staff.add(String(id));
       if (h.id !== me) {
         peers.delete(me);
         me = h.id;
@@ -175,6 +190,7 @@ export async function makeCloudRoom() {
       for (const id of [...peers.keys()]) if (!here.has(id)) drop(id);
       for (const [id, age, s] of h.peers) upsert(id, age, s);
       ws.send('T' + Date.now());
+      claim();
       setUp(true);
       if (wrote) dirty = true;
       put();
@@ -182,10 +198,21 @@ export async function makeCloudRoom() {
       first = null;
     };
 
+    // the admin's page: say who this is, once a connection (and again if the
+    // login only turned up after joining)
+    const claim = () => {
+      if (claimed || !ws || ws.readyState !== 1) return;
+      const k = staffKey && staffKey();
+      if (typeof k !== 'string' || !k) return;
+      claimed = true;
+      ws.send('A' + JSON.stringify({ k }));
+    };
+
     // hand the server my latest, now or in a moment
     const put = () => {
       clearTimeout(sendTimer);
       if (closed || !dirty || !up || !ws || ws.readyState !== 1) return;
+      claim();
       const wait = general ? lastSent + GAP_MS - Date.now() : 0;
       if (wait > 0) {
         sendTimer = setTimeout(put, wait);

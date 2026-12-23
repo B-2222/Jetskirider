@@ -36,7 +36,7 @@ import { addFlair } from './flair.js';
 import { applyPaint } from './paint.js';
 import { DEFAULT_WORLD, cleanWorld, sign, verify } from './world.js';
 import { fingerprint, signAct, verifyAct, HELPER_COOLDOWN, HELPER_BANNER_MAX, ACT_KEEP } from './helpers.js';
-import { cleanWords, setRenames, renamed, sameName } from './filter.js';
+import { cleanWords, setRenames, renamed, sameName, reservedName } from './filter.js';
 import { SEA_STATES } from './waves.js';
 import { kv } from './storage.js';
 
@@ -317,6 +317,8 @@ export class Remote {
     this.pr = Number.isInteger(s.pr) ? clamp(s.pr, 0, 10) : 0;
     this.cr = Number.isInteger(s.cr) ? clamp(s.cr, 0, 3) : 0;
     this.name = cleanName(s.n) || this.mp.profileName(p.by) || 'Rider';
+    // the admin, as the server checked (never anything they say themselves)
+    this.staff = !!p.staff;
     this.score = Number.isFinite(s.sc) ? Math.max(0, Math.min(1e8, s.sc | 0)) : 0;
     // Samples go on the local clock that sample() is called with
     // (performance.now). Spaced by the sender's own timestamps, so network
@@ -1159,6 +1161,9 @@ export class Multiplayer {
     // a name the admin changed: you get the new one, and keep it a while
     const plain = plainName(n), nn = renamed(plain);
     if (plain && nn !== plain) return this.takeName(nn, plain);
+    // a kept name (the admin's, or one dressed up as staff): only the admin's
+    // own account, or an account that already had it (the server checks too)
+    if (reservedName(cleanName(n)) && !this.mayUse(cleanName(n))) return 'kept';
     this.nick = cleanName(n) || this.nick;
     try {
       kv.setItem('jetski-rider-nick', this.nick);
@@ -1166,6 +1171,11 @@ export class Multiplayer {
       /* ignore */
     }
     if (this.room) this.room.presence({ n: this.nick }).catch(() => {});
+  }
+
+  mayUse(n) {
+    const A = this.game.accounts;
+    return !!(A && (A.admin || (A.savedNick && sameName(A.savedNick, n))));
   }
 
   profileName(by) {
@@ -1364,7 +1374,7 @@ export class Multiplayer {
       for (const c of list) {
         if (!c || !Number.isFinite(c.i) || typeof c.m !== 'string') continue;
         // on first sight of a rider, what they said before you arrived is old news
-        if (seen !== undefined && c.i > seen) this.onChat(name, cleanChat(c.m), 'them');
+        if (seen !== undefined && c.i > seen) this.onChat(name, cleanChat(c.m), 'them', !!p.staff);
         if (c.i > top) top = c.i;
       }
       this.chatSeen.set(p.peer, top);
@@ -2069,7 +2079,7 @@ export class Multiplayer {
       r.tag.hidden = false;
       r.tag.style.transform = `translate(${((v.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-v.y * 0.5 + 0.5) * h).toFixed(1)}px) translate(-50%, -100%)`;
       // name, level, their tag colour and a crown if they are top 3 this week
-      const key = r.name + '|' + r.lv + '|' + r.pr + '|' + r.tagColor + '|' + r.cr;
+      const key = r.name + '|' + r.lv + '|' + r.pr + '|' + r.tagColor + '|' + r.cr + '|' + r.staff;
       if (r.tagKey !== key) {
         r.tagKey = key;
         r.tagName.textContent = r.name;
@@ -2086,6 +2096,14 @@ export class Multiplayer {
           r.tagCrown.innerHTML = '<path d="M2 16 L4 5 L9 10 L12 2 L15 10 L20 5 L22 16 Z" stroke="#04121a" stroke-width="1.2"/>';
           r.tag.insertBefore(r.tagCrown, r.tag.firstChild);
         }
+        // the ADMIN badge: only for the account the server checked
+        if (r.staff && !r.tagAdm) {
+          r.tagAdm = document.createElement('i');
+          r.tagAdm.className = 'adm';
+          r.tagAdm.textContent = 'ADMIN';
+          r.tag.insertBefore(r.tagAdm, r.tagName);
+        }
+        if (r.tagAdm) r.tagAdm.hidden = !r.staff;
         if (r.tagCrown) {
           r.tagCrown.style.display = r.cr ? '' : 'none';
           r.tagCrown.style.fill = ['', '#ffd54a', '#d9e2e8', '#e0a36a'][r.cr] || '';

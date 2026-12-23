@@ -46,6 +46,36 @@ export function cleanWords(text) {
 
 export const isClean = (text) => cleanWords(text) === String(text || '');
 
+// ------------------------------------------------------------- kept names
+// Names nobody can pick: the admin's own, and anything dressed up as staff.
+// Read through capitals, spaces and symbols (a d m i n, a.d.m.i.n), l33t
+// (adm1n, 4dmin), letters that only look the same (rn for m, cl for d, a
+// Cyrillic а, full-width letters, accents), stretched letters (aadmin,
+// barsaa) and anything stuck on either side (xXadminXx, barsa_fan). The
+// server checks names the same way (server/src/saves.js, boards.js, room.js).
+const KEPT = ['admin', 'barsa', 'moderator'];
+const KEPT_OK = ['badminton']; // (everyday words with one inside)
+const LOOK = { ...LEET, 6: 'b', 'а': 'a', 'е': 'e', 'о': 'o', 'р': 'p', 'с': 'c', 'у': 'y', 'х': 'x', 'і': 'i', 'ї': 'i', 'ј': 'j', 'ѕ': 's', 'ԁ': 'd', 'м': 'm', 'т': 't', 'в': 'b', 'к': 'k', 'н': 'h', 'ь': 'b', 'α': 'a', 'β': 'b', 'ο': 'o', 'ρ': 'p', 'τ': 't', 'ι': 'i', 'κ': 'k', 'ν': 'v', 'μ': 'u', 'ε': 'e', 'ѵ': 'v' };
+function keptForm(name) {
+  let s = '';
+  for (const ch of String(name || '').normalize('NFKD').toLowerCase()) {
+    const c = LOOK[ch] || ch;
+    if (c >= 'a' && c <= 'z') s += c;
+  }
+  return s;
+}
+export function reservedName(name) {
+  const base = keptForm(name);
+  if (!base) return false;
+  // (an l is an I either way, after rn and cl have had their turn)
+  for (const v of [base, base.replace(/rn/g, 'm').replace(/cl/g, 'd')]) {
+    let q = squash(v.replace(/l/g, 'i'));
+    for (const w of KEPT_OK) q = q.split(squash(w)).join('.');
+    if (KEPT.some((k) => q.includes(squash(k)))) return true;
+  }
+  return false;
+}
+
 // ------------------------------------------------------------------ renames
 // Names the admin changed (from the signed world settings): everyone's game
 // shows the new name for anyone using the old one, matched without caring

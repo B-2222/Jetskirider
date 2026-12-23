@@ -14,6 +14,7 @@ import { roomSecret } from './cloudroom.js';
 import { GUEST_KEY, Career } from './career.js';
 import { kv } from './storage.js';
 import { CG } from './crazy.js';
+import { reservedName } from './filter.js';
 
 const LOGIN = 'jetski-rider-login'; // { k: the token, uid, email }
 const UNSENT = 'jetski-rider-unsent-'; // + uid: this device has progress the server has not
@@ -132,6 +133,7 @@ export class CloudAccounts extends Accounts {
     if (!u) {
       this.k = null;
       this.admin = false;
+      this.savedNick = '';
       this.backup = this.wait = '';
       this.sent = '';
       put(LOGIN, null);
@@ -164,6 +166,9 @@ export class CloudAccounts extends Accounts {
       return;
     }
     this.admin = !!r.admin;
+    // the name the server has for this account (one kept for the admin that
+    // this account already had stays theirs)
+    this.savedNick = r.n || '';
     this.backup = r.backup || '';
     this.wait = r.wait || '';
     this.email = u.email = r.email || this.email;
@@ -266,8 +271,11 @@ export class CloudAccounts extends Accounts {
     this.saving = true;
     this.changed();
     try {
-      const r = await ask('/save', { k: this.k, c: Career.pack(C.data), n: this.nick.slice(0, 16), w: page, ...(gifts.length ? { gifts } : {}) }, { keepalive: !!going });
+      const n = this.nick.slice(0, 16);
+      const r = await ask('/save', { k: this.k, c: Career.pack(C.data), n, w: page, ...(gifts.length ? { gifts } : {}) }, { keepalive: !!going });
       if (this.user !== u) return;
+      // (as the server does: a new kept name does not stick)
+      if (n && (this.admin || !reservedName(n))) this.savedNick = n;
       this.sent = text;
       this.savedAt = Date.now();
       this.saveError = false;

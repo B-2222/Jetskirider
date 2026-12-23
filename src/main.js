@@ -31,7 +31,7 @@ import { FUN } from './world.js';
 import { openAdmin, resumeAdmin, forgetAdmin } from './admin-gate.js';
 import { mountReset } from './admin-reset.js';
 import { mountWatch, whoAmI } from './admin-watch.js';
-import { setWhoAmI } from './cloudroom.js';
+import { setWhoAmI, setStaffKey } from './cloudroom.js';
 import { BackupBox } from './backupbox.js';
 import { isSchool } from './school.js';
 import { SURF } from './surf.js';
@@ -420,7 +420,7 @@ class Game {
       this.surfSchool.want = this.surfSchool.here;
     }
     this.mp.onChange = () => this.refreshMp();
-    this.mp.onChat = (name, text, kind) => this.addChat(name, text, kind);
+    this.mp.onChat = (name, text, kind, staff) => this.addChat(name, text, kind, staff);
     this.input.onPadChange = () => this.refreshPadUi();
     this.input.onPadConnect = (gp) => {
       if (gp && gp.mapping === 'standard') this.showHint('Controller connected. ' + this.ctlHint(), 6);
@@ -564,6 +564,11 @@ class Game {
     }
 
     this.quality = new Quality(this);
+    // (AUTO found this computer too slow for the full graphics)
+    this.onLighter = () => {
+      if (this.state === 'ride') this.showHint('<b>LIGHTER GRAPHICS ON</b> to keep it smooth on this computer. Change it in Settings.', 5);
+      this.refreshSettings?.();
+    };
     this.install = new Install(this);
     this.quality.apply();
 
@@ -2870,6 +2875,9 @@ class Game {
       },
     });
     setWhoAmI(() => whoAmI(this));
+    // (only the admin's own account: the server checks the login and tells
+    // everyone, so the ADMIN badge can't be put on by anyone else)
+    setStaffKey(() => (this.accounts.admin && this.accounts.k) || null);
     const open = (got, quiet) => {
       if (this.adm) return;
       if (!got) {
@@ -3178,7 +3186,7 @@ class Game {
         e.target.value = this.mp.nick;
         return this.showHint('The admin set your name. You can change it again in ' + Math.ceil(lock / 60000) + ' min.', 3);
       }
-      this.mp.setNick(e.target.value);
+      if (this.mp.setNick(e.target.value) === 'kept') this.showHint("That name is kept for the game's admin. Pick another one.", 3.5);
       $('stageNick').textContent = (this.mp.nick || 'Rider').toUpperCase();
       e.target.value = this.mp.nick; // (a name the admin changed comes out as the new one)
       this.accounts.setNick(this.mp.nick);
@@ -4003,14 +4011,17 @@ class Game {
       if (pr.textContent !== t) pr.textContent = t;
       pr.classList.toggle('owned', own);
     }
-    // buy / owned
+    // buy / owned: a craft you don't own has BUY in the ride card, where RIDE
+    // goes, so it is in sight on any screen without scrolling
     const own = C.owns(s.id);
-    $('buyRow').hidden = own;
+    const short = own ? 0 : s.price - C.cash;
+    $('btnBuy').hidden = own;
+    $('btnRide').hidden = !own;
+    $('rcLbl').textContent = own ? 'YOUR RIDE' : 'FOR SALE';
     if (!own) {
       $('btnBuy').textContent = 'BUY ' + money(s.price);
-      const short = s.price - C.cash;
       $('btnBuy').disabled = short > 0;
-      $('buyNote').textContent = short > 0 ? money(short) + ' more to go' : 'You can afford it!';
+      $('btnBuy').classList.toggle('long', money(s.price).length > 9);
     }
     // TRIM-X
     const base = SKIS[this.skiIndex];
@@ -4041,6 +4052,8 @@ class Game {
       $('towVal').textContent = t ? t.name : 'Nothing';
     }
     $('btnRide').disabled = !own;
+    // (a controller on RIDE stays on the button in its place)
+    if (this.padFocusEl && this.padFocusEl.hidden && (this.padFocusEl === $('btnRide') || this.padFocusEl === $('btnBuy'))) this.setPadFocus(own ? $('btnRide') : $('btnBuy'));
     if (this.adm) this.adm.refreshMenu(s);
     // map
     for (const b of $('segMap').children) b.setAttribute('aria-pressed', b.dataset.map === MAP.id ? 'true' : 'false');
@@ -4155,7 +4168,8 @@ class Game {
     // the ride card: what you're on and where
     const sn = this.spotNames();
     const spot = !this.isCar && this.spotIndex !== undefined && sn[this.spotIndex] ? ' · ' + sn[this.spotIndex] : '';
-    const where = this.carPreview ? (isBike(this.spec) ? 'Rides on the Turquoise Coast' : 'Drives on the Turquoise Coast') : MAP.name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ') + spot;
+    const where = !own ? (short > 0 ? money(short) + ' more to go' : 'You can afford it!') : this.carPreview ? (isBike(this.spec) ? 'Rides on the Turquoise Coast' : 'Drives on the Turquoise Coast') : MAP.name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ') + spot;
+    $('rcWhere').classList.toggle('can-buy', !own && short <= 0);
     if ($('rcName').textContent !== s.name) $('rcName').textContent = s.name;
     this.schoolChanged();
     if ($('rcWhere').textContent !== where) $('rcWhere').textContent = where;
@@ -4333,7 +4347,7 @@ class Game {
   }
 
   // ------------------------------------------------------------- chat
-  addChat(name, text, kind) {
+  addChat(name, text, kind, staff) {
     if (!text || (this.chatOff && kind !== 'sys')) return;
     const log = $('chatLog');
     const el = document.createElement('div');
@@ -4342,6 +4356,13 @@ class Game {
     else {
       const b = document.createElement('b');
       b.textContent = name;
+      // (the admin, as the server checked)
+      if (staff) {
+        const i = document.createElement('i');
+        i.className = 'adm';
+        i.textContent = 'ADMIN';
+        el.append(i);
+      }
       el.append(b, document.createTextNode(text));
     }
     log.appendChild(el);
@@ -4411,11 +4432,15 @@ class Game {
       $('setGfxNote').textContent =
         q.mode === 'auto'
           ? q.lite
-            ? 'Mobile graphics are on, as this is a phone or tablet. They turn themselves down if it gets slow.'
-            : 'Full graphics on this device. Phones and tablets get the lighter mobile ones.'
+            ? this.mobile
+              ? 'Light graphics are on, as this is a phone or tablet. They turn themselves down if it gets slow.'
+              : 'Light graphics are on, as this computer was running slow with the full ones. Pick Full to go back to them.'
+            : this.mobile
+              ? 'Full graphics on this device. Phones and tablets get the light ones.'
+              : 'Full graphics on this computer. If it runs slow, light ones turn on by themselves.'
           : q.mode === 'mobile'
-            ? 'Lighter: lower resolution, less spray, simpler water and shadows. It turns itself down further if it gets slow.'
-            : 'Everything on. On a phone this can be slow and use more battery.';
+            ? 'Light: lower resolution, less spray, simpler water and shadows. Smoother on slow computers and phones, and it turns itself down further if it needs to.'
+            : 'Everything on. On a phone or a slow computer this can be choppy and use more battery.';
       show('setFps', this.showFps ? '1' : '0');
       show('setSnd', this.audio.muted ? '0' : '1');
       show('setBuzz', this.input.haptics ? '1' : '0');
@@ -4435,13 +4460,21 @@ class Game {
       store.set('buzz', v);
       this.input.buzz(40);
     });
-    $('btnSet').addEventListener('click', () => {
+    // from the ride card, the garage's top bar, and SETTINGS while riding
+    // (the ride goes on behind it: it is online, there is no pausing)
+    const open = () => {
       this.refreshSettings();
       this.install.refresh();
       $('settings').hidden = false;
-    });
-    $('btnSetClose').addEventListener('click', () => ($('settings').hidden = true));
-    $('settings').addEventListener('click', (e) => e.target === $('settings') && ($('settings').hidden = true));
+      if (this.input.usingGamepad) this.setPadFocus($('setGfx').querySelector('[aria-pressed="true"]') || $('btnSetClose'));
+    };
+    const close = () => {
+      $('settings').hidden = true;
+      if (this.state === 'ride') this.canvas.focus?.();
+    };
+    for (const id of ['btnSet', 'btnSetTop', 'btnSetHud']) $(id).addEventListener('click', open);
+    $('btnSetClose').addEventListener('click', close);
+    $('settings').addEventListener('click', (e) => e.target === $('settings') && close());
   }
 
   // frames per second, counted over half a second at a time
@@ -5885,7 +5918,7 @@ class Game {
     inp.grabTab = this.state === 'ride' && !!MAP.coast;
     if ((inp.was('Escape') || inp.was('KeyP')) && this.showcaseOn) this.closeShowcase(false);
     else if ((inp.was('Escape') || inp.was('KeyP')) && this.watching) this.stopSpectate();
-    else if (inp.was('KeyP') && this.state === 'ride' && $('authBox').hidden && $('help').hidden && $('lobbyPick').hidden && $('raceGo').hidden) this.photo.enter();
+    else if (inp.was('KeyP') && this.state === 'ride' && $('authBox').hidden && $('help').hidden && $('settings').hidden && $('lobbyPick').hidden && $('raceGo').hidden) this.photo.enter();
     else if (inp.was('Escape') || inp.was('KeyP')) {
       if (!$('authBox').hidden) $('authBox').hidden = true;
       else if (!$('backupBox').hidden) this.backupBox.close();
@@ -6089,7 +6122,7 @@ class Game {
     const on = this.input.usingGamepad;
     document.body.classList.toggle('pad', on);
     if (!on && this.padFocusEl) this.setPadFocus(null);
-    if (on && this.state === 'menu' && !this.padFocusEl) this.setPadFocus($('btnRide'));
+    if (on && this.state === 'menu' && !this.padFocusEl) this.setPadFocus($('btnRide').hidden ? $('btnBuy') : $('btnRide'));
   }
 
   ctlHint() {
@@ -7215,11 +7248,16 @@ class Game {
     this.prTimer = 0;
     const ms = this.frameMs;
     let pr = this.pr;
-    if (ms > 26 && pr > 0.6) pr = Math.max(0.6, pr - 0.2);
+    // AUTO on a computer: a sharp screen comes down to one pixel a point, no
+    // further, and if that is still too slow the lighter graphics take over
+    // (quality.js) rather than a blurry picture with the glow gone
+    const auto = this.quality.watching;
+    const low = auto ? Math.min(1, this.maxPR) : 0.6;
+    if (ms > 26 && pr > low) pr = Math.max(low, pr - 0.2);
     else if (ms < 14 && pr < this.maxPR) pr = Math.min(this.maxPR, pr + 0.1);
-    if (ms > 30) this.effects.density = Math.max(0.35, this.effects.density - 0.15);
+    if (ms > 30 && !auto) this.effects.density = Math.max(0.35, this.effects.density - 0.15);
     // struggling: the glow goes first
-    if (ms > 30 && this.bloomOn) this.bloomOn = false;
+    if (ms > 30 && this.bloomOn && !auto) this.bloomOn = false;
     if (pr !== this.pr) {
       this.pr = pr;
       this.resize();
@@ -7228,11 +7266,16 @@ class Game {
 }
 
 async function boot() {
+  window.jrBooting = true;
+  // (a social app's own browser: only once they choose to try it there; see
+  // #nogo in index.html)
+  if (window.jrHold) await window.jrHold;
   // on CrazyGames their SDK starts first (it brings the saves with it)
   if (window.CrazyGames && (await CG.init())) CG.loading(true);
   else await arrive(); // (from the old address, with their progress)
   try {
     const game = new Game();
+    window.jrStarted = true;
     // the browser console cannot reach the game (no free cash from there);
     // automated tests can
     if (navigator.webdriver) window.game = game;
@@ -7240,6 +7283,8 @@ async function boot() {
     console.error(err);
     const t = document.getElementById('loadText');
     if (t) t.textContent = 'Could not start the 3D engine: ' + (err && err.message ? err.message : err);
+    // (and what to do about it: open it in Chrome or Safari)
+    if (window.jrNoGo) window.jrNoGo('engine');
   }
 }
 // let the loading screen paint first
