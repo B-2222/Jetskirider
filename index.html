@@ -363,6 +363,21 @@
         </section>
         </div>
         <div class="tab" data-tab="progress" role="tabpanel" hidden>
+        <section class="streak" aria-label="Riding streak">
+          <div class="row"><span class="lbl">STREAK</span><span class="world-val" id="streakInfo"></span></div>
+          <div class="win-card">
+            <div class="streak-dots" id="streakDots" aria-hidden="true"><i>1</i><i>2</i><i>3</i><i>4</i><i>5</i></div>
+            <div class="win-row"><span class="win-sw party"></span><span class="win-txt"><b>Party Lights</b><small id="streakNote"></small></span><button id="streakPreview" type="button">PREVIEW</button></div>
+            <small class="win-foot" id="streakPause"></small>
+          </div>
+        </section>
+        <section class="month" id="monthBox" aria-label="Monthly challenge" hidden>
+          <div class="row"><span class="lbl" id="monthLbl">CHALLENGE</span><span class="world-val" id="monthInfo"></span></div>
+          <div class="win-card">
+            <div class="win-row"><span class="win-sw" id="monthSwatch"></span><span class="win-txt"><b id="monthName"></b><small id="monthNote"></small></span><button id="monthPreview" type="button">PREVIEW</button></div>
+            <ol class="daily-list" id="monthList"></ol>
+          </div>
+        </section>
         <section class="daily" aria-label="Daily challenges">
           <div class="row"><span class="lbl">DAILY</span><span class="world-val" id="dailyInfo"></span></div>
           <ol class="daily-list" id="dailyList"></ol>
@@ -644,8 +659,10 @@
         <li><b>Maps:</b> Palm Bay, Thunder Reef (giant fast surf), Glass Lake (flat water and quick rollers), Storm Coast (rough, rain, heavy surf), The Gorge (river drops and chutes), Breaker Beach (clean waves on a sandbar), The Bombie (giant waves way out deep: made for tow-in surfing), Harbour City (canals, bridges and big ship wakes) and the Turquoise Coast (4WD tracks and a sheltered bay). Each one has its own cash bonus.</li>
         <li><b>Buoy race:</b> ride into the glowing race circle (follow the green RACE arrow at the top, or pick <i>Race circle</i> in the garage) and stay in it for 10 seconds. Anyone in the circle with you races you. Everyone goes to the start line, then 3, 2, 1, GO: cross the start line, take every gate in order and come back to the finish. Follow the green arrow over your ski. Faster times win better medals, and beating mates pays extra.</li>
         <li><b>Levels:</b> everything you do earns XP. Every level pays cash, every five give you a new title, and some style items unlock free. At level 50 you can PRESTIGE: back to level 1 with a star and +10% cash for good.</li>
-        <li><b>Daily:</b> three new challenges every day (the same for everyone, new at midnight Perth time), a bonus for finishing all three, and a streak bonus for riding on days in a row.</li>
-        <li><b>Style:</b> ski wraps, jet colours, outfits and name tags. Tap once to see the price, tap again to buy; tap something you own to wear it. Everyone online sees your style.</li>
+        <li><b>Daily:</b> three new challenges every day (the same for everyone, new at midnight Perth time), a bonus for finishing all three, and a streak bonus for riding on days in a row. Time challenges only count while you are moving.</li>
+        <li><b>Party Lights:</b> ride 5 days in a row to win the lights for your jet skis and boats, for good. Miss a day and the streak starts again, but everyone gets one pause, once ever, that covers a missed day.</li>
+        <li><b>Monthly challenge:</b> finish every task before the month ends for a free wrap. A new one each month (garage, PROGRESS).</li>
+        <li><b>Style:</b> wraps, jet colours, outfits and name tags. Tap once to see the price, tap again to buy; tap something you own to wear it. Everyone online sees your style.</li>
         <li><b>Weekly leaderboard:</b> the biggest trick of the week and the fastest lap on each map and the MX track (bikes and 4WDs have their own, with an all-time board too). You need an account to be on it. The top 3 wear a crown online. It resets every Monday.</li>
         <li class="web-only"><b>Account:</b> SIGN UP in the garage with your email and a password and your progress saves to your account. Log in on any device to carry on.</li>
       </ul>

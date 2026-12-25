@@ -222,3 +222,78 @@ test('the real saves', { skip: !B }, () => {
   console.log(`  ${n} saves: ${again} trip the checks on an ordinary next save ${JSON.stringify(trips)}; as a brand-new account ${cut} would be cut ${JSON.stringify(why)}, median $${lost[lost.length >> 1]}`);
   assert.equal(again, 0);
 });
+
+// ---------------------------------------------------------------- the streak and the wraps you win
+const { dayNow, MONTHS } = await import('../../src/daily.js');
+const TODAY = dayNow();
+const streaky = (n, last, p = 0) => {
+  const c = rich();
+  c.data.streak = { last, n, p };
+  return c;
+};
+
+test('five days in a row win the lights, and the server lets them through', () => {
+  const c = streaky(4, TODAY - 1);
+  const { P, M } = start(raw(c));
+  const r0 = c.streakTick(TODAY);
+  assert.equal(r0.wrap, 'e-party');
+  const r = judge(P, M, raw(c), T0 + 60000);
+  assert.deepEqual([r.changed, r.flags], [false, []]);
+  assert.ok(r.d.cos.includes('wrap:e-party'));
+});
+
+test('one missed day: the pause covers it once, and never again', () => {
+  const c = streaky(3, 100);
+  assert.deepEqual(c.streakTick(102), { n: 4, paused: true, lost: 0, wrap: null });
+  assert.equal(c.streakTick(102), null);
+  assert.equal(c.streakTick(103).n, 5);
+  assert.deepEqual(c.streakTick(105), { n: 1, paused: false, lost: 5, wrap: null });
+  c.streakTick(106);
+  assert.equal(c.streakTick(108).n, 1);
+  // two days missed is more than a pause covers, and does not use it up
+  const e = streaky(3, 100);
+  assert.equal(e.streakTick(103).n, 1);
+  assert.equal(e.data.streak.p, 0);
+});
+
+test('a streak typed in by hand is cut, and the lights go back', () => {
+  const c = streaky(1, TODAY - 1);
+  const { P, M } = start(raw(c));
+  c.data.streak = { last: TODAY, n: 9, p: 0 };
+  c.data.cos.push('wrap:e-party');
+  const r = judge(P, M, raw(c), T0 + 60000);
+  assert.ok(r.changed && r.d.streak.n <= 2 && !r.d.cos.includes('wrap:e-party'));
+});
+
+test('a used pause stays used, and an older page does not lose the lights', () => {
+  const c = streaky(6, TODAY, TODAY - 3);
+  c.data.cos.push('wrap:e-party');
+  const { P, M } = start(raw(c));
+  c.data.streak.p = 0;
+  c.data.cos = [];
+  const r = judge(P, M, raw(c), T0 + 60000);
+  assert.equal(r.changed, false);
+  assert.equal(r.d.streak.p, TODAY - 3);
+  assert.ok(r.d.cos.includes('wrap:e-party'));
+});
+
+test('the monthly wrap needs the riding, not just the word for it', () => {
+  const m = MONTHS.find((x) => TODAY >= x.from && TODAY <= x.to);
+  if (!m) return;
+  const all = Object.fromEntries(m.tasks.map((t) => [t.id, t.n]));
+  // honest: nearly there, then the last few minutes ridden
+  const c = rich();
+  c.data.month = { id: m.id, prog: { ...all, ride: 7000 } };
+  const { P, M } = start(raw(c));
+  c.ridden(240, 900);
+  assert.equal(c.monthEvent(TODAY, 'ride', 240, 'bay').wrap, m.wrap);
+  const r = judge(P, M, raw(c), T0 + 260000);
+  assert.deepEqual([r.changed, r.flags], [false, []]);
+  // typed in
+  const e = rich();
+  const s = start(raw(e));
+  e.data.month = { id: m.id, prog: all };
+  e.data.cos.push('wrap:' + m.wrap);
+  const q = judge(s.P, s.M, raw(e), T0 + 60000);
+  assert.ok(q.changed && !q.d.cos.includes('wrap:' + m.wrap));
+});

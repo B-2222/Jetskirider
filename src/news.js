@@ -4,6 +4,7 @@
 import { NEWS_ART } from './newsart.js';
 
 export const NEWS = [
+  { id: 'lights', title: 'PARTY LIGHTS', body: 'Ride 5 days in a row and win the lights for your skis and boats. Plus a free wrap every month.', go: { tab: 'progress' } },
   { id: 'surf', title: 'SURFING', body: 'Stop, tap SURF (or U) and jump in with a board. Barrels, airs, and tow-ins to the giants.', go: { help: true } },
   { id: 'surfschool', title: 'SURF SCHOOL', body: 'Never surfed? 5 short lessons, up to your first barrel. Pays $1,500.', go: { surfSchool: true } },
   { id: 'bikes', title: 'DIRT BIKES', body: 'Three motocross bikes on the Turquoise Coast. Wheelies, big jumps, and you can crash.', go: { ski: 'db250' } },

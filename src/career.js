@@ -6,7 +6,7 @@
 
 import { SKIS, TRIMX, trimxBase } from './specs.js';
 import { MAX_LEVEL, MAX_PRESTIGE, xpFor, levelPay, newTitleAt } from './levels.js';
-import { dailyFor, dailyStep, SWEEP_PAY, streakPay } from './daily.js';
+import { dailyFor, dailyStep, monthFor, SWEEP_PAY, streakPay, STREAK_DAYS, STREAK_WRAP } from './daily.js';
 import { itemOf } from './cosmetics.js';
 import { masteryOf, masteryPay, masteryCrate, MASTERY_XP, MASTERY_MAX, rollCrate, DUPE_PAY, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY } from './progress.js';
 import { kv } from './storage.js';
@@ -145,7 +145,8 @@ export class Career {
       lv: 1, xp: 0, pr: 0, // level, XP into it, prestige stars
       jobs: { fares: 0, stars5: 0, cargo: 0 }, // taxi fares, five-star fares, cargo picked up
       daily: { day: 0, prog: {}, done: {}, sweep: false },
-      streak: { last: 0, n: 0 },
+      streak: { last: 0, n: 0, p: 0 }, // last day ridden, days in a row, the day the one pause was used
+      month: { id: '', prog: {} }, // the monthly challenge
       cos: [], // style items bought, as 'kind:id'
       eq: {}, // style items worn: { wrap, jet, dec, glow, fit, tag }
       char: cleanChar(null), // your character: skin, hair, hat, shades, beard
@@ -214,7 +215,11 @@ export class Career {
       if (y.prog && typeof y.prog === 'object') for (const [k, v] of Object.entries(y.prog)) if (Number.isFinite(v)) out.daily.prog[k.slice(0, 16)] = v;
       if (y.done && typeof y.done === 'object') for (const k of Object.keys(y.done)) out.daily.done[k.slice(0, 16)] = true;
     }
-    if (d.streak && typeof d.streak === 'object') out.streak = { last: int(d.streak.last, 0, 1e6, 0), n: int(d.streak.n, 0, 1e5, 0) };
+    if (d.streak && typeof d.streak === 'object') out.streak = { last: int(d.streak.last, 0, 1e6, 0), n: int(d.streak.n, 0, 1e5, 0), p: int(d.streak.p, 0, 1e6, 0) };
+    if (d.month && typeof d.month === 'object' && typeof d.month.id === 'string' && /^\d{4}-\d\d$/.test(d.month.id)) {
+      out.month.id = d.month.id;
+      if (d.month.prog && typeof d.month.prog === 'object') for (const [k, v] of Object.entries(d.month.prog)) if (Number.isFinite(v) && v > 0) out.month.prog[k.slice(0, 16)] = v;
+    }
     if (Array.isArray(d.cos)) {
       // items taken out of the shop are refunded
       for (const [k, v] of Object.entries(REFUNDS)) if (d.cos.includes(k)) out.cash += v;
@@ -529,15 +534,71 @@ export class Career {
     return { done, sweep, sweepPay: SWEEP_PAY };
   }
 
-  // the first ride of a day: the streak goes on (or starts again); returns
-  // the new streak length, or 0 if today was already counted
+  // the monthly challenge: { m, tasks (with prog and done), have } or null
+  // when no month is running
+  month(day) {
+    const m = monthFor(day);
+    if (!m) return null;
+    if (this.data.month.id !== m.id) {
+      this.data.month = { id: m.id, prog: {} };
+      this.save();
+    }
+    const P = this.data.month.prog;
+    return { m, have: this.hasCos('wrap', m.wrap), tasks: m.tasks.map((t) => ({ ...t, prog: Math.min(t.n, P[t.id] || 0), done: (P[t.id] || 0) >= t.n })) };
+  }
+
+  // something happened: returns { done: [tasks finished], wrap: its id when
+  // that was the last of them }
+  monthEvent(day, ev, v, mapId) {
+    const out = { done: [], wrap: null };
+    const M = this.month(day);
+    if (!M || M.have) return out;
+    const P = this.data.month.prog;
+    let moved = false;
+    for (const t of M.tasks) {
+      if (t.done) continue;
+      const step = dailyStep(t, ev, v, mapId);
+      if (!step) continue;
+      moved = true;
+      P[t.id] = Math.min(t.n, (P[t.id] || 0) + step);
+      if (P[t.id] >= t.n) out.done.push(t);
+    }
+    if (!moved) return out;
+    if (M.m.tasks.every((t) => (P[t.id] || 0) >= t.n)) {
+      this.data.cos.push('wrap:' + M.m.wrap);
+      out.wrap = M.m.wrap;
+    }
+    this.save();
+    return out;
+  }
+
+  // the first ride of a day: the streak goes on, or starts again if a day was
+  // missed. The first time that would happen to a player the one pause they
+  // have covers it (a single missed day, and not a one-day streak: there is
+  // nothing to save). Returns null if today was already counted, or
+  // { n: days in a row, paused, lost: the streak that ended, wrap: just won }
   streakTick(day) {
     const s = this.data.streak;
-    if (s.last === day) return 0;
-    s.n = s.last === day - 1 ? s.n + 1 : 1;
+    if (s.last === day) return null;
+    const was = s.n;
+    const paused = s.last === day - 2 && !s.p && was >= 2;
+    const on = s.last === day - 1 || paused;
+    if (paused) s.p = day;
+    s.n = on ? was + 1 : 1;
     s.last = day;
+    const wrap = s.n >= STREAK_DAYS && !this.hasCos('wrap', STREAK_WRAP);
+    if (wrap) this.data.cos.push('wrap:' + STREAK_WRAP);
     this.save();
-    return s.n;
+    return { n: s.n, paused, lost: on ? 0 : was, wrap: wrap ? STREAK_WRAP : null };
+  }
+
+  // the streak as it stands today: { n, today: ridden today, atRisk: a day was
+  // missed and the pause will cover it, left: pauses left }
+  streakNow(day) {
+    const s = this.data.streak;
+    const gap = day - s.last;
+    const atRisk = gap === 2 && !s.p && s.n >= 2;
+    return { n: gap <= 1 || atRisk ? s.n : 0, today: gap === 0, atRisk, left: s.p ? 0 : 1 };
   }
   streakPay(n) {
     return streakPay(n);
@@ -550,14 +611,14 @@ export class Career {
     if (!it) return false;
     if (it.admin) return !!this.isAdmin; // the admin's own, with the code only
     if (it.mastery) return this.mastery(it.mastery).max; // master the ski to wear it
-    if (it.crate) return this.data.cos.includes(kind + ':' + id); // only from crates
+    if (it.crate || it.earn) return this.data.cos.includes(kind + ':' + id); // only from crates, or won
     if (it.lv && (this.data.pr > 0 || this.data.lv >= it.lv)) return true;
     return this.data.cos.includes(kind + ':' + id);
   }
 
   buyCos(kind, id) {
     const it = itemOf(kind, id);
-    if (!it || it.admin || it.mastery || it.crate || this.hasCos(kind, id)) return 'owned';
+    if (!it || it.admin || it.mastery || it.crate || it.earn || this.hasCos(kind, id)) return 'owned';
     if (!this.spend(it.price)) return 'poor';
     this.data.cos.push(kind + ':' + id);
     this.data.eq[kind] = id;

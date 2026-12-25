@@ -34,6 +34,7 @@ import { SkiEffects, washParticles, streamVel, tailParticles, tailSize } from '.
 import { itemOf, skiLook, applyFinish, riderLook } from './cosmetics.js';
 import { addFlair } from './flair.js';
 import { applyPaint } from './paint.js';
+import { addLights } from './lights.js';
 import { DEFAULT_WORLD, cleanWorld, sign, verify } from './world.js';
 import { fingerprint, signAct, verifyAct, HELPER_COOLDOWN, HELPER_BANNER_MAX, ACT_KEEP } from './helpers.js';
 import { cleanWords, setRenames, renamed, sameName, reservedName } from './filter.js';
@@ -196,6 +197,7 @@ export class Remote {
       applyPaint(this.model.group, look.paint, THREE);
       this.flair = addFlair(this.model, look, spec, this.mp.game.scene, { dec, glow });
     }
+    addLights(this.model, look.lights, spec);
     this.riderLk = { ...riderLook(look.cw, fit), char };
     this.rider = new Rider(this.riderLk);
     if (this.bike) this.rider.setMoto(motoKit(look.cw));

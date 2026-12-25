@@ -436,6 +436,21 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .score-row.lv-row .xpbar { width: 70px; }
 .world-val.dim { color: var(--mist); font-family: var(--text); font-weight: 400; font-size: 13px; }
 .daily, .style, .boards { display: grid; gap: 8px; }
+.streak, .month { display: grid; gap: 8px; }
+.month[hidden] { display: none; }
+.win-card { display: grid; gap: 9px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.win-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; }
+.win-txt { display: grid; min-width: 0; }
+.win-txt b { font-family: var(--display); font-weight: 800; font-size: 18px; line-height: 1.1; }
+.win-txt small, .win-foot { color: var(--mist); font-size: 12px; line-height: 1.35; }
+.win-row button { background: transparent; border: 1px solid var(--cash); color: var(--cash); border-radius: 4px; padding: 7px 11px 5px; font-family: var(--display); font-weight: 800; letter-spacing: 0.08em; font-size: 14px; }
+.win-row button:hover { background: var(--cash); color: var(--abyss); }
+.win-sw { width: 34px; height: 34px; border-radius: 5px; background: var(--sw, #223); }
+.win-sw.party { background: radial-gradient(circle at 22% 28%, #ff3b3b 0 11%, transparent 13%), radial-gradient(circle at 62% 20%, #39ff6a 0 11%, transparent 13%), radial-gradient(circle at 80% 58%, #4f7bff 0 11%, transparent 13%), radial-gradient(circle at 42% 56%, #ffc531 0 11%, transparent 13%), radial-gradient(circle at 24% 80%, #b06bff 0 11%, transparent 13%), radial-gradient(circle at 64% 84%, #ff5fb0 0 11%, transparent 13%), #0b1a22; }
+.streak-dots { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+.streak-dots i { text-align: center; font-family: var(--display); font-style: normal; font-weight: 800; font-size: 15px; padding: 4px 0 2px; border-radius: 4px; border: 1px solid var(--line); color: var(--mist); }
+.streak-dots i.on { background: var(--cash); border-color: var(--cash); color: var(--abyss); }
+.streak-dots i.next { border-color: var(--cash); color: var(--cash); }
 .daily-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .daily-list li { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 6px 9px 7px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; font-size: 13px; }
 .daily-list li b { font-family: var(--display); font-weight: 800; color: var(--cash); }
@@ -880,6 +895,13 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .sc-top span { color: var(--foam); font-size: 15px; opacity: 0.9; }
 .sc-bottom { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; padding: 60px 16px max(26px, env(safe-area-inset-bottom, 0px)); background: linear-gradient(0deg, rgba(2, 8, 12, 0.85), rgba(2, 8, 12, 0)); }
 .sc-bottom button:not(.go) { background: rgba(5, 20, 29, 0.8); border: 1px solid var(--line); border-radius: 4px; padding: 10px 16px 8px; font-family: var(--display); font-weight: 800; letter-spacing: 0.08em; }
+/* a phone on its side: the words out of the way of the wrap */
+@media (max-height: 480px) {
+  .sc-top { justify-items: start; text-align: left; padding: 12px 24px; justify-self: start; max-width: 38%; background: none; text-shadow: 0 1px 6px rgba(2, 8, 12, 0.9); }
+  .sc-top b { font-size: 38px; }
+  .sc-top span { font-size: 13px; }
+  .sc-bottom { padding: 12px 16px 14px; background: none; }
+}
 
 /* ---------- Elite crates and MYTHIC ---------- */
 .crate-panel.elite { background: linear-gradient(100deg, rgba(255, 59, 59, 0.14), rgba(5, 20, 29, 0.6) 55%); border-color: rgba(255, 59, 59, 0.5); }
@@ -914,6 +936,8 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   .pin-prog { grid-column: auto; grid-template-columns: 1fr; }
 }
 .showcasing #menu .menu-panel, .showcasing #menu .menu-side, .showcasing #menu .mbar, .showcasing #menu .ride-card, .showcasing #menu .stage-name, .showcasing #hud { opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+.showcasing #menu { background: none !important; }
+.showcasing #siteLinks { opacity: 0; }
 
 /* ---------- mini map ---------- */
 .minimap { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); top: max(128px, calc(env(safe-area-inset-top, 0px) + 122px)); border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.85); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35); pointer-events: auto; cursor: pointer; background: #14537c; }

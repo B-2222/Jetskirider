@@ -44,6 +44,7 @@ import { SurfMode } from './surfmode.js';
 import { PhotoMode } from './photo.js';
 import { addFlair } from './flair.js';
 import { applyPaint, PAINT_T } from './paint.js';
+import { addLights } from './lights.js';
 import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY, MASTERY_MAX, bookHits, pageDone, masteryWrapOf } from './progress.js';
 import { GorgeScene } from './gorgescene.js';
 import { BeachScene } from './beachscene.js';
@@ -59,7 +60,7 @@ import { CLOUD, ask } from './backend.js';
 import { CloudAccounts } from './cloud-accounts.js';
 import { CloudBoards } from './cloud-boards.js';
 import { MAX_LEVEL, xpFor, trickXp, titleFor, PRESTIGE_BONUS } from './levels.js';
-import { dayNow, msToNextDay, SWEEP_PAY } from './daily.js';
+import { dayNow, msToNextDay, monthFor, progText, MONTHS, SWEEP_PAY, STREAK_DAYS, STREAK_WRAP } from './daily.js';
 import { Boards, thisWeek, MX_BOARDS } from './boards.js';
 import { MISSIONS, checkMissions } from './missions.js';
 import { Race, clock, QUEUE_S } from './races.js';
@@ -665,7 +666,7 @@ class Game {
       // a 4WD: its own paint (wraps and flair are for the water)
       this.model = new CarModel(spec, cw);
     } else if (spec.boat) {
-      // a boat: its own paint (wraps and flair are for skis)
+      // a boat: its own paint (of the wraps, only the lights go on one)
       this.model = new BoatModel(spec);
     } else {
       this.model = new JetskiModel(spec, cw);
@@ -674,6 +675,7 @@ class Game {
       const has = (k) => (eq[k] && this.career.hasCos(k, eq[k]) ? eq[k] : null);
       this.flair = addFlair(this.model, look, spec, this.scene, { dec: has('dec'), glow: has('glow') });
     }
+    addLights(this.model, look.lights, spec);
     this.setJets(spec);
     // how tall it stands above the water (for the bridges)
     {
@@ -1852,6 +1854,14 @@ class Game {
         this.toast('MYSTERY CRATE', 'For riding ' + CRATE_EVERY / 60 + ' minutes. Open it next to RIDE in the garage', 0);
         this.refreshHudProg('crate');
       }
+      // time on the water, for the challenges that ask for it (and somebody
+      // still riding at midnight has ridden the new day too)
+      this.rideAcc = (this.rideAcc || 0) + dt;
+      if (this.rideAcc >= 15) {
+        this.dailyEvent('ride', Math.floor(this.rideAcc));
+        this.rideAcc -= Math.floor(this.rideAcc);
+        this.checkStreak();
+      }
       this.cleanT = (this.cleanT || 0) + dt;
       if (this.cleanT >= 600) this.challenge('untouchable');
     }
@@ -1906,8 +1916,33 @@ class Game {
       this.gainXp(1500);
       this.toast('ALL 3 DAILIES DONE', 'Come back tomorrow for new ones · +1 mystery crate', SWEEP_PAY);
       this.career.addCrates(1);
+      this.monthEvent('sweep', 1);
     }
+    this.monthEvent(ev, v);
     if (r.done.length && this.state === 'menu') this.refreshDailyUi();
+  }
+
+  // the monthly challenge: a free wrap for all of its tasks
+  monthEvent(ev, v) {
+    const r = this.career.monthEvent(dayNow(), ev, v, MAP.id);
+    if (!r.done.length) return;
+    const m = monthFor(dayNow());
+    const w = itemOf('wrap', m.wrap);
+    for (const t of r.done) this.toast(m.name + ' CHALLENGE', t.text + (r.wrap ? '' : ' · done. Finish the rest for the ' + w.name + ' wrap'), 0);
+    if (r.wrap) this.wonWrap(r.wrap, m.name + ' CHALLENGE DONE');
+  }
+
+  // a wrap won: on the shelf in STYLE, and shown off on what you are riding
+  wonWrap(id, kicker) {
+    this.audio.cash?.();
+    if (this.ui) this.buildStyleShop();
+    const show = () => {
+      // (never in the middle of a race, a chase or a lesson, or on a 4WD)
+      const busy = this.spec.car || this.walker || this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || (this.school && this.school.on) || (this.surf && this.surf.on) || this.showcaseOn;
+      if (busy) return this.toast('NEW WRAP', itemOf('wrap', id).name + ' is yours: wear it in STYLE', 0);
+      this.showcase(id, { kicker, sub: 'Yours to keep · jet skis and boats', owned: true });
+    };
+    setTimeout(show, 1200);
   }
 
   refreshDailyUi() {
@@ -1916,7 +1951,7 @@ class Game {
     const html = list
       .map((c) => {
         const pct = Math.min(1, c.prog / c.n);
-        const shown = c.n >= 1000 ? Math.floor(c.prog).toLocaleString() + ' / ' + c.n.toLocaleString() : Math.floor(c.prog) + ' / ' + c.n;
+        const shown = progText(c, c.prog);
         return `<li class="${c.done ? 'done' : ''}"><span>${c.text}</span><b>${money(c.pay)}</b><i style="transform:scaleX(${pct.toFixed(3)})"></i><small>${c.done ? 'Done' : shown}</small></li>`;
       })
       .join('');
@@ -1924,18 +1959,81 @@ class Game {
     const ms = msToNextDay();
     const h = Math.floor(ms / 3600000);
     const m = Math.floor((ms % 3600000) / 60000);
-    const st = this.career.data.streak;
-    const streak = st.last >= dayNow() - 1 && st.n > 0 ? ' · streak ' + st.n + (st.n === 1 ? ' day' : ' days') : '';
-    $('dailyInfo').textContent = 'New in ' + h + 'h ' + m + 'm' + streak;
+    $('dailyInfo').textContent = 'New in ' + h + 'h ' + m + 'm';
+    this.refreshStreakUi();
+  }
+
+  // the streak (five days for the Party Lights) and the monthly challenge
+  refreshStreakUi() {
+    const day = dayNow();
+    const C = this.career;
+    const set = (id, t) => {
+      if ($(id).textContent !== t) $(id).textContent = t;
+    };
+    const s = C.streakNow(day);
+    const have = C.hasCos('wrap', STREAK_WRAP);
+    const lit = Math.min(STREAK_DAYS, s.n);
+    set('streakInfo', s.n + (s.n === 1 ? ' day' : ' days') + ' in a row');
+    [...$('streakDots').children].forEach((d, i) => {
+      d.classList.toggle('on', i < lit);
+      d.classList.toggle('next', i === lit && !s.today);
+    });
+    const go = STREAK_DAYS - s.n;
+    set('streakNote', have ? 'Party Lights is yours. Keep the streak going for up to $2,500 a day' : s.atRisk ? 'You missed yesterday. Ride today and your one pause saves the streak' : s.today ? 'Ridden today. ' + go + (go === 1 ? ' more day' : ' more days') + ' for Party Lights' : 'Ride today to ' + (s.n ? 'keep it going' : 'start a streak'));
+    set('streakPause', s.left ? '1 pause left: it covers one missed day, once ever' : 'Pause used: miss a day and it starts again');
+    const pv = (el, id, got) => {
+      const t = !got ? 'PREVIEW' : C.data.eq.wrap === id ? 'WEARING' : 'WEAR IT';
+      if (el.textContent !== t) el.textContent = t;
+    };
+    pv($('streakPreview'), STREAK_WRAP, have);
+    const M = C.month(day);
+    $('monthBox').hidden = !M;
+    if (!M) return;
+    const w = itemOf('wrap', M.m.wrap);
+    const left = M.m.to - day;
+    set('monthLbl', M.m.name);
+    set('monthInfo', M.have ? 'Challenge done' : 'Challenge · ' + (left > 0 ? left + (left === 1 ? ' day left' : ' days left') : 'last day'));
+    set('monthName', w.name);
+    set('monthNote', M.have ? 'Yours to keep. The next one starts next month' : 'Free wrap for finishing all ' + M.tasks.length + '. Gone at the end of the month');
+    $('monthSwatch').style.setProperty('--sw', '#' + new THREE.Color(w.color).getHexString());
+    pv($('monthPreview'), M.m.wrap, M.have);
+    const html = M.tasks.map((t) => `<li class="${t.done || M.have ? 'done' : ''}"><span>${t.text}</span><small>${t.done || M.have ? 'Done' : progText(t, t.prog)}</small><i style="transform:scaleX(${(M.have ? 1 : t.prog / t.n).toFixed(3)})"></i></li>`).join('');
+    if ($('monthList')._html !== html) $('monthList').innerHTML = $('monthList')._html = html;
+  }
+
+  // see a wrap you can win on your own craft, full screen (or put it on, once
+  // it is yours)
+  previewEarned(id) {
+    if (this.career.hasCos('wrap', id)) {
+      this.career.wear('wrap', id);
+      this.afterStyle('wrap');
+      return;
+    }
+    if (this.spec.car) return this.toast('ON THE WATER ONLY', 'Pick a jet ski or a boat to see it', 0);
+    clearTimeout(this.previewT);
+    const it = itemOf('wrap', id);
+    this.showcase(id, { kicker: 'PREVIEW', sub: it.earn === 'streak' ? 'Ride ' + STREAK_DAYS + ' days in a row to win it · jet skis and boats' : 'Finish the ' + this.howEarned(it).toLowerCase().replace(/^./, (c) => c.toUpperCase()) + ' to win it · jet skis and boats' });
+  }
+
+  // how a wrap that is only won is won
+  howEarned(it) {
+    const m = MONTHS.find((x) => x.id === it.earn);
+    return m ? m.name + ' CHALLENGE' : STREAK_DAYS + '-DAY STREAK';
   }
 
   // the first ride of the day keeps the streak going
   checkStreak() {
-    const n = this.career.streakTick(dayNow());
-    if (!n) return;
+    const r = this.career.streakTick(dayNow());
+    if (!r) return;
+    const n = r.n;
     const pay = this.career.streakPay(n);
     this.career.earn(pay, 'd');
-    this.toast(n > 1 ? 'DAY ' + n + ' STREAK' : 'WELCOME BACK', n > 1 ? 'Ride every day for a bigger bonus (up to day 10)' : 'Ride tomorrow to start a streak', pay);
+    const go = STREAK_DAYS - n;
+    const party = this.career.hasCos('wrap', STREAK_WRAP) ? '' : go + (go === 1 ? ' more day' : ' more days') + ' in a row for the Party Lights wrap';
+    if (r.paused) this.toast('STREAK SAVED · DAY ' + n, 'You missed a day, so your one pause was used', pay);
+    else if (n > 1) this.toast('DAY ' + n + ' STREAK', party || 'Ride every day for a bigger bonus (up to day 10)', pay);
+    else this.toast('DAY 1', (r.lost > 1 ? 'Your ' + r.lost + '-day streak ended. ' : '') + (party || 'Ride tomorrow to start a streak'), pay);
+    if (r.wrap) this.wonWrap(r.wrap, n + ' DAYS IN A ROW');
   }
 
   // ------------------------------------------------------------- leaderboards
@@ -3241,12 +3339,16 @@ class Game {
       const seg = document.createElement('div');
       seg.className = 'seg wrap';
       seg.dataset.kind = cat.kind;
-      const items = cat.items.filter((i) => (i.crate || i.mastery ? C.hasCos(cat.kind, i.id) : !i.admin));
+      // (a monthly wrap shows while its month is on, and for good once won)
+      const now = monthFor(dayNow());
+      const items = cat.items.filter((i) => (i.crate || i.mastery || (i.earn && i.earn !== 'streak' && !(now && now.id === i.earn)) ? C.hasCos(cat.kind, i.id) : !i.admin));
+      // (the ones to win go first, where they are seen)
+      items.sort((a, b) => (b.earn ? 1 : 0) - (a.earn ? 1 : 0));
       for (const it of [{ id: '', name: cat.kind === 'wrap' ? 'Stock paint' : 'Stock' }, ...items]) {
         const b = document.createElement('button');
         b.dataset.id = it.id;
         if (it.crate) b.dataset.rarity = it.crate;
-        if (it.mastery || it.paint) b.classList.add('animated');
+        if (it.mastery || it.paint || it.lights) b.classList.add('animated');
         b.addEventListener('click', () => this.styleClick(cat.kind, it.id, b));
         seg.appendChild(b);
       }
@@ -3283,6 +3385,11 @@ class Game {
       this.closeCrate();
     });
     $('mstPreview').addEventListener('click', () => this.previewMastery());
+    $('streakPreview').addEventListener('click', () => this.previewEarned(STREAK_WRAP));
+    $('monthPreview').addEventListener('click', () => {
+      const m = monthFor(dayNow());
+      if (m) this.previewEarned(m.wrap);
+    });
     $('scWear').addEventListener('click', () => this.closeShowcase(true));
     $('scLater').addEventListener('click', () => this.closeShowcase(false));
     $('scNext').addEventListener('click', () => {
@@ -3351,6 +3458,7 @@ class Game {
       return;
     }
     const it = itemOf(kind, id);
+    if (it.earn) return this.previewEarned(id);
     if (this.styleArmed !== kind + ':' + id) {
       this.styleArmed = kind + ':' + id;
       this.refreshStyleUi();
@@ -3607,7 +3715,7 @@ class Game {
       this.trial = null;
       this.buildSki();
       chip.hidden = true;
-      const how = w.mastery ? 'Master the ' + SKIS.find((k) => k.id === w.mastery).name + ' to unlock it' : w.crate ? 'Find it in mystery crates' : w.price ? 'Buy it in STYLE' : '';
+      const how = w.mastery ? 'Master the ' + SKIS.find((k) => k.id === w.mastery).name + ' to unlock it' : w.crate ? 'Find it in mystery crates' : w.earn ? 'Win it: ' + this.howEarned(w).toLowerCase() : w.price ? 'Buy it in STYLE' : '';
       this.toast('TRIAL OVER', w.name + (how ? ' · ' + how : ''), 0);
       return;
     }
@@ -3708,9 +3816,9 @@ class Game {
         const it = id ? itemOf(kind, id) : null;
         const has = !id || C.hasCos(kind, id);
         const armed = this.styleArmed === kind + ':' + id;
-        const tagOf = it && it.crate ? RARITY[it.crate].name : it && it.mastery ? 'MASTERY' : '';
-        const sub = !id ? '' : armed ? 'BUY ' + money(it.price) + '?' : has ? (worn === id ? 'WEARING' : tagOf || 'OWNED') : it.lv && C.data.pr === 0 ? money(it.price) + ' · free at LV ' + it.lv : money(it.price);
-        const chip = it && (it.color !== undefined || it.cw) ? (typeof it.color === 'string' ? it.color : '#' + new THREE.Color(it.cw ? it.cw.deck : it.color).getHexString()) : '';
+        const tagOf = it && it.crate ? RARITY[it.crate].name : it && it.mastery ? 'MASTERY' : it && it.earn ? 'WON' : '';
+        const sub = !id ? '' : armed ? 'BUY ' + money(it.price) + '?' : has ? (worn === id ? 'WEARING' : tagOf || 'OWNED') : it.earn ? this.howEarned(it) : it.lv && C.data.pr === 0 ? money(it.price) + ' · free at LV ' + it.lv : money(it.price);
+        const chip = it && (it.color !== undefined || it.cw) ? (typeof it.color === 'string' ? it.color : '#' + new THREE.Color(it.color ?? it.cw.deck).getHexString()) : '';
         const key = sub + '|' + (worn === id) + '|' + armed;
         if (b._key === key) continue;
         b._key = key;
