@@ -129,6 +129,16 @@ const VOICES = {
   },
 
   // ---- boats
+  // the tinny's 40: a three-cylinder two-stroke, buzzy and light, ringing
+  // through the tin. It gargles at idle and flares up shrill when the prop
+  // sucks air
+  tinny: {
+    kind: 'outboard', fires: 6, cylOff: [0, 0.012, -0.01, 0, 0.012, -0.01], cylAmp: [1, 0.92, 0.97, 1, 0.92, 0.97],
+    f: [150, 390, 920, 2300], bw: [80, 160, 330, 1000], g: [0.85, 0.85, 0.6, 0.3],
+    noise: 1.0, lump: 0.17, thump: 0.6, seed: 47,
+    exhaust: 'under', voices: 1, gurgle: 1.15, intake: 1.1, level: 1.0, drive: 1.2,
+    gear: { by: 'rpm', k: 13, gain: 0.004 },
+  },
   // three V8 outboards: the exhaust goes out through the props, so on the
   // plane you mostly hear the powerheads and the gearcases whining; at rest
   // they burble out of the idle relief

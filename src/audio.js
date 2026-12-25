@@ -794,6 +794,19 @@ export class Audio {
   }
 
   // hull slapping over chop
+  // a tinny's belly coming down flat: a hollow boom off the thin tin, the
+  // smack of the water and a short rattle of everything loose in it
+  tinSlam(strength) {
+    if (!this.ready || this.silent) return;
+    const t = this.ctx.currentTime;
+    const s = clamp(strength, 0, 1);
+    this.thump(t, 168, 74, 0.45 + s * 0.55, 0.2);
+    this.thump(t + 0.012, 92, 44, 0.35 + s * 0.5, 0.28);
+    this.oneShotNoise(t, 900 + s * 1500, 0.22 + s * 0.6, 0.35 + s * 0.45);
+    this.oneShotNoise(t + 0.05, 3200, 0.06 + s * 0.12, 0.09);
+    this.oneShotNoise(t + 0.11, 2800, 0.04 + s * 0.08, 0.07);
+    this.oneShotNoise(t + 0.08, 2400, 0.08 + s * 0.18, 0.9 + s * 0.5);
+  }
   slap(strength) {
     if (!this.ready || this.silent || this.slapCool > 0) return;
     this.slapCool = 0.09;

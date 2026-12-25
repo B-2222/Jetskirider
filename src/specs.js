@@ -665,6 +665,30 @@ SKIS.push(
     stats: { speed: 0.7, accel: 0.9, grip: 0.8, tricks: 0.15 },
     colorways: [{ name: 'White / Red Stripe', hull: 0xf6f6f4, deck: 0xe23a1f, accent: 0xff8a1e, seat: 0xf4f1ea, trim: 0xe23a1f }],
   },
+  // ---- the tinny: a light aluminium runabout with a big motor on the back.
+  // `bash` turns on the bow-up stand (physics.js: bashStep): how steep it
+  // holds, how hard it pops, and how fast the balance gets away from you.
+  {
+    id: 'tinny', boat: 'tinny', style: 'boat',
+    price: 4500,
+    name: 'BASHER TINNY',
+    tagline: 'Aluminium tinny · 40 hp tiller outboard',
+    blurb: 'A 13 ft pressed-tin runabout with a 40 on the back that is far too big for it. Get it on the plane, pull back and it stands straight up on its stern. Steer to keep it there, let go to slam it down, and pull back again on the bounce to go bigger.',
+    L: 4.0, B: 1.62, mass: 330,
+    thrust: 2900, top: 16.2, jet: 17, // ~58 km/h
+    trimUp: 14 * DEG, trimDown: 6 * DEG, steerMax: 36 * DEG,
+    turnR: 3.6, grip: 34, gMax: 1.35, slide: 0.55, sternBias: 1.08, carve: 0.95, unhook: 0.3,
+    leanTorque: 1500, yawK: 1.7, bankK: 0.42, bankMax: 0.36, leanRate: 1.5, wheelieMax: 1.12, hop: 0.6, popK: 1,
+    hullK: 0.92, drive: 'outboard', propX: 0.5, propY: -0.72, propRise: 0.12, tiltRise: 0.34, trimRate: 0.8, rooster: 0.75, cgAft: 0.2, trimLift: 0.07, holeLift: 4,
+    bash: { hold: 1.1, step: 0.07, max: 1.3, pop: 1, tip: 1 },
+    drives: 1, idleRpm: 850, maxRpm: 5800, cyl: 3, supercharged: false,
+    stats: { speed: 0.18, accel: 0.35, grip: 0.4, tricks: 0.9 },
+    colorways: [
+      { name: 'Bare Tin', hull: 0xb9bfc4, deck: 0x9aa1a6, accent: 0x2f6fd0, seat: 0x2a2e33, trim: 0xd9dde0 },
+      { name: 'Bush Green', hull: 0x3d4a36, deck: 0x9aa1a6, accent: 0xe7b12c, seat: 0x23261f, trim: 0x23261f },
+      { name: 'Blackout', hull: 0x17191c, deck: 0x2b2f33, accent: 0xff5a1f, seat: 0x101214, trim: 0xff5a1f },
+    ],
+  },
   // ---- the really fast ones (and really expensive)
   {
     id: 'mx37', boat: 'mx37', style: 'boat',

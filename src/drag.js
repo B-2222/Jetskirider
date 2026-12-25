@@ -504,7 +504,7 @@ export class DragRace {
     const n = spec.colorways.length;
     const ci = n > 1 ? ((cwI | 0) + 1 + rnd(n - 1)) % n : 0;
     const look = skiLook(spec, ci, null);
-    const model = spec.boat ? new BoatModel(spec) : new JetskiModel(spec, look.cw);
+    const model = spec.boat ? new BoatModel(spec, look.cw) : new JetskiModel(spec, look.cw);
     if (!spec.boat) applyFinish(model.group, look.finish, look.cw);
     const char = { skin: rnd(SKINS.length), hair: pick(HAIRS), hairC: rnd(HAIR_COLORS.length), hat: pick(HATS), shades: Math.random() < 0.6, beard: pick(BEARDS) };
     const rider = new Rider({ ...riderLook(look.cw, null), char });

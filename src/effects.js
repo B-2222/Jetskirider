@@ -113,6 +113,138 @@ export function tailParticles(S, dt, acc, x, y, z, vx, vy, vz, dx, dz, speed, R,
   return n;
 }
 
+// Tinny bashing: the water a light tin boat throws while it stands on its
+// stern. Worked out from how the hull sits, so your own boat and everyone
+// else's look the same. o: px, py, pz, fx, fy, fz (the bow), uy, fhx, fhz
+// (heading), vx, vz, L, B, wy (water level), power; st keeps the little it has
+// to remember; dn thins it out on slower machines and far away.
+export function bashSpray(S, F, st, dt, dn, o) {
+  const th = Math.atan2(o.fy, o.uy);
+  const was = st.th ?? th;
+  st.th = th;
+  const rate = dt > 0 ? (th - was) / dt : 0;
+  st.dug = Math.max(0, (st.dug || 0) - dt);
+  const spd = Math.hypot(o.vx, o.vz);
+  const rx = -o.fhz, rz = o.fhx;
+  const up = smoothstep(0.3, 0.85, th) * (o.uy > -0.2 ? 1 : 0);
+  if (th > 0.3) st.top = Math.max(st.top || 0, th);
+  // where the hull goes into the water: up its length from the transom
+  const along = clamp((o.wy - o.py) / Math.max(o.fy, 0.15), -0.55 * o.L, 0.4 * o.L);
+  const cx = o.px + o.fx * along, cz = o.pz + o.fz * along;
+  const hb = o.B * 0.5;
+  let out = 0;
+
+  // the stern digs in: a wall of water goes up behind it
+  // (timed over the rise, not frame to frame: other players' boats arrive a
+  // few times a second and move unevenly in between)
+  st.rise = th < 0.08 ? 0 : (st.rise ?? 9) + dt;
+  if (th > 0.26 && was <= 0.26 && st.rise < 0.45 && spd > 3.5 && st.dug <= 0) {
+    st.dug = 0.7;
+    st.digT = 0.24;
+    st.digK = clamp(0.5 + (0.18 / Math.max(st.rise, 0.05)) * 0.2 + spd * 0.02, 0.5, 1.25);
+  }
+  if (st.digT > 0) {
+    st.digT -= dt;
+    const k = st.digK;
+    st.a0 = (st.a0 || 0) + 2300 * k * dn * dt;
+    let n = st.a0 | 0;
+    st.a0 -= n;
+    if (n > 160) n = 160;
+    for (let i = 0; i < n; i++) {
+      const side = rs();
+      const core = rnd() < 0.62;
+      const v = (5 + 8.5 * rnd()) * k;
+      const back = spd * (0.45 + 0.35 * rnd()) + 1.5 * rnd();
+      const bk = 0.8 + rnd() * 0.9;
+      S.emit(cx - o.fhx * bk + rx * side * hb, o.wy + 0.05, cz - o.fhz * bk + rz * side * hb,
+        o.vx - o.fhx * back + rx * side * (1.2 + 3.4 * rnd()), v * (core ? 1 : 0.7), o.vz - o.fhz * back + rz * side * (1.2 + 3.4 * rnd()),
+        1.1 + rnd() * 1.0, core ? 0.13 + rnd() * 0.1 : 0.26 + rnd() * 0.2, core ? 0.5 + rnd() * 0.6 : 1.0 + rnd() * 0.9,
+        1, core ? 0.18 : 0.5, core ? 0.95 : 0.55, 0.22);
+    }
+    F.stamp(cx - o.fhx * 0.8, cz - o.fhz * 0.8, 1.5, dt * 7 * k, dt * 6 * k);
+    out = 1;
+  }
+
+  // running along on it: sheets peeling off both sides of the hull, and the
+  // motor boiling up a mound right behind
+  if (up > 0.02 && spd > 1.5) {
+    const run = smoothstep(1.5, 9, spd);
+    st.a1 = (st.a1 || 0) + 950 * up * run * dn * dt;
+    let n = st.a1 | 0;
+    st.a1 -= n;
+    if (n > 60) n = 60;
+    for (let i = 0; i < n; i++) {
+      const s = rnd() < 0.5 ? -1 : 1;
+      const w = 0.35 + rnd() * 0.65;
+      const sv = (2.2 + spd * (0.16 + 0.3 * rnd())) * w;
+      const big = rnd() < 0.16;
+      S.emit(cx + rx * s * hb * w, o.wy + 0.04, cz + rz * s * hb * w,
+        o.vx * (0.62 + 0.36 * rnd()) + rx * s * sv, 1.4 + spd * (0.1 + 0.2 * rnd()), o.vz * (0.62 + 0.36 * rnd()) + rz * s * sv,
+        0.7 + rnd() * 0.8, big ? 0.15 : 0.06 + rnd() * 0.05, big ? 0.7 + rnd() * 0.5 : 0.24 + rnd() * 0.3, 1, big ? 1 : 0.4, big ? 0.2 : 0.9, 0.12);
+    }
+    st.a2 = (st.a2 || 0) + (260 + 1250 * o.power) * up * dn * dt;
+    n = st.a2 | 0;
+    st.a2 -= n;
+    if (n > 70) n = 70;
+    for (let i = 0; i < n; i++) {
+      const core = rnd() < 0.6;
+      const b = 0.9 + rnd() * 1.3;
+      const back = 1.5 + spd * (0.4 + 0.45 * rnd());
+      S.emit(cx - o.fhx * b + rx * rs() * 0.45, o.wy + 0.04, cz - o.fhz * b + rz * rs() * 0.45,
+        o.vx - o.fhx * back + rx * rs() * 1.6, (2.2 + 4.6 * rnd()) * (0.45 + 0.55 * o.power) * (core ? 1 : 0.7), o.vz - o.fhz * back + rz * rs() * 1.6,
+        0.8 + rnd() * 0.8, core ? 0.13 + rnd() * 0.08 : 0.24 + rnd() * 0.18, core ? 0.45 + rnd() * 0.5 : 0.8 + rnd() * 0.8, 1, core ? 0.2 : 0.5, core ? 0.92 : 0.55, 0.2);
+    }
+    F.stamp(cx - o.fhx * 0.5, cz - o.fhz * 0.5, 0.85, up * dt * 6, up * dt * 6);
+    out = Math.max(out, up * run * 0.7);
+  }
+
+  // skidding round flat: the side of the hull shoves up a wall of water
+  const lat = o.vx * rx + o.vz * rz;
+  const skid = smoothstep(2.2, 7.5, Math.abs(lat)) * (1 - smoothstep(0.3, 0.6, Math.abs(th))) * smoothstep(0.75, 0.3, o.py - o.wy);
+  if (skid > 0.02) {
+    const s = lat > 0 ? 1 : -1, a = Math.abs(lat);
+    st.a3 = (st.a3 || 0) + 1700 * skid * dn * dt;
+    let n = st.a3 | 0;
+    st.a3 -= n;
+    if (n > 110) n = 110;
+    for (let i = 0; i < n; i++) {
+      const lx = (rnd() * 0.95 - 0.55) * o.L; // (heaviest off the stern quarter)
+      const aft = clamp(0.5 - lx / o.L, 0, 1);
+      const core = rnd() < 0.7;
+      const v = a * (0.7 + 0.5 * rnd());
+      S.emit(o.px + o.fhx * lx + rx * s * hb, o.wy + 0.05, o.pz + o.fhz * lx + rz * s * hb,
+        o.vx * 0.45 + rx * s * v * 0.75, (1.6 + a * (0.35 + 0.55 * rnd())) * (0.55 + 0.6 * aft) * (core ? 1 : 0.8), o.vz * 0.45 + rz * s * v * 0.75,
+        0.9 + rnd() * 0.9, core ? 0.12 + rnd() * 0.1 : 0.24 + rnd() * 0.18, core ? 0.45 + rnd() * 0.55 : 0.9 + rnd() * 0.8, 1, core ? 0.2 : 0.5, core ? 0.94 : 0.55, 0.2);
+    }
+    for (let i = 0; i < 2; i++) F.stamp(o.px + o.fhx * rs() * o.L * 0.45 + rx * s * hb, o.pz + o.fhz * rs() * o.L * 0.45 + rz * s * hb, 0.7, skid * dt * 5, skid * dt * 5);
+    out = Math.max(out, skid * 0.8);
+  }
+
+  // and down it comes: flat on its belly, water out from under both sides and
+  // ahead of the bow
+  if (th < 0.13 && was >= 0.13 && st.top > 0.5) {
+    const k = clamp((st.top - 0.35) / 0.75, 0.25, 1.15) * clamp(0.55 - rate * 0.12, 0.6, 1.2);
+    st.slam = k;
+    st.top = 0;
+    const n = Math.min(520, 430 * k * dn) | 0;
+    for (let i = 0; i < n; i++) {
+      const s = rnd() < 0.5 ? -1 : 1;
+      const a = rnd();
+      const lx = (a * 0.9 - 0.38) * o.L; // (most of it from the front half)
+      const fore = clamp(lx / (o.L * 0.5), 0, 1);
+      const wd = hb * (1 - 0.7 * fore * fore);
+      const v = (3 + 7 * rnd()) * k;
+      const big = rnd() < 0.2;
+      S.emit(o.px + o.fhx * lx + rx * s * wd, o.wy + 0.06, o.pz + o.fhz * lx + rz * s * wd,
+        o.vx * (0.7 + 0.3 * rnd()) + rx * s * v + o.fhx * fore * v * 0.7, (1.2 + 4.2 * rnd() * (0.5 + 0.5 * fore)) * k, o.vz * (0.7 + 0.3 * rnd()) + rz * s * v + o.fhz * fore * v * 0.7,
+        0.9 + rnd() * 0.9, big ? 0.2 : 0.08 + rnd() * 0.07, big ? 0.9 + rnd() * 0.7 : 0.32 + rnd() * 0.42, 1, big ? 0.9 : 0.35, big ? 0.26 : 0.92, 0.16);
+    }
+    for (let i = 0; i < 9; i++) F.stamp(o.px + o.fhx * (i / 8 - 0.4) * o.L + rx * rs() * hb * 1.4, o.pz + o.fhz * (i / 8 - 0.4) * o.L + rz * rs() * hb * 1.4, 1.0 + rnd() * 0.6, 0.5 + 0.5 * k, 0.6);
+    out = 1;
+  } else if (th < 0.05) st.top = 0;
+  return out;
+}
+
 export class SkiEffects {
   constructor(spray, foam, world) {
     this.spray = spray;
@@ -137,6 +269,17 @@ export class SkiEffects {
   update(dt, phys, time) {
     if (phys.spec.boat) {
       this.updateBoat(dt, phys, time);
+      if (phys.spec.bash) {
+        const T = phys.tele, o = this._bo || (this._bo = {});
+        o.px = phys.px; o.py = phys.py; o.pz = phys.pz;
+        o.fx = T.fx; o.fy = T.fy; o.fz = T.fz; o.uy = T.uy;
+        o.fhx = phys.fhx; o.fhz = phys.fhz;
+        o.vx = phys.vx; o.vz = phys.vz;
+        o.L = phys.spec.L; o.B = phys.spec.B;
+        o.wy = this.world.waterHeight(phys.px, phys.pz, phys.time);
+        o.power = T.power * T.pumpLoad;
+        this.bashOut = bashSpray(this.spray, this.foam, this.bashSt || (this.bashSt = {}), dt, this.density, o);
+      }
       // (a jet boat also gets the jet ski's stream: the smooth curtain at the
       // core of its rooster tail, with the thrown fan around it)
       if (phys.spec.drive !== 'jet') return this.updateHull(dt, phys, time);

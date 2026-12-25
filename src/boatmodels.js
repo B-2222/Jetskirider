@@ -1263,7 +1263,150 @@ export function buildTug() {
   return { group, drives: [], L, B, hull: h };
 }
 
+// ------------------------------------------------------------------ the tinny
+// Pressed aluminium sides: the swages running fore and aft, the ribs' rivet
+// lines, a few years of scuffs, and its name toward the bow.
+function tinTex(cw) {
+  const key = 'tin|' + cw.hull + '|' + cw.accent;
+  if (STRIPES.has(key)) return STRIPES.get(key);
+  const W = 1024, H = 256;
+  const base = col(cw.hull);
+  const bare = base.getHSL({}).l > 0.45;
+  const t = canvasTex(W, H, (g) => {
+    g.fillStyle = '#' + base.getHexString();
+    g.fillRect(0, 0, W, H);
+    // the sheet is never quite one shade
+    for (let i = 0; i < 90; i++) {
+      const x = (i * 397) % W, w = 30 + ((i * 53) % 120);
+      g.fillStyle = i % 2 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.04)';
+      g.fillRect(x, 0, w, H - 14);
+    }
+    // swages: a rolled edge catching the light, its shadow under it
+    for (const v of [0.24, 0.46, 0.68, 0.88]) {
+      const y = H * (1 - v);
+      const gr = g.createLinearGradient(0, y - 9, 0, y + 11);
+      gr.addColorStop(0, 'rgba(255,255,255,0)');
+      gr.addColorStop(0.35, bare ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.28)');
+      gr.addColorStop(0.55, 'rgba(0,0,0,0.12)');
+      gr.addColorStop(0.8, bare ? 'rgba(20,26,32,0.55)' : 'rgba(0,0,0,0.55)');
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr;
+      g.fillRect(0, y - 9, W, 20);
+    }
+    // the ribs behind it, riveted through
+    for (let i = 1; i < 10; i++) {
+      const x = (W * i) / 10;
+      for (let y = 12; y < H - 16; y += 15) {
+        g.fillStyle = 'rgba(0,0,0,0.34)';
+        g.fillRect(x + 1, y + 1, 4, 4);
+        g.fillStyle = 'rgba(255,255,255,0.5)';
+        g.fillRect(x, y, 3, 3);
+      }
+    }
+    // scuffs from jetties and boat ramps
+    g.strokeStyle = bare ? 'rgba(40,46,52,0.3)' : 'rgba(210,215,220,0.24)';
+    for (let i = 0; i < 26; i++) {
+      const x = (i * 211) % W, y = H * 0.55 + ((i * 67) % (H * 0.42));
+      g.lineWidth = 1 + (i % 2);
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + 20 + ((i * 31) % 70), y - 4 + ((i * 13) % 9));
+      g.stroke();
+    }
+    // the name, and a painted flash along the top strake
+    g.fillStyle = '#' + col(cw.accent).getHexString();
+    g.fillRect(0, 2, W, 9);
+    g.font = 'italic 900 74px Arial, sans-serif';
+    g.textAlign = 'center';
+    g.lineWidth = 7;
+    g.strokeStyle = bare ? 'rgba(255,255,255,0.85)' : 'rgba(0,0,0,0.6)';
+    for (const x of [W * 0.62]) {
+      g.strokeText('BASHER', x, 152);
+      g.fillText('BASHER', x, 152);
+    }
+  });
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  STRIPES.set(key, t);
+  return t;
+}
+// A 13 ft pressed-tin runabout: open from the transom to a little foredeck,
+// three thwarts across it, a 40 on the back steered by its tiller, a fuel tank
+// and an esky strapped down.
+export function buildTinny(o = {}) {
+  const cw = o.cw || { hull: 0xb9bfc4, deck: 0x9aa1a6, accent: 0x2f6fd0, seat: 0x2a2e33, trim: 0xd9dde0 };
+  const L = 4.0, B = 1.58, F = 0.42;
+  const group = new THREE.Group();
+  const h = hullGeo({ L, B, F, rise: 0.25, D: 0.16, dead: 10, bs: 0.46, nose: 0.86, keelUp: 0.6, flare: 0.1, top: 0xffffff, bottom: 0xf2f4f5, transom: 0xffffff, rail: false });
+  const bare = col(cw.hull).getHSL({}).l > 0.45;
+  const hm = new THREE.MeshStandardMaterial({ vertexColors: true, map: tinTex(cw), roughness: bare ? 0.36 : 0.5, metalness: bare ? 0.62 : 0.15, side: THREE.DoubleSide });
+  group.add(mesh(h.geo, hm));
+  const tin = cw.deck, dark = 0x1b1e21, edge = bare ? 0xdde1e4 : cw.trim;
+  const uB = 0.86; // the foredeck starts here
+  const depth = 0.4, gw = 0.045;
+  const parts = [cockpitGeo(h, 0.012, uB, depth, gw, tin, edge, tin)];
+  const fy = (u) => h.sheerY(u) - depth; // the floor
+  // a rolled gunwale all the way round
+  for (const s of [1, -1]) for (let i = 0; i < 20; i++) {
+    const a = i / 20, b2 = (i + 1) / 20;
+    parts.push(tube([h.x(a), h.sheerY(a) + 0.004, s * h.halfW(a)], [h.x(b2), h.sheerY(b2) + 0.004, s * h.halfW(b2)], 0.022, edge, 7));
+  }
+  // the ribs up each side and across the floor
+  for (let u = 0.1; u < uB - 0.03; u += 0.095) {
+    const w = h.halfW(u) - gw;
+    parts.push(box(0.035, 0.022, w * 2, h.x(u), fy(u) + 0.011, 0, edge));
+    for (const s of [1, -1]) parts.push(box(0.035, depth, 0.02, h.x(u), fy(u) + depth / 2, s * (w - 0.008), edge));
+  }
+  // the transom: a doubler where the motor clamps on, its cap and two knees
+  parts.push(box(0.03, 0.44, B * 0.96, -L / 2 + 0.03, 0.2, 0, tin), box(0.05, 0.34, 0.5, -L / 2 + 0.05, 0.24, 0, dark), box(0.075, 0.028, B * 0.99, -L / 2 + 0.02, F + 0.006, 0, edge));
+  for (const s of [1, -1]) parts.push(box(0.2, 0.026, 0.16, -L / 2 + 0.12, F - 0.004, s * (B / 2 - 0.1), edge));
+  // the foredeck, its bulkhead, a bow eye and a cleat
+  parts.push(deckGeo(h, uB, 0.998, 0.02, edge));
+  parts.push(box(0.025, depth, h.halfW(uB) * 1.94, h.x(uB), fy(uB) + depth / 2, 0, tin));
+  parts.push(tint(new THREE.TorusGeometry(0.05, 0.014, 6, 14).translate(h.x(0.985), h.sheerY(0.98) - 0.12, 0), 0x8b9196));
+  parts.push(tube([h.x(0.92) - 0.07, h.sheerY(0.92) + 0.06, 0], [h.x(0.92) + 0.07, h.sheerY(0.92) + 0.06, 0], 0.012, 0x8b9196, 6), box(0.03, 0.05, 0.03, h.x(0.92), h.sheerY(0.92) + 0.03, 0, 0x8b9196));
+  // the thwarts: folded sheet with a lip down each edge, a post under the middle
+  const bench = (u, wid, top) => {
+    const w = h.halfW(u) - gw - 0.004, x = h.x(u);
+    parts.push(box(wid, 0.022, w * 2, x, top, 0, edge));
+    for (const s of [1, -1]) parts.push(box(0.018, 0.06, w * 2, x + s * (wid / 2), top - 0.028, 0, edge));
+    parts.push(box(wid * 0.7, top - fy(u), 0.05, x, fy(u) + (top - fy(u)) / 2, 0, tin));
+    return x;
+  };
+  const xAft = bench(0.165, 0.32, 0.31);
+  bench(0.47, 0.27, 0.32);
+  bench(0.73, 0.25, 0.37);
+  group.add(mesh(merge(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: bare ? 0.55 : 0.4, side: THREE.DoubleSide })));
+  // what lives in it: a pad on the driver's seat, the fuel tank and its line,
+  // an esky, a rope on the bow, all tied down
+  const gear = [];
+  gear.push(soft(0.3, 0.05, 0.44, xAft, 0.345, 0.3, cw.seat, 0.022));
+  gear.push(soft(0.44, 0.22, 0.28, -0.72, 0.14, -0.42, 0xc42a1c, 0.045), cyl(0.035, 0.035, 0.05, -0.62, 0.27, -0.42, dark, 10), box(0.05, 0.225, 0.29, -0.82, 0.142, -0.42, dark));
+  gear.push(tube([-0.92, 0.2, -0.42], [-1.72, 0.06, -0.3], 0.012, dark, 6), tube([-1.72, 0.06, -0.3], [-1.93, 0.36, -0.12], 0.012, dark, 6));
+  gear.push(soft(0.34, 0.26, 0.5, 0.42, 0.19, 0.1, 0xeef1f2, 0.03), soft(0.35, 0.07, 0.51, 0.42, 0.345, 0.1, cw.accent, 0.025), box(0.36, 0.34, 0.035, 0.42, 0.212, 0.24, dark), box(0.36, 0.34, 0.035, 0.42, 0.212, -0.04, dark));
+  for (let k = 0; k < 3; k++) gear.push(tint(new THREE.TorusGeometry(0.11 - k * 0.008, 0.013, 6, 18).rotateX(Math.PI / 2).translate(1.1, fy(0.79) + 0.02 + k * 0.022, 0.02), 0xe9dfb8));
+  group.add(mesh(merge(gear), MAT.solid));
+  // the motor: small, steered by the arm in the driver's left hand
+  const d = outboard({ size: 0.58, shaft: 0.92, cowl: 0x15171a, lower: 0x24282c, hp: '40', type: '2-STROKE', accent: '#' + col(cw.accent).getHexString(), ink: '#f2f4f5' });
+  d.group.position.set(-L / 2 - 0.03, F - 0.01, 0);
+  group.add(d.group);
+  const arm = [tube([0.0, 0.3, 0], [0.34, 0.34, 0], 0.05, 0x24282c, 10), tube([0.3, 0.335, 0], [0.72, 0.43, 0], 0.034, 0x24282c, 10), tube([0.7, 0.425, 0], [0.98, 0.488, 0], 0.044, 0x0c0d0e, 12), box(0.02, 0.05, 0.05, 0.71, 0.428, 0, 0xc42a1c)];
+  d.steer.add(mesh(merge(arm), MAT.dark || MAT.soft));
+  const tiller = new THREE.Object3D();
+  tiller.position.set(0.86, 0.46, 0);
+  d.steer.add(tiller);
+  // the driver's other hand: on the gunwale beside them
+  const rail = new THREE.Object3D();
+  rail.position.set(xAft + 0.34, h.sheerY(0.25) + 0.03, h.halfW(0.25) - 0.02);
+  group.add(rail);
+  const anchors = {
+    seat: [xAft - 0.02, 0.42, 0.3],
+    footL: [xAft + 0.72, 0.05, 0.12], footR: [xAft + 0.7, 0.05, 0.44],
+  };
+  return { group, drives: [d], L, B, hull: h, helm: { x: xAft, y: 0.02, z: 0.3 }, stand: false, seated: true, deckY: 0.02, tiller, rail, anchors, sink: 0.05 };
+}
+
 export const TRAFFIC_BUILDERS = {
+  tinny: buildTinny,
   tug: buildTug,
   jetboat: buildJetboat,
   cruise: buildCruise,
@@ -1290,13 +1433,13 @@ export const TRAFFIC_BUILDERS = {
 // drives trim, steer and spin with the physics, a wheel at the helm turns,
 // and the rider stands or sits at it (anchors + grips for rider.js).
 export class BoatModel {
-  constructor(spec) {
-    const b = TRAFFIC_BUILDERS[spec.boat]({});
+  constructor(spec, cw) {
+    const b = TRAFFIC_BUILDERS[spec.boat]({ cw: cw || spec.colorways[0] });
     this.b = b;
     this.spec = spec;
     this.group = new THREE.Group();
     // line the hull's bottom up with the physics hull (about 0.4 m under its origin)
-    const dy = -0.4 - b.hull.keelY(0.3);
+    const dy = -0.4 - b.hull.keelY(0.3) - (b.sink || 0);
     b.group.position.y = dy;
     this.group.add(b.group);
     this.group.traverse((o) => {
@@ -1317,6 +1460,16 @@ export class BoatModel {
     const mid = b.drives[Math.floor(b.drives.length / 2)];
     this.nozzleExit = mid.prop;
     this.nozzlePitch = mid.pivot;
+    // a tinny: no wheel, the driver sits by the motor with a hand on its tiller
+    if (b.tiller) {
+      const at = (p) => new THREE.Vector3(p[0], p[1] + dy, p[2]);
+      const A = b.anchors;
+      this.tiller = true;
+      this.gripL = b.tiller;
+      this.gripR = b.rail;
+      this.anchors = { standup: false, boat: true, tiller: true, seat: at(A.seat), footL: at(A.footL), footR: at(A.footR), footBackL: at(A.footL), footBackR: at(A.footR) };
+      return;
+    }
     // the wheel the driver holds
     const H = b.helm, stand = !!b.stand;
     const wheel = new THREE.Group();
@@ -1363,7 +1516,7 @@ export class BoatModel {
   // first person: your own hands on a proper wheel, gauges and a throttle
   // (built the first time you look from the helm)
   setFirstPerson(on, rider) {
-    if (on === !!this.fpOn) return;
+    if (this.tiller || on === !!this.fpOn) return; // (in a tinny you just look out of the driver's own eyes)
     this.fpOn = on;
     if (on && !this.helm) {
       this.helm = new BoatHelm(this, this.spec, rider);
@@ -1392,7 +1545,7 @@ export class BoatModel {
       else spinProp(d, rate, dt);
       if (d.rams) updateRams(d);
     }
-    this.wheel.rotation.x = steer * 5; // (seen from the helm: clockwise for a right turn)
+    if (this.wheel) this.wheel.rotation.x = steer * 5; // (seen from the helm: clockwise for a right turn)
   }
 
   dispose() {

@@ -443,6 +443,9 @@ export class Input {
       throttle = Math.max(throttle, T.throttle);
       brake = Math.max(brake, T.brake);
       if (T.lean) lean = T.lean;
+      // (a tinny: one thumb can't hold the gas and stand it up as well, so
+      // PULL BACK and SLIDE keep the gas on)
+      if (T.lean && this.bash && !(T.brake > 0)) throttle = 1;
       if (T.trim) trim = T.trim;
       if (T.trick) trick = 1;
       if (T.rbrake) handbrake = 1;

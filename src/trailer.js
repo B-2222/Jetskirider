@@ -157,7 +157,7 @@ export function trailerModel(D) {
 // the boat for the trailer (plain colours, no rider), and how far its
 // bottom sits below its own origin
 export function boatOnTrailer(spec, cw) {
-  const m = spec.boat ? new BoatModel(spec) : new JetskiModel(spec, cw || spec.colorways[0]);
+  const m = spec.boat ? new BoatModel(spec, cw) : new JetskiModel(spec, cw || spec.colorways[0]);
   m.group.updateMatrixWorld(true);
   const bb = new THREE.Box3().setFromObject(m.group);
   return { model: m, bottom: bb.min.y };

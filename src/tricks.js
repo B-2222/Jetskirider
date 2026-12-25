@@ -69,7 +69,12 @@ export class Tricks {
     }
     this.live = '';
     this.livePts = 0;
-    const onWater = T.wet > 0.05 && !T.airborne;
+    // (a tinny bounces its belly clear of the water as it goes: that is still
+    // the one bash, not air)
+    const bs = phys.spec.bash ? phys.bs : null;
+    const bashing = !!bs && (bs.st !== 'flat' || bs.since < 0.45);
+    const airborne = T.airborne && !bashing;
+    const onWater = (T.wet > 0.05 || bashing) && !airborne;
     if (T.pop) {
       // latched by the physics until read here
       this.popPending = true;
@@ -131,20 +136,29 @@ export class Tricks {
         w.time = 0;
         w.pts = 0;
         w.max = 0;
+        this.bashLost = false;
       }
       w.time += dt;
       w.grace = 0.25;
       w.max = Math.max(w.max, pitchDeg);
+      w.chain = bs ? bs.chain : 0;
       w.pts += dt * (60 + pitchDeg * 3);
       if (w.time > 0.4) {
         this.live = pitchDeg > 52 ? 'TAIL STAND' : 'WHEELIE';
         this.livePts = w.pts;
+        if (bs && bs.chain > 1) this.live = 'TINNY BASH x' + bs.chain;
       }
     } else if (w.on) {
       w.grace -= dt;
       if (w.grace <= 0) {
         w.on = false;
-        if (w.time > 0.6) this.award(w.max > 52 ? 'TAIL STAND' : 'WHEELIE', w.pts + (w.max > 52 ? 200 : 0), 'trick', { water: true });
+        // bashed it again straight off the last slam: a string of them pays
+        // more and more (up to a point). Tipped off it: that one is half.
+        const chain = bs ? w.chain || 0 : 0;
+        const half = this.bashLost ? 0.5 : 1;
+        if (bs && chain > 1 && w.time > 0.3) this.award('TINNY BASH x' + chain, (w.pts * 0.6 + 25 * Math.min(chain, 8)) * half, 'trick', { water: true });
+        else if (bs && w.time > 3 && !this.bashLost) this.award('LONG TAIL STAND', w.pts + 400, 'trick', { water: true });
+        else if (w.time > 0.6) this.award(w.max > 52 ? 'TAIL STAND' : 'WHEELIE', w.pts + (w.max > 52 ? 200 : 0), 'trick', { water: true });
       }
     }
 
@@ -174,7 +188,7 @@ export class Tricks {
 
     // --- air ---------------------------------------------------------------
     const a = this.air;
-    if (T.airborne) {
+    if (airborne) {
       if (!a.on) {
         a.on = true;
         a.time = 0;

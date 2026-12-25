@@ -666,7 +666,7 @@ class Game {
       this.model = new CarModel(spec, cw);
     } else if (spec.boat) {
       // a boat: its own paint (wraps and flair are for skis)
-      this.model = new BoatModel(spec);
+      this.model = new BoatModel(spec, cw);
     } else {
       this.model = new JetskiModel(spec, cw);
       applyFinish(this.model.group, look.finish, cw);
@@ -4227,7 +4227,9 @@ class Game {
       store.set('mst-hint', '1');
       setTimeout(() => !this.surf.on && this.showHint('<b>SKI MASTERY</b>: every ski levels up as you ride it (top left). Reach M10 and it unlocks its own animated wrap.', 7), 9500);
     }
-    if (!this.shownHint) {
+    if (!this.shownHint || (this.spec.bash && !this.shownBash)) {
+      // (a tinny rides like nothing else: its own how-to the first time)
+      if (this.spec.bash) this.shownBash = true;
       this.shownHint = true;
       this.showHint(this.ctlHint(), 9);
       setTimeout(() => {
@@ -4559,12 +4561,13 @@ class Game {
     const four = this.isCar && !bk;
     tb('fwd').textContent = bk ? 'LEAN FWD' : four ? 'HAND BRAKE' : 'SLIDE';
     tb('back').textContent = bk ? 'LEAN BACK' : four ? 'BOOST' : 'PULL BACK';
-    tb('fwd').hidden = tb('back').hidden = !!this.spec.boat;
+    tb('fwd').hidden = tb('back').hidden = !!this.spec.boat && !this.spec.bash;
     tb('trimDown').textContent = four ? 'GEAR −' : 'TRIM −';
     tb('trimUp').textContent = four ? 'GEAR +' : 'TRIM +';
     tb('trimDown').hidden = tb('trimUp').hidden = bk || four || !!this.spec.standup || !this.spec.trimUp;
     $('tRbrake').hidden = !bk;
     this.input.bike = bk;
+    this.input.bash = !!this.spec.bash;
     this.input.four = four;
     const it = this.input.touch;
     it.lean = it.trim = it.trick = it.rbrake = it.boost = 0;
@@ -5444,7 +5447,9 @@ class Game {
     // takes a harder, more crooked landing to put you off
     const a = this.phys.assist || 0;
     const touching = T.wet > 0.15 || T.ground > 0.05;
-    if (T.uy < 0.12 && touching) w.flipT += dt;
+    // (a tinny stood right up on its stern is not a crash)
+    const bs = this.phys.bs;
+    if (T.uy < (bs && bs.st !== 'flat' ? -0.1 : 0.12) && touching) w.flipT += dt;
     else w.flipT = Math.max(0, w.flipT - dt * 2);
     if (w.flipT > 0.3 + 0.5 * a) return this.startWipeout('WIPEOUT');
     // landed still stretched out in a Superman: off the back you go
@@ -5650,8 +5655,17 @@ class Game {
     }
     // swing out to a rear three-quarter view when the rooster tail is up so you can see it
     c.rooster = damp(c.rooster || 0, clamp((this.effects.rooster || 0) * 1.6, 0, 1) * smoothstep(4, 12, spd), 0.9, dt);
+    // (bashing a tinny: round to the side of it, clear of the water it throws
+    // back at you, and it stays there from one bounce to the next)
+    if (this.spec.bash) {
+      const bs = p.bs;
+      if (bs && (bs.st !== 'flat' || bs.since < 0.1)) c.bashT = 1.6;
+      else c.bashT = Math.max(0, (c.bashT || 0) - dt);
+    } else c.bashT = 0;
+    c.bash = damp(c.bash || 0, c.bashT > 0 ? 1 : 0, c.bashT > 0 ? 0.35 : 0.8, dt);
+    const swing = Math.max(c.rooster * 0.62, c.bash * 0.85);
     if (this.drag.camSide) c.dragSide = this.drag.camSide;
-    const yaw = c.yaw + c.userYaw + (m.side ? m.side : c.rooster * 0.62 * (1 - c.drag)) + c.drag * 0.25 * (c.dragSide || 0) + (look ? Math.PI : 0);
+    const yaw = c.yaw + c.userYaw + (m.side ? m.side : swing * (1 - c.drag)) + c.drag * 0.25 * (c.dragSide || 0) + (look ? Math.PI : 0);
     const fx = Math.cos(yaw);
     const fz = -Math.sin(yaw);
 
@@ -5663,7 +5677,8 @@ class Game {
     }
     // (a 4WD swaps its glass and rough inside for a proper cockpit)
     // (a boat: your own hands on its wheel, its gauges; the rider steps aside)
-    const helmFp = fp && !!this.spec.boat;
+    // (a tinny has no helm: you look out of the driver's own eyes)
+    const helmFp = fp && !!this.spec.boat && !this.model.tiller;
     if (this.model && this.model.setFirstPerson) this.model.setFirstPerson(fp && (this.isCar || helmFp), this.rider && this.rider.colors);
     if (this.rider) this.rider.group.visible = this.riderShown(this.spec) && !helmFp;
     const near = fp ? 0.04 : 0.15;
@@ -5731,6 +5746,9 @@ class Game {
       if (look) {
         eye.addScaledVector(dir, -0.05);
         eye.y += 0.1;
+      } else if (md.tiller) {
+        eye.addScaledVector(this._v.set(T.fx, T.fy, T.fz), 0.06);
+        eye.y += 0.05;
       } else if (md.gripL && md.gripR) {
         // behind and over the bars (the rider's head moves about; this is
         // steady, and the bars, your hands and the display stay in view)
@@ -5767,7 +5785,7 @@ class Game {
       this._fpWas = false;
     } else {
       this._fpWas = false;
-      const rk = m.side ? 0 : c.rooster;
+      const rk = m.side ? 0 : Math.max(c.rooster, c.bash * 0.45);
       // (towing: back and up far enough to see over the boat on the trailer)
       const tw = this.isCar && this.trailer && this.trailer.hitched && !m.side ? this.trailer.D.Lt * 0.8 + 1.5 : 0;
       const dist = m.dist + spd * 0.055 + c.userPitch * 2 + rk * 3.5 + tw;
@@ -6134,6 +6152,10 @@ class Game {
       if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LT') + ' brake (hold when stopped to reverse) · ' + pb('LS') + ' steer · ' + pb('RB') + pb('LB') + ' gears · ' + pb('A') + ' boost · ' + pb('B') + ' handbrake · ' + pb('X') + ' diff locks · ' + pb('VIEW') + ' low range · ' + pb('DOWN') + ' recover';
       return this.mobile ? 'GAS to go, BRAKE to stop (hold it when stopped to reverse). <b>4WD</b>, <b>LOW</b> and <b>LOCKS</b> for the soft and steep stuff.' : '<kbd>W</kbd> gas · <kbd>S</kbd> brake (hold when stopped to reverse) · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>E</kbd><kbd>Q</kbd> gears · <kbd>Shift</kbd> boost · <kbd>Space</kbd> handbrake · <kbd>C</kbd> 2WD/4WD · <kbd>Z</kbd> low range · <kbd>X</kbd> diff locks · <kbd>R</kbd> recover';
     }
+    if (this.spec.bash) {
+      if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LS') + ' steer · get going, then hold ' + pb('B') + ' to stand it up and steer to balance · let go to slam it down, and hold again on the slam to bash · ' + pb('A') + ' slide';
+      return this.mobile ? 'Hold GAS to get going, then move your thumb to PULL BACK to stand it up (it keeps the gas on). STEER to balance. Let go to slam it down, and pull again on the slam to bash.' : '<kbd>W</kbd> gas, then hold <kbd>Space</kbd> to stand it up · <kbd>A</kbd><kbd>D</kbd> to balance · let go to slam it down, and hold it again on the slam to bash · hold <kbd>Shift</kbd> to slide · <kbd>S</kbd> reverse';
+    }
     if (this.spec.standup) {
       if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LS') + ' steer · hold ' + pb('A') + ' to slide · ' + pb('B') + ' backflip';
       return this.mobile ? 'Hold GAS to go. Lean into turns. PULL BACK off big launches to backflip.' : '<kbd>W</kbd> gas · <kbd>A</kbd><kbd>D</kbd> steer · hold <kbd>Shift</kbd> to slide · <kbd>Space</kbd> backflip · <kbd>K</kbd> anchor';
@@ -6376,7 +6398,9 @@ class Game {
       // 4WD's Q and E are low range and the diff locks, not trim)
       // (a dirt bike's rider leans: back for wheelies, forward to keep the
       // front down; no tricks yet)
-      if (this.spec.boat || (this.isCar && !this.isBike)) p.ctrl.lean = p.ctrl.trick = 0;
+      // (except a tinny: the driver's weight is what stands it on its stern)
+      if ((this.spec.boat && !this.spec.bash) || (this.isCar && !this.isBike)) p.ctrl.lean = 0;
+      if (this.spec.boat || (this.isCar && !this.isBike)) p.ctrl.trick = 0;
       if (this.isBike) p.ctrl.trick = 0;
       if (this.isCar) {
         p.ctrl.trimCmd = 0;
@@ -6452,6 +6476,23 @@ class Game {
     } else {
       this.carFx.settle(dt, this.world);
       this.effects.update(dt, p, time);
+    }
+    // a tinny: the stern digging in as it rears, and the tin belly slapping
+    // down flat
+    if (this.spec.bash) {
+      if (T.dig > 0) {
+        this.audio.splash(0.25 + 0.4 * T.dig);
+        this.input.rumble(0.25, 0.4, 130);
+      }
+      if (T.slam > 0) {
+        const s = clamp(T.slam, 0.15, 1);
+        this.audio.tinSlam(s);
+        this.cam.shake = Math.max(this.cam.shake, s * 0.9);
+        this.input.rumble(0.4 + 0.6 * s, 0.6 * s + 0.2, 140 + 160 * s);
+        this.effects.impactFlag = this.effects.smallImpact = 0;
+      }
+      if (T.lost) this.tricks.bashLost = true;
+      T.dig = T.slam = T.lost = 0;
     }
     if (this.effects.impactFlag > 2.4) {
       const s = clamp((this.effects.impactFlag - 2) / 9, 0.1, 1);
@@ -6652,7 +6693,7 @@ class Game {
     this.updateCamera(dt);
     // (see your ski through its own rooster tail: not in first person, on foot,
     // surfing or taking photos)
-    const mine = this.state === 'ride' && !this.isCar && !this.spec.boat && this.camMode !== 4 && !this.walker && !this.surf.on && !(this.photo && this.photo.on);
+    const mine = this.state === 'ride' && !this.isCar && (!this.spec.boat || !!this.spec.bash) && this.camMode !== 4 && !this.walker && !this.surf.on && !(this.photo && this.photo.on);
     this.spray.uniforms.uMine.value.set(p.px, p.py + 0.55, p.pz, mine ? 0.92 : 0);
     this.applyTime();
     this.worldUiT = (this.worldUiT || 0) - dt;

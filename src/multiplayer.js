@@ -30,7 +30,7 @@ import { firebase } from './fbapp.js';
 import { CLOUD } from './backend.js';
 import { makeCloudRoom } from './cloudroom.js';
 import { JetStream } from './jetstream.js';
-import { SkiEffects, washParticles, streamVel, tailParticles, tailSize } from './effects.js';
+import { SkiEffects, washParticles, streamVel, tailParticles, tailSize, bashSpray } from './effects.js';
 import { itemOf, skiLook, applyFinish, riderLook } from './cosmetics.js';
 import { addFlair } from './flair.js';
 import { applyPaint } from './paint.js';
@@ -189,7 +189,7 @@ export class Remote {
       this.model = new CarModel(spec, look.cw);
       this.carW = [0, 1, 2, 3].map(() => ({ d: spec.car.bump, steer: 0, ang: 0 }));
     } else if (spec.boat) {
-      this.model = new BoatModel(spec);
+      this.model = new BoatModel(spec, look.cw);
     } else {
       this.model = new JetskiModel(spec, look.cw);
       applyFinish(this.model.group, look.finish, look.cw);
@@ -259,7 +259,7 @@ export class Remote {
       this.dropParkedBoat();
       if (spec) {
         const cw = spec.colorways[clamp(pb[1] | 0, 0, spec.colorways.length - 1)];
-        this.pboat = spec.boat ? new BoatModel(spec) : new JetskiModel(spec, cw);
+        this.pboat = spec.boat ? new BoatModel(spec, cw) : new JetskiModel(spec, cw);
         this.mp.game.scene.add(this.pboat.group);
       }
     }
@@ -931,7 +931,7 @@ export class Remote {
   boatSpray(dt, s, dist, speed, budget, surf) {
     const g = this.mp.game;
     const sp = this.spec;
-    if (!surf || !this.model || dist > 260 || s.w || s.a) {
+    if (!surf || !this.model || dist > 260 || s.w || (s.a && !sp.bash)) {
       if (this.fx) this.fx.prevPower = 0;
       return;
     }
@@ -958,7 +958,7 @@ export class Remote {
     P.vz = this.vel.z;
     // where the prop (or jet nozzle) is
     const jet = sp.drive === 'jet';
-    const nlx = jet ? -0.5 * sp.L - 0.3 : -0.5 * sp.L - 0.7;
+    const nlx = jet ? -0.5 * sp.L - 0.3 : -0.5 * sp.L - (sp.propX ?? 0.7);
     const nly = jet ? -0.18 : sp.propY ?? -0.62;
     T.nozzle.x = this.pos.x + f.x * nlx + u.x * nly;
     T.nozzle.y = this.pos.y + f.y * nlx + u.y * nly;
@@ -980,6 +980,23 @@ export class Remote {
     T.jetDir.y = jlx * f.y + jly * u.y + jlz * r.y;
     T.jetDir.z = jlx * f.z + jly * u.z + jlz * r.z;
     fx.updateBoat(dt, P);
+    if (sp.bash) {
+      // their tinny up on its stern: the same water as off your own
+      const o = this._bo || (this._bo = {});
+      const rl = Math.hypot(r.x, r.z);
+      if (u.y > 0 && rl > 0.25) {
+        P.fhx = r.z / rl;
+        P.fhz = -r.x / rl;
+      }
+      o.px = this.pos.x; o.py = this.pos.y; o.pz = this.pos.z;
+      o.fx = f.x; o.fy = f.y; o.fz = f.z; o.uy = u.y;
+      o.fhx = P.fhx; o.fhz = P.fhz;
+      o.vx = P.vx; o.vz = P.vz;
+      o.L = sp.L; o.B = sp.B;
+      o.wy = surf(this.pos.x, this.pos.z);
+      o.power = T.power * T.pumpLoad;
+      bashSpray(g.spray, g.foam, this.bashSt || (this.bashSt = {}), dt, fx.density * (g.effects.density || 1), o);
+    }
   }
 
   dispose(keepTag) {

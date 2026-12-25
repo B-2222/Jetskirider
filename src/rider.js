@@ -1330,6 +1330,19 @@ export class Rider {
       hip.z += sd * (su ? 0.05 : 0.02);
       lean = (su ? 0.1 : 0.16) + clamp(T.pitch, -0.3, 0.6) * 0.7 + this.crouch * 0.4;
       rollIn = sd * 0.08;
+      if (A.tiller) {
+        // by the motor in a tinny: leaning back on the tiller to get the bow
+        // up, then folded forward over the knees to stay upright on it, weight
+        // out against whichever way it is tipping
+        const pit = clamp(T.pitch, -0.3, 1.35);
+        const upK = smoothstep(0.35, 0.95, pit);
+        this.tl = damp(this.tl || 0, T.standLean || 0, 0.12, dt);
+        lean = 0.14 + pit * 0.78 - lb * 0.42 * (1 - upK) + lf * 0.35 + this.crouch * 0.4;
+        hip.x -= 0.1 * lb * (1 - upK) + 0.1 * upK;
+        hip.y += rough * 0.1;
+        hip.z += -clamp(this.tl, -0.6, 0.6) * 0.2 * upK;
+        rollIn = sd * 0.16 * (1 - upK) - clamp(this.tl, -0.6, 0.6) * 0.8 * upK;
+      }
     }
     lean = clamp(lean, -0.1, su || sm > 0.001 ? 1.5 : 1.25);
     const chest = this.chest;
@@ -1361,7 +1374,9 @@ export class Rider {
     const up = _c.subVectors(chest, hip).normalize();
     const right = new THREE.Vector3(0, 0, 1);
     // twist the shoulders a little with the bars
-    right.set(Math.sin(-s.steer * 0.22), 0, Math.cos(s.steer * 0.22));
+    // (or, in a tinny, round toward the hand on the tiller)
+    if (A.tiller) right.set(Math.sin(0.5), 0, Math.cos(0.5));
+    else right.set(Math.sin(-s.steer * 0.22), 0, Math.cos(s.steer * 0.22));
     right.addScaledVector(up, -right.dot(up)).normalize();
     const fwd = new THREE.Vector3().crossVectors(up, right).normalize(); // up x right = forward (+X)
     // (Y up) x (Z right) = +X
