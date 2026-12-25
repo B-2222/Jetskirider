@@ -872,6 +872,11 @@ export class SkiPhysics {
       this.dragK = 1 - 0.1 * run + 0.14 * Math.max(-this.trim, 0);
     }
     if (bs) {
+      // off the gas a light flat-bottomed boat drops off the plane and stops
+      if (wet > 0.05 && bs.st === 'flat') {
+        const d = m * 0.24 * ucm * smoothstep(0.12, 0.02, power);
+        Fx -= fhx * d; Fz -= fhz * d;
+      }
       // the pop: the stern bottoms out and shoves the whole boat up
       if (bs.pop > 0 && wet > 0.02) Fy += m * (4 + 5 * (bs.popK - 1)) * sp.bash.pop;
       // up on its stern the flat transom ploughs: it slows to a run it can hold

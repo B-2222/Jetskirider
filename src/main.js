@@ -705,7 +705,8 @@ class Game {
     this.ocean.uniforms.uSkiDim.value.set(spec.L * 0.56, spec.B * 0.62);
     // (a 4WD's trim is black rubber and steel: too dark to read on the
     // panels, so it gets a warm sand highlight instead)
-    const accC = spec.car && new THREE.Color(cw.trim).getHSL({}).l < 0.35 ? new THREE.Color(0xe9b44c) : new THREE.Color(cw.trim);
+    // (the green tinny too: its yellow lettering instead of its dark gunwale)
+    const accC = (spec.car || spec.bash) && new THREE.Color(cw.trim).getHSL({}).l < 0.35 ? new THREE.Color(spec.car ? 0xe9b44c : cw.accent) : new THREE.Color(cw.trim);
     document.documentElement.style.setProperty('--accent', '#' + accC.getHexString());
     // (dark or light writing on it, whichever reads better)
     const hx = accC.getHexString();

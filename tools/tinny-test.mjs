@@ -72,3 +72,4 @@ if (want.includes('bash')) {
     balance(p);
   }, 18);
 }
+if (want.includes('coast')) run('gas off at 5 s', (p, t) => { p.ctrl.throttle = t < 5 ? 1 : 0; }, 13);

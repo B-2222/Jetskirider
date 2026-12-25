@@ -4,6 +4,7 @@
 import { NEWS_ART } from './newsart.js';
 
 export const NEWS = [
+  { id: 'tinny', title: 'TINNY BASHING', body: 'Stand a tinny up on its stern, balance it, then slam it down and bounce it up again.', go: { ski: 'tinny' } },
   { id: 'surf', title: 'SURFING', body: 'Stop, tap SURF (or U) and jump in with a board. Barrels, airs, and tow-ins to the giants.', go: { help: true } },
   { id: 'surfschool', title: 'SURF SCHOOL', body: 'Never surfed? 5 short lessons, up to your first barrel. Pays $1,500.', go: { surfSchool: true } },
   { id: 'bikes', title: 'DIRT BIKES', body: 'Three motocross bikes on the Turquoise Coast. Wheelies, big jumps, and you can crash.', go: { ski: 'db250' } },
