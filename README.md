@@ -214,7 +214,7 @@ Test it locally by serving the folder on `localhost` (the SDK runs in its local 
 - `src/water.js`: ocean shader plus a scrolling foam map. Hull wash and every spray droplet that lands stamp white water into it, which then ages into lace.
 - `src/particles.js`, `src/effects.js`: jet stream, rooster tail, bow and slide spray, landing splashes. Every droplet that comes down, even one that has faded out in the air, leaves foam where it lands.
 - Post effects (desktop): a light bloom on sun glints and backlit spray, a grade and a vignette, from three.js's own add-ons in `vendor/addons`. They switch off if the frame rate drops; `?bloom=0` turns them off.
-- `src/jetski.js`, `src/rider.js`: lofted ski hulls and an IK-posed rider (cap, shades, black and red life jacket, boardshorts).
+- `src/jetski.js`, `src/rider.js`: lofted ski hulls and an IK-posed rider. `src/riderbody.js` sculpts the person in code (spray jacket, inflatable vest, boardshorts, cap, face) on a small skeleton, `src/riderkit.js` paints the cloth.
 - `src/audio.js`: engine loops synthesised at start-up from three-cylinder (or two-stroke twin) firing pulses through fixed exhaust resonances, crossfaded by rpm and load. Wet-exhaust gurgle, intake roar, jet pump, supercharger whine, turbo spool and flutter, and a rev limiter when the pump runs dry.
 
 - `src/multiplayer.js`: online lobbies over the claude.ai room capability, or `src/fireroom.js` (the same interface on a Firebase Realtime Database, SDK bundled in `vendor/firebase-db.js`) on other hosts; `src/fakeroom.js` stands in locally (`?mpfake=1` in two tabs).

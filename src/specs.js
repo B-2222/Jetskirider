@@ -689,6 +689,27 @@ SKIS.push(
       { name: 'Blackout', hull: 0x17191c, deck: 0x2b2f33, accent: 0xff5a1f, seat: 0x101214, trim: 0xff5a1f },
     ],
   },
+  {
+    id: 'larrikin', boat: 'larrikin', style: 'boat',
+    price: 2500,
+    name: 'LARRIKIN 430',
+    tagline: 'Alloy tinny · 15 hp four-stroke tiller',
+    blurb: 'A 14 ft bare alloy tinny straight off the trailer: five long pressed strakes, a carpeted casting deck, bent-tube rails and a quiet silver 15 on the back. Wider and calmer than the Basher, and it still stands up on its stern if you ask it nicely.',
+    L: 4.3, B: 1.84, mass: 340,
+    thrust: 2650, top: 13.6, jet: 15.5, // ~49 km/h
+    trimUp: 14 * DEG, trimDown: 6 * DEG, steerMax: 36 * DEG,
+    turnR: 3.8, grip: 34, gMax: 1.3, slide: 0.5, sternBias: 1.08, carve: 0.95, unhook: 0.3,
+    leanTorque: 1560, yawK: 1.65, bankK: 0.4, bankMax: 0.34, leanRate: 1.4, wheelieMax: 1.08, hop: 0.6, popK: 1,
+    hullK: 0.96, drive: 'outboard', propX: 0.5, propY: -0.72, propRise: 0.12, tiltRise: 0.34, trimRate: 0.8, rooster: 0.62, cgAft: 0.2, trimLift: 0.07, holeLift: 4,
+    bash: { hold: 1.06, step: 0.06, max: 1.24, pop: 0.92, tip: 0.85 },
+    drives: 1, idleRpm: 800, maxRpm: 5600, cyl: 2, supercharged: false,
+    stats: { speed: 0.14, accel: 0.3, grip: 0.42, tricks: 0.82 },
+    colorways: [
+      { name: 'Bare Alloy', hull: 0xbdbab2, deck: 0xb3b0a8, accent: 0xd3261d, seat: 0x34383c, trim: 0xd9d8d3 },
+      { name: 'Reef Blue', hull: 0x1d4f8c, deck: 0xb3b0a8, accent: 0xf2f4f6, seat: 0x24282c, trim: 0xe6e9eb },
+      { name: 'Storm Grey', hull: 0x4a5157, deck: 0xb3b0a8, accent: 0xf0a92b, seat: 0x1c1f22, trim: 0xf0a92b },
+    ],
+  },
   // ---- the really fast ones (and really expensive)
   {
     id: 'mx37', boat: 'mx37', style: 'boat',

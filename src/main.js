@@ -85,6 +85,8 @@ const plain = (s) => String(s || '').replace(/[<>&"'`]/g, '');
 import { JetskiModel } from './jetski.js';
 import { BoatModel } from './boatmodels.js';
 import { Rider } from './rider.js';
+import { setRiderDetail } from './riderbody.js';
+import { setKitSize } from './riderkit.js';
 import { cleanChar } from './look.js';
 import { RiderUI } from './riderui.js';
 import { News } from './news.js';
@@ -564,6 +566,11 @@ class Game {
     }
 
     this.quality = new Quality(this);
+    // (plainer riders on phones, and where the graphics are light)
+    if (this.mobile || this.quality.wantsLite) {
+      setRiderDetail(0.72);
+      setKitSize(0.5);
+    }
     // (AUTO found this computer too slow for the full graphics)
     this.onLighter = () => {
       if (this.state === 'ride') this.showHint('<b>LIGHTER GRAPHICS ON</b> to keep it smooth on this computer. Change it in Settings.', 5);

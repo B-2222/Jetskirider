@@ -305,8 +305,9 @@ function handGeo(skin, glove, cuff) {
   // the thumb along the rim on the inside
   parts.push(tint(new THREE.CapsuleGeometry(0.0115, 0.036, 4, 10).rotateZ(Math.PI / 2 + 0.15).translate(-0.04, -0.021, 0.022), c));
   parts.push(ell(0.018, 0.016, 0.02, 0, -0.012, -0.012, 0.045));
-  // the wrist (a cuff on a glove)
-  parts.push(tint(new THREE.CylinderGeometry(0.027, 0.025, 0.06, 12).rotateX(Math.PI / 2 - 0.25).translate(0, 0.052, 0.1), cuff ?? skin));
+  // the wrist (a cuff on a glove, or the jacket's own cuff over a bare hand)
+  parts.push(tint(new THREE.CylinderGeometry(0.027, 0.025, 0.06, 12).rotateX(Math.PI / 2 - 0.25).translate(0, 0.052, 0.1), (glove != null && cuff) || skin));
+  if (glove == null && cuff != null) for (const [r0, r1, z, l] of [[0.0365, 0.037, 0.108, 0.03], [0.037, 0.034, 0.128, 0.012]]) parts.push(tint(new THREE.CylinderGeometry(r1, r0, l, 14).rotateX(Math.PI / 2 - 0.25).translate(0, 0.052 + (z - 0.1) * 0.25, z), cuff));
   return merge(parts);
 }
 
@@ -417,7 +418,7 @@ function driverLook(P, rider) {
   const r = rider || {};
   const skin = r.skin ?? 0xc78f6a;
   if (P && P.kind === 'race') return { skin, glove: 0x18191b, cuff: P.cuff, sleeve: P.sleeve };
-  return { skin, glove: r.gloves ?? null, cuff: r.gloves != null ? r.accent : null, shirt: r.tee ?? 0x3d5a78, watch: r.gloves == null };
+  return { skin, glove: r.gloves ?? null, cuff: r.gloves != null ? r.accent : r.sleeve != null ? new THREE.Color(r.sleeve).multiplyScalar(0.45) : null, sleeve: r.sleeve ?? null, shirt: r.tee ?? 0x3d5a78, watch: r.gloves == null };
 }
 
 // ------------------------------------------------------------------ the 4WDs

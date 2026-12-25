@@ -5,6 +5,7 @@ import { NEWS_ART } from './newsart.js';
 
 export const NEWS = [
   { id: 'tinny', title: 'TINNY BASHING', body: 'Stand a tinny up on its stern, balance it, then slam it down and bounce it up again.', go: { ski: 'tinny' } },
+  { id: 'rider', title: 'REAL RIDERS', body: 'Every rider is new: proper faces, spray jackets and life vests. Make yours in the RIDER tab.', go: { tab: 'rider' } },
   { id: 'surf', title: 'SURFING', body: 'Stop, tap SURF (or U) and jump in with a board. Barrels, airs, and tow-ins to the giants.', go: { help: true } },
   { id: 'surfschool', title: 'SURF SCHOOL', body: 'Never surfed? 5 short lessons, up to your first barrel. Pays $1,500.', go: { surfSchool: true } },
   { id: 'bikes', title: 'DIRT BIKES', body: 'Three motocross bikes on the Turquoise Coast. Wheelies, big jumps, and you can crash.', go: { ski: 'db250' } },
@@ -15,7 +16,6 @@ export const NEWS = [
   { id: 'teleport', title: 'RACE TELEPORTER', body: 'Press Z (or tap RACE) to jump straight to any race or drag strip, on any map.', go: { races: true } },
   { id: 'drag', title: 'DRAG STRIP', body: 'Quarter-mile drags on the water against a rival. Watch the tree, go on green.', go: { drag: true } },
   { id: '4wd', title: '4WDs ARE HERE', body: 'Two old diesels and a desert race truck on the Turquoise Coast. Lockers, low range.', go: { ski: 'lc80' } },
-  { id: 'rider', title: 'MAKE YOUR RIDER', body: 'Skin, hair, hats, shades and beards. Open the RIDER tab and make it yours.', go: { tab: 'rider' } },
   { id: 'walk', title: 'GET OUT AND WALK', body: 'Stop anywhere and hop out (O). Walk the beach, swim, then climb back aboard.', go: { help: true } },
   { id: 'photo', title: 'PHOTO MODE', body: 'Press P while you ride: freeze the world, strike a pose, add a filter and save the shot.', go: { help: true } },
   { id: 'ramp', title: 'BOAT RAMP', body: 'Tab swaps between 4WD and boat. Park in the car park within 2 minutes or get towed.', go: { ski: 'lc80' } },

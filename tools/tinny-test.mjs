@@ -1,6 +1,7 @@
 // Headless tinny bashing:  node tools/tinny-test.mjs [test,...] [every]
 // hold: stand it up and keep it there; tip: hold it without steering; bash:
 // pull, let go, pull again on the bounce; slide, plane, rest: the rest of it.
+// SKI=larrikin for the other one.
 import { SkiPhysics } from '../src/physics.js';
 import { skiById } from '../src/specs.js';
 import { Waves } from '../src/waves.js';
@@ -12,7 +13,7 @@ const world = {
   groundNormal(x, z, n) { n.x = 0; n.y = 1; n.z = 0; },
 };
 const deg = (r) => ((r * 180) / Math.PI).toFixed(0).padStart(4);
-const spec = skiById('tinny');
+const spec = skiById(process.env.SKI || 'tinny');
 const every = parseFloat(process.argv[3] || '0.25');
 
 function run(name, script, dur) {

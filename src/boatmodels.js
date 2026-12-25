@@ -10,6 +10,8 @@
 // x), so the drivable boats show them working.
 
 import * as THREE from 'three';
+import { MAKER } from './brand.js';
+import { lerp } from './util.js';
 import { BoatHelm } from './cockpit.js';
 import { col, DEG, sm, tint, merge, box, cyl, tube, soft, profile, canvasTex } from './boatgeo.js';
 import { outboard, surfaceDrive, sternLeg, pod, shaftDrive, motorBracket, exhaustTips, engineHatch, spinProp, updateRams, tiltRange, driveAngle } from './boatmotors.js';
@@ -85,7 +87,8 @@ export function hullGeo(o) {
           const c = topside ? top : bot;
           colr.push(c.r, c.g, c.b);
           const v = topside ? (y - sec[2][1]) / Math.max(0.05, sec[0][1] - sec[2][1]) : 0;
-          uvs.push(side > 0 ? u : 1 - u, topside ? v : 0);
+          // (sides: a picture for each, port in the bottom half)
+          uvs.push(side > 0 ? u : 1 - u, !topside ? 0 : !o.sides ? v : side > 0 ? 0.52 + 0.47 * v : 0.03 + 0.46 * v);
         }
       }
       for (let i = 0; i < N; i++) for (let k = 0; k < K - 1; k++) {
@@ -119,9 +122,15 @@ export function hullGeo(o) {
   {
     const sec = section(0);
     const pts = [...sec.map(([w, y]) => [w * wScale, y]), ...sec.slice().reverse().map(([w, y]) => [-w * wScale, y])];
+    // (cut down in the middle for a small motor: notch: [half its width, how deep])
+    if (o.notch) {
+      const [nw, nh] = o.notch, sy = sec[0][1];
+      pts.push([-nw, sy], [-nw + 0.03, sy - nh], [nw - 0.03, sy - nh], [nw, sy]);
+    }
     for (const zo of offs) {
       const shp = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(z + zo, y)));
       const tg = new THREE.ShapeGeometry(shp).rotateY(-Math.PI / 2).translate(-L / 2, 0, 0);
+      if (o.sides) tg.getAttribute('uv').array.fill(0); // (plain sheet: none of the topsides' picture)
       parts.push(tint(tg, o.transom ?? o.top ?? 0xf4f5f3));
     }
     if (o.cat) parts.push(box(0.06, F * 0.5, B - 2 * B * 0.2 * 1.0, -L / 2 + 0.03, F * 0.72, 0, o.transom ?? o.top ?? 0xf4f5f3));
@@ -1405,8 +1414,260 @@ export function buildTinny(o = {}) {
   return { group, drives: [d], L, B, hull: h, helm: { x: xAft, y: 0.02, z: 0.3 }, stand: false, seated: true, deckY: 0.02, tiller, rail, anchors, sink: 0.05 };
 }
 
+// The other tinny: a 14 ft plate-and-pressed runabout the way they come off the
+// trailer at any boat ramp. Bright bare alloy, five long pressed strakes, thick
+// square gunwales, a cut-down transom with a boarding step, bent-tube rails, a
+// carpeted casting deck up front and a quiet 15 with a tiller on the back.
+function alloyTex(cw, bump) {
+  const key = 'alloy|' + bump + '|' + (bump ? '' : cw.hull + '|' + cw.accent + '|' + cw.trim);
+  if (STRIPES.has(key)) return STRIPES.get(key);
+  const W = 2048, H = 512, S = H / 2;
+  const base = col(cw.hull), bare = base.getHSL({}).l > 0.45;
+  const strakes = [0.1, 0.235, 0.37, 0.5, 0.62];
+  const t = canvasTex(W, H, (g) => {
+    g.fillStyle = bump ? '#808080' : '#' + base.getHexString();
+    g.fillRect(0, 0, W, H);
+    for (const port of [false, true]) {
+      // (as you look at that side: the bow to the right to starboard, to the
+      // left to port)
+      const X = (u) => (port ? 1 - u : u) * W;
+      const Y = (v) => (port ? H - (0.03 + 0.46 * v) * H : H - (0.52 + 0.47 * v) * H);
+      if (bump) {
+        // (each strip laps over the one under it: a step down, then flat)
+        for (const v of strakes) {
+          const y = Y(v), gr = g.createLinearGradient(0, y - 22, 0, y + 5);
+          gr.addColorStop(0, '#808080');
+          gr.addColorStop(0.8, '#c8c8c8');
+          gr.addColorStop(1, '#808080');
+          g.fillStyle = gr;
+          g.fillRect(0, y - 22, W, 27);
+        }
+        continue;
+      }
+      // the sheet: rolled lengthwise, never quite one shade
+      for (let i = 0; i < 150; i++) {
+        const u = ((i * 0.6180339) % 1) * 1.1 - 0.1, v = (i * 0.7548776) % 1, w = 0.06 + ((i * 0.569) % 1) * 0.3;
+        g.fillStyle = i % 2 ? 'rgba(255,255,255,0.05)' : 'rgba(30,26,20,0.045)';
+        g.fillRect(Math.min(X(u), X(u + w)), Y(v), w * W, 2 + (i % 3) * 2);
+      }
+      for (let i = 0; i < 12; i++) {
+        const x = X((i + 0.5) / 12), gr = g.createLinearGradient(x - 90, 0, x + 90, 0);
+        const c = i % 2 ? '255,255,255' : '40,34,26';
+        gr.addColorStop(0, `rgba(${c},0)`);
+        gr.addColorStop(0.5, `rgba(${c},${bare ? 0.1 : 0.05})`);
+        gr.addColorStop(1, `rgba(${c},0)`);
+        g.fillStyle = gr;
+        g.fillRect(x - 90, Y(1), 180, S);
+      }
+      // each strake's shadow, and a little grime along it
+      for (const v of strakes) {
+        const y = Y(v), gr = g.createLinearGradient(0, y - 7, 0, y + 14);
+        gr.addColorStop(0, 'rgba(255,255,255,0)');
+        gr.addColorStop(0.3, bare ? 'rgba(255,255,255,0.4)' : 'rgba(255,255,255,0.2)');
+        gr.addColorStop(0.42, 'rgba(24,22,18,0.42)');
+        gr.addColorStop(1, 'rgba(24,22,18,0)');
+        g.fillStyle = gr;
+        g.fillRect(0, y - 7, W, 21);
+      }
+      // the model, stencilled on forward
+      const ink = bare ? '#141414' : '#eef0f1';
+      const c = document.createElement('canvas');
+      c.width = 680;
+      c.height = 90;
+      const q = c.getContext('2d');
+      q.font = '900 76px "Times New Roman", Times, serif';
+      q.textBaseline = 'middle';
+      q.fillStyle = ink;
+      let x = 6;
+      for (const ch of '430 LARRIKIN') {
+        const cwid = q.measureText(ch).width;
+        q.fillText(ch, x, 47);
+        // (the bridges that hold a stencil together)
+        if (ch !== ' ') {
+          q.globalCompositeOperation = 'destination-out';
+          if ('ILK'.includes(ch)) q.fillRect(x, 45, cwid, 4);
+          else q.fillRect(x + cwid * 0.5 - 2, 0, 4.5, 90);
+          q.globalCompositeOperation = 'source-over';
+        }
+        x += cwid + 2;
+      }
+      g.drawImage(c, 0, 0, x, 90, X(0.645) - x / 2, Y(0.79) - 45, x, 90);
+      // the maker's sticker, back by the stern
+      g.save();
+      g.translate(X(0.125), Y(0.8));
+      g.transform(1, 0, -0.18, 1, 0, 0);
+      g.fillStyle = 'rgba(0,0,0,0.25)';
+      g.fillRect(-124, -34, 252, 72);
+      g.fillStyle = '#c9ced2';
+      g.fillRect(-126, -37, 252, 72);
+      const gr = g.createLinearGradient(0, -31, 0, 30);
+      gr.addColorStop(0, '#e2322a');
+      gr.addColorStop(1, '#b3130f');
+      g.fillStyle = gr;
+      g.fillRect(-119, -30, 238, 58);
+      g.font = 'italic 900 41px Arial Black, Arial, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.lineWidth = 6;
+      g.strokeStyle = '#5c0906';
+      g.strokeText(MAKER, 0, 1, 222);
+      g.fillStyle = '#ffffff';
+      g.fillText(MAKER, 0, 1, 222);
+      g.restore();
+      // its registration, small, at the bow
+      g.fillStyle = ink;
+      g.font = '700 30px Arial, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText('JR 430', X(0.835), Y(0.8));
+    }
+  });
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  if (bump) t.colorSpace = THREE.NoColorSpace;
+  STRIPES.set(key, t);
+  return t;
+}
+export function buildLarrikin(o = {}) {
+  const cw = o.cw || { hull: 0xbdbab2, deck: 0xb3b0a8, accent: 0xd3261d, seat: 0x34383c, trim: 0xd9d8d3 };
+  const L = 4.3, B = 1.84, F = 0.5;
+  const group = new THREE.Group();
+  const cut = 0.15, well = 0.42; // the transom's cut-down middle
+  const h = hullGeo({ L, B, F, rise: 0.36, D: 0.17, dead: 11, bs: 0.4, nose: 0.8, keelUp: 0.56, flare: 0.17, top: 0xffffff, bottom: 0xf6f4ef, transom: 0xf1efe9, rail: false, sides: true, notch: [well, cut] });
+  const bare = col(cw.hull).getHSL({}).l > 0.45;
+  const metal = (r, m) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: r, metalness: m, side: THREE.DoubleSide });
+  const hm = metal(bare ? 0.34 : 0.42, bare ? 0.72 : 0.2);
+  hm.map = alloyTex(cw, false);
+  hm.bumpMap = alloyTex(cw, true);
+  hm.bumpScale = 2.4;
+  group.add(mesh(h.geo, hm));
+  const tin = bare ? cw.deck : 0xaeb1b2, edge = bare ? 0xcac7bf : cw.trim, tube0 = 0xd9dadb, dark = 0x1b1e21;
+  const carpet = 0x33363b;
+  const depth = 0.47, gw = 0.055;
+  const uB = 0.845, uC = 0.6; // the bow bulkhead; the casting deck starts
+  const fy = (u) => h.sheerY(u) - depth;
+  const cd = 0.2; // (how far the casting deck is below the gunwale)
+  const parts = [cockpitGeo(h, 0.012, uC, depth, gw, tin, edge, tin), cockpitGeo(h, uC, uB, cd, gw, tin, edge, carpet)];
+  // the gunwale: a thick square capping, rolled over at its outside edge
+  for (const s of [1, -1]) for (let i = 0; i < 26; i++) {
+    const a = i / 26, b2 = (i + 1) / 26;
+    for (const [dy, dw, r] of [[0.004, 0.004, 0.026], [-0.032, 0.006, 0.02], [0.012, -0.05, 0.015]]) {
+      if (dw < 0 && b2 > 0.94) continue;
+      parts.push(tube([h.x(a), h.sheerY(a) + dy, s * Math.max(0, h.halfW(a) + dw)], [h.x(b2), h.sheerY(b2) + dy, s * Math.max(0, h.halfW(b2) + dw)], r, edge, 7));
+    }
+  }
+  // wide pressed ribs up the sides, a rail along the lining
+  for (let u = 0.15; u < uB - 0.02; u += 0.105) {
+    for (const s of [1, -1]) {
+      const w = h.halfW(u) - gw, w2 = h.halfW(u + 0.016) - gw;
+      const ang = Math.atan2((w2 - w) * s, 0.016 * L), dp = u < uC ? depth : cd;
+      parts.push(tint(soft(0.085, dp - 0.02, 0.045, 0, 0, 0, edge, 0.018).rotateY(-ang).translate(h.x(u), h.sheerY(u) - dp / 2, s * (w - 0.012)), edge));
+    }
+  }
+  // the floor: a checker-plate sheet with its bearers under it
+  for (let u = 0.12; u < uC; u += 0.06) parts.push(box(0.018, 0.01, (h.halfW(u) - gw) * 2 - 0.05, h.x(u), fy(u) + 0.006, 0, bare ? 0xa09e97 : 0x9a9d9f));
+  // the transom: two full-height quarters with lids, the cut-down middle, and
+  // a well in front of the motor
+  const qx = -L / 2 + 0.17, qw = h.halfW(0.03) - well;
+  for (const s of [1, -1]) {
+    parts.push(box(0.34, F - 0.03, qw - 0.02, qx, F / 2, s * (well + qw / 2), tin));
+    parts.push(soft(0.37, 0.03, qw + 0.02, qx, F + 0.008, s * (well + qw / 2), edge, 0.012));
+  }
+  parts.push(box(0.05, 0.42, well * 2, -L / 2 + 0.03, F - cut - 0.2, 0, tin), box(0.075, 0.03, well * 2, -L / 2 + 0.028, F - cut, 0, edge));
+  parts.push(box(0.28, 0.02, well * 2, -L / 2 + 0.19, F - 0.33, 0, tin), box(0.02, 0.3, well * 2, -L / 2 + 0.33, F - 0.38, 0, tin));
+  // the boarding step on the port side
+  parts.push(soft(0.24, 0.035, 0.36, -L / 2 - 0.12, 0.05, -0.64, edge, 0.012));
+  for (const z of [-0.5, -0.78]) parts.push(profileBracket(-L / 2, 0.04, z, edge));
+  // the foredeck, its cleat, the bow eye
+  parts.push(deckGeo(h, uB, 0.998, 0.025, edge));
+  parts.push(tint(new THREE.TorusGeometry(0.045, 0.013, 6, 14).translate(h.x(0.965), h.sheerY(0.97) - 0.2, 0), 0x8b9196));
+  // the thwarts: folded sheet with a lip down each edge
+  const bench = (u, wid, top) => {
+    const w = h.halfW(u) - gw - 0.004, x = h.x(u);
+    parts.push(soft(wid, 0.03, w * 2, x, top - 0.004, 0, edge, 0.01));
+    for (const s of [1, -1]) parts.push(box(0.018, 0.08, w * 2, x + s * (wid / 2 - 0.006), top - 0.045, 0, edge));
+    parts.push(box(wid * 0.72, top - fy(u), 0.06, x, fy(u) + (top - fy(u)) / 2, 0, tin));
+    return x;
+  };
+  const xAft = bench(0.2, 0.34, 0.33);
+  bench(0.45, 0.3, 0.35);
+  // the casting deck's step up
+  parts.push(box(0.025, h.sheerY(uC) - cd - fy(uC), (h.halfW(uC) - gw) * 2, h.x(uC), (h.sheerY(uC) - cd + fy(uC)) / 2, 0, tin));
+  group.add(mesh(merge(parts), metal(0.38, bare ? 0.7 : 0.5)));
+  // carpet: the casting deck, and the bulkhead at the bow
+  const cp = [];
+  {
+    const n = 10;
+    for (let i = 0; i < n; i++) {
+      const a = lerp(uC, uB, i / n), b2 = lerp(uC, uB, (i + 1) / n), xa = h.x(a), xb = h.x(b2);
+      const wa = h.halfW(a) - gw + 0.004, wb = h.halfW(b2) - gw + 0.004, ya = h.sheerY(a) - cd + 0.006, yb = h.sheerY(b2) - cd + 0.006;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute([xa, ya, -wa, xa, ya, wa, xb, yb, -wb, xb, yb, -wb, xa, ya, wa, xb, yb, wb], 3));
+      g.computeVertexNormals();
+      cp.push(tint(g, carpet));
+    }
+    const w = h.halfW(uB) - gw * 0.4, y1 = h.sheerY(uB);
+    cp.push(box(0.03, cd + 0.03, w * 2, h.x(uB), y1 - cd / 2 - 0.004, 0, carpet));
+    cp.push(box(0.05, 0.03, (h.halfW(uC) - gw) * 2, h.x(uC), h.sheerY(uC) - cd - 0.01, 0, carpet));
+    // a hatch in the deck, with its latch
+    cp.push(box(0.36, 0.008, 0.46, h.x(0.71), h.sheerY(0.71) - cd + 0.012, 0, 0x2b2e32));
+  }
+  group.add(mesh(merge(cp), MAT.soft));
+  // bent tube: a rail each side of the bow, the split one at the stem, grab
+  // rails amidships and by the stern, and the ladder rail down to the step
+  const rails = [];
+  const rail = (pts, r = 0.0135) => rails.push(tint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)), false, 'catmullrom', 0.18), pts.length * 7, r, 7), tube0));
+  const on = (u, inn, up, s) => [h.x(u), h.sheerY(u) + up, s * Math.max(0.02, h.halfW(u) - inn)];
+  for (const s of [1, -1]) {
+    rail([on(0.7, 0.03, 0, s), on(0.712, 0.03, 0.1, s), on(0.735, 0.035, 0.125, s), on(0.82, 0.04, 0.13, s), on(0.9, 0.045, 0.125, s), on(0.915, 0.045, 0.09, s), on(0.92, 0.045, 0, s)]);
+    rail([on(0.935, 0.03, 0, s), on(0.945, 0.03, 0.11, s), on(0.96, 0.025, 0.135, s), on(0.985, 0.02, 0.12, s), on(0.992, 0.0, 0.0, s)]);
+    rail([on(0.33, 0.03, 0, s), on(0.337, 0.03, 0.06, s), on(0.35, 0.03, 0.08, s), on(0.42, 0.03, 0.08, s), on(0.433, 0.03, 0.06, s), on(0.44, 0.03, 0, s)]);
+  }
+  rail([on(0.1, 0.05, 0, -1), on(0.103, 0.05, 0.07, -1), on(0.11, 0.05, 0.1, -1), on(0.02, 0.05, 0.1, -1), on(0.008, 0.05, 0.07, -1), on(0.004, 0.05, 0, -1)]);
+  rail([[-L / 2 + 0.02, F + 0.01, -0.8], [-L / 2 - 0.05, F + 0.0, -0.8], [-L / 2 - 0.09, F - 0.06, -0.8], [-L / 2 - 0.2, 0.1, -0.8], [-L / 2 - 0.21, 0.05, -0.8]]);
+  const uK = 0.9;
+  rails.push(tube([h.x(uK) - 0.08, h.sheerY(uK) + 0.075, 0], [h.x(uK) + 0.08, h.sheerY(uK) + 0.075, 0], 0.013, tube0, 7), cyl(0.014, 0.02, 0.05, h.x(uK) - 0.03, h.sheerY(uK) + 0.045, 0, tube0, 8), cyl(0.014, 0.02, 0.05, h.x(uK) + 0.03, h.sheerY(uK) + 0.045, 0, tube0, 8));
+  group.add(mesh(merge(rails), MAT.metal));
+  // what lives in it: the driver's pad, the fuel tank and its line, a bit of
+  // cord on the quarter
+  const gear = [];
+  gear.push(soft(0.32, 0.045, 0.46, xAft, 0.355, 0.3, cw.seat, 0.02));
+  gear.push(soft(0.42, 0.2, 0.28, -0.98, fy(0.27) + 0.12, -0.44, 0xc42a1c, 0.045), cyl(0.035, 0.035, 0.05, -0.9, fy(0.27) + 0.24, -0.44, dark, 10), box(0.05, 0.205, 0.29, -1.08, fy(0.27) + 0.122, -0.44, dark));
+  gear.push(tube([-1.18, 0.2, -0.4], [-1.86, 0.2, -0.3], 0.012, dark, 6), tube([-1.86, 0.2, -0.3], [-2.1, 0.4, -0.12], 0.012, dark, 6));
+  gear.push(tint(new THREE.TorusGeometry(0.035, 0.006, 5, 12).translate(-L / 2 + 0.03, F - 0.01, well + 0.12), 0xf0efe9));
+  group.add(mesh(merge(gear), MAT.solid));
+  // the motor: a quiet little four-stroke in silver, steered by its tiller
+  const d = outboard({ size: 0.56, shaft: 0.86, cowl: 0x727b84, lower: 0x68717a, hp: '15', type: MAKER, style: 'four', accent: '#15181b', ink: '#111417' });
+  d.group.position.set(-L / 2 - 0.03, F - cut + 0.03, 0);
+  group.add(d.group);
+  const arm = [tube([0.0, 0.3, 0], [0.34, 0.36, 0], 0.045, 0x24282c, 10), tube([0.3, 0.352, 0], [0.76, 0.5, 0], 0.032, 0x24282c, 10), tube([0.74, 0.494, 0], [1.04, 0.588, 0], 0.043, 0x0c0d0e, 12), box(0.02, 0.05, 0.05, 0.75, 0.497, 0, 0xc42a1c), soft(0.16, 0.2, 0.05, -0.1, 0.12, 0.3, 0x1b1e21, 0.02)];
+  d.steer.add(mesh(merge(arm), MAT.dark || MAT.soft));
+  const tiller = new THREE.Object3D();
+  tiller.position.set(0.92, 0.56, 0);
+  d.steer.add(tiller);
+  const hand = new THREE.Object3D();
+  hand.position.set(xAft + 0.36, h.sheerY(0.29) + 0.035, h.halfW(0.29) - 0.03);
+  group.add(hand);
+  const anchors = {
+    seat: [xAft - 0.02, 0.435, 0.3],
+    footL: [xAft + 0.72, 0.07, 0.12], footR: [xAft + 0.7, 0.07, 0.44],
+  };
+  return { group, drives: [d], L, B, hull: h, helm: { x: xAft, y: 0.03, z: 0.3 }, stand: false, seated: true, deckY: 0.03, tiller, rail: hand, anchors, sink: 0.05 };
+}
+// a little gusset under a step
+function profileBracket(x, y, z, c) {
+  const g = new THREE.BufferGeometry();
+  const w = 0.008, p = [[x, y - 0.16], [x, y], [x - 0.2, y]];
+  const v = [];
+  for (const s of [w, -w]) v.push(...p.flatMap(([a, b]) => [a, b, z + s]));
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  g.setIndex([0, 1, 2, 3, 5, 4, 0, 2, 3, 3, 2, 5]);
+  g.computeVertexNormals();
+  return tint(g, c);
+}
+
 export const TRAFFIC_BUILDERS = {
   tinny: buildTinny,
+  larrikin: buildLarrikin,
   tug: buildTug,
   jetboat: buildJetboat,
   cruise: buildCruise,

@@ -1,13 +1,16 @@
-// Procedural rider, dressed for a day on the water: backwards cap and shades,
-// black and red life jacket over a tee, boardshorts, bare arms and legs,
-// water shoes. Posed every frame with two-bone IK so the hands stay on the
-// grips and the feet in the wells while the body shifts weight for turns,
-// wheelies, flips and landings.
+// The riders: you, everyone else online, rivals and taxi fares. A real build in
+// a spray jacket and an inflatable life vest, boardshorts, deck shoes, a cap
+// and wraparounds (or whatever hat, hair and outfit you picked). Posed every
+// frame with two-bone IK so the hands stay on the grips and the feet in the
+// wells while the body shifts weight for turns, wheelies, flips and landings;
+// the shapes and the bones inside them are in riderbody.js, the prints in
+// riderkit.js.
 
 import * as THREE from 'three';
-import { MAKER } from './brand.js';
-import { clamp, lerp, damp, smoothstep } from './util.js';
+import { clamp, damp, smoothstep } from './util.js';
 import { SKINS, HAIR_COLORS, cleanChar } from './look.js';
+import { Body, Skel, CAP_Y } from './riderbody.js';
+import { take, give, hex, jacketTex, pfdTex, shortsTex, shoeTex, capTex, faceTex, eyeTex, clothBump, strands } from './riderkit.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _a = new THREE.Vector3();
@@ -27,448 +30,51 @@ export const DIM = {
   neck: 0.1,
 };
 
-// ellipse-section body loft along +Y, with UVs (u around from the front, v up)
-function bodyLoft(sections, colorFn) {
-  const seg = 28;
-  const pos = [];
-  const col = [];
-  const uv = [];
-  const idx = [];
-  const c = new THREE.Color();
-  for (let i = 0; i < sections.length; i++) {
-    const [y, rx, rz, ox = 0] = sections[i];
-    for (let k = 0; k <= seg; k++) {
-      const a = (k / seg) * Math.PI * 2;
-      // slightly squared ellipse
-      const ca = Math.cos(a);
-      const sa = Math.sin(a);
-      const px = ox + Math.sign(ca) * Math.pow(Math.abs(ca), 0.8) * rx;
-      const pz = Math.sign(sa) * Math.pow(Math.abs(sa), 0.8) * rz;
-      pos.push(px, y, pz);
-      uv.push(k / seg, i / (sections.length - 1));
-      if (colorFn) {
-        colorFn(i / (sections.length - 1), a, c, y);
-        col.push(c.r, c.g, c.b);
-      }
-    }
-  }
-  for (let i = 0; i < sections.length - 1; i++) {
-    for (let k = 0; k < seg; k++) {
-      const v0 = i * (seg + 1) + k;
-      const v1 = v0 + 1;
-      const v2 = v0 + seg + 1;
-      const v3 = v2 + 1;
-      idx.push(v0, v2, v1, v1, v2, v3);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  if (colorFn) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
-}
-
-const hex = (c) => '#' + new THREE.Color(c).getHexString();
-
-function makeCanvasTex(w, h, draw) {
-  const cv = document.createElement('canvas');
-  cv.width = w;
-  cv.height = h;
-  draw(cv.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  t.wrapS = THREE.RepeatWrapping;
-  return t;
-}
-
-// The kit with no outfit on: a black and red vest, a dark tee, dark shorts
-// with a panel and cap in the ski's trim colour.
-const RED = '#d3212b';
-const STOCK = { pattern: 'plain', vest: '#15171b', panel: RED, text: '#ffffff', chest: RED, tee: 0x2b2e34, shorts: '#20242b', stripe: '#f2f2ee', accent: 0xd3212b, gloves: null, shoe: 0x1d2026 };
-
-// a little deterministic noise for the camo
-function rnd(seed) {
-  let x = seed >>> 0 || 1;
-  return () => ((x = (x * 1664525 + 1013904223) >>> 0) / 4294967296);
-}
-
-// Life vest: u = 0 (and 1) is the front centre, v runs up the body.
-// The kit picks the colours and the print (pattern).
-function vestTexture(k) {
-  return makeCanvasTex(512, 256, (g, w, h) => {
-    const Y = (v) => h * (1 - v);
-    g.fillStyle = k.vest;
-    g.fillRect(0, 0, w, h);
-    // the print, under the panels and straps
-    g.fillStyle = k.panel;
-    if (k.pattern === 'split') {
-      // a big diagonal: the lower half of the front and back in the panel colour
-      for (const x0 of [0, 0.5]) {
-        g.beginPath();
-        g.moveTo(w * (x0 - 0.02), Y(0.06));
-        g.lineTo(w * (x0 + 0.52), Y(0.06));
-        g.lineTo(w * (x0 + 0.52), Y(0.28));
-        g.lineTo(w * (x0 - 0.02), Y(0.62));
-        g.fill();
-      }
-    } else if (k.pattern === 'chevron') {
-      // bold chevrons pointing up the front and back
-      for (const cx of [0, 0.5, 1]) {
-        for (const v0 of [0.18, 0.4]) {
-          g.beginPath();
-          g.moveTo(w * (cx - 0.2), Y(v0));
-          g.lineTo(w * cx, Y(v0 + 0.16));
-          g.lineTo(w * (cx + 0.2), Y(v0));
-          g.lineTo(w * (cx + 0.2), Y(v0 - 0.09));
-          g.lineTo(w * cx, Y(v0 + 0.07));
-          g.lineTo(w * (cx - 0.2), Y(v0 - 0.09));
-          g.fill();
-        }
-      }
-    } else if (k.pattern === 'wave') {
-      // rolling swell lines round the body
-      g.lineWidth = h * 0.05;
-      g.strokeStyle = k.panel;
-      for (const v0 of [0.2, 0.36, 0.52]) {
-        g.beginPath();
-        for (let x = 0; x <= w; x += 4) {
-          const v = v0 + 0.04 * Math.sin((x / w) * Math.PI * 8);
-          if (x === 0) g.moveTo(x, Y(v));
-          else g.lineTo(x, Y(v));
-        }
-        g.stroke();
-      }
-    } else if (k.pattern === 'race') {
-      // twin racing stripes down the front and the back
-      for (const cx of [0.04, 0.5, 0.96]) {
-        g.fillRect(w * (cx - 0.075), 0, w * 0.04, h);
-        g.fillRect(w * (cx + 0.035), 0, w * 0.04, h);
-      }
-    } else if (k.pattern === 'reflect') {
-      // reflective tape: two bands round the body and down the sides
-      g.fillRect(0, Y(0.3), w, h * 0.05);
-      g.fillRect(0, Y(0.5), w, h * 0.05);
-    } else if (k.pattern === 'camo') {
-      const r = rnd(7);
-      const cols = k.camo || [k.panel];
-      for (let i = 0; i < 90; i++) {
-        g.fillStyle = cols[i % cols.length];
-        const x = r() * w, y = r() * h, rr = 10 + r() * 26;
-        g.beginPath();
-        for (let a = 0; a < 7; a++) {
-          const t = (a / 7) * Math.PI * 2;
-          const d = rr * (0.6 + r() * 0.6);
-          g.lineTo(x + Math.cos(t) * d * 1.4, y + Math.sin(t) * d * 0.8);
-        }
-        g.fill();
-      }
-    }
-    // subtle foam-panel shading so it is not flat
-    for (const x of [0.06, 0.25, 0.5, 0.75, 0.94]) {
-      const gr = g.createLinearGradient(w * (x - 0.07), 0, w * (x + 0.07), 0);
-      gr.addColorStop(0, 'rgba(255,255,255,0)');
-      gr.addColorStop(0.5, 'rgba(255,255,255,0.05)');
-      gr.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = gr;
-      g.fillRect(w * (x - 0.07), 0, w * 0.14, h);
-    }
-    // side panels and the band across the chest and back
-    g.fillStyle = k.panel;
-    if (k.pattern === 'plain' || k.pattern === 'race' || k.pattern === 'reflect') {
-      g.fillRect(w * 0.2, Y(0.84), w * 0.1, h * 0.75);
-      g.fillRect(w * 0.7, Y(0.84), w * 0.1, h * 0.75);
-    }
-    if (k.pattern !== 'race' && k.pattern !== 'camo') g.fillRect(0, Y(0.72), w, h * 0.06);
-    // dark binding top and bottom
-    g.fillStyle = '#0b0c0e';
-    g.fillRect(0, 0, w, Y(0.9));
-    g.fillRect(0, Y(0.06), w, h);
-    // panel seams
-    g.strokeStyle = 'rgba(0,0,0,0.5)';
-    g.lineWidth = 3;
-    for (const x of [0.12, 0.38, 0.62, 0.88]) {
-      g.beginPath();
-      g.moveTo(w * x, Y(0.06));
-      g.lineTo(w * x, Y(0.9));
-      g.stroke();
-    }
-    // front zip
-    g.fillStyle = '#08090a';
-    g.fillRect(0, 0, w * 0.012, h);
-    g.fillRect(w * 0.988, 0, w * 0.012, h);
-    // three straps with buckles across the front
-    for (const v of [0.2, 0.4, 0.58]) {
-      g.fillStyle = '#0e1013';
-      g.fillRect(0, Y(v + 0.035), w * 0.17, h * 0.07);
-      g.fillRect(w * 0.83, Y(v + 0.035), w * 0.17, h * 0.07);
-      g.fillStyle = '#c9ced4';
-      g.fillRect(w * 0.035, Y(v + 0.05), w * 0.05, h * 0.1);
-      g.fillStyle = '#5c6168';
-      g.fillRect(w * 0.045, Y(v + 0.025), w * 0.03, h * 0.05);
-    }
-    // brand on the back and a small one on the chest
-    g.save();
-    g.fillStyle = k.text;
-    g.font = 'italic 900 33px "Arial Black", Arial, sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(MAKER, w * 0.5, Y(0.45));
-    g.fillStyle = k.chest || k.text;
-    g.font = 'italic 800 20px "Arial Black", Arial, sans-serif';
-    g.fillText(MAKER, w * 0.9, Y(0.82));
-    g.restore();
-  });
-}
-
-// Boardshorts: a base colour with a bold panel and a stripe down each side.
-function shortsTexture(k) {
-  return makeCanvasTex(256, 128, (g, w, h) => {
-    g.fillStyle = k.shorts;
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = k.shortsPanel;
-    for (const x0 of [0.25, 0.75]) {
-      g.beginPath();
-      g.moveTo(w * (x0 - 0.13), 0);
-      g.lineTo(w * (x0 + 0.02), 0);
-      g.lineTo(w * (x0 - 0.06), h);
-      g.lineTo(w * (x0 - 0.2), h);
-      g.fill();
-    }
-    g.fillStyle = k.stripe;
-    for (const x0 of [0.5, 0.0, 1.0]) g.fillRect(w * x0 - 3, 0, 6, h);
-    g.fillStyle = '#121418';
-    g.fillRect(0, 0, w, h * 0.09);
-  });
-}
-
-// several geometries (each with a matrix) as one
-function mergeGeos(list) {
-  let nv = 0, ni = 0;
-  const parts = list.map(([g0, m]) => {
-    const g = g0.index ? g0 : g0.toNonIndexed();
-    const c = g.clone();
-    if (m) c.applyMatrix4(m);
-    nv += c.attributes.position.count;
-    ni += c.index ? c.index.count : c.attributes.position.count;
-    return c;
-  });
-  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
-  const idx = new Uint32Array(ni);
-  let ov = 0, oi = 0;
-  for (const c of parts) {
-    const n = c.attributes.position.count;
-    pos.set(c.attributes.position.array, ov * 3);
-    nor.set(c.attributes.normal.array, ov * 3);
-    if (c.attributes.uv) uv.set(c.attributes.uv.array, ov * 2);
-    if (c.index) for (let i = 0; i < c.index.count; i++) idx[oi++] = c.index.array[i] + ov;
-    else for (let i = 0; i < n; i++) idx[oi++] = ov + i;
-    ov += n;
-    c.dispose();
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  g.setIndex(new THREE.BufferAttribute(idx, 1));
-  return g;
-}
-
-// A limb that bends: one smooth tube from the root through the joint to the
-// end (shoulder, elbow, wrist or hip, knee, ankle), rebuilt every frame, so
-// there are no ball joints at the elbows and knees. prof: [t, radius] along
-// the whole limb (t 0 root .. 1 end); t0..t1: the part this tube covers (a
-// sleeve, a shorts leg, a wrist band).
-const _ta = new THREE.Vector3(), _tc = new THREE.Vector3(), _d1 = new THREE.Vector3(), _d2 = new THREE.Vector3();
-const _tp = new THREE.Vector3(), _tt = new THREE.Vector3(), _tn = new THREE.Vector3(), _tb = new THREE.Vector3(), _ts = new THREE.Vector3();
-class Tube {
-  constructor(prof, rings, radial, mat, t0 = 0, t1 = 1) {
-    this.rings = rings;
-    this.radial = radial;
-    this.t0 = t0;
-    this.t1 = t1;
-    this.clip = 0; // (first person: nothing above this t)
-    const rad = new Float32Array(rings + 1);
-    for (let i = 0; i <= rings; i++) {
-      const t = t0 + ((t1 - t0) * i) / rings;
-      let j = 0;
-      while (j < prof.length - 2 && t > prof[j + 1][0]) j++;
-      const [ta, ra] = prof[j], [tb, rb] = prof[j + 1];
-      const k = clamp((t - ta) / Math.max(tb - ta, 1e-6), 0, 1);
-      rad[i] = ra + (rb - ra) * (k * k * (3 - 2 * k));
-    }
-    this.rad = rad;
-    const n = (rings + 1) * (radial + 1);
-    const g = new THREE.BufferGeometry();
-    this.pos = new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    this.nor = new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    const uv = new Float32Array(n * 2);
-    const idx = [];
-    for (let i = 0; i <= rings; i++) {
-      for (let k = 0; k <= radial; k++) {
-        uv[(i * (radial + 1) + k) * 2] = k / radial;
-        uv[(i * (radial + 1) + k) * 2 + 1] = i / rings;
-        if (i < rings && k < radial) {
-          const a = i * (radial + 1) + k, b = a + radial + 1;
-          idx.push(a, b, a + 1, a + 1, b, b + 1);
-        }
-      }
-    }
-    g.setAttribute('position', this.pos);
-    g.setAttribute('normal', this.nor);
-    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    g.setIndex(idx);
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2);
-    this.mesh = new THREE.Mesh(g, mat);
-    this.mesh.frustumCulled = false;
-    this.mesh.castShadow = true;
-    this.mesh.receiveShadow = true;
-    this.side = new THREE.Vector3(0, 0, 1);
-    this.cs = new Float32Array(radial + 1);
-    this.sn = new Float32Array(radial + 1);
-    for (let k = 0; k <= radial; k++) {
-      this.cs[k] = Math.cos((k / radial) * Math.PI * 2);
-      this.sn[k] = Math.sin((k / radial) * Math.PI * 2);
-    }
-  }
-
-  // a: root, b: joint, c: end
-  set(a, b, c) {
-    const L1 = _d1.subVectors(b, a).length();
-    const L2 = _d2.subVectors(c, b).length();
-    _d1.multiplyScalar(1 / Math.max(L1, 1e-5));
-    _d2.multiplyScalar(1 / Math.max(L2, 1e-5));
-    // a steady twist: the cross-sections line up with the plane of the bend
-    _ts.crossVectors(_d1, _d2);
-    if (_ts.lengthSq() > 1e-6) {
-      this.side.copy(_ts.normalize());
-    }
-    const bl = Math.min(0.075, L1 * 0.4, L2 * 0.4);
-    _ta.copy(b).addScaledVector(_d1, -bl);
-    _tc.copy(b).addScaledVector(_d2, bl);
-    const L = L1 + L2, P = this.pos.array, N = this.nor.array, R = this.radial;
-    let o = 0;
-    for (let i = 0; i <= this.rings; i++) {
-      let t = this.t0 + ((this.t1 - this.t0) * i) / this.rings;
-      const r = this.rad[i];
-      if (t < this.clip) t = this.clip;
-      const s = t * L;
-      if (s <= L1 - bl) {
-        _tp.copy(a).addScaledVector(_d1, s);
-        _tt.copy(_d1);
-      } else if (s >= L1 + bl) {
-        _tp.copy(b).addScaledVector(_d2, s - L1);
-        _tt.copy(_d2);
-      } else {
-        // round the corner at the joint (a quadratic curve)
-        const u = (s - (L1 - bl)) / (2 * bl), v = 1 - u;
-        _tp.copy(_ta).multiplyScalar(v * v).addScaledVector(b, 2 * u * v).addScaledVector(_tc, u * u);
-        _tt.copy(_d1).multiplyScalar(v).addScaledVector(_d2, u).normalize();
-      }
-      _tn.copy(this.side).addScaledVector(_tt, -this.side.dot(_tt));
-      if (_tn.lengthSq() < 1e-8) _tn.set(0, 1, 0);
-      _tn.normalize();
-      _tb.crossVectors(_tt, _tn);
-      const rr = t <= this.clip && this.clip > 0 ? 0 : r;
-      for (let k = 0; k <= R; k++) {
-        const nx = this.cs[k] * _tn.x + this.sn[k] * _tb.x;
-        const ny = this.cs[k] * _tn.y + this.sn[k] * _tb.y;
-        const nz = this.cs[k] * _tn.z + this.sn[k] * _tb.z;
-        P[o] = _tp.x + nx * rr;
-        P[o + 1] = _tp.y + ny * rr;
-        P[o + 2] = _tp.z + nz * rr;
-        N[o] = nx;
-        N[o + 1] = ny;
-        N[o + 2] = nz;
-        o += 3;
-      }
-    }
-    this.pos.needsUpdate = true;
-    this.nor.needsUpdate = true;
-  }
-}
-
-// A relaxed hand (walking about): palm, four fingers loosely curled, the
-// thumb. Local: +X from the wrist toward the fingertips, +Y the back of the
-// hand, the thumb toward +Z (ts = 1) or -Z (ts = -1).
-function relaxedHandGeo(ts) {
-  const parts = [];
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const S = (x, y, z, sx, sy, sz, rz = 0, rx = 0) => {
-    const g = new THREE.SphereGeometry(1, 12, 8);
-    q.setFromEuler(new THREE.Euler(rx, 0, rz));
-    parts.push([g, new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q.clone(), new THREE.Vector3(sx, sy, sz))]);
-  };
-  const C = (ax, ay, az, bx, by, bz, r) => {
-    const a = new THREE.Vector3(ax, ay, az), b = new THREE.Vector3(bx, by, bz);
-    const len = a.distanceTo(b);
-    const g = new THREE.CapsuleGeometry(r, Math.max(len - 2 * r, 0.001), 3, 8);
-    q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-    parts.push([g, new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), q.clone(), new THREE.Vector3(1, 1, 1))]);
-  };
-  // palm and the heel of the hand
-  S(0.045, 0, 0, 0.05, 0.018, 0.041);
-  S(0.012, -0.004, 0.012 * ts, 0.028, 0.02, 0.03);
-  // fingers: index (by the thumb) to little, two bends each
-  const F = [[0.028, 0.072], [0.009, 0.08], [-0.01, 0.075], [-0.028, 0.06]];
-  for (const [z0, len] of F) {
-    const z = z0 * ts;
-    const a = new THREE.Vector3(0.088, 0.002, z);
-    const l1 = len * 0.48, l2 = len * 0.52;
-    const b1 = a.clone().add(new THREE.Vector3(Math.cos(0.42) * l1, -Math.sin(0.42) * l1, 0));
-    const c1 = b1.clone().add(new THREE.Vector3(Math.cos(1.05) * l2, -Math.sin(1.05) * l2, -z0 * ts * 0.12));
-    C(a.x, a.y, a.z, b1.x, b1.y, b1.z, 0.0095);
-    C(b1.x, b1.y, b1.z, c1.x, c1.y, c1.z, 0.0085);
-  }
-  // the thumb, out along the side of the index finger
-  C(0.02, -0.006, 0.03 * ts, 0.055, -0.018, 0.05 * ts, 0.011);
-  C(0.055, -0.018, 0.05 * ts, 0.083, -0.03, 0.05 * ts, 0.0095);
-  return mergeGeos(parts);
-}
+// The kit with no outfit on: a navy spray jacket with grey down the arms, a
+// bright blue inflatable vest, dark shorts with a flash of the ski's colour,
+// a navy cap with the ski's colour on the front.
+const NAVY = '#18223a';
+const STOCK = { pattern: 'plain', vest: NAVY, panel: '#a4abb1', text: '#c9ced4', chest: '#c9ced4', tee: 0x18223a, shorts: '#1d2229', stripe: '#c9ced4', accent: 0x1f5be0, pfd: 0x1c58dc, gloves: null, shoe: 0x23272d, cap: 0x141d31 };
 
 export class Rider {
+  // colorway: the ski's colours, with kit (an outfit) and char (your look).
+  // surf: no vest or shoes, a tight short-sleeved top
   constructor(colorway) {
     this.group = new THREE.Group();
     this.mats = [];
-    this.texs = [];
+    this.keys = [];
     const M = (o) => {
-      const m = new THREE.MeshPhysicalMaterial({ roughness: 0.7, ...o });
+      const m = o.sheen !== undefined || o.clearcoat !== undefined ? new THREE.MeshPhysicalMaterial(o) : new THREE.MeshStandardMaterial(o);
       this.mats.push(m);
       return m;
     };
-    const tex = (t) => (this.texs.push(t), t);
+    // (a texture everyone in the same clothes shares)
+    const tex = (key, make) => {
+      this.keys.push(key);
+      return take(key, make);
+    };
     const trim = colorway.trim;
-    // the outfit (a whole kit), or the stock one in the ski's trim colour
-    const kit = { ...STOCK, shortsPanel: hex(trim), cap: trim, ...(colorway.kit || {}) };
+    const surf = (this.surf = !!colorway.surf);
+    // the outfit (a whole kit), or the stock one
+    const kit = { ...STOCK, shortsPanel: hex(trim), ...(colorway.kit ? { pfd: undefined, ...colorway.kit } : {}) };
     // your look: skin, hair, hat, shades, beard
     const ch = cleanChar(colorway.char);
     this.char = ch;
-    const skinC = new THREE.Color(SKINS[ch.skin]);
-    const mSkin = M({ color: skinC, roughness: 0.52, sheen: 0.35, sheenColor: skinC.clone().lerp(new THREE.Color(0xffd9c0), 0.45), sheenRoughness: 0.5 });
-    const mSuit = M({ color: kit.tee, roughness: 0.85 }); // the tee under the vest
-    const mShorts = M({ map: tex(shortsTexture(kit)), roughness: 0.85, side: THREE.DoubleSide });
-    const vt = tex(vestTexture(kit));
-    vt.repeat.x = -1; // the loft runs round the body the other way: unmirror the print
-    const mVest = M({ map: vt, roughness: 0.55, clearcoat: 0.2, clearcoatRoughness: 0.5 });
-    const mShoe = M({ color: kit.shoe, roughness: 0.75 });
-    const mSole = M({ color: 0x08090a, roughness: 0.95 });
-    const mRed = M({ color: kit.accent, roughness: 0.5 }); // wrist band and shoe strap
+    const id = JSON.stringify([kit.pattern, kit.vest, kit.panel, kit.text, kit.chest, kit.tee]);
+    const skin = SKINS[ch.skin], skinC = new THREE.Color(skin);
+    const skinO = { color: skinC, vertexColors: true, roughness: 0.56, sheen: 0.3, sheenColor: skinC.clone().lerp(new THREE.Color(0xff9a78), 0.4), sheenRoughness: 0.5 };
+    const mSkin = M(skinO);
+    const bump = clothBump();
+    const cloth = (o) => M({ vertexColors: true, roughness: 0.74, bumpMap: bump, bumpScale: 5, ...o });
+    const mJacket = cloth({ map: tex('jk' + id, () => jacketTex(kit)), roughness: surf ? 0.5 : 0.62, bumpScale: surf ? 0.5 : 5 });
+    const mShorts = cloth({ map: tex('sh' + [kit.shorts, kit.shortsPanel, kit.stripe], () => shortsTex(kit)), side: THREE.DoubleSide, roughness: 0.82 });
+    const mPfd = cloth({ map: tex('pf' + [kit.pfd ?? kit.accent], () => pfdTex(kit)), roughness: 0.6, bumpScale: 1.6 });
+    const mShoe = M({ vertexColors: true, map: tex('so' + [kit.shoe, kit.accent], () => shoeTex(kit)), roughness: 0.78 });
     // riding gloves, or bare hands
-    const mGlove = kit.gloves != null ? M({ color: kit.gloves, roughness: 0.8, sheen: 0.4, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.7 }) : mSkin;
-    // (for the first-person hands)
-    this.colors = { skin: SKINS[ch.skin], tee: kit.tee, accent: kit.accent, gloves: kit.gloves ?? null };
-    const mBlack = M({ color: 0x0b0c0e, roughness: 0.6 });
-    const hairC = new THREE.Color(HAIR_COLORS[ch.hairC]);
-    const mHair = M({ color: hairC, roughness: 0.9, sheen: 0.6, sheenColor: hairC.clone().lerp(new THREE.Color(0xffffff), 0.25), sheenRoughness: 0.45 });
-    const mCap = M({ color: kit.cap, roughness: 0.75 });
-    const mCapUnder = M({ color: 0x15171a, roughness: 0.8, side: THREE.DoubleSide });
-    const mLens = M({ color: 0x0a0c10, metalness: 0.9, roughness: 0.08, clearcoat: 1, side: THREE.DoubleSide });
-    const mEye = M({ color: 0x1a1210, roughness: 0.3 });
-    // (what a motocross kit goes over: see setMoto)
-    this._kitM = { suit: mSuit, vest: mVest, shorts: mShorts, M };
+    const mHand = kit.gloves != null ? M({ color: kit.gloves, vertexColors: true, roughness: 0.82 }) : mSkin;
+    // (for the first-person hands in the 4WDs and the boats)
+    this.colors = { skin, tee: kit.tee, accent: kit.accent, gloves: kit.gloves ?? null, sleeve: surf ? null : kit.tee };
+    this._M = M;
 
     const mk = (geo, mat, parent = this.group) => {
       const m = new THREE.Mesh(geo, mat);
@@ -477,277 +83,72 @@ export class Rider {
       parent.add(m);
       return m;
     };
-
-    // --- torso (hip -> chest along +Y, front = +X) -------------------------
+    // the torso and the head: where the poses put them (hats, hair and shades
+    // hang off the head; the body follows both through its bones)
     this.torso = new THREE.Group();
-    this.group.add(this.torso);
-    const T = DIM.torso;
-    mk(
-      bodyLoft([
-        [-0.1, 0.085, 0.13],
-        [-0.03, 0.105, 0.165],
-        [0.08, 0.098, 0.15],
-        [0.2, 0.1, 0.15],
-        [0.34, 0.115, 0.178],
-        [T - 0.05, 0.112, 0.195],
-        [T + 0.02, 0.088, 0.165],
-        [T + 0.06, 0.05, 0.07],
-      ]),
-      mSuit,
-      this.torso
-    );
-    mk(
-      bodyLoft([
-        [0.1, 0.118, 0.168],
-        [0.15, 0.134, 0.18],
-        [0.3, 0.152, 0.202],
-        [T - 0.07, 0.15, 0.214],
-        [T - 0.015, 0.128, 0.192],
-        [T + 0.025, 0.092, 0.138],
-      ]),
-      mVest,
-      this.torso
-    );
-    // vest collar
-    const collar = mk(new THREE.TorusGeometry(0.075, 0.015, 8, 24), mBlack, this.torso);
-    collar.rotation.x = Math.PI / 2;
-    collar.scale.set(1.15, 1.35, 0.8);
-    collar.position.set(0, T + 0.035, 0);
-    this._collar = collar;
-    // board shorts over the hips
-    mk(
-      bodyLoft([
-        [-0.13, 0.093, 0.145],
-        [-0.05, 0.118, 0.178],
-        [0.05, 0.11, 0.17],
-        [0.1, 0.108, 0.166],
-      ]),
-      mShorts,
-      this.torso
-    );
-
-    // --- head: face, hair, a hat, shades ---------------------------------------
-    // (head space: +X forward, +Y up)
     this.head = new THREE.Group();
-    this.group.add(this.head);
-    const neck = mk(new THREE.CylinderGeometry(0.046, 0.054, 0.12, 16), mSkin, this.head);
-    neck.position.y = -0.055;
-    this._neck = neck;
-    // skull, cheeks and jaw as one shape: an egg that narrows to the chin
-    const eggify = (g, grow = 1) => {
-      const pa = g.attributes.position;
-      for (let i = 0; i < pa.count; i++) {
-        let x = pa.getX(i) * 1.02, y = pa.getY(i) * 1.12, z = pa.getZ(i) * 0.9;
-        const k = clamp(-(y + 0.005) / 0.115, 0, 1);
-        z *= 1 - 0.3 * k * k;
-        x *= x < 0 ? 1 - 0.42 * k : 1 - 0.07 * k;
-        y -= 0.014 * k;
-        if (x > 0.075) x = 0.075 + (x - 0.075) * 0.55;
-        pa.setXYZ(i, x * grow, y * grow, z * grow);
-      }
-      g.computeVertexNormals();
-      return g;
+    this.group.add(this.torso, this.head);
+    const skel = (this.skel = new Skel(this.group));
+    const ball = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 1.8);
+    const skinned = (this._skinned = (geo, mat) => {
+      const m = new THREE.SkinnedMesh(geo, mat);
+      m.bind(skel.skeleton, new THREE.Matrix4());
+      m.boundingSphere = ball;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      this.group.add(m);
+      return m;
+    });
+    // (the bones are worked out just before anything is drawn)
+    const up = this.group.updateMatrixWorld;
+    this.group.updateMatrixWorld = (force) => {
+      skel.pose(this.torso, this.head);
+      up.call(this.group, force);
     };
-    const skullG = eggify(new THREE.SphereGeometry(0.105, 48, 36));
-    let mSkull = mSkin;
-    if (ch.beard !== 'none') {
-      // a beard grows out of the face itself: the jaw, chin and upper lip
-      // shaded toward the hair colour (stubble: a shadow; full: thick and
-      // raised a little), with soft edges, sideburns up to the ears and the
-      // lips left clear
-      const full = ch.beard === 'full';
-      const pa = skullG.attributes.position;
-      const col = new Float32Array(pa.count * 3);
-      const sk = skinC, hc = new THREE.Color(hairC).lerp(skinC, full ? 0.12 : 0);
-      const amt = full ? 1 : 0.36;
-      const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-      for (let i = 0; i < pa.count; i++) {
-        const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i);
-        const az = Math.abs(z);
-        // the top edge: high at the ears, down across the cheeks, up over the lip
-        const front = sstep(0.0, 0.07, x);
-        let top = -0.008 - 0.042 * front;
-        top += 0.012 * front * (1 - sstep(0.012, 0.03, az)); // moustache
-        let m = sstep(top + 0.009, top - 0.007, y) * sstep(-0.02, 0.008, x);
-        // the lips stay clear
-        const lip = ((y + 0.062) / 0.0065) ** 2 + (z / 0.022) ** 2;
-        m *= sstep(0.8, 1.3, lip);
-        if (full && m > 0) {
-          const g = 1 + 0.06 * m;
-          pa.setXYZ(i, x * g, y * (1 + 0.035 * m), z * g);
-        }
-        const k = m * amt;
-        col[i * 3] = sk.r + (hc.r - sk.r) * k;
-        col[i * 3 + 1] = sk.g + (hc.g - sk.g) * k;
-        col[i * 3 + 2] = sk.b + (hc.b - sk.b) * k;
-      }
-      skullG.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      skullG.computeVertexNormals();
-      mSkull = mSkin.clone();
-      mSkull.vertexColors = true;
-      mSkull.color = new THREE.Color(0xffffff);
-      if (full) { mSkull.sheen = 0.15; mSkull.roughness = 0.8; }
-    }
-    const skull = mk(skullG, mSkull, this.head);
-    skull.position.set(0, 0.07, 0);
-    // nose, ears, a smile
-    const nose = mk(new THREE.SphereGeometry(0.0125, 14, 10), mSkin, this.head);
-    nose.scale.set(1.05, 1.45, 0.82);
-    nose.position.set(0.0885, 0.052, 0);
-    nose.rotation.z = -0.3;
-    for (const sd of [-1, 1]) {
-      const ear = mk(new THREE.SphereGeometry(0.025, 12, 8), mSkin, this.head);
-      ear.scale.set(0.62, 1, 0.42);
-      ear.position.set(-0.004, 0.058, sd * 0.093);
-    }
-    const mouth = mk(new THREE.TorusGeometry(0.022, 0.004, 6, 14, Math.PI * 0.75), mEye, this.head);
-    mouth.rotation.set(0, Math.PI / 2, Math.PI + Math.PI * 0.125);
-    mouth.position.set(0.081, 0.008, 0);
+
+    // --- the body, dressed ---------------------------------------------------
+    const top = surf ? Body.rash() : Body.jacket();
+    this.top = skinned(top.body, mJacket);
+    this.fore = surf ? null : skinned(top.fore, mJacket);
+    this.pfd = surf ? null : skinned(Body.pfd(), mPfd);
+    this.shorts = skinned(Body.shorts(), mShorts);
+    this.skin = skinned(Body.skin(surf), mSkin);
+    const mFace = M({ ...skinO, map: tex('fc' + [ch.skin, ch.hairC, ch.beard, ch.hair === 'bald'], () => faceTex(ch, skin, HAIR_COLORS[ch.hairC])), roughness: 0.5 });
+    this.face = skinned(Body.head(), mFace);
+
+    // --- on the head ---------------------------------------------------------
+    // (head space: +X forward, +Y up)
+    const hd = this.head;
+    mk(Body.ears(), mSkin, hd);
     if (!ch.shades) {
-      // eyes and brows (behind the shades they'd never be seen)
-      const mWhite = M({ color: 0xf4f1ec, roughness: 0.25 });
-      const mIris = M({ color: 0x2b1d14, roughness: 0.2, clearcoat: 1 });
-      for (const sd of [-1, 1]) {
-        const ey = mk(new THREE.SphereGeometry(0.0125, 12, 10), mWhite, this.head);
-        ey.position.set(0.079, 0.079, sd * 0.032);
-        const ir = mk(new THREE.SphereGeometry(0.0068, 10, 8), mIris, this.head);
-        ir.position.set(0.0898, 0.079, sd * 0.032);
-        const lid = mk(new THREE.SphereGeometry(0.0138, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.42), mSkin, this.head);
-        lid.position.copy(ey.position);
-        lid.rotation.z = -0.35;
-        const brow = mk(new THREE.BoxGeometry(0.012, 0.0065, 0.032), mHair, this.head);
-        brow.position.set(0.088, 0.099, sd * 0.033);
-        brow.rotation.x = sd * 0.12;
-      }
+      mk(Body.eyes(), M({ map: eyeTex(), roughness: 0.16 }), hd).castShadow = false;
+      mk(Body.lids(), mFace, hd).castShadow = false;
     }
-    // hair (under the hat, or the whole style without one)
-    const hat = ch.hat;
-    const hairOn = ch.hair !== 'bald';
-    if (hairOn) {
-      const big = ch.hair === 'curly' ? 1.1 : ch.hair === 'buzz' ? 0.97 : 1;
-      const band = new THREE.SphereGeometry(0.11 * big, 40, 18, -1.95, 3.9, hat === 'none' ? 0.0 : 0.4, 1.45);
-      // tight curls: a lumpy surface
-      const curl = (g) => {
-        const pa = g.attributes.position;
-        for (let i = 0; i < pa.count; i++) {
-          const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i);
-          const n = 1 + 0.06 * Math.abs(Math.sin(x * 150) * Math.sin(y * 140 + 0.4) * Math.sin(z * 145 + 1.3)) - 0.02;
-          pa.setXYZ(i, x * n, y * n, z * n);
-        }
-        g.computeVertexNormals();
-        return g;
-      };
-      if (ch.hair === 'curly') curl(band);
-      const hair = mk(band, mHair, this.head);
-      hair.scale.set(1.08, 1.12, 0.97);
-      hair.position.set(-0.008, 0.074, 0);
-      if (hat === 'none') {
-        // the top and a hairline across the forehead
-        const tg = new THREE.SphereGeometry(0.11 * big, 48, 16, 0, Math.PI * 2, 0, 0.95);
-        const top = mk(ch.hair === 'curly' ? curl(tg) : tg, mHair, this.head);
-        top.scale.set(1.06, 1.1, 0.96);
-        top.position.set(-0.004, 0.074, 0);
-      }
-      if (ch.hair === 'long') {
-        // down the back of the neck to the shoulders
-        const back = mk(new THREE.SphereGeometry(1, 20, 14), mHair, this.head);
-        back.scale.set(0.06, 0.14, 0.095);
-        back.position.set(-0.07, 0.0, 0);
-        back.rotation.z = -0.15;
-      }
-      if (ch.hair === 'bun' && hat !== 'beanie' && hat !== 'bucket') {
-        const bun = mk(new THREE.SphereGeometry(0.042, 16, 12), mHair, this.head);
-        bun.position.set(-0.075, hat === 'none' ? 0.19 : 0.15, 0);
-      }
-    }
+    const hat = ch.hat, line = hat === 'none' ? 0 : hat === 'bucket' ? 0.118 : hat === 'beanie' ? 0.112 : CAP_Y - 0.006;
+    const hairC = new THREE.Color(HAIR_COLORS[ch.hairC]);
+    const st = strands();
+    const mHair = M({ color: hairC.clone().multiplyScalar(1.75), vertexColors: true, map: st, bumpMap: st, bumpScale: 2.2, roughness: 0.6, sheen: 0.35, sheenColor: hairC.clone().lerp(new THREE.Color(0xffffff), 0.2), sheenRoughness: 0.4, side: ch.hair === 'long' ? THREE.DoubleSide : THREE.FrontSide });
+    if (ch.hair !== 'bald') mk(Body.hair(ch.hair, line), mHair, hd);
+    if (ch.beard === 'full') mk(Body.beard(), mHair, hd);
     if (hat === 'back' || hat === 'front') {
-      // a cap: crown, brim, snap strap (backwards, or the brim to the front)
-      const cg = new THREE.Group();
-      this.head.add(cg);
-      if (hat === 'front') cg.rotation.y = Math.PI;
-      const crown = mk(new THREE.SphereGeometry(0.114, 28, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), mCap, cg);
-      crown.scale.set(1.08, 0.86, 0.99);
-      crown.position.set(-0.004, 0.104, 0);
-      const btn = mk(new THREE.SphereGeometry(0.012, 10, 6), mCap, cg);
-      btn.position.set(-0.004, 0.203, 0);
-      const bg = new THREE.BoxGeometry(0.12, 0.008, 0.17, 6, 1, 8);
-      const pa = bg.attributes.position;
-      for (let i = 0; i < pa.count; i++) {
-        const z = pa.getZ(i);
-        pa.setY(i, pa.getY(i) - z * z * 1.8);
+      const cap = mk(Body.cap(), cloth({ map: tex('cp' + [kit.cap, trim], () => capTex(kit.cap, colorway.kit ? kit.text : trim)), roughness: 0.85, bumpScale: 0.3 }), hd);
+      if (hat === 'back') {
+        // (turned round, it sits a little higher at the front)
+        cap.rotation.set(0, Math.PI, 0);
+        cap.rotateZ(-0.07);
+        cap.position.set(-0.016, -0.002, 0);
       }
-      bg.computeVertexNormals();
-      const brim = mk(bg, mCap, cg);
-      const bt = hat === 'front' ? 0.02 : 0.12, by = hat === 'front' ? 0.112 : 0.1;
-      brim.position.set(-0.165, by, 0);
-      brim.rotation.z = bt;
-      const under = mk(bg.clone(), mCapUnder, cg);
-      under.position.set(-0.165, by - 0.006, 0);
-      under.rotation.z = bt;
-      const snap = mk(new THREE.CylinderGeometry(0.1165, 0.1165, 0.014, 24, 1, true, 1.15, 0.85), mBlack, cg);
-      snap.scale.set(1.08, 1, 0.99);
-      snap.position.set(-0.004, 0.106, 0);
-    } else if (hat === 'bucket') {
-      // a bucket hat: soft crown and a brim all the way round, sloping down
-      const V2 = THREE.Vector2;
-      const crown = mk(new THREE.LatheGeometry([new V2(0.112, 0.112), new V2(0.11, 0.15), new V2(0.104, 0.188), new V2(0.088, 0.204), new V2(0.05, 0.21), new V2(0.001, 0.211)], 32), mCap, this.head);
-      crown.scale.set(1.05, 1, 0.97);
-      crown.position.x = -0.004;
-      const brim = mk(new THREE.LatheGeometry([new V2(0.152, 0.082), new V2(0.135, 0.097), new V2(0.112, 0.114)], 32), M({ color: kit.cap, roughness: 0.85, side: THREE.DoubleSide }), this.head);
-      brim.scale.set(1.05, 1, 0.97);
-      brim.position.x = -0.004;
-      const band = mk(new THREE.CylinderGeometry(0.1115, 0.112, 0.014, 32, 1, true), mBlack, this.head);
-      band.scale.set(1.05, 1, 0.97);
-      band.position.set(-0.004, 0.121, 0);
-    } else if (hat === 'beanie') {
-      // a beanie: snug over the top, the cuff folded up above the brows
-      const top = mk(new THREE.SphereGeometry(0.104, 32, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), mCap, this.head);
-      top.scale.set(1.06, 0.86, 0.98);
-      top.position.set(-0.008, 0.124, 0);
-      const fold = mk(new THREE.CylinderGeometry(0.106, 0.109, 0.036, 32, 1, true), mCap, this.head);
-      fold.scale.set(1.06, 1, 0.98);
-      fold.position.set(-0.008, 0.124, 0);
-      // ribs on the cuff
-      const ribG = new THREE.BoxGeometry(0.004, 0.034, 0.012), ribs = [];
-      for (let k = 0; k < 16; k++) {
-        const a = (k / 16) * Math.PI * 2;
-        const m = new THREE.Matrix4().makeRotationY(-a);
-        m.setPosition(-0.008 + Math.cos(a) * 0.1125 * 1.06, 0.124, Math.sin(a) * 0.1125 * 0.98);
-        ribs.push([ribG, m]);
-      }
-      mk(mergeGeos(ribs), mCap, this.head);
+    } else if (hat !== 'none') {
+      const m = cloth({ color: kit.cap, roughness: hat === 'beanie' ? 0.95 : 0.85, bumpScale: hat === 'beanie' ? 0.8 : 0.5 });
+      mk(hat === 'bucket' ? Body.bucket() : Body.beanie(), m, hd);
     }
     if (ch.shades) {
-      // wraparound shades
-      const lens = mk(new THREE.CylinderGeometry(0.108, 0.104, 0.036, 28, 1, true, 0.75, 1.64), mLens, this.head);
-      lens.scale.set(1.0, 1, 0.97);
-      lens.position.set(0.004, 0.077, 0);
-      const brow = mk(new THREE.CylinderGeometry(0.11, 0.11, 0.009, 28, 1, true, 0.75, 1.64), mBlack, this.head);
-      brow.scale.set(1.0, 1, 0.97);
-      brow.position.set(0.004, 0.097, 0);
-      for (const sd of [-1, 1]) {
-        const arm = mk(new THREE.BoxGeometry(0.1, 0.008, 0.006), mBlack, this.head);
-        arm.position.set(0.035, 0.086, sd * 0.098);
-      }
+      const g = Body.shades();
+      mk(g.lens, M({ color: 0x0b0d11, vertexColors: true, metalness: 0.85, roughness: 0.07, clearcoat: 1, side: THREE.DoubleSide }), hd);
+      mk(g.frame, M({ color: 0x0c0d10, vertexColors: true, roughness: 0.4 }), hd);
     }
 
-    // --- limbs: arms and legs that bend smoothly --------------------------------
-    // radius along the arm (the elbow at 0.517) and the leg (the knee at 0.5)
-    const ARM = [[0, 0.052], [0.08, 0.055], [0.24, 0.053], [0.42, 0.044], [0.517, 0.04], [0.6, 0.047], [0.76, 0.04], [0.94, 0.03], [1, 0.029]];
-    const SLEEVE = [[0, 0.064], [0.15, 0.064], [0.25, 0.061]];
-    const CUFF = ARM.map(([t, r]) => [t, r + 0.007]);
-    const LEG = [[0, 0.088], [0.12, 0.09], [0.3, 0.08], [0.44, 0.062], [0.5, 0.057], [0.58, 0.06], [0.67, 0.064], [0.83, 0.045], [0.95, 0.036], [1, 0.036]];
-    const SHORTS = [[0, 0.103], [0.2, 0.104], [0.37, 0.095]];
-    const joint = (r, mat, sy = 1) => {
-      const m = mk(new THREE.SphereGeometry(r, 16, 12), mat);
-      m.scale.y = sy;
-      return m;
-    };
-    const tube = (prof, rings, radial, mat, t0, t1) => {
-      const t = new Tube(prof, rings, radial, mat, t0, t1);
-      this.group.add(t.mesh);
-      return t;
-    };
+    // --- hands and feet ------------------------------------------------------
     this.arm = [];
     this.leg = [];
     for (let i = 0; i < 2; i++) {
@@ -755,60 +156,19 @@ export class Rider {
       // riding: the hand wrapped round the grip (grip axis = Z), the back of
       // the hand on top, the thumb underneath
       const glove = new THREE.Group();
-      this.group.add(glove);
-      const fg = new THREE.CylinderGeometry(0.029, 0.029, 0.084, 18, 1, true, -1.0, 5.4);
-      fg.rotateX(Math.PI / 2);
-      mk(fg, mGlove, glove);
-      for (const z of [-0.028, -0.009, 0.01, 0.028]) {
-        const kn = mk(new THREE.TorusGeometry(0.029, 0.008, 6, 14, 3.6), mGlove, glove);
-        kn.position.z = z;
-        kn.rotation.z = -1.4;
-      }
-      const back = mk(new THREE.SphereGeometry(0.046, 14, 10), mGlove, glove);
-      back.scale.set(0.95, 0.5, 0.9);
-      back.position.set(-0.03, 0.028, 0);
-      back.rotation.z = 0.7;
-      const thumb = mk(new THREE.CapsuleGeometry(0.0105, 0.038, 4, 8), mGlove, glove);
-      thumb.position.set(-0.022, -0.028, ts * 0.042);
-      thumb.rotation.set(Math.PI / 2, 0, 0.9);
+      mk(Body.hand(true, ts), mHand, glove);
       // on foot: a relaxed hand
       const hand = new THREE.Group();
-      this.group.add(hand);
-      mk(relaxedHandGeo(ts), mGlove, hand);
+      mk(Body.hand(false, ts), mHand, hand);
       hand.visible = false;
-      this.arm.push({
-        tube: tube(ARM, 22, 12, mSkin),
-        sleeve: tube(SLEEVE, 5, 16, mSuit, 0, 0.25),
-        // a red band on one wrist, a black one on the other
-        cuff: tube(CUFF, 1, 12, i === 0 || kit.gloves != null ? mRed : mBlack, 0.9, 0.95),
-        shoulder: joint(0.058, mSuit, 1.08),
-        glove,
-        hand,
-      });
-      // water shoe: low and light, with a red strap
-      const boot = new THREE.Group();
-      this.group.add(boot);
-      const sole = mk(new THREE.BoxGeometry(0.275, 0.022, 0.106), mSole, boot);
-      sole.position.set(0.0, -0.036, 0);
-      const upper = mk(new THREE.CapsuleGeometry(0.044, 0.165, 4, 14), mShoe, boot);
-      upper.rotation.z = Math.PI / 2;
-      upper.scale.set(0.7, 1, 1.05);
-      upper.position.set(0.012, -0.004, 0);
-      const heel = mk(new THREE.SphereGeometry(0.048, 14, 10), mShoe, boot);
-      heel.scale.set(1, 0.85, 1.05);
-      heel.position.set(-0.075, 0.012, 0);
-      const bstrap = mk(new THREE.BoxGeometry(0.035, 0.014, 0.112), mRed, boot);
-      bstrap.position.set(0.02, 0.026, 0);
-      bstrap.rotation.z = -0.3;
-      const ankle = mk(new THREE.CylinderGeometry(0.036, 0.04, 0.07, 14), mSkin, boot);
-      ankle.position.set(-0.06, 0.06, 0);
-      this.leg.push({
-        tube: tube(LEG, 24, 14, mSkin),
-        shorts: tube(SHORTS, 6, 20, mShorts, 0, 0.37),
-        hipJ: joint(0.09, mShorts),
-        foot: boot,
-      });
+      const foot = new THREE.Group();
+      const shoe = mk(surf ? Body.foot() : Body.shoe(), surf ? mSkin : mShoe, foot);
+      if (i === 0) shoe.scale.z = -1; // (a left one)
+      this.group.add(glove, hand, foot);
+      this.arm.push({ glove, hand });
+      this.leg.push({ foot, shoe });
     }
+    this._mHand = mHand;
 
     // dynamic pose state
     this.stand = 0;
@@ -828,23 +188,11 @@ export class Rider {
 
   // an arm or a leg: root (shoulder, hip), joint (elbow, knee), end (wrist, ankle)
   setArm(i, sh, el, wr) {
-    const a = this.arm[i];
-    a.tube.set(sh, el, wr);
-    a.sleeve.set(sh, el, wr);
-    a.cuff.set(sh, el, wr);
-    a.shoulder.position.copy(sh);
-    if (this.moto && this.moto.on) this.moto.sleeve[i].set(sh, el, wr);
+    this.skel.set(i * 2, sh, el, wr);
   }
 
   setLeg(i, hj, kn, an) {
-    const l = this.leg[i];
-    l.tube.set(hj, kn, an);
-    l.shorts.set(hj, kn, an);
-    l.hipJ.position.copy(hj);
-    if (this.moto && this.moto.on) {
-      this.moto.pants[i].set(hj, kn, an);
-      this.moto.boot[i].set(hj, kn, an);
-    }
+    this.skel.set(i * 2 + 1, hj, kn, an);
   }
 
   // hands round the grips (riding) or relaxed (on foot)
@@ -860,74 +208,70 @@ export class Rider {
   // first person: your head, body and upper arms out of the way (the
   // forearms and hands stay)
   setFirstPerson(on) {
-    this.head.visible = !on;
-    this.torso.visible = !on;
-    for (const a of this.arm) {
-      a.shoulder.visible = !on;
-      a.sleeve.mesh.visible = !on;
-      a.tube.clip = on ? 0.5 : 0;
-    }
-    if (this.moto) for (const s of this.moto.sleeve) s.clip = on ? 0.5 : 0;
+    this.fp = on;
+    this.dress();
   }
 
-  // a motocross kit for the dirt bikes: a helmet and goggles, a long-sleeved
-  // jersey and gloves, pants, tall boots. It goes on over the beach kit and
-  // comes off again (setMoto(null)) back on the water.
+  // a motocross kit for the dirt bikes: a helmet and goggles, a jersey and
+  // gloves, pants, tall boots. It goes on in place of the beach kit and comes
+  // off again (setMoto(null)) back on the water.
   // c: { jersey, pants, accent, helmet, boots, gloves }
   setMoto(c) {
     if (c && !this.moto) this.buildMoto(c);
     const mo = this.moto;
     if (!mo) return;
-    const on = !!c;
-    mo.on = on;
-    if (on) {
-      mo.mJersey.color.set(c.jersey);
+    mo.on = !!c;
+    if (c) {
       mo.mPants.color.set(c.pants);
       mo.mBoot.color.set(c.boots);
       mo.mGlove.color.set(c.gloves);
       mo.mShell.color.set(c.helmet);
       mo.mAccent.color.set(c.accent);
+      if (mo.key !== String([c.jersey, c.accent])) {
+        if (mo.key) give('mj' + mo.key);
+        mo.key = String([c.jersey, c.accent]);
+        const j = hex(c.jersey), l = new THREE.Color(c.jersey).getHSL({}).l;
+        mo.mJersey.map = take('mj' + mo.key, () => jacketTex({ pattern: 'chevron', vest: j, panel: hex(c.accent), text: l > 0.5 ? '#15171b' : '#f4f5f6', tee: c.jersey }, { jersey: true, plain: true }));
+        mo.mJersey.needsUpdate = true;
+      }
     }
-    const K = this._kitM;
-    K.suit.color.set(on ? c.jersey : mo.suitC);
-    mo.helmet.visible = on;
-    this.head.children.forEach((o, i) => {
-      if (o !== mo.helmet && o !== this._neck) o.visible = on ? false : mo.headVis[i];
-    });
-    for (const o of this.torso.children) if (o.material === K.vest || o.material === K.shorts) o.visible = !on;
-    if (this._collar) this._collar.visible = !on;
+    this.dress();
+  }
+
+  // what is on show: the beach kit or the bike kit, all of you or (first
+  // person) just what you can see of yourself
+  dress() {
+    const mo = this.moto, on = !!(mo && mo.on), fp = !!this.fp;
+    this.head.visible = this.torso.visible = this.face.visible = !fp;
+    this.top.visible = !fp;
+    if (this.pfd) this.pfd.visible = !fp && !on;
+    if (!mo) return;
+    this.top.material = on ? mo.mJersey : mo.was;
+    if (this.fore) this.fore.material = this.top.material;
+    this.shorts.visible = !on;
+    this.skin.visible = !on;
+    mo.pants.visible = mo.boots.visible = mo.helmet.visible = on;
+    for (const o of this.head.children) if (o !== mo.helmet) o.visible = !on;
     for (let i = 0; i < 2; i++) {
       const a = this.arm[i], l = this.leg[i];
-      a.sleeve.mesh.visible = !on;
-      a.cuff.mesh.visible = !on;
-      mo.sleeve[i].mesh.visible = on;
-      l.shorts.mesh.visible = !on;
-      mo.pants[i].mesh.visible = on;
-      mo.boot[i].mesh.visible = on;
-      a.glove.traverse((o) => {
-        if (o.isMesh) o.material = on ? mo.mGlove : mo.gloveM.get(o);
-      });
-      // (and the relaxed hand, on foot)
-      a.hand.traverse((o) => {
-        if (o.isMesh) o.material = on ? mo.mGlove : mo.gloveM.get(o);
-      });
-      for (const o of l.foot.children) o.visible = o.userData.moto ? on : !on;
+      a.glove.children[0].material = a.hand.children[0].material = on ? mo.mGlove : this._mHand;
+      l.shoe.visible = !on;
+      mo.foot[i].visible = on;
     }
   }
 
-  buildMoto(c) {
-    const M = this._kitM.M;
-    const mo = (this.moto = { on: false });
-    mo.suitC = this._kitM.suit.color.clone();
-    mo.headVis = this.head.children.map((o) => o.visible);
-    mo.mJersey = M({ color: c.jersey, roughness: 0.8, sheen: 0.25, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.7 });
-    mo.mPants = M({ color: c.pants, roughness: 0.75, sheen: 0.2, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.7 });
-    mo.mBoot = M({ color: c.boots, roughness: 0.45, clearcoat: 0.4 });
-    mo.mGlove = M({ color: c.gloves, roughness: 0.75 });
-    mo.mShell = M({ color: c.helmet, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08 });
-    mo.mAccent = M({ color: c.accent, roughness: 0.35, clearcoat: 0.8 });
-    const mBlack = M({ color: 0x0d0e10, roughness: 0.6 });
-    const mLens = M({ color: 0xd88a2a, metalness: 0.95, roughness: 0.08, clearcoat: 1 });
+  buildMoto() {
+    const M = this._M;
+    const mo = (this.moto = { on: false, was: this.top.material });
+    const bump = clothBump();
+    mo.mJersey = M({ vertexColors: true, roughness: 0.8, bumpMap: bump, bumpScale: 1 });
+    mo.mPants = M({ vertexColors: true, roughness: 0.72, bumpMap: bump, bumpScale: 1, side: THREE.DoubleSide });
+    mo.mBoot = M({ vertexColors: true, roughness: 0.42, clearcoat: 0.4 });
+    mo.mGlove = M({ vertexColors: true, roughness: 0.75 });
+    mo.mShell = M({ vertexColors: true, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08, side: THREE.DoubleSide });
+    mo.mAccent = M({ vertexColors: true, roughness: 0.35, clearcoat: 0.8, side: THREE.DoubleSide });
+    const mBlack = M({ color: 0x0d0e10, roughness: 0.6, side: THREE.DoubleSide });
+    const mLens = M({ color: 0xd88a2a, metalness: 0.95, roughness: 0.08, clearcoat: 1, side: THREE.DoubleSide });
     const mk = (geo, mat, parent) => {
       const m = new THREE.Mesh(geo, mat);
       m.castShadow = true;
@@ -935,92 +279,16 @@ export class Rider {
       parent.add(m);
       return m;
     };
-    // the helmet (head space: +X forward): a shell, the chin bar out front,
-    // a peak, goggles on the strap, a stripe over the top
-    const h = (mo.helmet = new THREE.Group());
-    this.head.add(h);
-    const shell = mk(new THREE.SphereGeometry(0.142, 32, 22), mo.mShell, h);
-    shell.scale.set(1.08, 1.0, 0.94);
-    shell.position.set(-0.01, 0.022, 0);
-    const chin = mk(new THREE.SphereGeometry(0.075, 22, 14), mo.mAccent, h);
-    chin.scale.set(1.4, 0.72, 1.06);
-    chin.position.set(0.105, -0.068, 0);
-    const vent = mk(new THREE.BoxGeometry(0.02, 0.03, 0.06), mBlack, h);
-    vent.position.set(0.205, -0.07, 0);
-    const peak = mk(new THREE.BoxGeometry(0.17, 0.012, 0.2), mo.mAccent, h);
-    peak.rotation.z = 0.32;
-    peak.position.set(0.155, 0.118, 0);
-    const stripe = mk(new THREE.TorusGeometry(0.144, 0.008, 6, 28, Math.PI), mo.mAccent, h);
-    stripe.scale.set(1.08, 1.0, 4.0);
-    stripe.position.set(-0.01, 0.022, 0);
-    const frame = mk(new THREE.BoxGeometry(0.04, 0.064, 0.178), mBlack, h);
-    frame.position.set(0.14, 0.018, 0);
-    const lens = mk(new THREE.BoxGeometry(0.008, 0.05, 0.158), mLens, h);
-    lens.position.set(0.161, 0.018, 0);
-    const strap = mk(new THREE.TorusGeometry(0.145, 0.011, 6, 32), mo.mAccent, h);
-    strap.rotation.x = Math.PI / 2;
-    strap.scale.set(1.07, 0.95, 1);
-    strap.position.set(-0.01, 0.018, 0);
-    h.visible = false;
-    // jersey sleeves, pants, boot shafts over the limbs
-    const ARM = [[0, 0.064], [0.08, 0.066], [0.24, 0.064], [0.42, 0.055], [0.517, 0.052], [0.6, 0.056], [0.76, 0.05], [0.9, 0.042], [1, 0.04]];
-    const LEG = [[0, 0.104], [0.12, 0.104], [0.3, 0.094], [0.44, 0.078], [0.5, 0.074], [0.58, 0.076], [0.67, 0.078], [0.83, 0.066], [0.95, 0.06], [1, 0.06]];
-    const BOOT = [[0.6, 0.066], [0.68, 0.072], [0.8, 0.068], [0.92, 0.062], [1, 0.064]];
-    mo.sleeve = [];
-    mo.pants = [];
-    mo.boot = [];
-    mo.gloveM = new Map();
-    for (let i = 0; i < 2; i++) {
-      const add = (t) => {
-        // (a Tube's triangles face inwards, which only shows when one goes
-        // over another: turn these round so they hide what's under them)
-        const ix = t.mesh.geometry.index.array;
-        for (let k = 0; k < ix.length; k += 3) {
-          const tmp = ix[k + 1];
-          ix[k + 1] = ix[k + 2];
-          ix[k + 2] = tmp;
-        }
-        t.mesh.visible = false;
-        this.group.add(t.mesh);
-        return t;
-      };
-      mo.sleeve.push(add(new Tube(ARM, 22, 14, mo.mJersey, 0, 0.92)));
-      mo.pants.push(add(new Tube(LEG, 24, 16, mo.mPants, 0, 0.72)));
-      mo.boot.push(add(new Tube(BOOT, 8, 16, mo.mBoot, 0.64, 1)));
-      this.arm[i].glove.traverse((o) => {
-        if (o.isMesh) mo.gloveM.set(o, o.material);
-      });
-      this.arm[i].hand.traverse((o) => {
-        if (o.isMesh) mo.gloveM.set(o, o.material);
-      });
-      // the boot's foot: a thick sole, a squared toe, buckles up the side
-      const foot = this.leg[i].foot;
-      const parts = [];
-      const sole = mk(new THREE.BoxGeometry(0.3, 0.03, 0.115), mBlack, foot);
-      sole.position.set(0.012, -0.036, 0);
-      parts.push(sole);
-      const up = mk(new THREE.CapsuleGeometry(0.052, 0.17, 4, 14), mo.mBoot, foot);
-      up.rotation.z = Math.PI / 2;
-      up.scale.set(0.78, 1, 1.08);
-      up.position.set(0.015, 0.0, 0);
-      parts.push(up);
-      const heel = mk(new THREE.SphereGeometry(0.058, 14, 10), mo.mBoot, foot);
-      heel.scale.set(1, 0.95, 1.05);
-      heel.position.set(-0.075, 0.025, 0);
-      parts.push(heel);
-      const toe = mk(new THREE.BoxGeometry(0.07, 0.03, 0.1), mBlack, foot);
-      toe.position.set(0.13, -0.012, 0);
-      parts.push(toe);
-      for (let k = 0; k < 2; k++) {
-        const bk = mk(new THREE.BoxGeometry(0.03, 0.012, 0.124), mBlack, foot);
-        bk.position.set(-0.02 + k * 0.06, 0.035 - k * 0.012, 0);
-        parts.push(bk);
-      }
-      for (const p of parts) {
-        p.userData.moto = true;
-        p.visible = false;
-      }
-    }
+    mo.helmet = new THREE.Group();
+    this.head.add(mo.helmet);
+    const h = Body.helmet();
+    mk(h.shell, mo.mShell, mo.helmet);
+    mk(h.trim, mo.mAccent, mo.helmet);
+    mk(h.dark, mBlack, mo.helmet);
+    mk(h.lens, mLens, mo.helmet);
+    mo.pants = this._skinned(Body.pants(), mo.mPants);
+    mo.boots = this._skinned(Body.boots(), mo.mBoot);
+    mo.foot = this.leg.map((l) => mk(Body.boot(), mo.mBoot, l.foot));
   }
 
   // on a dirt bike: sat down through the corners (the inside leg out when
@@ -1227,18 +495,13 @@ export class Rider {
     }
   }
 
+  // (the shapes are everyone's: only what is this rider's own goes)
   dispose() {
-    this.group.traverse((o) => o.geometry && o.geometry.dispose());
+    this.skel.dispose();
     for (const m of this.mats) m.dispose();
-    for (const t of this.texs) t.dispose();
-  }
-
-  place(mesh, a, b) {
-    _a.subVectors(b, a);
-    const len = _a.length();
-    mesh.position.copy(a);
-    mesh.quaternion.setFromUnitVectors(UP, _a.multiplyScalar(1 / Math.max(len, 1e-5)));
-    mesh.scale.set(1, len, 1);
+    for (const k of this.keys) give(k);
+    if (this.moto && this.moto.key) give('mj' + this.moto.key);
+    this.keys = [];
   }
 
   // two-bone IK: returns mid joint position in `out`

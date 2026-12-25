@@ -398,24 +398,9 @@ function applyKey(r, o, dt) {
 export class SurfModel {
   constructor(scene, look, board) {
     this.scene = scene;
-    this.rider = new Rider(look);
+    // (no life vest in the surf: a tight tee and boardshorts, and barefoot)
+    this.rider = new Rider({ ...look, surf: true });
     scene.add(this.rider.group);
-    // (no life vest in the surf: just the tee and boardshorts)
-    const kit = this.rider._kitM;
-    for (const o of this.rider.torso.children) if (kit && o.material === kit.vest) o.visible = false;
-    if (this.rider._collar) this.rider._collar.visible = false;
-    // (and barefoot: the water shoes become feet)
-    for (const L of this.rider.leg) {
-      const kids = L.foot.children;
-      const ankle = kids.find((o) => o.geometry && o.geometry.type === 'CylinderGeometry');
-      if (!ankle) continue;
-      for (const o of kids) {
-        if (!o.geometry || o.userData.moto) continue;
-        const t = o.geometry.type;
-        if (t === 'BoxGeometry') o.visible = false;
-        else if (t !== 'CylinderGeometry') o.material = ankle.material;
-      }
-    }
     this.boardGroup = new THREE.Group();
     scene.add(this.boardGroup);
     this.setBoard(board);

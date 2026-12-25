@@ -139,6 +139,15 @@ const VOICES = {
     exhaust: 'under', voices: 1, gurgle: 1.15, intake: 1.1, level: 1.0, drive: 1.2,
     gear: { by: 'rpm', k: 13, gain: 0.004 },
   },
+  // the other tinny's 15: a two-cylinder four-stroke, soft and even, more hum
+  // than bark until it is wound right out
+  larrikin: {
+    kind: 'outboard', fires: 2, cylOff: [0, 0.01], cylAmp: [1, 0.94],
+    f: [118, 300, 700, 1750], bw: [66, 130, 280, 850], g: [0.95, 0.75, 0.42, 0.18],
+    noise: 0.62, lump: 0.1, thump: 0.75, seed: 53,
+    exhaust: 'under', voices: 1, gurgle: 1.25, intake: 0.7, level: 0.85, drive: 1.05,
+    gear: { by: 'rpm', k: 14, gain: 0.004 },
+  },
   // three V8 outboards: the exhaust goes out through the props, so on the
   // plane you mostly hear the powerheads and the gearcases whining; at rest
   // they burble out of the idle relief

@@ -6,7 +6,7 @@ export const HAIR_COLORS = [0x17110c, 0x2a1c12, 0x5b3a1f, 0x9a6a36, 0xd8b06a, 0x
 export const HAIRS = ['short', 'buzz', 'long', 'curly', 'bun', 'bald'];
 export const HATS = ['back', 'front', 'bucket', 'beanie', 'none'];
 export const BEARDS = ['none', 'stubble', 'full'];
-export const DEFAULT_CHAR = Object.freeze({ skin: 2, hair: 'short', hairC: 1, hat: 'back', shades: true, beard: 'none' });
+export const DEFAULT_CHAR = Object.freeze({ skin: 2, hair: 'short', hairC: 1, hat: 'front', shades: true, beard: 'none' });
 
 // a saved look, cleaned up (anything odd falls back to the default)
 export function cleanChar(c) {

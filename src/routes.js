@@ -75,13 +75,14 @@ export const BOAT_KIND = {
   racer: { draft: 2.5, deck: 1.1, A: 0.6, lam: 6, tanT: 0.2, len: 260, foam: 1, trim: 4, bob: 1 },
   cigarette: { draft: 2.5, deck: 1.1, A: 0.7, lam: 6.5, tanT: 0.22, len: 260, foam: 1, trim: 4, bob: 1 },
   tinny: { draft: 1, deck: 0.5, A: 0.2, lam: 3.4, tanT: 0.28, len: 80, foam: 0.7, trim: 3, bob: 1.1 },
+  larrikin: { draft: 1, deck: 0.55, A: 0.2, lam: 3.5, tanT: 0.28, len: 80, foam: 0.65, trim: 3, bob: 1.1 },
   jetboat: { draft: 1.5, deck: 0.8, A: 0.45, lam: 5, tanT: 0.26, len: 150, foam: 0.95, trim: 3, bob: 1 },
   cruise: { draft: 7, deck: 6.5, A: 1.6, lam: 16, tanT: 0.35, len: 620, foam: 0.85, trim: 0, bob: 0.1 },
   tug: { draft: 4, deck: 2.4, A: 0.8, lam: 8, tanT: 0.33, len: 220, foam: 0.8, trim: 1, bob: 0.5 },
 };
 
 // rough sizes for clearance before the models exist
-const SIZE = { tug: [24, 8], tinny: [4, 1.6], jetboat: [6.6, 2.25], cruise: [150, 22], speedboat: [7.4, 2.5], cruiser: [11.5, 3.7], sail: [12, 3.8], fishing: [17, 5.4], wakeboat: [7.4, 2.5], ferry: [72, 16.5], cargo: [190, 30], patrol: [11, 3.6], cat37: [11.3, 3.45], rib50: [15.2, 4.2], racer: [12.2, 2.6], cigarette: [14, 2.75] };
+const SIZE = { tug: [24, 8], tinny: [4, 1.6], larrikin: [4.3, 1.84], jetboat: [6.6, 2.25], cruise: [150, 22], speedboat: [7.4, 2.5], cruiser: [11.5, 3.7], sail: [12, 3.8], fishing: [17, 5.4], wakeboat: [7.4, 2.5], ferry: [72, 16.5], cargo: [190, 30], patrol: [11, 3.6], cat37: [11.3, 3.45], rib50: [15.2, 4.2], racer: [12.2, 2.6], cigarette: [14, 2.75] };
 
 // keep-clear circles: [x, z, r]
 export function obstaclesFor(map, zone) {

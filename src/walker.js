@@ -74,7 +74,7 @@ export function poseWalker(r, dt, st) {
   // --- on the ground: hips, lean, feet ---------------------------------------
   const bob = Math.cos(2 * TAU * (w.ph - duty / 2)) * lerp(0.018, -0.03, run) * moving;
   const sway = -Math.cos(TAU * (w.ph - duty / 2)) * 0.022 * moving * (1 - run);
-  hip.set(0.03 * run * moving, lerp(0.955, 0.895, run * moving) - 0.03 * moving * (1 - run) + bob + 0.004 * Math.sin(w.t * 1.7) * (1 - moving), sway);
+  hip.set(0.03 * run * moving, lerp(0.992 - 0.02 * moving, 0.9, run * moving) - 0.03 * moving * (1 - run) + bob + 0.004 * Math.sin(w.t * 1.7) * (1 - moving), sway);
   // in the air: knees up, hips over the feet
   hip.y -= air * 0.06;
   let lean = 0.04 + 0.17 * run * moving + air * 0.08;

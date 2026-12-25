@@ -393,6 +393,37 @@ function cowlTexture(base, d, len, ht) {
         g.lineTo(X(0.52), Y(0.63));
         g.closePath();
         g.fill();
+      } else if (d.style === 'four') {
+        // a plain silver four-stroke: a dark panel round the bottom, a fine
+        // line over it, the air intake's black slot high at the back
+        g.fillStyle = d.accent;
+        g.beginPath();
+        g.moveTo(X(0), Y(0.1));
+        g.bezierCurveTo(X(0.3), Y(0.02), X(0.7), Y(0.03), X(1), Y(0.12));
+        g.lineTo(X(1), Y(0));
+        g.lineTo(X(0), Y(0));
+        g.fill();
+        g.strokeStyle = d.accent;
+        g.lineWidth = 4;
+        g.beginPath();
+        g.moveTo(X(0.02), Y(0.17));
+        g.bezierCurveTo(X(0.3), Y(0.09), X(0.7), Y(0.1), X(0.98), Y(0.2));
+        g.stroke();
+        g.fillRect(Math.min(X(0.04), X(0.3)), Y(0.88), W * 0.26, H * 0.05);
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillStyle = d.ink;
+        for (const [txt, x, y, px, f, it] of [[d.hp, 0.2, 0.6, 0.27, '900', 1], [d.type, 0.68, 0.68, 0.135, '900', 0]]) {
+          g.save();
+          g.translate(X(x), Y(y));
+          g.scale(1, sy);
+          if (it) g.transform(1, 0, -0.18, 1, 0, 0);
+          g.font = `${f} ${Math.round(H * px)}px Arial Black, Arial, sans-serif`;
+          g.fillText(txt, 0, 0, W * 0.44);
+          g.restore();
+        }
+        g.restore();
+        continue;
       } else {
         // a swept stripe from low aft up toward the front, and a pinstripe
         g.fillStyle = d.accent;

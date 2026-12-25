@@ -34,6 +34,7 @@ const WORDS = {
   sfreepro: ['Two-stroke, 200 hp', 'Lighter and harder hitting, and it rotates faster, so double flips come much more easily.'],
   srace500: ['Turbo two-stroke, 500 hp', 'A longer, stiffer race stand-up. It carves harder than anything else you stand on, and the air off a wave is huge.'],
   tinny: ['One outboard, 40 hp, tiller steer', 'A 4 m aluminium tinny, made for tinny bashing. Get it running, pull back and it stands up on its stern. Balance it there, slam it down, and go again on the bounce.'],
+  larrikin: ['One outboard, 15 hp four-stroke, tiller steer', 'A 4.3 m bare alloy tinny, wide and easy. Cheaper and calmer than the Basher, and slower to tip over when you stand it on its stern, so it is the one to learn tinny bashing in.'],
   jetboat: ['Supercharged, 900 hp, jet drive', 'A classic 21 ft jet boat with the blower sticking out of the back. It steers like a jet ski. Trim the nozzle up at speed for a giant rooster tail.'],
   cat37: ['Three outboards, 1275 hp', 'A 37 ft centre-console catamaran with fishing rods on the roof. Trim the motors out and you get three rooster tails.'],
   rib50: ['Two V12 outboards, 1200 hp', 'A 50 ft luxury inflatable with teak decks and sunpads. Soft over the waves, and very quick for its size.'],
