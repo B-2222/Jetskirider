@@ -93,9 +93,25 @@ export function hullGeo(o) {
       }
       for (let i = 0; i < N; i++) for (let k = 0; k < K - 1; k++) {
         if (k === 2 || k === 4 || k === 6) continue; // crisp chine and strakes
+        if (k === 1 && o.sides) continue; // (in finer rows, below)
         const a = base + i * K + k, b = a + K, c2 = a + 1, d = b + 1;
         if (side > 0) idx.push(a, b, c2, c2, b, d);
         else idx.push(a, c2, b, c2, d, b);
+      }
+      // pressed sides: the tall row in four, or the lines in the picture ripple
+      // where the hull tapers to the bow
+      if (o.sides) {
+        const R = 4, m = pos.length / 3;
+        for (let i = 0; i <= N; i++) for (let r = 1; r < R; r++) {
+          const a = base + i * K + 1, b = a + 1, f = r / R;
+          for (const [arr, n] of [[pos, 3], [colr, 3], [uvs, 2]]) for (let q = 0; q < n; q++) arr.push(arr[a * n + q] * (1 - f) + arr[b * n + q] * f);
+        }
+        const at = (i, r) => (r === 0 ? base + i * K + 1 : r === R ? base + i * K + 2 : m + i * (R - 1) + r - 1);
+        for (let i = 0; i < N; i++) for (let r = 0; r < R; r++) {
+          const a = at(i, r), b = at(i + 1, r), c2 = at(i, r + 1), d = at(i + 1, r + 1);
+          if (side > 0) idx.push(a, b, c2, c2, b, d);
+          else idx.push(a, c2, b, c2, d, b);
+        }
       }
       // the strake steps and the chine flat as their own crisp strips
       for (const k of [2, 4, 6]) for (let i = 0; i < N; i++) {
@@ -1605,8 +1621,11 @@ export function buildLarrikin(o = {}) {
       g.computeVertexNormals();
       cp.push(tint(g, carpet));
     }
-    const w = h.halfW(uB) - gw * 0.4, y1 = h.sheerY(uB);
-    cp.push(box(0.03, cd + 0.03, w * 2, h.x(uB), y1 - cd / 2 - 0.004, 0, carpet));
+    // (the bow flares, so this one is narrower at its foot)
+    const w = h.halfW(uB) - gw * 0.4, y1 = h.sheerY(uB), bk = box(0.03, cd + 0.03, w * 2, 0, 0, 0, carpet);
+    const bp = bk.attributes.position;
+    for (let i = 0; i < bp.count; i++) if (bp.getY(i) < 0) bp.setZ(i, bp.getZ(i) * (1 - (gw * 0.75) / w));
+    cp.push(bk.translate(h.x(uB), y1 - cd / 2 - 0.004, 0));
     cp.push(box(0.05, 0.03, (h.halfW(uC) - gw) * 2, h.x(uC), h.sheerY(uC) - cd - 0.01, 0, carpet));
     // a hatch in the deck, with its latch
     cp.push(box(0.36, 0.008, 0.46, h.x(0.71), h.sheerY(0.71) - cd + 0.012, 0, 0x2b2e32));
@@ -1627,13 +1646,11 @@ export function buildLarrikin(o = {}) {
   const uK = 0.9;
   rails.push(tube([h.x(uK) - 0.08, h.sheerY(uK) + 0.075, 0], [h.x(uK) + 0.08, h.sheerY(uK) + 0.075, 0], 0.013, tube0, 7), cyl(0.014, 0.02, 0.05, h.x(uK) - 0.03, h.sheerY(uK) + 0.045, 0, tube0, 8), cyl(0.014, 0.02, 0.05, h.x(uK) + 0.03, h.sheerY(uK) + 0.045, 0, tube0, 8));
   group.add(mesh(merge(rails), MAT.metal));
-  // what lives in it: the driver's pad, the fuel tank and its line, a bit of
-  // cord on the quarter
+  // what lives in it: the driver's pad, the fuel tank and its line
   const gear = [];
   gear.push(soft(0.32, 0.045, 0.46, xAft, 0.355, 0.3, cw.seat, 0.02));
   gear.push(soft(0.42, 0.2, 0.28, -0.98, fy(0.27) + 0.12, -0.44, 0xc42a1c, 0.045), cyl(0.035, 0.035, 0.05, -0.9, fy(0.27) + 0.24, -0.44, dark, 10), box(0.05, 0.205, 0.29, -1.08, fy(0.27) + 0.122, -0.44, dark));
   gear.push(tube([-1.18, 0.2, -0.4], [-1.86, 0.2, -0.3], 0.012, dark, 6), tube([-1.86, 0.2, -0.3], [-2.1, 0.4, -0.12], 0.012, dark, 6));
-  gear.push(tint(new THREE.TorusGeometry(0.035, 0.006, 5, 12).translate(-L / 2 + 0.03, F - 0.01, well + 0.12), 0xf0efe9));
   group.add(mesh(merge(gear), MAT.solid));
   // the motor: a quiet little four-stroke in silver, steered by its tiller
   const d = outboard({ size: 0.56, shaft: 0.86, cowl: 0x727b84, lower: 0x68717a, hp: '15', type: MAKER, style: 'four', accent: '#15181b', ink: '#111417' });
