@@ -11,6 +11,13 @@ import { clamp, lerp, smoothstep } from './util.js';
 import { canvasTexture } from './textures.js';
 
 const STERN = 0.385;
+// Where a rider's hips go (x) so their arms are only a little bent with their
+// hands on the bars: g the grip, y the height of their hips, lean how far
+// forward they lean (rad), reach shoulder to wrist (rider.js has the body).
+const hipsFor = (g, y, lean, reach) => {
+  const dy = y + 0.455 * Math.cos(lean) - (g.y + 0.035), dz = g.z - 0.188;
+  return g.x - 0.07 - Math.sqrt(Math.max(reach * reach - dy * dy - dz * dz, 0.02)) - 0.455 * Math.sin(lean);
+};
 
 // monotone cubic through [x, y] keys
 function curve(keys) {
@@ -824,10 +831,19 @@ export class JetskiModel {
     }
 
     // rider reference points (model frame)
+    group.updateMatrixWorld(true);
+    const grip = this.gripR.getWorldPosition(new THREE.Vector3());
+    const hipS = (reach) => clamp(STERN + hipsFor(grip, P.seatTop(0.36) + 0.1, 0.42, reach) / P.L, 0.27, 0.44);
+    const seatS = hipS(spark ? 0.45 : 0.485);
+    // two on board: the driver up closer to the bars, the other one behind
+    const upS = hipS(spark ? 0.34 : 0.38), paxS = Math.max(upS - (spark ? 0.42 : 0.46) / P.L, 0.2);
+    const ft = 0.5 - (0.43 - seatS) * 0.3;
     this.anchors = {
-      seat: new THREE.Vector3(P.xOf(spark ? 0.44 : 0.42), P.seatTop(spark ? 0.44 : 0.42), 0),
-      footL: new THREE.Vector3(P.xOf(0.5), P.yb(0.5) - P.floorDrop + 0.02, -(P.pw(0.5) + 0.19)),
-      footR: new THREE.Vector3(P.xOf(0.5), P.yb(0.5) - P.floorDrop + 0.02, P.pw(0.5) + 0.19),
+      seat: new THREE.Vector3(P.xOf(seatS), P.seatTop(seatS), 0),
+      seatUp: new THREE.Vector3(P.xOf(upS), P.seatTop(upS), 0),
+      seatPax: new THREE.Vector3(P.xOf(paxS), P.seatTop(paxS), 0),
+      footL: new THREE.Vector3(P.xOf(ft), P.yb(ft) - P.floorDrop + 0.02, -(P.pw(ft) + 0.19)),
+      footR: new THREE.Vector3(P.xOf(ft), P.yb(ft) - P.floorDrop + 0.02, P.pw(ft) + 0.19),
       footBackL: new THREE.Vector3(P.xOf(0.19), P.yb(0.19) - P.floorDrop + (spec.trixx ? 0.09 : 0.02), -(P.pw(0.19) + 0.17)),
       footBackR: new THREE.Vector3(P.xOf(0.19), P.yb(0.19) - P.floorDrop + (spec.trixx ? 0.09 : 0.02), P.pw(0.19) + 0.17),
     };
@@ -937,7 +953,10 @@ export class JetskiModel {
     const poleLen = spec.L * 0.5;
     const pole = new THREE.Group();
     pole.position.set(pivotX, pivotY, 0);
-    pole.rotation.z = -0.5; // raised: the end of the pole swings up toward the rider
+    // raised: the end of the pole swings up toward the rider, until the bars
+    // are about waist high
+    const poleUp = (this.poleUp = Math.asin(clamp((P.floor(0.3) + 0.78 - pivotY) / poleLen, 0.25, 0.6)));
+    pole.rotation.z = -poleUp;
     group.add(pole);
     this.pole = pole;
     {
@@ -964,7 +983,7 @@ export class JetskiModel {
     // bar mount at the end of the pole, kept level
     const steerRoot = new THREE.Group();
     steerRoot.position.set(-poleLen, 0.05, 0);
-    steerRoot.rotation.z = 0.5; // undo the pole's angle
+    steerRoot.rotation.z = poleUp; // undo the pole's angle
     pole.add(steerRoot);
     this.steerRoot = steerRoot;
     const steer = new THREE.Group();
@@ -1014,11 +1033,16 @@ export class JetskiModel {
 
     // where the rider stands (model frame)
     const fl = (s) => P.floor(s) + 0.03;
+    // stood in the middle of the tray, knees bent, one foot a little ahead
+    group.updateMatrixWorld(true);
+    const hipY = P.floor(0.25) + 0.84;
+    const hipX = Math.max(hipsFor(this.gripR.getWorldPosition(new THREE.Vector3()), hipY, 0.56, 0.5), P.xOf(0.14));
+    const hs = STERN + hipX / L;
     this.anchors = {
       standup: true,
-      seat: new THREE.Vector3(P.xOf(0.29), P.floor(0.29) + 0.7, 0), // hips: knees bent, crouched over the bars
-      footL: new THREE.Vector3(P.xOf(0.35), fl(0.35), -0.11),
-      footR: new THREE.Vector3(P.xOf(0.27), fl(0.27), 0.12),
+      seat: new THREE.Vector3(hipX, hipY, 0),
+      footL: new THREE.Vector3(P.xOf(hs + 0.08), fl(hs + 0.08), -0.13),
+      footR: new THREE.Vector3(P.xOf(hs - 0.03), fl(hs - 0.03), 0.14),
       footBackL: new THREE.Vector3(P.xOf(0.17), fl(0.17), -0.11),
       footBackR: new THREE.Vector3(P.xOf(0.12), fl(0.12), 0.12),
     };
@@ -1098,7 +1122,7 @@ export class JetskiModel {
     if (this.pole) {
       // mid-flip the rider hauls the pole up to their chest
       this.tk = lerp(this.tk || 0, tele.tuck || 0, clamp(dt * 14, 0, 1));
-      this.pole.rotation.z = -0.5 - this.tk * 0.32;
+      this.pole.rotation.z = -this.poleUp - this.tk * 0.14;
       this.steerRoot.rotation.z = -this.pole.rotation.z;
     }
   }

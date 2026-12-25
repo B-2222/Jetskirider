@@ -244,14 +244,18 @@ export class Taxi {
     const r = person();
     const V = (x, y, z) => new THREE.Vector3(x, y, z);
     const gl = new THREE.Object3D(), gr = new THREE.Object3D();
-    gl.position.copy(A.seat).add(V(-0.16, 0.36, -0.19));
-    gr.position.copy(A.seat).add(V(-0.16, 0.36, 0.19));
+    // (the driver shuffles up to make room: rider.js)
+    const seat = A.seatUp || A.seat;
+    model.pillion = true;
+    gl.position.copy(seat).add(V(0.02, 0.32, -0.2));
+    gr.position.copy(seat).add(V(0.02, 0.32, 0.2));
     skiGroup.add(gl, gr, r.group);
     const back = (f) => f.clone().add(V(-0.22, 0, 0));
     this.pil = {
       rider: r,
       sg: skiGroup,
-      fake: { anchors: { seat: A.seat.clone().add(V(-0.6, 0.05, 0)), footL: back(A.footBackL), footR: back(A.footBackR), footBackL: back(A.footBackL), footBackR: back(A.footBackR) }, gripL: gl, gripR: gr },
+      model,
+      fake: { anchors: { seat: A.seatPax ? A.seatPax.clone() : seat.clone().add(V(-0.45, 0.04, 0)), footL: back(A.footBackL), footR: back(A.footBackR), footBackL: back(A.footBackL), footBackR: back(A.footBackR) }, gripL: gl, gripR: gr },
       grips: [gl, gr],
     };
     if (P) P.pillion = true;
@@ -260,6 +264,7 @@ export class Taxi {
   pillionOff() {
     const q = this.pil;
     if (!q) return;
+    q.model.pillion = false;
     q.sg.remove(q.rider.group, ...q.grips);
     q.rider.dispose();
     this.pil = null;

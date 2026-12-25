@@ -173,7 +173,15 @@ export function hullGeo(o) {
     parts.push(rg);
   }
   const hd = o.cat ? (u) => (B / 2) * (u > 0.8 ? Math.max(0.02, plan(u) * 1.0 + 0) : 1) : halfDeck;
-  return { geo: merge(parts), tex, sheerY, halfW: hd, keelY, L, B, x: (u) => (u - 0.5) * L, u: (x) => x / L + 0.5 };
+  // half the hull's width inside, at u along it and height y (a flared bow is
+  // a good deal narrower lower down)
+  const at = o.cat ? null : (u, y) => {
+    const s = section(u);
+    if (y >= s[0][1]) return s[0][0];
+    for (let k = 0; k < s.length - 1; k++) if (y <= s[k][1] && y >= s[k + 1][1]) return lerp(s[k + 1][0], s[k][0], (y - s[k + 1][1]) / Math.max(1e-4, s[k][1] - s[k + 1][1]));
+    return 0;
+  };
+  return { geo: merge(parts), tex, sheerY, halfW: hd, at, keelY, L, B, x: (u) => (u - 0.5) * L, u: (x) => x / L + 0.5 };
 }
 
 // topsides texture: the hull colour with a stripe between v0 and v1 (v = 0 at
@@ -242,14 +250,17 @@ export function cockpitGeo(h, u0, u1, depth, gw, c, cap, sole) {
   const N = 24;
   const C = col(c), CAP = col(cap ?? c), SOLE = col(sole ?? c);
   const wall = [], wc = [], capP = [], cc = [];
+  // the foot of the walls and the sole's edges stay inside a flared bow
+  const foot = (u, w) => (h.at ? Math.min(w, Math.max(0.02, h.at(u, h.sheerY(u) - depth) - 0.015)) : w);
   for (let i = 0; i < N; i++) {
     const ua = u0 + ((u1 - u0) * i) / N, ub = u0 + ((u1 - u0) * (i + 1)) / N;
     const xa = h.x(ua), xb = h.x(ub);
     const wa = h.halfW(ua) - gw, wb = h.halfW(ub) - gw;
     const ya = h.sheerY(ua), yb = h.sheerY(ub);
+    const fa = foot(ua, wa), fb = foot(ub, wb);
     for (const s of [1, -1]) {
       // the inner wall
-      const q = [[xa, ya, s * wa], [xa, ya - depth, s * wa], [xb, yb, s * wb], [xb, yb, s * wb], [xa, ya - depth, s * wa], [xb, yb - depth, s * wb]];
+      const q = [[xa, ya, s * wa], [xa, ya - depth, s * fa], [xb, yb, s * wb], [xb, yb, s * wb], [xa, ya - depth, s * fa], [xb, yb - depth, s * fb]];
       for (const p of s > 0 ? q : [q[0], q[2], q[1], q[3], q[5], q[4]]) {
         wall.push(...p);
         wc.push(C.r, C.g, C.b);
@@ -275,7 +286,7 @@ export function cockpitGeo(h, u0, u1, depth, gw, c, cap, sole) {
   for (let i = 0; i < N; i++) {
     const ua = u0 + ((u1 - u0) * i) / N, ub = u0 + ((u1 - u0) * (i + 1)) / N;
     const xa = h.x(ua), xb = h.x(ub);
-    const wa = h.halfW(ua) - gw, wb = h.halfW(ub) - gw;
+    const wa = foot(ua, h.halfW(ua) - gw), wb = foot(ub, h.halfW(ub) - gw);
     const ya = h.sheerY(ua) - depth, yb = h.sheerY(ub) - depth;
     for (const p of [[xa, ya, -wa], [xa, ya, wa], [xb, yb, -wb], [xb, yb, -wb], [xa, ya, wa], [xb, yb, wb]]) {
       sp.push(...p);
@@ -470,7 +481,7 @@ export function buildRib50(o = {}) {
   const cx = h.x(0.55);
   parts.push(profile([[cx - 0.9, yd], [cx + 0.9, yd], [cx + 0.75, yd + 0.85], [cx + 0.3, yd + 1.1], [cx - 0.9, yd + 1.1]], 1.9, 0, topC, 0.12));
   parts.push(soft(0.6, 0.05, 1.5, cx + 0.3, yd + 1.14, 0, 0x14161a, 0.02));
-  parts.push(...seat(h.x(0.45), yd, 0.55, 1.0, 0.85, topC, cream, 0.55), ...seat(h.x(0.45), yd, -0.55, 1.0, 0.85, topC, cream, 0.55));
+  parts.push(...seat(h.x(0.45) - 0.1, yd, 0.55, 1.0, 0.68, topC, cream, 0.55), ...seat(h.x(0.45) - 0.1, yd, -0.55, 1.0, 0.68, topC, cream, 0.55));
   parts.push(soft(1.6, 0.85, 2.2, h.x(0.34), yd + 0.42, 0, topC, 0.12), soft(1.0, 0.08, 1.6, h.x(0.34), yd + 0.88, 0, teak, 0.03)); // wet bar
   parts.push(soft(2.6, 0.4, 2.5, h.x(0.15), yd + 0.2, 0, topC, 0.1), soft(2.5, 0.16, 2.4, h.x(0.15), yd + 0.46, 0, cream, 0.08));
   group.add(mesh(merge(parts), MAT.hull));
@@ -493,7 +504,7 @@ export function buildRib50(o = {}) {
     drives.push(ob);
   }
   navLights(group, h, 0, yd + 2.6);
-  return { group, drives, L, B, hull: h, helm: { x: h.x(0.45) - 0.05, y: yd + 0.5, z: 0.55 }, stand: false, deckY: yd };
+  return { group, drives, L, B, hull: h, helm: { x: h.x(0.45) - 0.05, y: yd + 0.5, z: 0.55 }, sit: { seat: 0.05, floor: -0.54, foot: 0.46, x: -0.08 }, stand: false, deckY: yd };
 }
 
 // An offshore racer: a long stepped V in race orange running into yellow,
@@ -627,7 +638,7 @@ export function buildCigarette(o = {}) {
   // two chrome exhaust tips per engine, out through the transom over the drives
   group.add(mesh(merge(exhaustTips(-L / 2, [[0.16, -0.66], [0.16, -0.34], [0.16, 0.34], [0.16, 0.66]], 0.075)), MAT.metal));
   navLights(group, h, 0, h.sheerY(0.3) + 1.1);
-  return { group, drives, L, B, hull: h, helm: { x: h.x(0.38), y: h.sheerY(0.38) - 0.5, z: 0.48 }, stand: false, deckY: h.sheerY(0.38) - 0.5, seated: true };
+  return { group, drives, L, B, hull: h, helm: { x: h.x(0.38), y: h.sheerY(0.38) - 0.5, z: 0.48 }, sit: { seat: 0.55 }, stand: false, deckY: h.sheerY(0.38) - 0.5, seated: true };
 }
 
 // ------------------------------------------------------------------ the really fast ones
@@ -780,7 +791,7 @@ export function buildMx37(o = {}) {
     });
   }
   navLights(group, h, 0, ty + 0.4);
-  return { group, drives, L, B, hull: h, helm: { x: lx + 0.02, y: cy, z: 0.31 }, wheel: { x: cx - 0.78, y: cy + 1.0 }, stand: false, seated: true, deckY: cy };
+  return { group, drives, L, B, hull: h, helm: { x: lx + 0.02, y: cy, z: 0.31 }, wheel: { x: cx - 0.78, y: cy + 1.0 }, sit: { seat: 0.51, floor: -0.03 }, stand: false, seated: true, deckY: cy };
 }
 
 // A jet drag boat: a low 24 ft metal-flake blue hull, the driver in a
@@ -821,7 +832,7 @@ export function buildJetHydro(o = {}) {
   jet.group.position.set(-L / 2 - 0.14, -0.14, 0);
   group.add(jet.group);
   navLights(group, h, 0, ey + 1.2);
-  return { group, drives: [jet], L, B, hull: h, helm: { x: h.x(0.6), y: yd, z: 0 }, stand: false, seated: true, deckY: yd };
+  return { group, drives: [jet], L, B, hull: h, helm: { x: h.x(0.6), y: yd, z: 0 }, sit: { seat: 0.36, foot: 0.68 }, stand: false, seated: true, deckY: yd };
 }
 
 // A 50 ft offshore race catamaran with two turbines: white and carbon with a
@@ -1145,7 +1156,7 @@ export function buildJetboat(o = {}) {
   jet.group.position.set(-L / 2 - 0.12, -0.12, 0);
   group.add(jet.group);
   navLights(group, h, 0, bt + 0.1);
-  return { group, drives: [jet], L, B, hull: h, helm: { x: h.x(0.48) + 0.05, y: yd, z: 0.4 }, stand: false, seated: true, deckY: yd };
+  return { group, drives: [jet], L, B, hull: h, helm: { x: h.x(0.48) + 0.05, y: yd, z: 0.4 }, sit: { seat: 0.3, foot: 0.58 }, stand: false, seated: true, deckY: yd };
 }
 
 // balconies, cabin windows and a white band between decks, for the cruise
@@ -1357,6 +1368,14 @@ function tinTex(cw) {
 // A 13 ft pressed-tin runabout: open from the transom to a little foredeck,
 // three thwarts across it, a 40 on the back steered by its tiller, a fuel tank
 // and an esky strapped down.
+// a panel right across the hull at u, from y0 up to y1, cut to its shape
+function bulkhead(h, u, thick, y0, y1, k, c) {
+  const g = box(thick, y1 - y0, 2, h.x(u), (y0 + y1) / 2, 0, c);
+  const p = g.attributes.position, mid = (y0 + y1) / 2;
+  for (let i = 0; i < p.count; i++) p.setZ(i, Math.sign(p.getZ(i)) * (h.at(u, p.getY(i) > mid ? y1 : y0) * k - 0.004));
+  return g;
+}
+
 export function buildTinny(o = {}) {
   const cw = o.cw || { hull: 0xb9bfc4, deck: 0x9aa1a6, accent: 0x2f6fd0, seat: 0x2a2e33, trim: 0xd9dde0 };
   const L = 4.0, B = 1.58, F = 0.42;
@@ -1386,7 +1405,7 @@ export function buildTinny(o = {}) {
   for (const s of [1, -1]) parts.push(box(0.2, 0.026, 0.16, -L / 2 + 0.12, F - 0.004, s * (B / 2 - 0.1), edge));
   // the foredeck, its bulkhead, a bow eye and a cleat
   parts.push(deckGeo(h, uB, 0.998, 0.02, edge));
-  parts.push(box(0.025, depth, h.halfW(uB) * 1.94, h.x(uB), fy(uB) + depth / 2, 0, tin));
+  parts.push(bulkhead(h, uB, 0.025, fy(uB), h.sheerY(uB), 0.97, tin));
   parts.push(tint(new THREE.TorusGeometry(0.05, 0.014, 6, 14).translate(h.x(0.985), h.sheerY(0.98) - 0.12, 0), 0x8b9196));
   parts.push(tube([h.x(0.92) - 0.07, h.sheerY(0.92) + 0.06, 0], [h.x(0.92) + 0.07, h.sheerY(0.92) + 0.06, 0], 0.012, 0x8b9196, 6), box(0.03, 0.05, 0.03, h.x(0.92), h.sheerY(0.92) + 0.03, 0, 0x8b9196));
   // the thwarts: folded sheet with a lip down each edge, a post under the middle
@@ -1424,7 +1443,7 @@ export function buildTinny(o = {}) {
   rail.position.set(xAft + 0.34, h.sheerY(0.25) + 0.03, h.halfW(0.25) - 0.02);
   group.add(rail);
   const anchors = {
-    seat: [xAft - 0.02, 0.42, 0.3],
+    seat: [xAft - 0.02, 0.45, 0.3],
     footL: [xAft + 0.72, 0.05, 0.12], footR: [xAft + 0.7, 0.05, 0.44],
   };
   return { group, drives: [d], L, B, hull: h, helm: { x: xAft, y: 0.02, z: 0.3 }, stand: false, seated: true, deckY: 0.02, tiller, rail, anchors, sink: 0.05 };
@@ -1621,11 +1640,7 @@ export function buildLarrikin(o = {}) {
       g.computeVertexNormals();
       cp.push(tint(g, carpet));
     }
-    // (the bow flares, so this one is narrower at its foot)
-    const w = h.halfW(uB) - gw * 0.4, y1 = h.sheerY(uB), bk = box(0.03, cd + 0.03, w * 2, 0, 0, 0, carpet);
-    const bp = bk.attributes.position;
-    for (let i = 0; i < bp.count; i++) if (bp.getY(i) < 0) bp.setZ(i, bp.getZ(i) * (1 - (gw * 0.75) / w));
-    cp.push(bk.translate(h.x(uB), y1 - cd / 2 - 0.004, 0));
+    cp.push(bulkhead(h, uB, 0.03, h.sheerY(uB) - cd - 0.02, h.sheerY(uB) + 0.01, 0.975, carpet));
     cp.push(box(0.05, 0.03, (h.halfW(uC) - gw) * 2, h.x(uC), h.sheerY(uC) - cd - 0.01, 0, carpet));
     // a hatch in the deck, with its latch
     cp.push(box(0.36, 0.008, 0.46, h.x(0.71), h.sheerY(0.71) - cd + 0.012, 0, 0x2b2e32));
@@ -1751,7 +1766,10 @@ export class BoatModel {
     // the wheel the driver holds
     const H = b.helm, stand = !!b.stand;
     const wheel = new THREE.Group();
-    const W = b.wheel || { x: H.x + 0.52, y: H.y + 0.66 };
+    // (sat down: how high the cushion and the sole are over the helm, and how
+    // far ahead the feet go)
+    const S = { seat: 0.4, floor: 0, foot: 0.6, x: 0, ...(b.sit || {}) };
+    const W = b.wheel || { x: H.x + 0.52, y: H.y + S.seat + 0.26 };
     wheel.position.set(W.x, W.y, H.z);
     wheel.rotation.z = stand ? -0.6 : -1.1;
     const spin = new THREE.Group();
@@ -1783,11 +1801,11 @@ export class BoatModel {
       : {
           standup: false,
           boat: true,
-          seat: new THREE.Vector3(H.x, fy + 0.5, H.z),
-          footL: new THREE.Vector3(H.x + 0.6, fy + 0.02, H.z - 0.14),
-          footR: new THREE.Vector3(H.x + 0.6, fy + 0.02, H.z + 0.14),
-          footBackL: new THREE.Vector3(H.x + 0.4, fy + 0.02, H.z - 0.14),
-          footBackR: new THREE.Vector3(H.x + 0.4, fy + 0.02, H.z + 0.14),
+          seat: new THREE.Vector3(H.x + S.x, fy + S.seat + 0.1, H.z),
+          footL: new THREE.Vector3(H.x + S.foot, fy + S.floor + 0.02, H.z - 0.14),
+          footR: new THREE.Vector3(H.x + S.foot, fy + S.floor + 0.02, H.z + 0.14),
+          footBackL: new THREE.Vector3(H.x + S.foot - 0.16, fy + S.floor + 0.02, H.z - 0.14),
+          footBackR: new THREE.Vector3(H.x + S.foot - 0.16, fy + S.floor + 0.02, H.z + 0.14),
         };
   }
 

@@ -128,6 +128,7 @@ export class Tricks {
 
     // --- wheelie -----------------------------------------------------------
     const w = this.wheelie;
+    const tail = bs ? 45 : 52; // (how steep counts as standing on its tail)
     const pitchDeg = T.pitch * 57.3;
     const wheelieing = onWater && pitchDeg > 24 && T.uy > 0.2;
     if (wheelieing) {
@@ -144,7 +145,7 @@ export class Tricks {
       w.chain = bs ? bs.chain : 0;
       w.pts += dt * (60 + pitchDeg * 3);
       if (w.time > 0.4) {
-        this.live = pitchDeg > 52 ? 'TAIL STAND' : 'WHEELIE';
+        this.live = pitchDeg > tail ? 'TAIL STAND' : 'WHEELIE';
         this.livePts = w.pts;
         if (bs && bs.chain > 1) this.live = 'TINNY BASH x' + bs.chain;
       }
@@ -158,7 +159,7 @@ export class Tricks {
         const half = this.bashLost ? 0.5 : 1;
         if (bs && chain > 1 && w.time > 0.3) this.award('TINNY BASH x' + chain, (w.pts * 0.6 + 25 * Math.min(chain, 8)) * half, 'trick', { water: true });
         else if (bs && w.time > 3 && !this.bashLost) this.award('LONG TAIL STAND', w.pts + 400, 'trick', { water: true });
-        else if (w.time > 0.6) this.award(w.max > 52 ? 'TAIL STAND' : 'WHEELIE', w.pts + (w.max > 52 ? 200 : 0), 'trick', { water: true });
+        else if (w.time > 0.6) this.award(w.max > tail ? 'TAIL STAND' : 'WHEELIE', w.pts + (w.max > tail ? 200 : 0), 'trick', { water: true });
       }
     }
 

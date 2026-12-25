@@ -192,27 +192,38 @@ export class SkiPhysics {
     }
   }
 
-  // the pull that stands it up, holds it there and lets it drop
-  bashTorque(b, tp, th, wPitch, wet) {
-    const Iz = this.Iz;
-    // (with the motor still in the water there is something to lean on)
-    const k = Math.min(1, wet * 7 + this.pumpLoad * 0.6);
+  // the start of it: the stern digs in and the water running under the hull
+  // throws the bow up, harder the faster it is going, and off a slam (it is
+  // bouncing up already)
+  bashKick(b, th, w) {
+    const rate = this.spec.bash.kick * Math.sqrt(b.go) * (b.popK > 1 ? 1.24 + 0.2 * (b.popK - 1) : 1);
+    return clamp(16 * (rate - w), 0, 20) * smoothstep(0, 0.06, b.t) * smoothstep(0.7, 0.45, b.t) * smoothstep(0.42, 0.24, th);
+  }
+
+  // How a boat stood on its stern swings, in rad/s² (bow up +). It turns
+  // about the bottom edge of its transom, which stays at the water:
+  //   weight  the centre of mass is `r` up the hull from that edge and `h` off
+  //           the bottom, so it pulls the bow down until r cos = h sin, about
+  //           72 degrees, the balance point; past that it goes over backwards
+  //   motor   the prop pushes along the hull a little below that edge, which
+  //           lifts the bow: on the gas it balances nearer 60
+  //   water   what still runs under the tail props it up, less as it stands
+  //   driver  can only lean back or forward and work the gas, so the boat has
+  //           to be near its balance already for them to keep it there
+  //   way     a boat that slows down throws its weight, and its bow, forward
+  // (measured off film: up to 65 degrees in a second, over the top and down
+  // again in about half of one, the stern in the water all the way)
+  bashSwing(b, th, w, push, slow) {
+    const L = this.spec.L, r = 0.28 * L, h = 0.35, q = r * r + h * h + 0.055 * L * L;
+    const s = Math.sin(th), c = Math.cos(th);
+    let a = (-G * (r * c - h * s) + push * (0.25 + 0.12 * Math.max(this.trim, 0))) / q - 0.35 * w;
     if (b.st === 'up') {
-      // it rears quickly, then the pull eases off as it comes to the balance
-      const hard = 24 + 8 * (b.popK - 1);
-      // (less what the motor is already doing: it pushes from under the hull)
-      const a = clamp(30 * (b.want - 0.13 - th) - 7.5 * wPitch, -34, hard);
-      return Iz * a * (a < 0 ? Math.max(k, 0.85) : k) + tp * 0.3 * k;
-    }
-    if (b.st === 'drop') {
-      // over the balance and down: slow to start, then it all comes at once
-      const fall = 5 + 17 * smoothstep(1.35, 0.5, th) + (this.ctrl.lean > 0.3 ? 9 : 0);
-      // (it lands on its belly: the driver sits down with it at the end)
-      const low = smoothstep(0.45, 0.05, th);
-      return -Iz * (fall * (1 - low) + (0.6 + 7 * low) * wPitch + 24 * low * Math.min(0, th + 0.05));
-    }
-    // still bouncing from the slam
-    return tp + (b.since < 0.5 ? Iz * 9 * (b.slam || 0) * smoothstep(0.02, 0.1, b.since) * smoothstep(0.32, 0.12, b.since) * k : 0);
+      a += 2.6 * b.go * (1 - smoothstep(0.2, 1.0, th)) + this.bashKick(b, th, w);
+      a += clamp(9 * (b.want - th) - 4.5 * w, -1.7, 0.7 + 0.7 * b.hold) * smoothstep(0.55, 0.9, th);
+      // too slow for the water to carry it: the stern sinks and it is over
+      a -= 3 * (1 - b.sup) * smoothstep(0.5, 0.8, th);
+    } else a -= 0.4 + (this.ctrl.lean > 0.3 ? 1.2 : 0) + (slow * (r * s + h * c)) / q;
+    return a;
   }
 
   reset(x, z, yaw = 0) {
@@ -238,21 +249,25 @@ export class SkiPhysics {
 
   // ---- tinny bashing -------------------------------------------------------
   // A light tin boat with too much motor. Pull back with some way on and the
-  // stern digs in, the bow goes straight up and the boat runs along on its
-  // transom for as long as there's gas and balance. Let go (or ease the gas)
-  // and it drops flat on its belly; pull back again on the bounce and the next
-  // one pops harder and stands steeper: that rhythm is the bashing.
+  // stern digs in, the bow is thrown up and the boat runs along on its transom
+  // for as long as there's gas, way and balance: a 40 pushes nearly as hard as
+  // the boat weighs and can hold it there, a 15 cannot and it comes down when
+  // the way runs out. Let go (or ease the gas) and it pivots down flat on its
+  // belly; pull back again on the bounce and the next one goes up harder: that
+  // rhythm is the bashing.
   //
-  // This works out what the boat is being asked to do; step() turns it into
-  // torques. bs.st: 'flat' | 'up' | 'drop'; bs.up 0..1 how far it is stood up;
+  // This works out what the driver is doing with it; bashSwing and step() have
+  // the forces. bs.st: 'flat' | 'up' | 'drop'; bs.up 0..1 how far it is stood up;
   // bs.want the angle it is held at; bs.lean which way it is tipping (rad,
   // right side down +); bs.chain bounces in a row, timed off the slam.
   bashStep(dt, th, wPitch, wet, air, ucm, power, sN) {
     const sp = this.spec, B = sp.bash, c = this.ctrl, T = this.tele;
-    const b = this.bs || (this.bs = { st: 'flat', t: 0, up: 0, want: 0, lean: 0, chain: 0, since: 9, dropT: 0, top: 0, pop: 0, popK: 0, held: 0, off: 0, dry: 0, upT: 0, seed: 0.37 });
+    const b = this.bs || (this.bs = { st: 'flat', t: 0, up: 0, want: 0, lean: 0, chain: 0, since: 9, dropT: 0, top: 0, go: 0, sup: 1, hold: 0, edge: 0, popK: 0, held: 0, off: 0, dry: 0, upT: 0, seed: 0.37 });
     b.t += dt;
     b.since += dt;
     b.up = smoothstep(0.4, 0.8, th);
+    b.sup = smoothstep(3.5, 6.5, ucm); // how well the water carries it
+    b.hold = c.throttle > 0.5 ? 1 : 0;
     const spd = Math.abs(ucm);
     const pull = c.lean < -0.3;
     if (!pull) b.held = 0;
@@ -261,7 +276,8 @@ export class SkiPhysics {
     // bit of way on; and only as far as the gas holds it
     const way = smoothstep(2.2, 6.5, b.st === 'up' ? spd + 2.2 : spd);
     if (b.st === 'flat') {
-      if (pull && !air && ucm > 1 && c.throttle > 0.15) {
+      if (!pull) b.spent = false;
+      if (pull && !b.spent && !air && ucm > 1 && c.throttle > 0.15) {
         // on the bounce: the hull is still coming back up from the slam
         const timed = b.since < 0.62 && b.held < 0.9;
         b.chain = timed ? Math.min(b.chain + 1, 99) : way > 0.6 ? 1 : 0;
@@ -271,7 +287,7 @@ export class SkiPhysics {
         b.lean *= 0.3;
         // which way it wants to fall this time
         b.seed = (b.seed * 7.13 + 0.381) % 1;
-        b.pop = way > 0.6 ? 0.3 : 0;
+        b.go = Math.min((ucm / 14.5) ** 2, 1.2);
         b.popK = 1 + 0.22 * Math.min(b.chain - 1, 4);
         if (way > 0.6) T.dig = Math.max(T.dig || 0, 0.55 + 0.12 * Math.min(b.chain, 5));
       }
@@ -298,7 +314,11 @@ export class SkiPhysics {
       // let go, off the gas, run out of way, or tipped off it
       if (!pull) b.off += dt;
       else b.off = 0;
-      if (b.off > 0.07 || lost || c.throttle < 0.12 && th > 0.4 || (b.t > 1 && spd < 2.2 && th > 0.5) || b.dry > 0.35) {
+      // (or it is on its way down whatever the driver does)
+      const going = wPitch < -0.35 && b.top > 0.55 && th < b.top - 0.2;
+      // (no way on, so it never came up: let go and try again)
+      if (b.t > 1.3 && th < 0.3) b.spent = true;
+      if (b.off > 0.07 || lost || going || b.spent || c.throttle < 0.12 && th > 0.4 || (b.t > 1 && spd < 2.2 && th > 0.5) || b.dry > 0.35) {
         b.st = th > 0.5 ? 'drop' : 'flat';
         b.t = b.dropT = 0;
         b.from = Math.max(th, 0);
@@ -330,7 +350,6 @@ export class SkiPhysics {
         b.t = 0;
       }
     }
-    if (b.pop > 0) b.pop -= dt;
     T.stand = b.st === 'up' && th > 0.62 ? b.upT : 0;
     T.bash = b.chain;
     T.standLean = b.lean;
@@ -592,6 +611,8 @@ export class SkiPhysics {
       latCap += gripSub * p.wl;
     }
     wet = Math.min(wet * 1.15, 1);
+    // (stood up, all that is in the water is the edge of the transom)
+    if (sp.bash && this.bs) wet = Math.max(wet, 0.14 * this.bs.edge);
     wetStern = Math.min(wetStern * 2.2, 1);
 
     // --- jet pump -----------------------------------------------------------
@@ -741,6 +762,7 @@ export class SkiPhysics {
       const af = aTip * (fhx * fx + fhz * fz) + aTurn * fy;
       const au2 = aTip * (fhx * ux + fhz * uz) + aTurn * uy;
       const ar = aTip * (fhx * rx + fhz * rz) + aTurn * ry;
+      this._bashR = this.Iz * ar;
       Tx += this.Ix * af * fx + this.Iy * au2 * ux + this.Iz * ar * rx;
       Ty += this.Ix * af * fy + this.Iy * au2 * uy + this.Iz * ar * ry;
       Tz += this.Ix * af * fz + this.Iy * au2 * uz + this.Iz * ar * rz;
@@ -867,7 +889,12 @@ export class SkiPhysics {
       tp += this.Iz * (sp.holeLift ?? 8) * power * this.pumpLoad * (1 + 0.6 * this.trim) * hole;
       // never so far it goes over backwards
       if (pitchNow > 0.3 && flat) tp -= this.Iz * 30 * (pitchNow - 0.3) * wetK;
-      if (bs) tp = this.bashTorque(bs, tp, th, wPitch, wet);
+      if (bs && bs.st === 'up') {
+        tp += this.Iz * this.bashKick(bs, th, wPitch) * Math.min(1, wet * 4 + this.pumpLoad * 0.5);
+      } else if (bs && bs.st === 'flat' && bs.since < 0.5) {
+        // still bouncing from the slam
+        tp += this.Iz * 9 * (bs.slam || 0) * smoothstep(0.02, 0.1, bs.since) * smoothstep(0.32, 0.12, bs.since) * Math.min(1, wet * 7 + this.pumpLoad * 0.6);
+      }
       // trimmed out a little less hull drags, trimmed in more
       this.dragK = 1 - 0.1 * run + 0.14 * Math.max(-this.trim, 0);
     }
@@ -877,17 +904,10 @@ export class SkiPhysics {
         const d = m * 0.24 * ucm * smoothstep(0.12, 0.02, power);
         Fx -= fhx * d; Fz -= fhz * d;
       }
-      // the pop: the stern bottoms out and shoves the whole boat up
-      if (bs.pop > 0 && wet > 0.02) Fy += m * (4 + 5 * (bs.popK - 1)) * sp.bash.pop;
-      // up on its stern the flat transom ploughs: it slows to a run it can hold
+      // (stood up, the flat transom does not slide sideways either)
       if (up > 0.05 && wet > 0.02) {
-        const d = m * up * (0.03 * ucm * Math.abs(ucm) + 0.02 * ucm);
-        Fx -= fhx * d; Fz -= fhz * d;
         const side = m * up * 1.6 * vcm;
         Fx -= rhx * side; Fz -= rhz * side;
-        // and the transom planing holds the driver up out of the water, without
-        // it bobbing about
-        Fy += m * up * (2 - 2.2 * this.vy);
       }
     }
     // --- stand-up: sink the nose, then pop out of the water --------------------
@@ -1084,6 +1104,40 @@ export class SkiPhysics {
       }
     }
     this.wasAir = air;
+
+    // --- a tinny on its stern: pivoting on the edge of its transom -----------
+    if (bs && bs.st === 'flat') bs.edge = 0;
+    else if (bs) {
+      const w = smoothstep(0.1, 0.34, th);
+      bs.edge = 0;
+      if (w > 0) {
+        const r0 = 0.5 * sp.L, h0 = 0.33;
+        const ex = -r0 * fx - h0 * ux, ey = -r0 * fy - h0 * uy, ez = -r0 * fz - h0 * uz;
+        this.world.sample(this.px + ex, this.pz + ez, t, S);
+        const deep = S.water - (this.py + ey);
+        bs.edge = w * smoothstep(-0.1, 0.02, deep);
+        const push = (thrust / m) * (sp.bash.push ?? 1);
+        const sth = Math.sin(th), cth = Math.cos(th);
+        // the hull's weight goes on the water through its sloping bottom, and
+        // that pushes back as well as up: it only keeps its speed while the
+        // motor pushes about as hard as the boat weighs
+        const slow = clamp((0.8 * (0.85 * G * sth - push)) / Math.max(cth, 0.35), -1.5, 6) * smoothstep(0.15, 0.6, th) * smoothstep(1, 4, ucm);
+        const along = Fx * fhx + Fz * fhz;
+        const df = (-m * slow - along) * w * smoothstep(0.2, 0.5, th);
+        Fx += fhx * df; Fz += fhz * df;
+        // the swing itself
+        const wp = this.wx * rx + this.wy * ry + this.wz * rz;
+        const alpha = this.bashSwing(bs, th, wp, push, slow);
+        const dt2 = (this.Iz * alpha - (Tx * rx + Ty * ry + Tz * rz) + (up > 0 ? this._bashR : 0)) * w;
+        Tx += rx * dt2; Ty += ry * dt2; Tz += rz * dt2;
+        // the water carries that edge: it can push it up, never hold it down
+        const vEdge = this.vy + this.wz * ex - this.wx * ez;
+        const sink = 0.1 + 0.25 * (1 - bs.sup);
+        const carry = alpha * (r0 * cth - h0 * sth) - wp * wp * (r0 * sth + h0 * cth) + 130 * (deep - sink) - 21 * (vEdge - (S.vy || 0));
+        const want = m * Math.max(carry, -G + push * sth);
+        Fy += (want - Fy) * w;
+      }
+    }
 
     // --- lines and shoving off ---------------------------------------------
     const mo = this.moor;

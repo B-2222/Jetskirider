@@ -103,6 +103,8 @@ export class Rider {
     const up = this.group.updateMatrixWorld;
     this.group.updateMatrixWorld = (force) => {
       skel.pose(this.torso, this.head);
+      // (on a big boat the helm can be a long way from the craft's middle)
+      ball.center.copy(this.torso.position);
       up.call(this.group, force);
     };
 
@@ -327,7 +329,7 @@ export class Rider {
     // the pegs with the knees bent
     const hip = this.hip;
     const seat = A.seat, peg = A.footR;
-    const sitX = seat.x + 0.03 + lf * 0.15 - lb * 0.2 + lo * 0.15;
+    const sitX = seat.x + lf * 0.15 - lb * 0.2 + lo * 0.15;
     const sitY = seat.y + 0.09;
     const upX = peg.x - 0.03 - lb * 0.18 + lf * 0.1;
     const upY = peg.y + 0.7 - this.bRough * 0.1 - (air ? 0.05 : 0);
@@ -347,21 +349,16 @@ export class Rider {
     model.gripR.getWorldPosition(hr);
     skiGroup.worldToLocal(hl);
     skiGroup.worldToLocal(hr);
-    // (if the bars are out of reach, fold the torso forward toward them)
-    const reach = DIM.upper + DIM.fore - 0.04;
-    _a.addVectors(hl, hr).multiplyScalar(0.5);
-    for (let it = 0; it < 3; it++) {
-      const dx = _a.distanceTo(chest);
-      const want = Math.sqrt(Math.max(reach * reach - DIM.shoulder * DIM.shoulder * 0.8, 0.01));
-      if (dx > want) {
-        _b.subVectors(_a, chest).normalize();
-        chest.addScaledVector(_b, dx - want);
-        _b.subVectors(chest, hip).normalize();
-        chest.copy(hip).addScaledVector(_b, DIM.torso);
-      }
-    }
+    // (the wrists sit behind and above the bar; the body leans to suit)
+    model.gripR.parent.getWorldQuaternion(this._barQ);
+    this._skiQi.copy(skiGroup.quaternion).invert();
+    this._barQ.premultiply(this._skiQi);
+    const wr = this._wr || (this._wr = [new THREE.Vector3(), new THREE.Vector3()]);
+    for (let i = 0; i < 2; i++) wr[i].set(-0.07, 0.035, 0).applyQuaternion(this._barQ).add(i ? hr : hl);
+    const tw = -s.steer * 0.26;
+    this.reachFor(hip, chest, wr, tw, 0.36);
     const up = _c.subVectors(chest, hip).normalize();
-    const right = new THREE.Vector3(Math.sin(-s.steer * 0.18), 0, Math.cos(s.steer * 0.18));
+    const right = new THREE.Vector3(Math.sin(tw), 0, Math.cos(tw));
     right.addScaledVector(up, -right.dot(up)).normalize();
     const fwd = new THREE.Vector3().crossVectors(up, right).normalize();
     _m.makeBasis(fwd, up, right);
@@ -382,16 +379,13 @@ export class Rider {
       hq.multiply(_q);
     }
     // arms: elbows up and out
-    model.gripR.parent.getWorldQuaternion(this._barQ);
-    this._skiQi.copy(skiGroup.quaternion).invert();
-    this._barQ.premultiply(this._skiQi);
     for (let i = 0; i < 2; i++) {
       const sgn = i === 0 ? -1 : 1;
       const arm = this.arm[i];
       const sh = new THREE.Vector3().copy(chest).addScaledVector(right, sgn * DIM.shoulder).addScaledVector(up, -0.045);
       const grip = i === 0 ? hl : hr;
-      const hand = new THREE.Vector3(-0.07, 0.035, 0).applyQuaternion(this._barQ).add(grip);
-      const pole = new THREE.Vector3(-0.2, 0.35, sgn * 0.9);
+      const hand = wr[i];
+      const pole = new THREE.Vector3(-0.35, 0.05, sgn * 0.9);
       const el = new THREE.Vector3();
       this.ik(sh, hand, DIM.upper, DIM.fore, pole, el);
       _a.subVectors(hand, el).normalize();
@@ -504,6 +498,35 @@ export class Rider {
     this.keys = [];
   }
 
+  // Lean the body so both hands reach what they're holding: folded forward if
+  // either is out of reach (the outer one, on full lock), sat back if the
+  // chest is right on top of the bars. hands: where the two wrists go; tw: how
+  // far the shoulders are turned.
+  reachFor(hip, chest, hands, tw, near) {
+    const max = DIM.upper + DIM.fore - 0.015;
+    const up = this._ru || (this._ru = new THREE.Vector3()), rt = this._rr || (this._rr = new THREE.Vector3());
+    for (let it = 0; it < 6; it++) {
+      let worst = 0;
+      up.subVectors(chest, hip).normalize();
+      rt.set(Math.sin(tw), 0, Math.cos(tw));
+      rt.addScaledVector(up, -rt.dot(up)).normalize();
+      _b.set(0, 0, 0);
+      for (let i = 0; i < 2; i++) {
+        _a.copy(chest).addScaledVector(rt, (i ? 1 : -1) * DIM.shoulder).addScaledVector(up, -0.045);
+        _a.subVectors(hands[i], _a);
+        const d = _a.length();
+        if (d > max) _b.addScaledVector(_a, ((d - max) * 1.15) / d);
+        else if (d < near) _b.x -= (near - d) * 0.8;
+        else continue;
+        worst = Math.max(worst, d - max, near - d);
+      }
+      if (worst < 0.004) break;
+      chest.add(_b);
+      _b.subVectors(chest, hip).normalize();
+      chest.copy(hip).addScaledVector(_b, DIM.torso);
+    }
+  }
+
   // two-bone IK: returns mid joint position in `out`
   ik(root, target, l1, l2, pole, out) {
     _a.subVectors(target, root);
@@ -558,17 +581,22 @@ export class Rider {
       // stand-up: standing in the tray, knees soaking up the chop, the whole
       // body thrown into the turn
       hip.y -= rough * 0.12 + Math.min(Math.abs(sd), 1.8) * 0.06 + Math.max(this.crouch, 0) * 0.1;
-      hip.x += -lb * 0.22 + lf * 0.08;
+      hip.x += -lb * 0.22 + lf * 0.1;
       hip.z += sd * 0.16;
-      lean = 0.78 + lf * 0.25 - lb * 0.3 + clamp(T.pitch, -0.3, 1.2) * 0.5 + this.crouch;
+      lean = 0.56 + lf * 0.32 - lb * 0.3 + clamp(T.pitch, -0.3, 1.2) * 0.5 + this.crouch;
       rollIn = sd * 0.55;
       // flipping: tucked up, knees to the chest, folded over the pole
       this.tk = damp(this.tk || 0, T.tuck || 0, 0.05, dt);
-      hip.y -= this.tk * 0.3;
-      hip.x += this.tk * 0.06;
+      hip.y -= this.tk * 0.22;
+      hip.x += this.tk * 0.1;
       lean += (1.08 - lean) * this.tk * 0.7;
       rollIn *= 1 - this.tk;
     } else {
+      // (with someone on the back, the driver sits up close to the bars)
+      if (A.seatUp) {
+        this.two = damp(this.two || 0, model.pillion ? 1 : 0, 0.3, dt);
+        hip.lerp(A.seatUp, this.two);
+      }
       hip.y += 0.1 + st * 0.2 + lb * 0.1 + lf * 0.06;
       hip.x += -st * 0.04 - lb * 0.3 + lf * 0.14;
       hip.z += sd * 0.12;
@@ -619,27 +647,21 @@ export class Rider {
     model.gripR.getWorldPosition(hr);
     skiGroup.worldToLocal(hl);
     skiGroup.worldToLocal(hr);
-    // if the bars are out of reach, fold the torso forward toward them
-    const reach = DIM.upper + DIM.fore - 0.03;
-    _a.addVectors(hl, hr).multiplyScalar(0.5);
-    for (let it = 0; it < 3; it++) {
-      const dx = _a.distanceTo(chest);
-      const want = Math.sqrt(Math.max(reach * reach - DIM.shoulder * DIM.shoulder * 0.8, 0.01));
-      if (dx > want) {
-        _b.subVectors(_a, chest).normalize();
-        chest.addScaledVector(_b, dx - want);
-        _b.subVectors(chest, hip).normalize();
-        chest.copy(hip).addScaledVector(_b, DIM.torso);
-      }
-    }
+    // the bar's orientation in ski space, for the gloves
+    model.gripR.parent.getWorldQuaternion(this._barQ);
+    this._skiQi.copy(skiGroup.quaternion).invert();
+    this._barQ.premultiply(this._skiQi);
+    // the wrists sit behind and above the bar, over the back of the hand
+    const wr = this._wr || (this._wr = [new THREE.Vector3(), new THREE.Vector3()]);
+    for (let i = 0; i < 2; i++) wr[i].set(-0.07, 0.035, 0).applyQuaternion(this._barQ).add(i ? hr : hl);
+    // the shoulders turn with the bars (or, in a tinny, round toward the hand
+    // on the tiller)
+    const tw = A.tiller ? 0.5 : -s.steer * (A.boat ? 0.12 : 0.34);
+    if (!A.tiller) this.reachFor(hip, chest, wr, tw, sm > 0.01 || this.tk > 0.3 ? 0.2 : 0.34);
 
     // torso frame
     const up = _c.subVectors(chest, hip).normalize();
-    const right = new THREE.Vector3(0, 0, 1);
-    // twist the shoulders a little with the bars
-    // (or, in a tinny, round toward the hand on the tiller)
-    if (A.tiller) right.set(Math.sin(0.5), 0, Math.cos(0.5));
-    else right.set(Math.sin(-s.steer * 0.22), 0, Math.cos(s.steer * 0.22));
+    const right = new THREE.Vector3(Math.sin(tw), 0, Math.cos(tw));
     right.addScaledVector(up, -right.dot(up)).normalize();
     const fwd = new THREE.Vector3().crossVectors(up, right).normalize(); // up x right = forward (+X)
     // (Y up) x (Z right) = +X
@@ -660,19 +682,13 @@ export class Rider {
       hq.multiply(_q);
     }
 
-    // the bar's orientation in ski space, for the gloves
-    model.gripR.parent.getWorldQuaternion(this._barQ);
-    this._skiQi.copy(skiGroup.quaternion).invert();
-    this._barQ.premultiply(this._skiQi);
-
     // arms
     for (let i = 0; i < 2; i++) {
       const sgn = i === 0 ? -1 : 1;
       const arm = this.arm[i];
       const sh = new THREE.Vector3().copy(chest).addScaledVector(right, sgn * DIM.shoulder).addScaledVector(up, -0.045);
       const grip = i === 0 ? hl : hr;
-      // the wrist sits behind and above the bar, over the back of the hand
-      const hand = new THREE.Vector3(-0.07, 0.035, 0).applyQuaternion(this._barQ).add(grip);
+      const hand = wr[i];
       const pole = new THREE.Vector3(-0.25, -0.75, sgn * 0.75);
       const el = new THREE.Vector3();
       this.ik(sh, hand, DIM.upper, DIM.fore, pole, el);

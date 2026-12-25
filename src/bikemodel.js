@@ -721,7 +721,7 @@ export class BikeModel {
     // --- where the rider goes
     this.anchors = {
       bike: true,
-      seat: new THREE.Vector3(-0.16, Y(C.seatH + 0.005), 0),
+      seat: new THREE.Vector3(-0.27, Y(C.seatH + 0.005), 0),
       footL: new THREE.Vector3(-0.05, Y(0.385), -0.19),
       footR: new THREE.Vector3(-0.05, Y(0.385), 0.19),
       footBackL: new THREE.Vector3(-0.085, Y(0.385), -0.19),

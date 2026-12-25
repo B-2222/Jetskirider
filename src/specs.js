@@ -680,7 +680,7 @@ SKIS.push(
     turnR: 3.6, grip: 34, gMax: 1.35, slide: 0.55, sternBias: 1.08, carve: 0.95, unhook: 0.3,
     leanTorque: 1500, yawK: 1.7, bankK: 0.42, bankMax: 0.36, leanRate: 1.5, wheelieMax: 1.12, hop: 0.6, popK: 1,
     hullK: 0.92, drive: 'outboard', propX: 0.5, propY: -0.72, propRise: 0.12, tiltRise: 0.34, trimRate: 0.8, rooster: 0.75, cgAft: 0.2, trimLift: 0.07, holeLift: 4,
-    bash: { hold: 1.1, step: 0.07, max: 1.3, pop: 1, tip: 1 },
+    bash: { hold: 1.06, step: 0.045, max: 1.24, kick: 2.15, push: 1, tip: 1 },
     drives: 1, idleRpm: 850, maxRpm: 5800, cyl: 3, supercharged: false,
     stats: { speed: 0.18, accel: 0.35, grip: 0.4, tricks: 0.9 },
     colorways: [
@@ -694,14 +694,14 @@ SKIS.push(
     price: 2500,
     name: 'LARRIKIN 430',
     tagline: 'Alloy tinny · 15 hp four-stroke tiller',
-    blurb: 'A 14 ft bare alloy tinny straight off the trailer: five long pressed strakes, a carpeted casting deck, bent-tube rails and a quiet silver 15 on the back. Wider and calmer than the Basher, and it still stands up on its stern if you ask it nicely.',
+    blurb: 'A 14 ft bare alloy tinny straight off the trailer: five long pressed strakes, a carpeted casting deck, bent-tube rails and a quiet silver 15 on the back. Wider and calmer than the Basher. It will rear up on its stern, but a 15 has not got the push to hold it there, so make the most of the bounce.',
     L: 4.3, B: 1.84, mass: 340,
     thrust: 2650, top: 13.6, jet: 15.5, // ~49 km/h
     trimUp: 14 * DEG, trimDown: 6 * DEG, steerMax: 36 * DEG,
     turnR: 3.8, grip: 34, gMax: 1.3, slide: 0.5, sternBias: 1.08, carve: 0.95, unhook: 0.3,
     leanTorque: 1560, yawK: 1.65, bankK: 0.4, bankMax: 0.34, leanRate: 1.4, wheelieMax: 1.08, hop: 0.6, popK: 1,
     hullK: 0.96, drive: 'outboard', propX: 0.5, propY: -0.72, propRise: 0.12, tiltRise: 0.34, trimRate: 0.8, rooster: 0.62, cgAft: 0.2, trimLift: 0.07, holeLift: 4,
-    bash: { hold: 1.06, step: 0.06, max: 1.24, pop: 0.92, tip: 0.85 },
+    bash: { hold: 1.0, step: 0.04, max: 1.16, kick: 2.0, push: 0.6, tip: 0.85 },
     drives: 1, idleRpm: 800, maxRpm: 5600, cyl: 2, supercharged: false,
     stats: { speed: 0.14, accel: 0.3, grip: 0.42, tricks: 0.82 },
     colorways: [
