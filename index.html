@@ -470,7 +470,7 @@
 
     <!-- web only (the CrazyGames and claude.ai builds leave this out): the
          pages next to the game, and a note about what the browser keeps -->
-    <footer class="site-links" id="siteLinks" aria-label="About this site"><a href="./how-to-play.html" target="_blank" rel="noopener">How to play</a><a href="./craft-guide.html" target="_blank" rel="noopener">Craft guide</a><a href="./about.html" target="_blank" rel="noopener">About and contact</a><a href="./privacy.html" target="_blank" rel="noopener">Privacy</a></footer>
+    <footer class="site-links" id="siteLinks" aria-label="About this site"><a class="site-more" href="#site">About the game ↓</a><a href="./how-to-play.html" target="_blank" rel="noopener">How to play</a><a href="./craft-guide.html" target="_blank" rel="noopener">Craft guide</a><a href="./about.html" target="_blank" rel="noopener">About and contact</a><a href="./privacy.html" target="_blank" rel="noopener">Privacy</a></footer>
     <div class="keep-note" id="keepNote" role="region" aria-label="Cookies and saved progress" hidden><p>This browser keeps your progress and login. jetski-rider.com uses Google AdSense, and Google may use cookies to show and measure ads. No ads are showing yet. <a href="./privacy.html#ads" target="_blank" rel="noopener">Read more</a></p><button id="keepOk" type="button">OK</button></div>
     <div class="keep-note app-note" id="appNote" role="region" aria-label="Add to your home screen" hidden><p id="appText"></p><span class="app-btns"><button id="appAdd" type="button">ADD</button><button id="appNo" class="no" type="button">Not now</button></span></div>
     <!-- /web only -->
@@ -686,6 +686,64 @@
 
   <div id="flash"></div>
 </div>
+<!-- web only: about the game, below it on the same page (scroll down from the
+     garage). It is plain HTML, so it can be read while the game loads, and
+     when a browser can't start the game at all -->
+<main id="site">
+  <div class="site-in">
+    <h1>Jetski Rider</h1>
+    <p class="site-lead">A free 3D game about riding fast on water. Jet skis, boats, surfboards, 4WDs and dirt bikes, on your own or online with your mates. It runs in your browser, and there is nothing to install.</p>
+    <nav class="site-nav" aria-label="Guides"><a href="./how-to-play.html">How to play</a><a href="./maps.html">Maps</a><a href="./tricks.html">Tricks</a><a href="./surfing.html">Surfing</a><a href="./craft-guide.html">Craft guide</a><a href="./updates.html">Updates</a></nav>
+
+    <section>
+      <div><h2>Real waves, real wakes</h2>
+      <p>The sea is worked out live as you ride. Waves arrive in sets, stand up and break, and every boat leaves a wake you can jump. Hit a wave flat out and you can spin, flip or hang off the back in a Superman before you land.</p>
+      <p>Chain tricks together and the combo climbs to eight times the points. The <a href="./tricks.html">tricks guide</a> explains how to do each one.</p></div>
+      <img src="./shots/superman-small.jpg" width="800" height="450" loading="lazy" decoding="async" alt="A rider stretched out flat behind a yellow jet ski in mid-air">
+    </section>
+    <section>
+      <div><h2>Go surfing</h2>
+      <p>Stop your ski in deep water, grab a board and paddle in. There are four boards, and a short Surf School if you have never tried it. When you are ready, get towed into eight-metre waves at The Bombie.</p>
+      <p>Start with the <a href="./surfing.html">surfing guide</a>.</p></div>
+      <img src="./shots/tow-in-small.jpg" width="800" height="450" loading="lazy" decoding="async" alt="A surfer being towed onto a giant blue wave by a jet ski">
+    </section>
+    <section>
+      <div><h2>Take it off the water</h2>
+      <p>The Turquoise Coast has sand tracks, mud, dunes and steep clay climbs for the 4WDs, plus a full motocross track for the dirt bikes. 4WD School teaches tyre pressures, low range and diff locks in nine short lessons.</p>
+      <p>The <a href="./craft-guide.html">craft guide</a> lists everything you can drive, with prices and top speeds.</p></div>
+      <img src="./shots/hill-climb-small.jpg" width="800" height="450" loading="lazy" decoding="async" alt="A white 4WD climbing a rocky track with one front wheel in the air">
+    </section>
+    <section>
+      <div><h2>Nine maps</h2>
+      <p>A calm lagoon, a flat lake, a canyon river with nine drops, a storm that never stops, and a harbour town with canals to race through. Each map pays extra for a different kind of trick.</p>
+      <p>See the <a href="./maps.html">maps page</a> for tips and medal times.</p></div>
+      <img src="./shots/map-harbour-small.jpg" width="800" height="450" loading="lazy" decoding="async" alt="A jet ski in a stone canal beside colourful apartment buildings">
+    </section>
+
+    <h2>Your first five minutes</h2>
+    <ol>
+      <li>Press RIDE. You start with a free ski, and you do not need an account.</li>
+      <li>Hold <b>W</b> for gas and steer with <b>A</b> and <b>D</b>. On a phone, your left thumb steers and the pedals are on the right.</li>
+      <li>Keep some gas on in the corners. A jet ski only turns while the jet is pushing water.</li>
+      <li>Hit a ramp and land level. Tricks, races and jobs earn cash, and cash buys faster craft.</li>
+      <li>Want company? Pick a lobby in the ONLINE tab. The two big ones hold 32 riders each.</li>
+    </ol>
+    <p>All the controls are on the <a href="./how-to-play.html">how to play</a> page.</p>
+
+    <h2>Questions people ask</h2>
+    <h3>Is it really free?</h3>
+    <p>Yes. Everything in the garage is bought with cash you earn in the game.</p>
+    <h3>What does it run on?</h3>
+    <p>Any fairly recent computer, phone or tablet, in an up-to-date Chrome, Safari, Edge or Firefox. If it feels slow, choose Light graphics in Settings.</p>
+    <h3>Will I lose my progress?</h3>
+    <p>As a guest, your progress is saved in that browser only. Make an account and it follows you to any device. There is more on the <a href="./about.html#saves">about page</a>.</p>
+    <h3>Who makes it?</h3>
+    <p>Barsa. New things are added all the time, and players’ ideas go straight onto the list. The latest changes are on the <a href="./updates.html">updates page</a>.</p>
+
+    <p class="site-foot"><a href="./about.html">About and contact</a><a href="./privacy.html">Privacy policy</a><a href="#app">Back to the game</a></p>
+  </div>
+</main>
+<!-- /web only -->
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

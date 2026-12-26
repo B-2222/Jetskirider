@@ -3206,13 +3206,14 @@ class Game {
     // (until it has been read; '2' because it says more since AdSense, so it
     // comes back once). Enter on one of them is not RIDE
     if ($('keepNote')) {
+      this.input.away = () => this.state === 'menu' && scrollY > innerHeight / 2;
       $('keepNote').hidden = store.get('notice', '') === '2';
       $('keepOk').addEventListener('click', () => {
         store.set('notice', '2');
         $('keepNote').hidden = true;
         if (this.install) this.install.offer();
       });
-      for (const id of ['siteLinks', 'keepNote']) $(id).addEventListener('keydown', (e) => e.stopPropagation());
+      for (const id of ['siteLinks', 'keepNote', 'site']) $(id).addEventListener('keydown', (e) => e.stopPropagation());
     }
     $('btnPause').addEventListener('click', () => this.openMenu());
     $('btnCam').addEventListener('click', () => (this.surf.on ? this.surf.nextCam() : this.nextCam()));
@@ -4317,6 +4318,7 @@ class Game {
       return;
     }
     this.state = 'ride';
+    scrollTo(0, 0); // (from the page under the garage)
     this.hasRidden = true;
     this.rideAt = performance.now();
     this.accounts.countRider();

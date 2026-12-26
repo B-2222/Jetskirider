@@ -51,11 +51,11 @@ const WORDS = {
   db450: ['450cc four-stroke, 108 kg', 'Pulls hard at any revs. The fastest bike, and the heaviest, and it wheelies whenever you open it up.'],
 };
 const GROUPS = [
-  ['skis', 'Jet skis', 'Sit-down skis with trim. Tilt the jet up for tricks and rooster tails, and down to hold the nose in a turn.', (s) => !s.car && !s.boat && !s.standup],
-  ['stand-ups', 'Stand-up skis', 'Small, light and made for flips. You steer by leaning the whole ski.', (s) => s.standup],
-  ['boats', 'Boats', 'You can drive every one of them. Stop to drop the anchor, or jump the wake of somebody else’s.', (s) => s.boat],
-  ['4wds', '4WDs', 'For the sand, mud and rocks of the Turquoise Coast. They can tow a ski or a small boat to the ramp.', (s) => s.car && !s.car.bike],
-  ['dirt-bikes', 'Dirt bikes', 'For the motocross track and the tracks around the Turquoise Coast.', (s) => s.car && s.car.bike],
+  ['skis', 'Jet skis', 'Sit-down skis with trim. Tilt the jet up for tricks and rooster tails, and down to hold the nose in a turn.', (s) => !s.car && !s.boat && !s.standup, ['wave-air', 'A black and green jet ski flying off the top of a wave']],
+  ['stand-ups', 'Stand-up skis', 'Small, light and made for flips. You steer by leaning the whole ski.', (s) => s.standup, ['backflip', 'A stand-up ski upside down over the sea at sunset']],
+  ['boats', 'Boats', 'You can drive every one of them. Stop to drop the anchor, or jump the wake of somebody else’s.', (s) => s.boat, ['centre-console', 'A black and red boat with five outboard motors running across turquoise water']],
+  ['4wds', '4WDs', 'For the sand, mud and rocks of the Turquoise Coast. They can tow a ski or a small boat to the ramp.', (s) => s.car && !s.car.bike, ['desert-truck', 'A white desert race truck in the air over a sand dune']],
+  ['dirt-bikes', 'Dirt bikes', 'For the motocross track and the tracks around the Turquoise Coast.', (s) => s.car && s.car.bike, ['motocross', 'A blue dirt bike in mid-air above a dirt track']],
 ];
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const pct = (v) => Math.max(2, Math.round(Math.min(1, v > 1 ? v / 10 : v) * 100)); // (the 4WDs and bikes are out of 10)
@@ -76,10 +76,10 @@ export async function craftList() {
 </article>`;
   };
   let n = 0;
-  const html = GROUPS.map(([id, title, about, is]) => {
+  const html = GROUPS.map(([id, title, about, is, [shot, alt]]) => {
     const these = all.filter(is).sort((a, b) => a.price - b.price);
     n += these.length;
-    return `<h2 id="${id}">${title}</h2>\n<p>${about}</p>\n<div class="craft">\n${these.map(card).join('\n')}\n</div>`;
+    return `<h2 id="${id}">${title}</h2>\n<p>${about}</p>\n<figure class="shot"><img src="./shots/${shot}.jpg" width="1280" height="720" loading="lazy" decoding="async" alt="${alt}"></figure>\n<div class="craft">\n${these.map(card).join('\n')}\n</div>`;
   }).join('\n\n');
   if (n !== all.length) throw new Error('craft guide: ' + n + ' of ' + all.length + ' craft are in a group');
   return html;

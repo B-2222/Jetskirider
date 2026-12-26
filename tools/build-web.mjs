@@ -15,6 +15,7 @@
 // testing, and for GitHub Pages / any host without a build step).
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 import { craftPage } from './craft-guide.mjs';
@@ -57,6 +58,17 @@ const outputs = Object.keys(r.metafile.outputs).filter((f) => f.endsWith('.js'))
 if (outputs.length !== 1) throw new Error('expected one game file, got ' + outputs.join(', '));
 const game = path.basename(outputs[0]);
 
+// the pictures of the game (shots/): into assets/ with a hash in the name, like
+// everything there. Only the ones a page really uses
+function pictures(page) {
+  return page.replace(/\.\/shots\/([\w-]+)\.jpg/g, (_, n) => {
+    const data = fs.readFileSync(path.join(root, 'shots', n + '.jpg'));
+    const name = n + '-' + crypto.createHash('sha256').update(data).digest('hex').slice(0, 8) + '.jpg';
+    fs.writeFileSync(path.join(assets, name), data);
+    return './assets/' + name;
+  });
+}
+
 // the page: style.css inline, the import map gone (three.js is inside the
 // game file) and the game file by its hashed name. The icon is a file of its
 // own (icon.png, drawn in tools/icon.svg), because Google wants one it can
@@ -81,7 +93,7 @@ const start = MOVE_OVER ? await mover('game', `gone || import('./assets/${game}'
 swap(/<script type="module" src="\.\/src\/main\.js"><\/script>/, () => start);
 if (!/rel="icon"/.test(html)) swap(/<\/title>/, '</title>\n<link rel="icon" href="data:,">');
 if (/\.\/(src|vendor)\//.test(html)) throw new Error('index.html still points at ' + html.match(/\.\/(src|vendor)\/[^"']*/)[0]);
-fs.writeFileSync(path.join(out, 'index.html'), html);
+fs.writeFileSync(path.join(out, 'index.html'), pictures(html));
 fs.copyFileSync(path.join(root, 'vendor/THREE-LICENSE'), path.join(out, 'THREE-LICENSE.txt'));
 fs.copyFileSync(path.join(root, 'icon.png'), path.join(out, 'icon.png'));
 // (the same picture at the address browsers and Google try by themselves)
@@ -92,13 +104,13 @@ fs.copyFileSync(path.join(root, 'favicon.ico'), path.join(out, 'favicon.ico'));
 // these if they open them, and only Google and link previews ask for the rest
 const pageCss = (await esbuild.transform(fs.readFileSync(path.join(root, 'pages.css'), 'utf8'), { loader: 'css', minify: true })).code;
 const go = MOVE_OVER ? await mover('page', '') : '';
-const PAGES = ['how-to-play.html', 'craft-guide.html', 'about.html', 'privacy.html'];
+const PAGES = ['how-to-play.html', 'maps.html', 'tricks.html', 'surfing.html', 'updates.html', 'craft-guide.html', 'about.html', 'privacy.html'];
 for (const f of PAGES) {
   const page = f === 'craft-guide.html' ? await craftPage() : fs.readFileSync(path.join(root, f), 'utf8');
   let done = page.replace('<link rel="stylesheet" href="./pages.css">', () => '<style>' + pageCss.trim() + '</style>');
   if (MOVE_OVER) done = done.replace('</head>', () => go + '</head>');
   if (done.includes('pages.css')) throw new Error(f + ' changed: could not put pages.css inside it');
-  fs.writeFileSync(path.join(out, f), done);
+  fs.writeFileSync(path.join(out, f), pictures(done));
 }
 for (const f of ['share.jpg', 'robots.txt', 'sitemap.xml']) fs.copyFileSync(path.join(root, f), path.join(out, f));
 
