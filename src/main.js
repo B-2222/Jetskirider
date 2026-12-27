@@ -77,6 +77,7 @@ import { Wildlife } from './wildlife.js';
 import { kv } from './storage.js';
 import { Quality } from './quality.js';
 import { Install } from './install.js';
+import { FullScreen } from './fullscreen.js';
 import { CG } from './crazy.js';
 import { arrive, welcome } from './arrive.js';
 import { MAKER } from './brand.js';
@@ -574,6 +575,7 @@ class Game {
       this.refreshSettings?.();
     };
     this.install = new Install(this);
+    this.full = new FullScreen(this);
     this.quality.apply();
 
     this.last = performance.now();
@@ -4580,6 +4582,7 @@ class Game {
     const open = () => {
       this.refreshSettings();
       this.install.refresh();
+      this.full.refresh();
       $('settings').hidden = false;
       if (this.input.usingGamepad) this.setPadFocus($('setGfx').querySelector('[aria-pressed="true"]') || $('btnSetClose'));
     };
@@ -4587,6 +4590,7 @@ class Game {
       $('settings').hidden = true;
       if (this.state === 'ride') this.canvas.focus?.();
     };
+    this.openSettings = open;
     for (const id of ['btnSet', 'btnSetTop', 'btnSetHud']) $(id).addEventListener('click', open);
     $('btnSetClose').addEventListener('click', close);
     $('settings').addEventListener('click', (e) => e.target === $('settings') && close());

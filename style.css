@@ -1188,6 +1188,12 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
 .set-btn svg, .set-hud svg { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
 .set-hud { display: inline-flex; align-items: center; gap: 6px; }
 .set-hud svg { width: 15px; height: 15px; margin-top: -1px; }
+/* (full screen: arrows out, or arrows in to leave it) */
+.fs-btn .fs-in, body.fs-on .fs-btn .fs-out { display: none; }
+body.fs-on .fs-btn .fs-in { display: inline; }
+.fs-btn svg { stroke-linecap: round; }
+/* (with a mouse: the arrows alone, so the row of buttons stays on one line) */
+@media (pointer: fine) { #btnFullHud span { display: none; } #btnFullHud { padding-inline: 8px; } }
 /* (narrow: the cog alone) */
 @media (max-width: 1240px) { .set-btn { padding: 6px 7px 5px; } .set-btn span { display: none; } }
 @media (pointer: fine) and (max-width: 900px) { .set-hud span { display: none; } .set-hud { padding-inline: 8px; } }
@@ -1839,6 +1845,25 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 @media (pointer: coarse) and (max-width: 720px) and (min-height: 601px) {
   #touch:not(.surfing) .t-mid { width: 132px; }
   #touch:not(.surfing) .t-mid button { font-size: 13px; letter-spacing: 0; }
+}
+
+/* ---------- phones held upright: the garage's tabs ----------
+   They were one line that ran off the side, in grey over the bright sky:
+   easy to miss that ONLINE and the rest were there at all. Now all seven
+   show at once, each a picture over its name, on a dark strip. */
+@media (max-width: 760px) and (min-height: 521px) {
+  .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; margin-inline: 0; padding: 3px 2px 0; overflow: hidden; background: rgba(4, 18, 26, 0.74); border: 1px solid var(--line); border-radius: 12px; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  .tabs button { flex-direction: column; justify-content: center; gap: 2px; min-width: 0; min-height: 48px; padding: 6px 0 3px; font-size: 12px; letter-spacing: 0.02em; color: #c3d3db; }
+  .tabs svg { width: 19px; height: 19px; }
+  .tabs button span { padding-inline: 2px; }
+}
+@media (max-width: 350px) and (min-height: 521px) {
+  .tabs button { font-size: 10.5px; letter-spacing: 0; }
+}
+/* (the narrowest phones: DIRT BIKES ran off the side of the garage) */
+@media (max-width: 370px) and (min-height: 521px) {
+  .ski-cats { gap: 2px; }
+  .ski-cats button { min-width: 0; font-size: 12.5px; letter-spacing: 0; padding-inline: 2px; }
 }
 
 /* ---------- phones: the lobby board ----------
