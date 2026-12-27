@@ -153,6 +153,50 @@ export const GLOWS = [
   { id: 'c-ruby', name: 'Ruby Chase', crate: 'epic', price: 0, color: 0xff3355, mode: 'chase' },
 ];
 
+// SEASON PASS ITEMS: won on the free season pass (pass: the season's id; the
+// tier each one sits on is in pass.js). Never sold, never in a crate, and gone
+// from the pass when the season ends (whoever won one keeps it).
+// PEARL SHOP ITEMS: bought with Pearls (pearls: the price), the currency the
+// pass pays. Style only. Both kinds are kept in the save like anything bought.
+const KIT = (pattern, vest, panel, text, tee, shorts, shortsPanel, stripe, cap, accent, gloves, shoe, camo) => ({ pattern, vest, panel, text, tee, shorts, shortsPanel, stripe, cap, accent, gloves, shoe, ...(camo ? { camo } : {}) });
+export const PASS_ITEMS = {
+  wrap: [
+    { id: 's1-swell', name: 'Summer Swell', pass: 's01', price: 0, color: 0x1fb6d8, cw: CW(0x06283a, 0x0a4a66, 0xffc04a, 0x7fe8ff), paint: { fx: 7, a: 0x05303f, b: 0x1290b0, c: 0xffd98a } },
+    { id: 'q-mother', name: 'Mother of Pearl', pearls: 500, price: 0, color: 0xe9e2ff, cw: CW(0xf1ecf7, 0xe4def0, 0xb9a8e8, 0xbff4ff), paint: { fx: 0, a: 0xf3eef8, b: 0xb7a2f0, c: 0xbff7ff } },
+  ],
+  jet: [
+    { id: 's1-coral', name: 'Coral Spray', pass: 's01', price: 0, color: 0xff7a5a },
+    { id: 's1-golden', name: 'Golden Hour', pass: 's01', price: 0, color: 0xffc04a },
+    { id: 'q-mist', name: 'Pearl Mist', pearls: 150, price: 0, color: 0xe2d8ff },
+  ],
+  dec: [{ id: 's1-swell', name: 'Swell Line', pass: 's01', price: 0, fx: 3, color: 0x3fc8ff, c2: 0xfff0c0 }],
+  glow: [
+    { id: 's1-lagoon', name: 'Lagoon', pass: 's01', price: 0, color: 0x2de2c8, mode: 'breathe' },
+    { id: 'q-moon', name: 'Moonlight', pearls: 200, price: 0, color: 0xdcd4ff, mode: 'breathe' },
+  ],
+  fit: [
+    { id: 's1-boardwalk', name: 'Boardwalk', pass: 's01', price: 0, color: 0xff7a4a, kit: KIT('floral', '#ff7a4a', '#fff1d6', '#fff1d6', 0xfff6ea, '#0f6d7a', '#ff7a4a', '#fff1d6', 0xfff1d6, 0x0f6d7a, 0x0f3a44, 0xfff6ea, ['#fff1d6', '#ffd24a', '#0f6d7a']) },
+    { id: 's1-reef', name: 'Reef Patrol', pass: 's01', price: 0, color: 0x0fb5a8, kit: KIT('swell', '#08384a', '#0fb5a8', '#bff4ee', 0x062a38, '#062a38', '#0fb5a8', '#bff4ee', 0x0fb5a8, 0xbff4ee, 0x062a38, 0x062a38, ['#0a6f8a', '#0fb5a8', '#bff4ee']) },
+    { id: 's1-sunset', name: 'Sunset Session', pass: 's01', price: 0, color: 0xff8a3d, kit: KIT('sunset', '#2a1440', '#ff8a3d', '#ffe9c2', 0x2a1440, '#2a1440', '#ff4f7a', '#ffcf5a', 0xff8a3d, 0xffcf5a, 0x2a1440, 0x2a1440, ['#7a3bb8', '#ff4f7a', '#ff8a3d', '#ffcf5a']) },
+    { id: 's1-night', name: 'Night Surf', pass: 's01', price: 0, color: 0x39e6ff, kit: KIT('swell', '#070b14', '#39e6ff', '#39e6ff', 0x070b14, '#070b14', '#ff3fd0', '#39e6ff', 0x070b14, 0x39e6ff, 0x39e6ff, 0x070b14, ['#1b2a6a', '#ff3fd0', '#39e6ff']) },
+    { id: 's1-patrol', name: 'Beach Patrol', pass: 's01', price: 0, color: 0xe8261f, kit: KIT('split', '#e8261f', '#ffd21f', '#ffffff', 0xffd21f, '#e8261f', '#ffd21f', '#ffffff', 0xe8261f, 0xffd21f, 0xffd21f, 0xe8261f) },
+    { id: 's1-champ', name: 'Swell Champion', pass: 's01', price: 0, color: 0xffc04a, kit: KIT('swell', '#0b0c0f', '#ffc04a', '#ffc04a', 0x0b0c0f, '#0b0c0f', '#ffc04a', '#7fe8ff', 0x0b0c0f, 0xffc04a, 0xffc04a, 0x0b0c0f, ['#0a4a66', '#7fe8ff', '#ffc04a']) },
+    { id: 'q-diver', name: 'Pearl Diver', pearls: 300, price: 0, color: 0xf1ecf7, kit: KIT('wave', '#f1ecf7', '#b7a2f0', '#3a2f55', 0x3a2f55, '#3a2f55', '#f1ecf7', '#bff7ff', 0xf1ecf7, 0xbff7ff, 0x3a2f55, 0xf1ecf7) },
+    { id: 'q-coral', name: 'Coral Camo', pearls: 250, price: 0, color: 0xff6f91, kit: KIT('camo', '#c8385e', '#5a1230', '#ffe3ea', 0x5a1230, '#5a1230', '#ff6f91', '#ffb3c4', 0xc8385e, 0xffb3c4, 0x5a1230, 0x5a1230, ['#ff6f91', '#5a1230', '#ffb3c4']) },
+  ],
+  tag: [
+    { id: 's1-seafoam', name: 'Seafoam', pass: 's01', price: 0, color: '#8ff0d0' },
+    { id: 's1-sunset', name: 'Sunset', pass: 's01', price: 0, color: '#ff8a5a' },
+    { id: 'q-pearl', name: 'Pearl', pearls: 120, price: 0, color: '#efe6ff' },
+  ],
+};
+WRAPS.push(...PASS_ITEMS.wrap);
+JETS.push(...PASS_ITEMS.jet);
+DECALS.push(...PASS_ITEMS.dec);
+GLOWS.push(...PASS_ITEMS.glow);
+OUTFITS.push(...PASS_ITEMS.fit);
+TAGS.push(...PASS_ITEMS.tag);
+
 export const SHOP = [
   { kind: 'wrap', title: 'WRAPS', items: WRAPS },
   { kind: 'jet', title: 'JET COLOUR', items: JETS },

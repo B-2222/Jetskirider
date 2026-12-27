@@ -275,6 +275,7 @@
       <h1 class="brand">JETSKI RIDER</h1>
       <nav class="tabs" id="menuTabs" role="tablist" aria-label="Garage sections">
         <button role="tab" data-tab="garage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 14h12l3-3h4l-3 4.5H3z"/><path d="M8 11l2-3h3"/><path d="M2 19c2.5 1.6 4.5 1.6 7 0s4.5-1.6 7 0 3.5 1.2 6 .5"/></svg><span>GARAGE</span></button>
+        <button role="tab" data-tab="pass" class="tab-pass"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.6l-5.2 2.8 1-5.9L3.5 9.4l5.9-.8z"/></svg><span>PASS</span></button>
         <button role="tab" data-tab="rider"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3.6"/><path d="M5 21c.5-4.6 3.3-7.2 7-7.2s6.5 2.6 7 7.2"/></svg><span>RIDER</span></button>
         <button role="tab" data-tab="style"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 3.5 12 5.2l3.5-1.7 5 3.8-2.8 3.2-1.9-1.3V21H8.2V9.2l-1.9 1.3-2.8-3.2z"/></svg><span>STYLE</span></button>
         <button role="tab" data-tab="map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.2 9 4l6 2.2L21 4v13.8L15 20l-6-2.2L3 20z"/><path d="M9 4v13.8M15 6.2V20"/></svg><span>MAP</span></button>
@@ -322,6 +323,24 @@
               <div class="tune-actions"><button type="button" id="tuStock">BACK TO STOCK</button><button type="button" class="go small" id="tuDone">DONE</button></div>
             </div>
           </div>
+        </section>
+        </div>
+        <div class="tab" data-tab="pass" role="tabpanel" hidden>
+        <section class="pass" aria-label="Season pass">
+          <div class="pass-head">
+            <div class="pass-title"><small id="passKick">SEASON PASS · FREE FOR EVERYONE</small><h2 id="passName">SEASON PASS</h2></div>
+            <div class="pass-purse" title="Pearls: won on the pass, spent in the Pearl shop below. Style only"><i class="pearl" aria-hidden="true"></i><b id="passPearls">0</b><small>PEARLS</small></div>
+          </div>
+          <div id="passOn">
+            <div class="pass-now"><div class="pass-now-top"><b id="passTier">TIER 0 OF 30</b><small id="passLeft"></small></div><span class="pass-bar"><i id="passFill"></i></span><small id="passNext"></small></div>
+            <div class="row"><span class="lbl">TODAY</span><button class="link" id="passDailies" type="button">See today's dailies</button></div>
+            <ul class="pass-today" id="passToday"></ul>
+            <div class="row"><span class="lbl">TIERS</span><span class="world-val dim">Every tier is free. Yours to keep when the season ends</span></div>
+            <ol class="pass-track" id="passTrack"></ol>
+          </div>
+          <p class="dim-note" id="passOff" hidden>No season is running right now. The next one is on its way, and your Pearls keep.</p>
+          <div class="row"><span class="lbl">PEARL SHOP</span><span class="world-val dim">Style only. Tap to see it, tap again to buy</span></div>
+          <div class="pearl-shop" id="pearlShop"></div>
         </section>
         </div>
         <div class="tab" data-tab="rider" role="tabpanel" hidden>
@@ -453,6 +472,7 @@
         <div class="news-dots" id="newsDots"></div>
       </section>
         <div class="pin-prog">
+          <button class="pin-pass" id="pinPass" type="button" title="The free season pass"><span class="pp-top"><b id="pinPassTier">SEASON PASS</b><span class="pp-pearls"><i class="pearl" aria-hidden="true"></i><em id="pinPassPearls">0</em></span></span><span class="pass-bar"><i id="pinPassFill"></i></span><small id="pinPassNote"></small></button>
           <button class="pin-crates" id="pinCrates"><span class="crate-icon"><i></i></span><span class="pc-txt"><b>MYSTERY CRATES</b><small id="pinCrateNote">Ride 15 min for a free one</small></span><em id="pinCrateN">0</em><span class="pc-open" id="pinCrateOpen">OPEN</span></button>
           <button class="pin-mastery" id="pinMastery"><span class="pm-top"><b id="pinMstLv">MASTERY M0</b><small id="pinMstSki"></small></span><span class="mst-pips" id="pinMstPips"></span><small class="pm-reward" id="pinMstReward"></small></button>
         </div>

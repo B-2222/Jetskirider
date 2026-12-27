@@ -79,6 +79,7 @@ import { Quality } from './quality.js';
 import { Install } from './install.js';
 import { FullScreen } from './fullscreen.js';
 import { Earn } from './earn.js';
+import { Pass } from './passui.js';
 import { FirstRide, SCHOOL_MAP } from './firstride.js';
 import { CG } from './crazy.js';
 import { arrive, welcome } from './arrive.js';
@@ -589,6 +590,7 @@ class Game {
     this.full = new FullScreen(this);
     // what you're saving for and every way to earn it; and a new player's first minute
     this.earn = new Earn(this);
+    this.pass = new Pass(this); // the free season pass and Pearls
     this.firstRide = new FirstRide(this);
     // (?firstride=1, or sent here from another map by Controls: play it)
     const tsGo = !!store.get('ts-go', '') && this.firstRide.here;
@@ -710,7 +712,8 @@ class Game {
     this.setHudLabels(spec);
     this.skiGroup.add(this.model.group);
     // (your outfit and your character: skin, hair, hat, shades)
-    this.riderLk = { ...riderLook(cw, eq.fit), char: this.career.data.char };
+    // (previewFit: an outfit being tried on from the PASS tab)
+    this.riderLk = { ...riderLook(cw, this.previewFit || eq.fit), char: this.career.data.char };
     this.rider = new Rider(this.riderLk);
     this._fpArms = undefined;
     this.skiGroup.add(this.rider.group);
@@ -1987,12 +1990,16 @@ class Game {
   // ------------------------------------------------------------- daily
   dailyEvent(ev, v) {
     const r = this.career.dailyEvent(dayNow(), ev, v, MAP.id);
+    // (the season pass: riding time, each daily, all three)
+    if (ev === 'ride') this.pass.event('ride', v);
     for (const c of r.done) {
       this.career.earn(c.pay, 'd');
       this.gainXp(500);
       this.toast('DAILY CHALLENGE', c.text, c.pay);
+      this.pass.event('daily');
     }
     if (r.sweep) {
+      this.pass.event('sweep');
       this.career.earn(SWEEP_PAY, 'd');
       this.gainXp(1500);
       this.toast('ALL 3 DAILIES DONE', 'Come back tomorrow for new ones · +1 mystery crate', SWEEP_PAY);
@@ -2115,6 +2122,7 @@ class Game {
     else if (n > 1) this.toast('DAY ' + n + ' STREAK', party || 'Ride every day for a bigger bonus (up to day 10)', pay);
     else this.toast('DAY 1', (r.lost > 1 ? 'Your ' + r.lost + '-day streak ended. ' : '') + (party || 'Ride tomorrow to start a streak'), pay);
     if (r.wrap) this.wonWrap(r.wrap, n + ' DAYS IN A ROW');
+    this.pass.event('streak');
   }
 
   // ------------------------------------------------------------- leaderboards
@@ -3432,7 +3440,8 @@ class Game {
       seg.dataset.kind = cat.kind;
       // (a monthly wrap shows while its month is on, and for good once won)
       const now = monthFor(dayNow());
-      const items = cat.items.filter((i) => (i.crate || i.mastery || (i.earn && i.earn !== 'streak' && !(now && now.id === i.earn)) ? C.hasCos(cat.kind, i.id) : !i.admin));
+      // (pass and Pearl shop items are won and bought in the PASS tab: here once they are yours)
+      const items = cat.items.filter((i) => (i.crate || i.mastery || i.pass || i.pearls || (i.earn && i.earn !== 'streak' && !(now && now.id === i.earn)) ? C.hasCos(cat.kind, i.id) : !i.admin));
       // (the ones to win go first, where they are seen)
       items.sort((a, b) => (b.earn ? 1 : 0) - (a.earn ? 1 : 0));
       for (const it of [{ id: '', name: cat.kind === 'wrap' ? 'Stock paint' : 'Stock' }, ...items]) {
@@ -3678,6 +3687,7 @@ class Game {
   // next to RIDE: your crates and this ski's mastery, always in view
   refreshPlaySide() {
     const C = this.career;
+    if (this.pass) this.pass.refresh();
     const n = C.data.crates;
     const e = C.data.elite;
     $('pinCrateN').textContent = n + e;
@@ -3911,7 +3921,7 @@ class Game {
         const it = id ? itemOf(kind, id) : null;
         const has = !id || C.hasCos(kind, id);
         const armed = this.styleArmed === kind + ':' + id;
-        const tagOf = it && it.crate ? RARITY[it.crate].name : it && it.mastery ? 'MASTERY' : it && it.earn ? 'WON' : '';
+        const tagOf = it && it.crate ? RARITY[it.crate].name : it && it.mastery ? 'MASTERY' : it && it.earn ? 'WON' : it && it.pass ? 'PASS' : it && it.pearls ? 'PEARLS' : '';
         const sub = !id ? '' : armed ? 'BUY ' + money(it.price) + '?' : has ? (worn === id ? 'WEARING' : tagOf || 'OWNED') : it.earn ? this.howEarned(it) : it.lv && C.data.pr === 0 ? money(it.price) + ' · free at LV ' + it.lv : money(it.price);
         const chip = it && (it.color !== undefined || it.cw) ? (typeof it.color === 'string' ? it.color : '#' + new THREE.Color(it.color ?? it.cw.deck).getHexString()) : '';
         const key = sub + '|' + (worn === id) + '|' + armed;

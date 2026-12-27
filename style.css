@@ -2119,3 +2119,74 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 }
 /* (Trick School: no SURF or OUT buttons to wander off with, and the score keeps clear of the card) */
 #hud.fr-on :is(#btnFoot, #btnSurf, #btnLineup, #btnTowIn) { display: none; }
+
+/* ===================== the season pass and Pearls ===================== */
+:root { --pearl: #e9defc; --pearl-hi: #bff7ff; }
+.pearl { display: inline-block; width: 0.9em; height: 0.9em; flex: none; border-radius: 50%; vertical-align: -0.08em; background: radial-gradient(circle at 34% 30%, #ffffff 0 14%, #f1e9ff 30%, #b9a6ee 68%, #6f5aa8 100%); box-shadow: 0 0 6px rgba(191, 247, 255, 0.55); }
+.tabs button.tab-pass { color: var(--pearl); }
+.tabs button.tab-pass svg { stroke: var(--pearl-hi); fill: rgba(191, 247, 255, 0.18); }
+.tabs button.tab-pass[aria-selected="true"] { border-bottom-color: var(--pearl-hi); }
+.pass { display: grid; gap: 10px; }
+.pass-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+.pass-title small { display: block; font-family: var(--display); font-weight: 700; letter-spacing: 0.14em; font-size: 12.5px; color: var(--pearl-hi); }
+.pass-title h2 { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 34px; line-height: 0.92; margin: 2px 0 0; }
+.pass-purse { display: grid; grid-template-columns: auto auto; align-items: center; gap: 0 7px; padding: 5px 11px 4px; border: 1px solid rgba(233, 222, 252, 0.4); border-radius: 9px; background: rgba(4, 18, 26, 0.7); }
+.pass-purse .pearl { font-size: 20px; }
+.pass-purse b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 26px; line-height: 1; color: var(--pearl); font-variant-numeric: tabular-nums; }
+.pass-purse small { grid-column: 1 / -1; font-family: var(--display); font-weight: 600; letter-spacing: 0.14em; font-size: 10.5px; color: var(--mist); text-align: right; }
+.pass-now { display: grid; gap: 5px; padding: 10px 12px; border-radius: 6px; border: 1px solid rgba(191, 247, 255, 0.35); background: linear-gradient(100deg, rgba(120, 96, 190, 0.28), rgba(5, 20, 29, 0.78) 75%); }
+.pass-now-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.pass-now-top b { font-family: var(--display); font-style: italic; font-weight: 900; letter-spacing: 0.05em; font-size: 22px; }
+.pass-now small { color: var(--mist); font-size: 12px; }
+.pass-bar { display: block; height: 8px; border-radius: 4px; background: rgba(241, 247, 249, 0.14); overflow: hidden; }
+.pass-bar i { display: block; height: 100%; width: 100%; transform-origin: left; transform: scaleX(0); background: linear-gradient(90deg, #9d86e8, var(--pearl-hi)); transition: transform 0.4s; }
+.pass-today { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.pass-today li { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 6px 9px 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; font-size: 13px; }
+.pass-today li small { grid-column: 1; color: var(--mist); font-size: 11px; }
+.pass-today li b { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-family: var(--display); font-weight: 800; font-size: 15px; color: var(--pearl); }
+.pass-today li.done { opacity: 0.62; }
+.pass-today li.done b { color: var(--accent); }
+.pass-track { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.pass-track li { display: grid; grid-template-columns: 30px 1fr; align-items: center; gap: 9px; padding: 6px 9px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+.pass-track li em { font-style: normal; font-family: var(--display); font-weight: 900; font-size: 18px; text-align: center; color: var(--mist); }
+.pass-track li.done { border-color: rgba(216, 255, 47, 0.3); }
+.pass-track li.done em { color: var(--accent); }
+.pass-track li.next { border-color: var(--pearl-hi); background: linear-gradient(100deg, rgba(120, 96, 190, 0.3), rgba(5, 20, 29, 0.78) 80%); }
+.pass-track li.next em { color: var(--pearl-hi); }
+.pt-list { display: grid; gap: 5px; min-width: 0; }
+.pt-rew { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13.5px; }
+.pt-rew b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pt-rew small { color: var(--mist); font-size: 11px; white-space: nowrap; }
+.pt-rew .pearl { font-size: 17px; }
+.pt-rew button { margin-left: auto; flex: none; background: transparent; border: 1px solid var(--pearl); color: var(--pearl); border-radius: 4px; padding: 5px 9px 3px; font-family: var(--display); font-weight: 800; letter-spacing: 0.08em; font-size: 13px; }
+.pt-rew button:hover { background: var(--pearl); color: var(--abyss); }
+.pt-rew button.on { border-color: var(--accent); color: var(--accent); }
+.pt-sw { display: inline-block; width: 18px; height: 18px; flex: none; border-radius: 5px; border: 1px solid rgba(255, 255, 255, 0.45); }
+.pt-crate { display: inline-block; width: 18px; height: 15px; flex: none; border-radius: 3px; background: linear-gradient(#ffc04a 0 34%, #a8701a 34% 44%, #e09a2a 44%); }
+.pt-crate.elite { background: linear-gradient(#ff5a5a 0 34%, #7a1414 34% 44%, #d92b2b 44%); }
+.pearl-shop { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.pearl-shop button { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 1px 8px; text-align: left; padding: 7px 9px 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--foam); }
+.pearl-shop button:hover { border-color: var(--pearl); }
+.pearl-shop button .pt-sw { grid-row: 1 / span 2; width: 26px; height: 26px; }
+.pearl-shop button b { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pearl-shop button small { grid-column: 2; color: var(--mist); font-size: 11px; }
+.pearl-shop button em { grid-column: 1 / -1; font-style: normal; font-family: var(--display); font-weight: 800; letter-spacing: 0.06em; font-size: 15px; color: var(--pearl); }
+.pearl-shop button.own em { color: var(--mist); }
+.pearl-shop button.on { border-color: var(--accent); }
+.pearl-shop button.on em { color: var(--accent); }
+.pearl-shop button.arm { border-color: var(--pearl-hi); box-shadow: 0 0 14px rgba(191, 247, 255, 0.3); }
+.pearl-shop button.arm em { color: var(--pearl-hi); }
+/* beside RIDE: where you are on the pass, always in view */
+.pin-pass { display: grid; gap: 5px; text-align: left; padding: 7px 9px 8px; border-radius: 12px; border: 1px solid rgba(191, 247, 255, 0.45); border-left: 3px solid var(--pearl-hi); background: linear-gradient(100deg, rgba(120, 96, 190, 0.34), rgba(4, 18, 26, 0.8) 72%); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: var(--foam); }
+.pin-pass:hover { filter: brightness(1.12); }
+.pp-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.pp-top b { font-family: var(--display); font-weight: 900; font-style: italic; letter-spacing: 0.06em; font-size: 15px; color: var(--pearl-hi); }
+.pp-pearls { display: inline-flex; align-items: center; gap: 5px; }
+.pp-pearls em { font-style: normal; font-family: var(--display); font-weight: 900; font-size: 16px; color: var(--pearl); }
+.pin-pass .pass-bar { height: 5px; }
+.pin-pass small { font-size: 10.5px; color: var(--mist); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pin-pass.off .pass-bar { display: none; }
+@media (max-width: 520px) {
+  .pass-title h2 { font-size: 28px; }
+  .pass-today, .pearl-shop { grid-template-columns: 1fr; }
+}
