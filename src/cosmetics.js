@@ -69,7 +69,18 @@ export const CRATE_WRAPS = [
   { id: 'x-phantom', name: 'Phantom', crate: 'mythic', price: 0, cw: CW(0x0a0b0d, 0x121418, 0x9fe8ff, 0x9fe8ff), paint: { fx: 10, a: 0x07080a, b: 0x1a222b, c: 0x9fe8ff } },
 ];
 
-WRAPS.push(...MASTERY_WRAPS, ...CRATE_WRAPS);
+// EARNED WRAPS: never sold and never in a crate, free for turning up (earn:
+// 'streak' is five days in a row, a month's id is that month's challenge, see
+// daily.js). Strings of lights (lights.js) over whatever you ride, boats too;
+// the monthly ones also paint a jet ski. No cw: over your own colours.
+export const EARNED_WRAPS = [
+  { id: 'e-party', name: 'Party Lights', earn: 'streak', price: 0, color: 0xff3b6b, lights: { c: [0xff1f1f, 0x1fff4a, 0x2a4bff, 0xffb01f, 0xff2fd0, 0x7a3bff], mode: 'twinkle' } },
+  { id: 'e-heatwave', name: 'Heatwave', earn: '2027-01', price: 0, color: 0xff7a1f, cw: CW(0x1a0806, 0x2a0e08, 0xff7a1f, 0xffb01f), paint: { fx: 1, a: 0x1c0608, b: 0xd8400f, c: 0xffc04a }, lights: { c: [0xff4a0f, 0xffb01f, 0xff2f6a, 0xffd84a], mode: 'wave' } },
+  { id: 'e-heartbeat', name: 'Heartbeat', earn: '2027-02', price: 0, color: 0xff2f7a, cw: CW(0x1c0610, 0x2c0a1a, 0xff2f7a, 0xff6aa0), paint: { fx: 0, a: 0x3a0618, b: 0xff2f7a, c: 0xffc0dc }, lights: { c: [0xff1f4a, 0xff5fa0, 0xffd0e0], mode: 'beat' } },
+  { id: 'e-cyclone', name: 'Cyclone', earn: '2027-03', price: 0, color: 0x3fe0ff, cw: CW(0x06141a, 0x0b222b, 0x3fe0ff, 0x8ff5ff), paint: { fx: 6, a: 0x06141a, b: 0x1d5a6a, c: 0x8ff5ff }, lights: { c: [0x1fd8ff, 0x2a7bff, 0xe0ffff], mode: 'chase' } },
+];
+
+WRAPS.push(...MASTERY_WRAPS, ...CRATE_WRAPS, ...EARNED_WRAPS);
 
 // Jet stream colours (a tint over the white water).
 export const JETS = [
@@ -143,7 +154,7 @@ export const GLOWS = [
 ];
 
 export const SHOP = [
-  { kind: 'wrap', title: 'SKI WRAPS', items: WRAPS },
+  { kind: 'wrap', title: 'WRAPS', items: WRAPS },
   { kind: 'jet', title: 'JET COLOUR', items: JETS },
   { kind: 'dec', title: 'DECALS (ANIMATED)', items: DECALS },
   { kind: 'glow', title: 'UNDERGLOW', items: GLOWS },
@@ -159,7 +170,8 @@ export const itemOf = (kind, id) => {
 // The look for a ski: its own colourway, or a wrap over it.
 export function skiLook(spec, cwI, wrapId) {
   const w = wrapId && itemOf('wrap', wrapId);
-  return w ? { cw: w.cw, finish: w.finish || null, flair: w.flair || null, paint: w.paint || null } : { cw: spec.colorways[cwI] || spec.colorways[0], finish: null, flair: null, paint: null };
+  const own = spec.colorways[cwI] || spec.colorways[0];
+  return w ? { cw: w.cw || own, finish: w.finish || null, flair: w.flair || null, paint: w.paint || null, lights: w.lights || null } : { cw: own, finish: null, flair: null, paint: null, lights: null };
 }
 
 // Paint finish on a built ski: chrome and gold go metallic, neon glows.

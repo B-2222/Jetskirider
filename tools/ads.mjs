@@ -13,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const LIVE_BRANCH = 'claude/happy-mccarthy-1at6ys';
-const PAGES = ['index.html', 'how-to-play.html', 'craft-guide.html', 'about.html', 'privacy.html'];
+const PAGES = ['index.html', 'how-to-play.html', 'maps.html', 'tricks.html', 'surfing.html', 'updates.html', 'craft-guide.html', 'about.html', 'privacy.html'];
 const TAG = '<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3175451622807177" crossorigin="anonymous"></script>';
 const ADS_TXT = 'google.com, pub-3175451622807177, DIRECT, f08c47fec0942fa0\n';
 

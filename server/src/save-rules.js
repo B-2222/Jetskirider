@@ -19,7 +19,7 @@ import { itemOf } from '../../src/cosmetics.js';
 import { MISSIONS } from '../../src/missions.js';
 import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_EVERY, CRATE_PRICE, ELITE_PRICE, DUPE_PAY, MASTERY_MAX, masteryOf, masteryPay, masteryCrate, pageDone } from '../../src/progress.js';
 import { MAX_LEVEL, PRESTIGE_BONUS, levelPay, xpFor } from '../../src/levels.js';
-import { dayNow, streakPay, SWEEP_PAY } from '../../src/daily.js';
+import { dayNow, streakPay, MONTHS, STREAK_DAYS, SWEEP_PAY } from '../../src/daily.js';
 
 // riding money: the best players have averaged up to $34,000 a minute
 export const RATE = 40000; // $ a minute of real time (more with prestige stars)
@@ -106,7 +106,43 @@ export function judge(P, M, raw, now, gifts = {}) {
       changed = true;
     }
   };
+  // (a game page from before the streak wraps drops them from what it sends:
+  // put back without calling it a change, or it would be sent round and round)
+  const won = (k) => !!(itemOf(...k.split(':')) || {}).earn;
+  N.cos = union(N.cos, P.cos.filter(won));
   for (const k of ['owned', 'cos', 'book', 'chal']) keep(k, union(P[k], N[k]));
+
+  // ------------------------------------------------------------ streak and month
+  // days that can have been ridden since the last save (a day over, for a
+  // clock that is a little out)
+  const since = first ? Infinity : Math.max(0, Math.min(N.streak.last - P.streak.last, days + 2));
+  const sameMonth = !first && P.month.id === N.month.id;
+  if (!first) {
+    if (P.streak.p) N.streak.p = P.streak.p; // the one pause stays used
+    if (P.month.id > N.month.id) N.month = { id: P.month.id, prog: { ...P.month.prog } };
+    else if (sameMonth) for (const k in P.month.prog) N.month.prog[k] = Math.max(N.month.prog[k] || 0, P.month.prog[k]);
+    if (N.streak.n > Math.max(P.streak.n + since, 1)) {
+      flag('streak', N.streak.n + ' days, ' + (P.streak.n + since) + ' possible');
+      N.streak.n = Math.max(P.streak.n + since, 1);
+      changed = true;
+    }
+  }
+  {
+    // riding time in the month: no more than was ridden
+    const had = (sameMonth && P.month.prog.ride) || 0;
+    const could = had + (first ? N.rt : Math.max(0, Math.min(N.rt - P.rt, secs))) + 120;
+    if ((N.month.prog.ride || 0) > could) {
+      flag('month', Math.round(N.month.prog.ride) + ' s ridden, ' + Math.round(could) + ' possible');
+      N.month.prog.ride = could;
+      changed = true;
+    }
+  }
+  const wonOk = (it) => {
+    if (it.earn === 'streak') return first ? N.rt >= 60 : P.streak.n + since >= STREAK_DAYS;
+    const m = MONTHS.find((x) => x.id === it.earn);
+    // (a week over, for somebody who finished it with no connection)
+    return !!m && N.month.id === m.id && today >= m.from - 1 && today <= m.to + 7 && m.tasks.every((t) => (N.month.prog[t.id] || 0) >= t.n);
+  };
   for (const k in P.missions) if (!N.missions[k]) (N.missions[k] = true), (changed = true);
   for (const k in P.trimx) if ((N.trimx[k] || 0) < P.trimx[k]) (N.trimx[k] = P.trimx[k]), (changed = true);
   for (const k in P.hire) if ((N.hire[k] || 0) < P.hire[k]) (N.hire[k] = P.hire[k]), (changed = true);
@@ -190,7 +226,10 @@ export function judge(P, M, raw, now, gifts = {}) {
     if (!it) continue;
     const drop = () => (N.cos = N.cos.filter((x) => x !== key));
     if (it.admin || it.mastery) drop(), (changed = true);
-    else if (it.crate) crateItems.push(drop);
+    else if (it.earn) {
+      // (a guest's save moving in may bring one won in an earlier month)
+      if (!wonOk(it) && !(first && N.rt >= 7200)) flag('not won', key), drop(), (changed = true);
+    } else if (it.crate) crateItems.push(drop);
     else if (it.price > 0) buys.push({ cost: it.price, undo: drop });
   }
   for (const [map, lv] of Object.entries(N.hire)) for (let i = (P.hire[map] || 0) + 1; i <= lv; i++) buys.push({ cost: HIRE.cost[i - 1] || 0, undo: () => (N.hire[map] = Math.min(N.hire[map], i - 1)) });

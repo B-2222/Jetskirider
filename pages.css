@@ -46,6 +46,12 @@ li::marker { color: var(--accent); }
 .jump li + li { margin: 0; }
 .jump a { display: inline-block; padding: 5px 0; font-family: var(--display); font-weight: 600; font-size: 18px; letter-spacing: 0.02em; }
 
+/* pictures of the game */
+.shot { margin: 20px 0 0; }
+.shot img { display: block; width: 100%; height: auto; border-radius: 6px; background: var(--panel); }
+.shot figcaption { margin-top: 7px; color: var(--mist); font-size: 14px; }
+.wide .shot { max-width: 740px; }
+
 /* what a button does */
 .scroll { overflow-x: auto; margin-top: 16px; }
 table { border-collapse: collapse; width: 100%; font-size: 15px; line-height: 1.45; }
