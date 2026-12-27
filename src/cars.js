@@ -85,8 +85,8 @@ LC80.car = {
   bump: 0.11,
   droop: 0.2, // (about 12 inches of travel, a bit more than a tired stock one)
   abs: true,
-  hz: 1.35, // soft, like an old Cruiser on tired coils
-  zeta: 0.3,
+  hz: 1.35, // soft, like an old wagon on tired coils
+  zeta: 0.30,
   brakeF: 2900,
   brakeR: 2000,
   Iw: 3.4,
@@ -171,7 +171,7 @@ GQ.car = {
   droop: 0.25, // (GQs flex: long coils, long shocks)
   abs: true,
   hz: 1.25,
-  zeta: 0.32,
+  zeta: 0.37,
   brakeF: 2800,
   brakeR: 1800,
   Iw: 3.3,

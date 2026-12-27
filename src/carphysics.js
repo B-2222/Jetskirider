@@ -513,6 +513,19 @@ export class CarPhysics {
       this._beta = beta;
       gas *= 1 - (C.driftHelp ?? 1) * 0.92 * smoothstep(C.driftAt ?? 0.4, (C.driftAt ?? 0.4) + 0.3, soon) * smoothstep(6, 10, speed);
     }
+    // And in 2WD: a big engine through two wheels on dirt only spins them,
+    // and the car with it. With the wheel straight (or catching a slide) the
+    // gas is eased to keep the driven tyres biting. Steer into it and you
+    // get the lot: donuts are still yours, and so is a burnout. (In 4WD all
+    // of it is yours always: climbing rock needs the wheels to scrabble.)
+    if (!reverse && !this.awd && (C.launchHelp ?? 1) > 0 && gas > 0 && c.brake < 0.3 && !(c.handbrake > 0.3)) {
+      let spin = 0;
+      for (const w of this.wheels) if (w.contact) spin = Math.max(spin, C.R * w.om - vFwd);
+      const yawR = this.wx * ux + this.wy * uy + this.wz * uz; // turning left is positive
+      const into = c.steer * yawR < 0.05 ? smoothstep(0.3, 0.7, Math.abs(c.steer)) : 0; // steering the way it is turning
+      const lim = (C.launchSlip ?? 1) + 0.12 * Math.abs(vFwd);
+      gas *= 1 - (C.launchHelp ?? 1) * 0.88 * smoothstep(lim, lim + 3, spin) * (1 - into);
+    }
     const brakeFoot = reverse ? c.throttle : c.brake;
     const hb = c.handbrake || 0; // the handbrake: rear wheels only
     const brakeIn = Math.max(brakeFoot, hb);

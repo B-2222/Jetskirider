@@ -12,7 +12,7 @@ import { mapById } from './maps.js';
 import * as THREE from 'three';
 import { JetskiModel } from './jetski.js';
 import { BoatModel } from './boatmodels.js';
-import { CarModel } from './carmodel.js';
+import { CarModel, CAR_VIEW } from './carmodel.js';
 import { BikeModel } from './bikemodel.js';
 import { isBike, motoKit } from './bikes.js';
 import { Trailer, canTrailer } from './trailer.js';
@@ -697,7 +697,8 @@ export class Remote {
     this.frame++;
     if (far) return;
     const wiped = !!s.w;
-    this.rider.group.visible = !wiped && dist < 420 && (!this.spec.car || this.bike) && !this.wkOn && !this.sfOn;
+    // (a 4WD's driver sits behind glass: only worth drawing close up)
+    this.rider.group.visible = !wiped && dist < (this.spec.car && !this.bike ? (CAR_VIEW.lite ? 0 : 70) : 420) && !this.wkOn && !this.sfOn;
     if (this.bike) return this.bikeUpdate(dt, s, dist, budget);
     if (this.spec.car) return this.carUpdate(dt, s, dist, budget);
     // telemetry-shaped state for the model and rider poses
@@ -746,6 +747,14 @@ export class Remote {
       w.ang += (u / C.R) * dt;
     }
     this.model.update({ wheels: this.carW, steerAngle: sa, brakeLight: s.f & 2 ? 1 : 0 }, dt);
+    // their driver, behind the wheel (close up only)
+    if (this.rider.group.visible && (dist < 40 || this.frame % 4 === 0)) {
+      this.group.updateMatrixWorld(true);
+      const tl = this._carT || (this._carT = { u: 0, pitch: 0, slip: 0, gLat: 0, gLong: 0, airborne: false, impact: 0 });
+      tl.u = u;
+      tl.pitch = Math.asin(clamp(fx.y, -1, 1));
+      this.rider.update(dist < 40 ? dt : dt * 4, this.model, this.group, { steer: clamp(-sa / (C.steerMax || 0.5), -1, 1), lean: 0, tele: tl, sea: 0, superman: 0 });
+    }
     const g = this.mp.game;
     if (dist < 260 && g.carFx) g.carFx.remote(dt, this, this.pos.x, this.pos.y, this.pos.z, this.vel.x, this.vel.z, typeof s.sf === 'string' ? s.sf : 'track', budget);
   }

@@ -95,12 +95,21 @@ export const CAR_MAT = {
   trim: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }),
   metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.75 }),
   rubber: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }),
-  glass: new THREE.MeshPhysicalMaterial({ color: 0x1a252c, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.72, side: THREE.DoubleSide }),
+  glass: new THREE.MeshPhysicalMaterial({ color: 0x18242b, roughness: 0.07, metalness: 0, transparent: true, opacity: 0.42, side: THREE.DoubleSide }), // (clear enough to see who is driving)
   inside: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
   head: new THREE.MeshStandardMaterial({ color: 0xdfe6ea, roughness: 0.1, metalness: 0.3, emissive: 0x000000 }),
   spot: new THREE.MeshStandardMaterial({ color: 0xe8ecef, roughness: 0.1, metalness: 0.3, emissive: 0x000000 }),
   amber: new THREE.MeshStandardMaterial({ color: 0xd88a22, roughness: 0.25, emissive: 0x2a1500 }),
 };
+// glass is clear looking straight through it and a mirror of the sky looking
+// along it (so a window seen at a slant shows cloud, not the seats)
+CAR_MAT.glass.onBeforeCompile = (sh) => {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', 'diffuseColor.a = mix(diffuseColor.a, 0.94, pow(1.0 - min(1.0, abs(dot(normalize(vViewPosition), normal))), 3.0));\n#include <opaque_fragment>');
+};
+// the paint: colour under a clear coat. It is held a little under full
+// strength so a white body keeps its shading in the midday sun instead of
+// burning out to one flat white.
+const carPaint = (o) => new THREE.MeshPhysicalMaterial({ vertexColors: true, color: 0xd9d9d9, metalness: 0.05, ...o });
 // headlights at night (the spotties too, for the bush tracks)
 export function setCarNight(k) {
   CAR_MAT.head.emissive.setRGB(1.6 * k, 1.5 * k, 1.25 * k);
@@ -112,6 +121,46 @@ function mesh(geo, mat, shadow = true) {
   m.castShadow = shadow;
   m.receiveShadow = true;
   return m;
+}
+
+// light graphics (phones, school laptops): the cabins stay closed and dark,
+// no driver inside. main.js sets it; every CarModel follows in its update.
+export const CAR_VIEW = { lite: false };
+
+// Real window openings. A cabin is one solid block with the glass laid on
+// its faces, so nothing inside it could ever show. This gives the block its
+// own paint that is thrown away inside each window: you see the driver, the
+// seats and out the far side, and the sun comes in (the shadow pass makes
+// the same holes). The inside of the shell is drawn dark, as trim.
+// cells: [y0, y1, xa, ka, xb, kb, za, zb, bothSides] in the car's own frame:
+// between y0 and y1, behind xb + kb (y - y0) and ahead of xa + ka (y - y0),
+// with z (or |z|) between za and zb.
+function windowCut(geo, base, key, cells) {
+  const f = (v) => (Object.is(v, -0) ? 0 : v).toFixed(4);
+  const test = cells
+    .map(([y0, y1, xa, ka, xb, kb, za, zb, both]) => {
+      const z = both ? 'abs(p.z)' : 'p.z', h = `(p.y - (${f(y0)}))`;
+      return `(p.y > ${f(y0)} && p.y < ${f(y1)} && p.x > ${f(xa)} + (${f(ka)}) * ${h} && p.x < ${f(xb)} + (${f(kb)}) * ${h} && ${z} > ${f(za)} && ${z} < ${f(zb)})`;
+    })
+    .join(' || ');
+  const on = { value: 1 };
+  const patch = (paint) => (sh) => {
+    sh.uniforms.uWinOn = on;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWinP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWinP = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWinP;\nuniform float uWinOn;\nbool inWin(vec3 p) { return ${test}; }`)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (uWinOn > 0.5 && inWin(vWinP)) discard;');
+    if (paint) sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nif (!gl_FrontFacing) diffuseColor.rgb = vec3(0.085, 0.085, 0.09);');
+  };
+  const mat = base.clone();
+  mat.side = THREE.DoubleSide;
+  mat.onBeforeCompile = patch(true);
+  mat.customProgramCacheKey = () => 'carwin-' + key;
+  const m = mesh(geo, mat);
+  m.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  m.customDepthMaterial.onBeforeCompile = patch(false);
+  m.customDepthMaterial.customProgramCacheKey = () => 'carwin-d-' + key;
+  return { mesh: m, on };
 }
 
 // ------------------------------------------------------------------ wheel
@@ -247,7 +296,7 @@ export function buildLC80(spec, cw) {
   const g = new THREE.Group();
   const paint = col(cw.hull), roofC = col(cw.deck ?? cw.hull), accent = col(cw.accent), trimC = col(cw.trim || '#222222'), seatC = col(cw.seat || '#3a3530');
   const rusty = cw.name === 'Rust Bucket';
-  const paintMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: rusty ? 0.7 : 0.38, metalness: 0.05, clearcoat: rusty ? 0 : 0.4, clearcoatRoughness: 0.3 });
+  const paintMat = carPaint({ roughness: rusty ? 0.7 : 0.4, clearcoat: rusty ? 0 : 0.75, clearcoatRoughness: 0.14 });
   const G = -C.cgH; // the ground, at rest
   const y = (h) => G + h; // height above the ground -> body frame
   const fa = C.wb * (1 - C.frontShare), ra = -C.wb * C.frontShare; // axle x
@@ -293,12 +342,13 @@ export function buildLC80(spec, cw) {
     for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) * (1 - TH * clamp01((p.getY(i) - waist) / (roof - waist))));
     cab.computeVertexNormals();
   }
-  g.add(mesh(cab, paintMat));
   // the rain gutters along the roof
   for (const s of [-1, 1]) g.add(mesh(box(xR + 0.12 - 0.22, 0.025, 0.025, (0.22 + xR + 0.12) / 2, roof - 0.04, s * (hwAt(roof) + 0.005), trimC), CAR_MAT.trim));
 
   // --- glass: windscreen, front and rear door, the big quarter, barn doors
   const glass = [];
+  const yb = waist + 0.035, yt = roof - 0.12, ym = (yb + yt) / 2;
+  let cabWin;
   {
     // laid on the bevelled screen face: the cab's raked edge pushed out by rG
     const ax = 0.76 - rG, ay = waist, bx = 0.34, by = roof - 0.07;
@@ -308,8 +358,18 @@ export function buildLC80(spec, cw) {
     const x0 = ax + dx * t0 + nx * o, y0 = ay + dy * t0 + ny * o, x1 = ax + dx * t1 + nx * o, y1 = ay + dy * t1 + ny * o;
     const w = (hwAt((y0 + y1) / 2) - 0.06) * 2;
     glass.push(new THREE.PlaneGeometry(t1 - t0, w).rotateX(-Math.PI / 2).rotateZ(Math.atan2(y1 - y0, x1 - x0) - Math.PI).translate((x0 + x1) / 2, (y0 + y1) / 2, 0));
+    // the same windows, opened up in the cabin's paint
+    const zS = gw * (1 - TH) - 0.09, hb = (yt - yb - 0.04) / 2;
+    cabWin = windowCut(cab, paintMat, 'lc80', [
+      [yb, yt, -0.5, 0, 0.66, (0.31 - 0.66) / (yt - yb), zS, 9, 1],
+      [yb, yt, -1.42, 0, -0.6, 0, zS, 9, 1],
+      [yb, yt, xR + 0.26, 0.04 / (yt - yb), -1.56, 0, zS, 9, 1],
+      [y0, y1, x0 - 0.07, (x1 - x0) / (y1 - y0), 9, 0, -1, w / 2, 1],
+      [ym + 0.01 - hb, ym + 0.01 + hb, -9, 0, xR + 0.11, 0, -0.73, -0.11, 0],
+      [ym + 0.01 - hb, ym + 0.01 + hb, -9, 0, xR + 0.11, 0, -0.01, 0.73, 0],
+    ]);
+    g.add(cabWin.mesh);
   }
-  const yb = waist + 0.035, yt = roof - 0.12, ym = (yb + yt) / 2;
   const ang = Math.atan((gw * TH) / (roof - waist));
   const win = (pts, s) => {
     const sh = new THREE.Shape(pts.map(([a, b]) => new THREE.Vector2(a, b)));
@@ -513,6 +573,7 @@ export function buildLC80(spec, cw) {
   }
   inside.push(box(0.55, 0.12, 1.5, -1.2, y(0.85), 0, seatC));
   inside.push(box(0.12, 0.58, 1.5, -1.45, y(1.12), 0, seatC));
+  inside.push(box(0.74 - (xR + 0.1), 0.02, gw * 2 - 0.04, (0.74 + xR + 0.1) / 2, waist + 0.012, 0, 0x121212)); // the dark of the cabin under the window line
   g.add(mesh(merge(inside), CAR_MAT.inside, false));
   const steerWheel = new THREE.Group();
   steerWheel.position.set(0.24, y(1.3), 0.42);
@@ -535,7 +596,7 @@ export function buildLC80(spec, cw) {
     g.add(sp);
   }
   const { corners, axles, springs, springTopY } = runningGear(g, C, fa, ra, yHub, yArch, wg);
-  return { group: g, corners, axles, springs, steerWheel: swSpin, tail: tailMesh, yHub, yArch, springTopY };
+  return { group: g, corners, axles, springs, steerWheel: swSpin, tail: tailMesh, yHub, yArch, springTopY, cabWin };
 }
 
 // ------------------------------------------------------------------ the GQ
@@ -547,7 +608,7 @@ export function buildGQ(spec, cw) {
   const C = spec.car;
   const g = new THREE.Group();
   const paint = col(cw.hull), accent = col(cw.accent), trimC = col(cw.trim || '#222222'), seatC = col(cw.seat || '#3a3530');
-  const paintMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.05, clearcoat: 0.25, clearcoatRoughness: 0.4 });
+  const paintMat = carPaint({ roughness: 0.45, clearcoat: 0.65, clearcoatRoughness: 0.18 });
   const G = -C.cgH;
   const y = (h) => G + h;
   const fa = C.wb * (1 - C.frontShare), ra = -C.wb * C.frontShare;
@@ -596,7 +657,16 @@ export function buildGQ(spec, cw) {
     [xR + 0.05, y(1.82)],
     [xR + 0.05, y(1.22)],
   ];
-  g.add(mesh(profile(cab, HW * 2 - 0.12, 0, paint, 0.04, 2), paintMat));
+  // (its windows are real openings: side glass, the screen, the back doors)
+  const cabWin = windowCut(profile(cab, HW * 2 - 0.12, 0, paint, 0.04, 2), paintMat, 'gq', [
+    [y(1.3), y(1.76), -0.53, 0, 0.52, (0.24 - 0.52) / 0.46, 0.75, 9, 1],
+    [y(1.3), y(1.76), -1.47, 0, -0.63, 0, 0.75, 9, 1],
+    [y(1.34), y(1.76), Math.max(-2.52, xR + 0.13), 0, -1.6, 0, 0.75, 9, 1],
+    [y(1.29), y(1.8), 0.48 + (-0.32 / 0.59) * (1.29 - 1.55) - 0.07, -0.32 / 0.59, 9, 0, -1, HW - 0.13, 1],
+    [y(1.31), y(1.77), -9, 0, xR + 0.1, 0, -0.69, -0.07, 0],
+    [y(1.31), y(1.77), -9, 0, xR + 0.1, 0, 0.0, 0.76, 0],
+  ]);
+  g.add(cabWin.mesh);
   for (const s of [-1, 1]) g.add(mesh(box(2.7, 0.03, 0.03, -1.15, y(1.87), s * (HW - 0.08), trimC), CAR_MAT.trim)); // gutters
 
   // --- glass
@@ -610,8 +680,8 @@ export function buildGQ(spec, cw) {
     glass.push(new THREE.PlaneGeometry(0.84, 0.46).translate(-1.05, y(1.53), zz)); // rear door
     glass.push(new THREE.PlaneGeometry(0.92, 0.42).translate(-2.06, y(1.55), zz)); // the big quarter window
   }
-  glass.push(new THREE.PlaneGeometry(0.62, 0.46).rotateY(-Math.PI / 2).translate(xR + 0.03, y(1.54), -0.38));
-  glass.push(new THREE.PlaneGeometry(0.76, 0.46).rotateY(-Math.PI / 2).translate(xR + 0.03, y(1.54), 0.38));
+  glass.push(new THREE.PlaneGeometry(0.62, 0.46).rotateY(-Math.PI / 2).translate(xR + 0.004, y(1.54), -0.38));
+  glass.push(new THREE.PlaneGeometry(0.76, 0.46).rotateY(-Math.PI / 2).translate(xR + 0.004, y(1.54), 0.38));
   g.add(mesh(merge(glass.map((x) => tint(x, 0xffffff))), CAR_MAT.glass, false));
 
   // pillars, belt line, handles, shut lines
@@ -773,6 +843,8 @@ export function buildGQ(spec, cw) {
   }
   inside.push(box(0.55, 0.12, 1.5, -1.25, y(0.86), 0, seatC));
   inside.push(box(0.12, 0.6, 1.5, -1.5, y(1.13), 0, seatC));
+  for (const s of [-1, 1]) inside.push(box(0.1, 0.12, 0.24, -0.51, y(1.54), s * 0.42, seatC)); // head rests
+  inside.push(box(0.6 - (xR + 0.06), 0.02, HW * 2 - 0.16, (0.6 + xR + 0.06) / 2, y(1.289), 0, 0x121212)); // the dark of the cabin under the window line
   g.add(mesh(merge(inside), CAR_MAT.inside, false));
   const steerWheel = new THREE.Group();
   steerWheel.position.set(0.2, y(1.32), 0.42);
@@ -794,7 +866,7 @@ export function buildGQ(spec, cw) {
     g.add(sp);
   }
   const { corners, axles, springs, springTopY } = runningGear(g, C, fa, ra, yHub, yArch, wg, { coilC: 0x2f4a86, shockC: 0x1c1c1c, springTop: 0.34 });
-  return { group: g, corners, axles, springs, steerWheel: swSpin, tail: tailMesh, yHub, yArch, springTopY };
+  return { group: g, corners, axles, springs, steerWheel: swSpin, tail: tailMesh, yHub, yArch, springTopY, cabWin };
 }
 
 // ------------------------------------------------------------------ the desert truck
@@ -834,7 +906,7 @@ export function buildTrophy(spec, cw) {
   const C = spec.car;
   const g = new THREE.Group();
   const paint = col(cw.hull), roofC = col(cw.deck ?? cw.hull), accent = col(cw.accent), trimC = col(cw.trim || '#1a1a1a'), seatC = col(cw.seat || '#222222');
-  const paintMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.05, clearcoat: 0.7, clearcoatRoughness: 0.2 });
+  const paintMat = carPaint({ roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.08 });
   const G = -C.cgH;
   const y = (h) => G + h;
   const fa = C.wb * (1 - C.frontShare), ra = -C.wb * C.frontShare;
@@ -870,11 +942,18 @@ export function buildTrophy(spec, cw) {
   }
 
   // --- doors and the cab
+  let cabWin;
   {
     const doors = profile([[-0.76, y(0.64)], [0.5, y(0.64)], [0.56, y(0.8)], [0.56, y(1.24)], [-0.76, y(1.24)]], 1.72, 0, paint, 0.04, 2);
     dust(doors, y(0.85), y(0.62), dirt, 0.35);
     g.add(mesh(doors, paintMat));
-    g.add(mesh(profile([[0.56, y(1.22)], [0.06, y(1.84)], [-0.04, y(1.89)], [-0.62, y(1.89)], [-0.7, y(1.84)], [-0.72, y(1.22)]], 1.5, 0, roofC, 0.04, 2), paintMat));
+    // (open windows: the nets, the screen and the back window)
+    cabWin = windowCut(profile([[0.56, y(1.22)], [0.06, y(1.84)], [-0.04, y(1.89)], [-0.62, y(1.89)], [-0.7, y(1.84)], [-0.72, y(1.22)]], 1.5, 0, roofC, 0.04, 2), paintMat, 'trophy', [
+      [y(1.3), y(1.8), -0.6, 0, 0.48, -0.8, 0.66, 9, 1],
+      [y(1.29), y(1.82), 0.345 + (-0.5 / 0.62) * (1.29 - 1.56) - 0.07, -0.5 / 0.62, 9, 0, -1, 0.65, 1],
+      [y(1.38), y(1.78), -9, 0, -0.69, 0, -1, 0.55, 1],
+    ]);
+    g.add(cabWin.mesh);
   }
 
   // --- the bed sides: high cut-outs over the rear wheels for all that travel
@@ -1028,6 +1107,7 @@ export function buildTrophy(spec, cw) {
       ins.push(box(0.14, 0.2, 0.08, -0.5, y(1.5), s * 0.36 + 0.18, seatC));
       ins.push(box(0.14, 0.2, 0.08, -0.5, y(1.5), s * 0.36 - 0.18, seatC));
     }
+    ins.push(box(1.26, 0.02, 1.46, -0.09, y(1.287), 0, 0x121212)); // the dark of the cab under the window line
     g.add(mesh(merge(ins), CAR_MAT.inside, false));
   }
   const steerWheel = new THREE.Group();
@@ -1147,7 +1227,7 @@ export function buildTrophy(spec, cw) {
     }
   }
   gear();
-  return { group: g, corners, axles: [axle], springs: [], steerWheel: swSpin, tail: tailMesh, yHub, yArch, gear, seat: new THREE.Vector3(-0.3, y(1.35), -0.36) };
+  return { group: g, corners, axles: [axle], springs: [], steerWheel: swSpin, tail: tailMesh, yHub, yArch, gear, seat: new THREE.Vector3(-0.3, y(1.35), -0.36), cabWin };
 }
 
 // ------------------------------------------------------------------ running gear
@@ -1237,7 +1317,26 @@ export class CarModel {
     });
     // where a driver would sit (right-hand drive), for the camera and others
     this.anchors = { car: true, seat: b.seat || new THREE.Vector3(-0.2, b.yArch + 0.9, 0.42) };
+    // the driver you see through the glass (rider.js): hips on the seat
+    // behind the wheel, feet at the pedals, hands on the rim. The hands turn
+    // with the wheel a little way and then let it run through them.
+    {
+      const col = b.steerWheel.parent, sw = col.position, A = this.anchors;
+      A.hip = new THREE.Vector3(sw.x - 0.5, sw.y - 0.27, sw.z);
+      A.footL = new THREE.Vector3(sw.x + 0.14, A.hip.y - 0.37, sw.z - 0.11);
+      A.footR = new THREE.Vector3(sw.x + 0.14, A.hip.y - 0.37, sw.z + 0.11);
+      A.footBackL = A.footL;
+      A.footBackR = A.footR;
+      this.hands = new THREE.Group();
+      this.gripL = new THREE.Object3D();
+      this.gripR = new THREE.Object3D();
+      this.gripL.position.set(0, 0.05, -0.175);
+      this.gripR.position.set(0, 0.05, 0.175);
+      this.hands.add(this.gripL, this.gripR);
+      col.add(this.hands);
+    }
     this.brake = 0;
+    this.viewOpen();
     // first person: the glass, the rough inside and the outside wheel make
     // way for a proper cockpit (built the first time you look from inside)
     this.cw = cw;
@@ -1281,6 +1380,22 @@ export class CarModel {
       m.clipIntersection = true;
       m.needsUpdate = true;
     }
+    this.viewOpen();
+  }
+
+  // the windows are open to look in through, unless you are sitting inside
+  // (the cockpit is its own cabin) or the game is on light graphics
+  viewOpen() {
+    const w = this.b.cabWin, lite = CAR_VIEW.lite;
+    this.lite = lite;
+    CAR_MAT.glass.opacity = lite ? 0.72 : 0.42;
+    if (!w) return;
+    w.on.value = this.fpOn || lite ? 0 : 1;
+    const side = this.fpOn || lite ? THREE.FrontSide : THREE.DoubleSide;
+    if (w.mesh.material.side !== side) {
+      w.mesh.material.side = side;
+      w.mesh.material.needsUpdate = true;
+    }
   }
 
   // T: the physics telemetry (or a remote player's stand-in, see setWheels)
@@ -1288,6 +1403,7 @@ export class CarModel {
     const C = this.spec.car;
     const ws = T.wheels;
     const b = this.b;
+    if (CAR_VIEW.lite !== this.lite) this.viewOpen();
     for (let i = 0; i < 4; i++) {
       const c = b.corners[i];
       const w = ws && ws[i];
@@ -1326,6 +1442,7 @@ export class CarModel {
       s.shock.scale.y = len + 0.05;
     }
     b.steerWheel.rotation.x = -(T.steerAngle || 0) * 14;
+    this.hands.rotation.x = clamp(b.steerWheel.rotation.x, -0.95, 0.95);
     // brake lights
     const br = T.brakeLight || 0;
     this.brake += (br - this.brake) * Math.min(1, dt * 20);

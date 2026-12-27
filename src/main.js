@@ -10,10 +10,11 @@ import { CarPhysics, locksOf } from './carphysics.js';
 import { BikePhysics } from './bikephysics.js';
 import { BikeModel } from './bikemodel.js';
 import { isBike, motoKit } from './bikes.js';
-import { CarModel, setCarNight } from './carmodel.js';
+import { CarModel, setCarNight, CAR_VIEW } from './carmodel.js';
 import { setCockpitNight } from './cockpit.js';
 import { applyTune, cleanTune, stockTune, tuneRange, isStock } from './tune.js';
 import { CarEffects } from './careffects.js';
+import { carChase, NO_CAR_CAM } from './carcam.js';
 import { CoastScene } from './coastscene.js';
 import { CAR_PARK, TRAILER_BAYS } from './coastland.js';
 import { Trailer, canTrailer } from './trailer.js';
@@ -707,7 +708,6 @@ class Game {
     // kept for when you get off and walk about)
     this.kit = bike ? this.motoKit(cw) : null;
     if (this.kit) this.rider.setMoto(this.kit);
-    // (the 4WD's driver sits inside, out of sight for now)
     this.rider.group.visible = this.riderShown(spec);
     const jet = eq.jet && itemOf('jet', eq.jet);
     // the Barsa Edition throws gold water unless you picked a jet colour
@@ -739,8 +739,10 @@ class Game {
   }
 
   // is the rider out in the open on this craft? (a 4WD's driver is inside)
+  // (a 4WD's driver sits inside: you see them through the glass, but not
+  // on light graphics, where the cabins stay closed)
   riderShown(spec) {
-    return !spec.car || isBike(spec);
+    return !(spec.car && !isBike(spec) && this.quality && this.quality.lite);
   }
 
   // a motocross kit in the bike's colours (bikes.js)
@@ -5251,7 +5253,7 @@ class Game {
 
   setCam(mode) {
     this.camMode = mode;
-    this.showHint(['Chase camera', 'Wide camera', 'Low action camera', 'Handlebar camera', 'First person', 'Side camera'][mode], 1.6);
+    this.showHint(['Chase camera', 'Wide camera', 'Low action camera', this.isCar && !this.isBike ? 'Bonnet camera' : 'Handlebar camera', this.isCar && !this.isBike ? 'Driver\'s seat' : 'First person', 'Side camera'][mode], 1.6);
   }
 
   // what opens the races and jobs list: its button on a phone, K on land
@@ -5780,7 +5782,9 @@ class Game {
     }
     const want = Math.atan2(-dz, dx);
     const diff = wrapAngle(want - c.yaw);
-    c.yaw = snap ? want : c.yaw + diff * (1 - Math.exp(-dt * (2.2 + spd * 0.12)));
+    // (a 4WD: a little looser, so you see it turn in and slide)
+    const four = this.isCar && !this.isBike;
+    c.yaw = snap ? want : c.yaw + diff * (1 - Math.exp(-dt * (four ? 1.75 + spd * 0.08 : 2.2 + spd * 0.12)));
     const cs = this.input.camStick;
     if (this.state === 'ride' && (cs.x || cs.y)) {
       c.userYaw -= cs.x * dt * 2.8;
@@ -5819,7 +5823,8 @@ class Game {
     // (a tinny has no helm: you look out of the driver's own eyes)
     const helmFp = fp && !!this.spec.boat && !this.model.tiller;
     if (this.model && this.model.setFirstPerson) this.model.setFirstPerson(fp && (this.isCar || helmFp), this.rider && this.rider.colors);
-    if (this.rider) this.rider.group.visible = this.riderShown(this.spec) && !helmFp;
+    // (in a 4WD's driver's seat the cockpit has your own arms on the wheel)
+    if (this.rider) this.rider.group.visible = this.riderShown(this.spec) && !helmFp && !(fp && this.isCar && !this.isBike);
     const near = fp ? 0.04 : 0.15;
     if (cam.near !== near) {
       cam.near = near;
@@ -5927,7 +5932,9 @@ class Game {
       const rk = m.side ? 0 : Math.max(c.rooster, c.bash * 0.45);
       // (towing: back and up far enough to see over the boat on the trailer)
       const tw = this.isCar && this.trailer && this.trailer.hitched && !m.side ? this.trailer.D.Lt * 0.8 + 1.5 : 0;
-      const dist = m.dist + spd * 0.055 + c.userPitch * 2 + rk * 3.5 + tw;
+      // (a 4WD pulls away as it accelerates, the view opens into a corner)
+      const cc = four ? carChase(c, T, dt, snap) : NO_CAR_CAM;
+      const dist = m.dist + spd * 0.055 + c.userPitch * 2 + rk * 3.5 + tw + cc.pull;
       const h = m.h + c.userPitch * 5 + Math.max(0, T.pitch) * 1.2 + rk * 0.6 + tw * 0.3;
       const des = new THREE.Vector3(target.x - fx * dist, target.y + h, target.z - fz * dist);
       if (snap) c.pos.copy(des);
@@ -5940,13 +5947,13 @@ class Game {
       if (c.pos.y < wh) c.pos.y = wh;
       cam.position.copy(c.pos);
       c.shake = Math.max(0, c.shake - dt * 2.2);
-      const sh = c.shake * 0.12 + smoothstep(18, 32, spd) * 0.012;
+      const sh = c.shake * 0.12 + smoothstep(18, 32, spd) * 0.012 + cc.rough;
       if (sh > 0) {
         cam.position.x += (Math.random() - 0.5) * sh;
         cam.position.y += (Math.random() - 0.5) * sh;
         cam.position.z += (Math.random() - 0.5) * sh;
       }
-      const la = new THREE.Vector3(target.x + fx * m.look - dx * (m.back || 0), target.y + m.lookH, target.z + fz * m.look - dz * (m.back || 0));
+      const la = new THREE.Vector3(target.x + fx * m.look - dx * (m.back || 0) - fz * cc.side, target.y + m.lookH, target.z + fz * m.look - dz * (m.back || 0) + fx * cc.side);
       if (snap) c.look.copy(la);
       else c.look.lerp(la, 1 - Math.exp(-dt * 14));
       cam.up.set(-T.roll * 0.12 * fz * 0, 1, 0);
@@ -5954,7 +5961,7 @@ class Game {
       cam.rotateZ(-T.roll * 0.1);
     }
     // (first person: a natural view, a little wider with speed)
-    const fovT = fp ? (this.isCar && !this.isBike ? 60 : this.spec.boat ? 66 : 72) + smoothstep(8, 32, spd) * (this.isCar ? 5 : 8) : m.fov + smoothstep(8, 32, spd) * 14;
+    const fovT = fp ? (this.isCar && !this.isBike ? 60 : this.spec.boat ? 66 : 72) + smoothstep(8, 32, spd) * (this.isCar ? 5 : 8) : m.fov + (four ? smoothstep(5, 28, spd) * 15 : smoothstep(8, 32, spd) * 14);
     c.fov = damp(c.fov, fovT, 0.4, dt);
     if (Math.abs(cam.fov - c.fov) > 0.02) {
       cam.fov = c.fov;
@@ -6721,6 +6728,7 @@ class Game {
     {
       const nk = smoothstep(0.55, 0.22, this.sky.time.ambient);
       if (MAP.coast) setCarNight(nk);
+      CAR_VIEW.lite = !!this.quality.lite;
       setCockpitNight(nk);
     }
     if (this.gorge) {
