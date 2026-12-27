@@ -940,6 +940,8 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .showcasing #menu .menu-panel, .showcasing #menu .menu-side, .showcasing #menu .mbar, .showcasing #menu .ride-card, .showcasing #menu .stage-name, .showcasing #hud { opacity: 0; pointer-events: none; transition: opacity 0.3s; }
 .showcasing #menu { background: none !important; }
 .showcasing #siteLinks { opacity: 0; }
+/* (a phone: the riding buttons were left on screen over the wrap being shown off) */
+.showcasing #touch, .showcasing #steerZone, .showcasing #btnSwap { visibility: hidden !important; }
 
 /* ---------- mini map ---------- */
 .minimap { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); top: max(128px, calc(env(safe-area-inset-top, 0px) + 122px)); border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.85); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35); pointer-events: auto; cursor: pointer; background: #14537c; }
@@ -1759,6 +1761,26 @@ body:has(#hud .tut:not([hidden])) #touch:not(.surfing) .t-mid { visibility: hidd
 }
 @media (pointer: coarse) and (max-height: 520px) and (max-width: 620px) {
   .site-links a { padding: 0 2px; font-size: 11px; }
+}
+/* (a long school button, or the stand-in lettering before the game's own has
+   loaded: it goes onto a line of its own, not over CONTROLS, SETTINGS or RIDE) */
+.rc-foot { min-width: 0; flex-wrap: wrap; row-gap: 4px; }
+.rc-foot .school-btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* (a narrow window with a mouse: the footer gets the card's width too) */
+@media (pointer: fine) and (max-width: 760px) and (min-height: 521px) {
+  .ride-card { grid-template-areas: "top go" "name go" "foot foot"; }
+}
+/* (a phone on its side: the pointers are never wider than the buttons they
+   sit under, and go onto a second row instead, so they can't run over the
+   cash, even with all three showing or before the game's lettering loads) */
+@media (max-height: 520px) {
+  #hud .pointers { max-width: var(--btns-w, 300px); flex-wrap: wrap; justify-content: flex-end; }
+}
+/* (a short window with a mouse: the buttons are two or three rows, so the
+   pointers go under all of them, and the map under the pointers) */
+@media (pointer: fine) and (max-height: 520px) {
+  #hud .pointers { top: calc(max(14px, env(safe-area-inset-top, 0px)) + var(--btns-h, 86px) + 6px); }
+  #hud .minimap:not(.big) { top: calc(max(14px, env(safe-area-inset-top, 0px)) + var(--btns-h, 86px) + 40px); }
 }
 @media (pointer: coarse) and (max-width: 760px) and (min-height: 521px) {
   /* (the footer has the width of the card, so three things fit along it) */
