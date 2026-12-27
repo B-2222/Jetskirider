@@ -468,8 +468,17 @@ export class Ocean {
           // by as much as the slope turns the mirrored ray, and a steep face
           // shows only sky
           if (uMirror > 0.5) {
-            // (by the swell and the broad ripples: the finest ones would pepper it)
-            vec3 Nm = normalize(normalize(gn.xyz) + vec3(d1.x * 0.5 + d2.x * 0.55 + d3.x * 0.2, 0.0, d1.y * 0.5 + d2.y * 0.55 + d3.y * 0.2) * rip);
+            // How much water one pixel takes in along the line of sight (m).
+            // Ripples bigger than that shift the picture, each where it is; the
+            // ones too small to tell apart (the finest would pepper it) smear
+            // it up and down the screen instead, as they do on a real sea.
+            float foot = dist / max(V.y, 0.02) * 2.0 / (uProj.y * uScreen.y);
+            float w1 = 1.0 - smoothstep(4.0, 14.0, foot);
+            float w2 = 1.0 - smoothstep(1.0, 3.5, foot);
+            float w3 = 1.0 - smoothstep(0.25, 0.9, foot);
+            vec2 dm = d1 * (0.5 * w1) + d2 * (0.55 * w2) + d3 * (0.2 * w3);
+            float lost = 1.0 - (0.5 * w1 + 0.55 * w2 + 0.2 * w3) / 1.25;
+            vec3 Nm = normalize(normalize(gn.xyz) + vec3(dm.x, 0.0, dm.y) * rip);
             vec3 Rm = reflect(-V, Nm);
             Rm.y = abs(Rm.y) + 0.015;
             vec3 rv = uMirrorRot * normalize(Rm);
@@ -480,11 +489,13 @@ export class Ocean {
               bend *= min(1.0, 0.09 / max(turn, 0.0001));
               // (that picture is the screen's, left and right swapped)
               vec2 muv = vec2(1.0, 0.0) + vec2(-1.0, 1.0) * (gl_FragCoord.xy / uScreen) + bend;
-              // (a softer copy of the picture the rougher and the further off the
-              // water is: ripples smear a reflection, they do not pepper it)
-              vec4 mir = textureLod(uMirrorMap, muv, 0.4 + 1.4 * smoothstep(8.0, 160.0, dist));
+              // (and a softer copy of the picture, the further off the water is)
+              float lod = 0.4 + 0.8 * smoothstep(8.0, 160.0, dist) + 0.8 * lost;
+              vec2 smear = vec2(0.0, 0.05 * lost * clamp(rip * 3.0, 0.2, 1.0));
+              vec4 mir = 0.25 * (textureLod(uMirrorMap, muv + smear * 0.75, lod) + textureLod(uMirrorMap, muv + smear * 0.25, lod)
+                + textureLod(uMirrorMap, muv - smear * 0.25, lod) + textureLod(uMirrorMap, muv - smear * 0.75, lod));
               vec2 edge = smoothstep(vec2(0.0), vec2(0.03), muv) * smoothstep(vec2(0.0), vec2(0.03), 1.0 - muv);
-              float mk = mir.a * edge.x * edge.y * (1.0 - smoothstep(0.12, 0.45, turn));
+              float mk = mir.a * edge.x * edge.y * (1.0 - smoothstep(0.10, 0.30, turn));
               refl = mix(refl, mir.rgb / max(mir.a, 0.001), mk);
             }
           }
