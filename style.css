@@ -14,6 +14,8 @@
   --display: 'Saira Extra Condensed', 'Arial Narrow', 'Roboto Condensed', Impact, sans-serif;
   --text: 'Saira', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
   color-scheme: dark;
+  /* how far up from the bottom the touch buttons sit (the gauges go under them) */
+  --ctl-b: max(92px, calc(env(safe-area-inset-bottom, 0px) + 84px));
 }
 
 * { box-sizing: border-box; }
@@ -107,7 +109,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 #btnSwap { border-color: var(--accent); color: var(--accent); }
 /* (on a touch screen: a big button over the controls, where a thumb finds it) */
 @media (pointer: coarse) {
-  #btnSwap { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 172px); z-index: 5; padding: 12px 20px 11px; font-size: 16px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
+  #btnSwap { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--ctl-b) + 172px); z-index: 5; padding: 12px 20px 11px; font-size: 16px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
 }
 @media (pointer: coarse) and (max-height: 520px) {
   #btnSwap { bottom: calc(max(8px, env(safe-area-inset-bottom, 0px)) + 112px); left: calc(max(18px, env(safe-area-inset-left, 0px)) + 132px); transform: none; }
@@ -259,7 +261,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 /* ---------- touch ---------- */
 #touch { position: absolute; inset: 0; pointer-events: none; }
 #touch { -webkit-touch-callout: none; }
-#touch > div { position: absolute; bottom: max(92px, calc(env(safe-area-inset-bottom, 0px) + 84px)); pointer-events: auto; }
+#touch > div { position: absolute; bottom: var(--ctl-b); pointer-events: auto; }
 .t-left { left: max(18px, env(safe-area-inset-left, 0px)); }
 .t-right { right: max(18px, env(safe-area-inset-right, 0px)); display: grid; grid-template-columns: auto auto; gap: 10px; align-items: end; justify-items: end; }
 .t-mid { left: 50%; transform: translateX(-50%); display: flex; gap: 8px; bottom: max(150px, calc(env(safe-area-inset-bottom, 0px) + 150px)) !important; }
@@ -940,6 +942,8 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .showcasing #siteLinks { opacity: 0; }
 /* (a toast that is up while a wrap is shown off goes above the buttons, not under the wrap's name) */
 .showcasing .toast { top: auto; bottom: 84px; z-index: 45; }
+/* (a phone: the riding buttons were left on screen over the wrap being shown off) */
+.showcasing #touch, .showcasing #steerZone, .showcasing #btnSwap { visibility: hidden !important; }
 
 /* ---------- mini map ---------- */
 .minimap { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); top: max(128px, calc(env(safe-area-inset-top, 0px) + 122px)); border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.85); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35); pointer-events: auto; cursor: pointer; background: #14537c; }
@@ -952,7 +956,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 @media (pointer: coarse) and (max-height: 520px) {
   #hud .minimap:not(.big) { top: auto; right: auto; left: calc(max(18px, env(safe-area-inset-left, 0px)) + 142px); bottom: max(8px, env(safe-area-inset-bottom, 0px)); }
   #hud .minimap.big { right: auto; left: 50%; top: 54%; transform: translate(-50%, -50%); }
-  #touch:not(.surfing) .t-mid { left: auto; right: calc(max(18px, env(safe-area-inset-right, 0px)) + 212px); transform: none; display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, auto); gap: 0 8px; direction: rtl; bottom: max(92px, calc(env(safe-area-inset-bottom, 0px) + 84px)) !important; }
+  #touch:not(.surfing) .t-mid { left: auto; right: calc(max(18px, env(safe-area-inset-right, 0px)) + 212px); transform: none; display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, auto); gap: 0 8px; direction: rtl; bottom: var(--ctl-b) !important; }
   #touch:not(.surfing) .t-mid button { direction: ltr; margin-top: 6px; }
   #touch .t-right { gap: 6px 10px; }
   #touch .t-small { min-height: 44px; }
@@ -981,7 +985,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
    tucks in under it, the top buttons fit on one row, and the tips go beside
    the mini map, not over your score */
 @media (pointer: coarse) and (max-width: 720px) and (min-height: 521px) {
-  #touch #tRecover { left: auto; right: max(18px, env(safe-area-inset-right, 0px)); top: auto; transform: none; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 178px); }
+  #touch #tRecover { left: auto; right: max(18px, env(safe-area-inset-right, 0px)); top: auto; transform: none; bottom: calc(var(--ctl-b) + 178px); }
   /* (the race, drag, police, taxi and lap cards: up the left beside the map,
      where the mission was, and the tips under them) */
   #hud .race-hud, #hud .drag-hud, #hud .cops-hud, #hud .mx-hud { left: max(16px, env(safe-area-inset-left, 0px)); top: max(120px, calc(env(safe-area-inset-top, 0px) + 114px)); transform: none; min-width: 0; width: max-content; max-width: calc(100vw - 162px); padding: 6px 10px; z-index: 2; }
@@ -996,10 +1000,10 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   /* (the buttons over the steering come up on the left: the pointers keep right) */
   #hud .pointers { left: auto; right: max(16px, env(safe-area-inset-right, 0px)); transform: none; width: 184px; flex-wrap: wrap; justify-content: flex-end; }
   .pointers .job-dir { position: static; }
-  #touch:not(.surfing) .t-mid { left: max(16px, env(safe-area-inset-left, 0px)); width: 150px; transform: none; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; direction: ltr; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 124px) !important; }
+  #touch:not(.surfing) .t-mid { left: max(16px, env(safe-area-inset-left, 0px)); width: 150px; transform: none; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; direction: ltr; bottom: calc(var(--ctl-b) + 124px) !important; }
   #touch:not(.surfing) .t-mid button { min-width: 0; min-height: 48px; padding: 8px 4px; font-size: 14px; letter-spacing: 0.03em; }
   /* (jumping between your 4WD and your boat: over SLIDE and PULL BACK) */
-  #btnSwap { left: auto; right: max(18px, env(safe-area-inset-right, 0px)); transform: none; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 178px); }
+  #btnSwap { left: auto; right: max(18px, env(safe-area-inset-right, 0px)); transform: none; bottom: calc(var(--ctl-b) + 178px); }
   #hud .cluster.left { transform: scale(0.66); transform-origin: left bottom; }
   .hud-top .hud-btns { gap: 5px; }
   .hud-btns .icon-btn { padding: 10px 5px 9px; letter-spacing: 0.02em; font-size: 13px; }
@@ -1049,15 +1053,15 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   #hud .pointers .zone-dir.inside .lbl { display: inline; }
   #hud:not(.surfing) .hint { top: max(158px, calc(env(safe-area-inset-top, 0px) + 152px)); font-size: 11.5px; line-height: 1.3; padding: 5px 9px; }
   #hud .lv-row { display: none; }
-  #touch:not(.surfing) .t-mid { width: 152px; grid-template-columns: repeat(3, 1fr); gap: 4px; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 118px) !important; }
+  #touch:not(.surfing) .t-mid { width: 152px; grid-template-columns: repeat(3, 1fr); gap: 4px; bottom: calc(var(--ctl-b) + 118px) !important; }
   #touch:not(.surfing) .t-mid button { min-height: 44px; font-size: 12px; letter-spacing: 0; padding: 6px 2px; }
   #touch .t-right { gap: 8px; }
   #touch .t-gas { width: 92px; height: 92px; }
   #touch .t-brake { width: 74px; height: 74px; }
   #touch .t-small { min-height: 46px; }
   .t-stick { width: 104px; height: 104px; }
-  #btnSwap { right: auto; left: max(16px, env(safe-area-inset-left, 0px)); bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 166px); padding: 8px 14px 7px; font-size: 14px; }
-  #touch #tRecover { right: auto; left: max(16px, env(safe-area-inset-left, 0px)); bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 166px); padding: 9px 14px 8px; font-size: 15px; }
+  #btnSwap { right: auto; left: max(16px, env(safe-area-inset-left, 0px)); bottom: calc(var(--ctl-b) + 166px); padding: 8px 14px 7px; font-size: 14px; }
+  #touch #tRecover { right: auto; left: max(16px, env(safe-area-inset-left, 0px)); bottom: calc(var(--ctl-b) + 166px); padding: 9px 14px 8px; font-size: 15px; }
   #hud .race-hud, #hud .drag-hud, #hud .cops-hud, #hud .mx-hud, #hud .race-results { top: max(114px, calc(env(safe-area-inset-top, 0px) + 108px)); }
   #hud:not(.surfing):has(:is(.mx-hud, .race-hud, .drag-hud, .cops-hud, .race-results):not([hidden])) .hint { top: max(204px, calc(env(safe-area-inset-top, 0px) + 198px)); }
 }
@@ -1188,6 +1192,12 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
 .set-btn svg, .set-hud svg { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
 .set-hud { display: inline-flex; align-items: center; gap: 6px; }
 .set-hud svg { width: 15px; height: 15px; margin-top: -1px; }
+/* (full screen: arrows out, or arrows in to leave it) */
+.fs-btn .fs-in, body.fs-on .fs-btn .fs-out { display: none; }
+body.fs-on .fs-btn .fs-in { display: inline; }
+.fs-btn svg { stroke-linecap: round; }
+/* (with a mouse: the arrows alone, so the row of buttons stays on one line) */
+@media (pointer: fine) { #btnFullHud span { display: none; } #btnFullHud { padding-inline: 8px; } }
 /* (narrow: the cog alone) */
 @media (max-width: 1240px) { .set-btn { padding: 6px 7px 5px; } .set-btn span { display: none; } }
 @media (pointer: fine) and (max-width: 900px) { .set-hud span { display: none; } .set-hud { padding-inline: 8px; } }
@@ -1501,12 +1511,12 @@ body.photo #hud, body.photo #touch, body.photo #toast { display: none !important
 .tut-later { color: var(--mist); background: transparent; border: 1px solid var(--line); }
 @media (pointer: coarse) and (min-height: 521px) {
   /* (the hint sits at the top on touch screens: below the card when it's up) */
-  #hud:not(.surfing):has(.tut:not([hidden]), .tut-offer:not([hidden])) .hint { top: auto; left: 16px; right: 16px; width: fit-content; max-width: 560px; margin: 0 auto; transform: none; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 232px); }
+  #hud:not(.surfing):has(.tut:not([hidden]), .tut-offer:not([hidden])) .hint { top: auto; left: 16px; right: 16px; width: fit-content; max-width: 560px; margin: 0 auto; transform: none; bottom: calc(var(--ctl-b) + 232px); }
   #hud:has(.tut:not([hidden]), .tut-offer:not([hidden])) .chip-col > :not(.chip) { visibility: hidden; }
 }
 @media (pointer: coarse) and (max-width: 720px) and (min-height: 521px) {
   /* (between the card and the buttons, and over the card where they meet) */
-  #hud:not(.surfing):has(.tut:not([hidden]), .tut-offer:not([hidden])) .hint { z-index: 3; max-width: none; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 164px); }
+  #hud:not(.surfing):has(.tut:not([hidden]), .tut-offer:not([hidden])) .hint { z-index: 3; max-width: none; bottom: calc(var(--ctl-b) + 164px); }
 }
 @media (max-width: 720px) {
   .tut, .tut-offer { top: max(104px, calc(env(safe-area-inset-top, 0px) + 98px)); left: max(12px, env(safe-area-inset-left, 0px)); transform: none; width: min(430px, calc(100vw - 150px)); padding: 8px 10px; gap: 4px; }
@@ -1617,7 +1627,7 @@ body:has(#hud .tut:not([hidden])) #touch:not(.surfing) .t-mid { visibility: hidd
   .surf-call { left: auto; right: max(18px, env(safe-area-inset-right, 0px)); top: 66px; transform: none; font-size: 21px; padding: 7px 14px 5px; }
 }
 @media (pointer: coarse) and (min-height: 521px) {
-  .surf-call { top: auto; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 162px); font-size: 23px; padding: 8px 14px 6px; }
+  .surf-call { top: auto; bottom: calc(var(--ctl-b) + 162px); font-size: 23px; padding: 8px 14px 6px; }
   #hud:has(.surf-call:not([hidden])) .hint { opacity: 0; }
 }
 .surf-call b { font-style: italic; font-weight: 900; }
@@ -1676,9 +1686,9 @@ body:has(#hud .tut:not([hidden])) #touch:not(.surfing) .t-mid { visibility: hidd
 @media (pointer: coarse) and (min-height: 521px) {
   /* (a phone held upright: that row clear of GAS, the tips above it, not over
      the surf card) */
-  #touch.surfing .t-mid { bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 122px) !important; }
+  #touch.surfing .t-mid { bottom: calc(var(--ctl-b) + 122px) !important; }
   #hud.surfing .score { display: none; }
-  #hud.surfing .hint { top: auto; left: 16px; right: 16px; width: fit-content; margin: 0 auto; transform: none; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 182px); }
+  #hud.surfing .hint { top: auto; left: 16px; right: 16px; width: fit-content; margin: 0 auto; transform: none; bottom: calc(var(--ctl-b) + 182px); }
   @media (max-height: 600px) { #hud.surfing .hint { right: 148px; margin-left: 0; } }
 }
 @media (pointer: coarse) and (max-height: 520px) {
@@ -1689,7 +1699,7 @@ body:has(#hud .tut:not([hidden])) #touch:not(.surfing) .t-mid { visibility: hidd
   /* (the craft's name is off the screen while you surf: no room kept for it) */
   #hud.surfing .score, #hud.surfing .chip-col { display: none; }
   #hud.surfing .hud-btns { margin-left: auto; }
-  #touch.surfing .t-mid { left: auto; right: calc(max(18px, env(safe-area-inset-right, 0px)) + 212px); transform: none; bottom: calc(max(92px, env(safe-area-inset-bottom, 0px) + 84px) + 8px) !important; }
+  #touch.surfing .t-mid { left: auto; right: calc(max(18px, env(safe-area-inset-right, 0px)) + 212px); transform: none; bottom: calc(var(--ctl-b) + 8px) !important; }
   .surf-hud { left: max(12px, env(safe-area-inset-left, 0px)); transform: none; justify-items: start; top: max(10px, env(safe-area-inset-top, 0px)); min-width: 0; max-width: min(236px, 32vw); padding: 5px 10px 6px; }
   .sf-top { flex-wrap: wrap; gap: 0 8px; }
   .sf-prompt:not(.hot) { display: none; }
@@ -1754,6 +1764,26 @@ body:has(#hud .tut:not([hidden])) #touch:not(.surfing) .t-mid { visibility: hidd
 @media (pointer: coarse) and (max-height: 520px) and (max-width: 620px) {
   .site-links a { padding: 0 2px; font-size: 11px; }
 }
+/* (a long school button, or the stand-in lettering before the game's own has
+   loaded: it goes onto a line of its own, not over CONTROLS, SETTINGS or RIDE) */
+.rc-foot { min-width: 0; flex-wrap: wrap; row-gap: 4px; }
+.rc-foot .school-btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* (a narrow window with a mouse: the footer gets the card's width too) */
+@media (pointer: fine) and (max-width: 760px) and (min-height: 521px) {
+  .ride-card { grid-template-areas: "top go" "name go" "foot foot"; }
+}
+/* (a phone on its side: the pointers are never wider than the buttons they
+   sit under, and go onto a second row instead, so they can't run over the
+   cash, even with all three showing or before the game's lettering loads) */
+@media (max-height: 520px) {
+  #hud .pointers { max-width: var(--btns-w, 300px); flex-wrap: wrap; justify-content: flex-end; }
+}
+/* (a short window with a mouse: the buttons are two or three rows, so the
+   pointers go under all of them, and the map under the pointers) */
+@media (pointer: fine) and (max-height: 520px) {
+  #hud .pointers { top: calc(max(14px, env(safe-area-inset-top, 0px)) + var(--btns-h, 86px) + 6px); }
+  #hud .minimap:not(.big) { top: calc(max(14px, env(safe-area-inset-top, 0px)) + var(--btns-h, 86px) + 40px); }
+}
 @media (pointer: coarse) and (max-width: 760px) and (min-height: 521px) {
   /* (the footer has the width of the card, so three things fit along it) */
   .ride-card { grid-template-areas: "top go" "name go" "foot foot"; }
@@ -1808,4 +1838,107 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 /* (opened from the home screen it is an app: just the game) */
 @media (display-mode: fullscreen), (display-mode: standalone) {
   body:has(#site) #site, .site-more { display: none; }
+}
+
+/* ---------- phones held upright: more room for the water ----------
+   The gauges were a tall block under the buttons. They are one thin line
+   along the bottom now (trim, revs, speed), so the buttons sit lower, and
+   the trim and trick buttons keep to the left of your craft. main.js also
+   moves the picture up a little (LIFT), so you ride in the clear between
+   the tips and the buttons. */
+@media (pointer: coarse) and (max-width: 720px) and (min-height: 521px) {
+  :root { --ctl-b: max(54px, calc(env(safe-area-inset-bottom, 0px) + 48px)); }
+  #hud .cluster { bottom: max(10px, env(safe-area-inset-bottom, 0px)); }
+  #hud .cluster.right { flex-direction: row; align-items: center; gap: 10px; }
+  #hud .cluster.right .rpm { width: 96px; height: 10px; margin: 0; }
+  #hud .cluster.right .speed { font-size: 34px; line-height: 1; min-width: 2.2ch; }
+  #hud .cluster.right .speed .unit { font-size: 11px; margin-left: 5px; }
+  #hud .cluster.right .rpm-lbl { display: none; }
+  #hud .cluster.left { transform: none; align-items: center; }
+  #hud .vts { flex-direction: row-reverse; align-items: center; gap: 7px; }
+  #hud .vts-bars { flex-direction: row; align-items: center; gap: 2px; }
+  #hud .vts-bars i, #hud .vts-bars i.mid { width: 6px; height: 16px; margin: 0; }
+  #hud .vts-bars i.mid { height: 22px; }
+  #hud .vts-lbl { font-size: 12px; letter-spacing: 0.14em; color: var(--mist); }
+  #hud::after { height: 150px; }
+}
+/* (chat while you ride: the last three lines, small, beside the map and over
+   the trim buttons, not across them) */
+@media (pointer: coarse) and (max-width: 720px) and (min-height: 521px) {
+  .chat:not(.open) { bottom: calc(var(--ctl-b) + 234px); width: calc(100vw - 162px); }
+  .chat:not(.open) .chat-line { font-size: 12.5px; line-height: 1.3; padding: 2px 7px; }
+  .chat:not(.open) .chat-line:nth-last-child(n + 4) { display: none; }
+}
+/* (the buttons under the three dots: onto a second line before they run off the side) */
+@media (pointer: coarse) and (max-width: 960px), (pointer: coarse) and (max-height: 520px) {
+  .hud-more.open { flex-wrap: wrap; justify-content: flex-end; width: max-content; max-width: calc(100vw - 2 * max(16px, env(safe-area-inset-right, 0px))); }
+}
+/* (the smallest phones: the top buttons on one line, and TRICK clear of SLIDE) */
+@media (pointer: coarse) and (max-width: 340px) and (min-height: 521px) {
+  .hud-top .hud-btns { gap: 4px; }
+  .hud-btns .icon-btn { min-width: 42px; padding-inline: 3px; font-size: 12.5px; letter-spacing: 0; }
+}
+@media (pointer: coarse) and (max-width: 340px) and (min-height: 521px) and (max-height: 600px) {
+  #touch:not(.surfing) .t-mid { bottom: calc(var(--ctl-b) + 152px) !important; }
+  #btnSwap, #touch #tRecover { bottom: calc(var(--ctl-b) + 202px); }
+}
+/* (two pointers go one over the other by the map, not across your craft) */
+@media (pointer: coarse) and (max-width: 720px) and (min-height: 601px) and (max-height: 660px) {
+  #hud .pointers:not(:has(#zoneDir:not([hidden])):has(#circleDir:not([hidden])):has(#jobDir:not([hidden]))) { width: 184px; }
+}
+@media (pointer: coarse) and (max-width: 720px) and (min-height: 601px) {
+  #touch:not(.surfing) .t-mid { width: 132px; }
+  #touch:not(.surfing) .t-mid button { font-size: 13px; letter-spacing: 0; }
+}
+
+/* ---------- phones held upright: the garage's tabs ----------
+   They were one line that ran off the side, in grey over the bright sky:
+   easy to miss that ONLINE and the rest were there at all. Now all seven
+   show at once, each a picture over its name, on a dark strip. */
+@media (max-width: 760px) and (min-height: 521px) {
+  .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; margin-inline: 0; padding: 3px 2px 0; overflow: hidden; background: rgba(4, 18, 26, 0.74); border: 1px solid var(--line); border-radius: 12px; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  .tabs button { flex-direction: column; justify-content: center; gap: 2px; min-width: 0; min-height: 48px; padding: 6px 0 3px; font-size: 12px; letter-spacing: 0.02em; color: #c3d3db; }
+  .tabs svg { width: 19px; height: 19px; }
+  .tabs button span { padding-inline: 2px; }
+}
+@media (max-width: 350px) and (min-height: 521px) {
+  .tabs button { font-size: 10.5px; letter-spacing: 0; }
+}
+/* (a small phone on its side: the game's name makes way, so every tab shows) */
+@media (max-height: 520px) and (max-width: 720px) {
+  .brand { display: none; }
+}
+/* (the narrowest phones: DIRT BIKES ran off the side of the garage) */
+@media (max-width: 370px) and (min-height: 521px) {
+  .ski-cats { gap: 2px; }
+  .ski-cats button { min-width: 0; font-size: 12.5px; letter-spacing: 0; padding-inline: 2px; }
+}
+
+/* ---------- phones: the lobby board ----------
+   It was a panel down the left that sat over the trim and trick buttons.
+   Now it is a small chip by the FPS counter with your place on it; a tap
+   drops the list down for a few seconds, and it stops short of the buttons
+   (fitBoard in main.js). */
+@media (pointer: coarse) {
+  .chip-col { position: relative; display: grid; grid-template-columns: auto auto; justify-content: start; align-items: center; gap: 6px 8px; }
+  .chip-col > .chip, .chip-col > .hud-prog { grid-column: 1 / -1; }
+  .chip-col > .fps { grid-column: 1; }
+  .fps #fpsMs { display: none; }
+  .chip-col > .mp-panel { grid-column: 2; grid-row: 2; position: static; align-self: center; width: auto; padding: 0; gap: 0; background: none; border: 0; }
+  .mp-title { position: relative; padding: 4px 8px 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; font-size: 13px; letter-spacing: 0.08em; line-height: 16px; overflow: visible; }
+  /* (a bigger spot for a thumb than the chip looks) */
+  .mp-title::before { content: ""; position: absolute; inset: -9px -8px; }
+  .mp-title::after { content: " \25BE"; color: var(--mist); }
+  .mp-panel:not(.shut) .mp-title { border-color: var(--accent); }
+  .mp-panel:not(.shut) .mp-title::after { content: " \25B4"; color: var(--accent); }
+  .mp-panel .mp-board, .mp-panel.all .mp-board { position: absolute; left: 0; top: calc(100% + 6px); z-index: 7; width: 212px; max-height: 40vh; overflow-y: auto; overscroll-behavior: contain; pointer-events: auto; padding: 7px 10px 8px; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45); text-shadow: none; }
+  .mp-board::before { content: attr(data-head); font-family: var(--display); font-weight: 800; letter-spacing: 0.12em; font-size: 12px; color: var(--accent); padding-bottom: 2px; }
+  .mp-panel .mp-board li { font-size: 13px; }
+  .mp-board li.more, .mp-board li.less { padding-top: 5px; font-size: 12px; }
+  .mp-feed { display: none; }
+}
+/* (on its side: under the chip itself, clear of the steering and the map) */
+@media (pointer: coarse) and (max-height: 520px) {
+  .chip-col > .mp-panel { position: relative; }
+  .mp-panel .mp-board, .mp-panel.all .mp-board { left: calc(100% + 8px); top: -4px; }
 }
