@@ -482,6 +482,14 @@ export class SurfModel {
         bg.quaternion.multiply(q1);
       }
     }
+    // a flip in the air: end over end, about your middle (not the board's:
+    // it goes round with you on it)
+    if (m === 'air' && rs.air.flip) {
+      const up0 = tmp2.set(0, 0.7, 0).applyQuaternion(bg.quaternion);
+      q1.setFromAxisAngle(tmp.set(0, 0, 1), rs.air.flip);
+      bg.quaternion.multiply(q1);
+      bg.position.add(up0).sub(tmp.set(0, 0.7, 0).applyQuaternion(bg.quaternion));
+    }
     r.group.position.copy(bg.position);
     r.group.quaternion.copy(bg.quaternion);
     // the pose, blended between sitting, lying, the push-up and standing

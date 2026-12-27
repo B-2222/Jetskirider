@@ -211,9 +211,40 @@ export class SurfMode {
     if (!r) return;
     if (this.g.surfSchool && this.g.surfSchool.on) return this.g.surfSchool.again();
     if (r.mode === 'wipe') return;
-    const s = SURF.sBreak - 35 - 12 * Math.max(0, SURF.A0 / 2.4 - 1), l = (Math.random() - 0.5) * 40;
-    this.putAt(s, l, Math.atan2(S.dz, -S.dx));
-    this.g.showHint(this.g.mobile ? 'The line-up. Watch for a set, turn and paddle (GAS) as one comes, and POP UP once it takes you.' : 'The line-up. Watch for a set, turn and paddle (<kbd>W</kbd>) as one comes, and pop up (<kbd>Space</kbd>) once it takes you.', 4);
+    const at = this.spot();
+    this.putAt(at.s, at.l, Math.atan2(S.dz, -S.dx));
+    this.g.showHint(this.g.mobile ? 'The line-up. A wave is on its way: turn round, paddle (GAS) as it gets to you, and POP UP once it takes you.' : 'The line-up. A wave is on its way: turn round (<kbd>A</kbd><kbd>D</kbd>), paddle (<kbd>W</kbd>) as it gets to you, and pop up (<kbd>Space</kbd>) once it takes you.', 4.5);
+  }
+
+  // Where to sit for the next wave, the way a surfer who knows the break
+  // would: just outside where it's going to break, a little off its peak on
+  // the side with the longer wall, with a few seconds in hand to turn round,
+  // and not where the one before it is about to land on your head.
+  spot() {
+    const S = this.env.surf;
+    S.update(this.g.phys.time);
+    const big = Math.max(0, SURF.A0 / 2.4 - 1);
+    const out = 10 + 6 * big, lead = SURF.c * 4.6;
+    let best = null;
+    for (let i = 0; i < S.count; i++) {
+      const w = S.waves[i];
+      if (w.pd >= 0 || w.big * SURF.A0 < 0.7) continue;
+      const gap = w.sb - out - w.sc;
+      if (gap < lead || gap > lead + SURF.c * SURF.gap * 1.6) continue;
+      if (!best || gap < best.gap) best = { w, gap };
+    }
+    if (!best) return { s: SURF.sBreak - 30 - 12 * big, l: (Math.random() - 0.5) * 40 };
+    const w = best.w;
+    let s = w.sb - out;
+    // (one that gets there first and breaks before it: sit outside that too)
+    for (let i = 0; i < S.count; i++) {
+      const v = S.waves[i];
+      if (v === w || v.sc <= w.sc || v.sc > s + 4) continue;
+      if (v.sb < s + 6) s = Math.min(s, v.sb - out - 4);
+    }
+    const side = Math.sign(w.lc - w.lp) || 1;
+    const l = w.lp + side * Math.min(12, Math.max(4, w.half - Math.abs(w.lp - w.lc) - 15));
+    return { s, l };
   }
 
   // sitting on your board at s metres along the waves' way (from the middle
@@ -490,7 +521,9 @@ export class SurfMode {
     const k = m === 'pop' ? r.modeT / r.popT : m === 'tow' ? r.towUp : m === 'wipe' ? Math.min(1, r.wipe.t / Math.max(0.5, r.wipe.hold)) : m === 'duck' ? r.modeT : r.stroking;
     const f2 = (v) => Math.round(v * 100) / 100;
     const f3 = (v) => Math.round(v * 1000) / 1000;
-    return [f2(r.x), f2(r.y), f2(r.z), f3(r.yaw), f3(r.pitch), f3(r.roll), MODES.indexOf(m), Math.max(0, BOARDS.indexOf(r.board)), f2(r.lean), f2(r.crouch), f2(k), f2(r.nose), f2(m === 'air' ? r.air.grab : 0)];
+    // (a flip goes out as part of the pitch: everyone's game turns it the short way round)
+    const pitch = m === 'air' && r.air.flip ? wrap(r.pitch + r.air.flip) : r.pitch;
+    return [f2(r.x), f2(r.y), f2(r.z), f3(r.yaw), f3(pitch), f3(r.roll), MODES.indexOf(m), Math.max(0, BOARDS.indexOf(r.board)), f2(r.lean), f2(r.crouch), f2(k), f2(r.nose), f2(m === 'air' ? r.air.grab : 0)];
   }
 
   // whose rope you're on (a mate's peer id, or 'bot' for your tow buddy's), for
@@ -960,6 +993,32 @@ export class SurfMode {
     }
   }
 
+  // the next wave to get to you where you sit: how many seconds off (t), and
+  // whether it will be whitewater by then (soup). null: nothing on its way
+  cue(r) {
+    const S = this.env.surf, wi = r.wi;
+    const s = wi.s, l = wi.l;
+    let w = null, gap = Infinity;
+    for (let i = 0; i < S.count; i++) {
+      const v = S.waves[i];
+      const d = s - v.sc;
+      if (d < 1.5 || d > 75 || d > gap) continue;
+      if (v.amp * (1 - smooth(v.half, v.half + 50, Math.abs(l - v.lc))) < 0.6) continue;
+      w = v;
+      gap = d;
+    }
+    if (!w) return null;
+    // (how long it will have been breaking here when it arrives)
+    const pd = s > w.sb ? ((s - w.sb) / SURF.c) * SURF.vPeel : -1;
+    const al = Math.abs(l - w.lp);
+    const soup = pd > al + SURF.curl * 1.4 && w.amp * 0.48 * Math.exp(-(pd - al) / SURF.vPeel / 18) > 0.9;
+    const o = this._cue || (this._cue = {});
+    o.t = gap / SURF.c;
+    o.soup = soup;
+    o.w = w;
+    return o;
+  }
+
   // --- the HUD --------------------------------------------------------------
   syncUi(on) {
     const g = this.g;
@@ -1003,7 +1062,7 @@ export class SurfMode {
     const K = (k, t) => (keys ? `<kbd>${k}</kbd> ${t}` : t);
     let state, prompt, btn;
     const kmh = Math.round(r.speed * 3.6);
-    const atLip = m === 'ride' && r.wi.frac > 0.8 && r.vy > 0.6 && r.speed > 6.5;
+    const atLip = m === 'ride' && (r.lipNear || r.airArm > 0);
     switch (m) {
       case 'sit':
         state = 'SITTING';
@@ -1028,7 +1087,7 @@ export class SurfMode {
         break;
       case 'air':
         state = 'AIR';
-        prompt = keys ? '<kbd>A</kbd><kbd>D</kbd> spin · hold <kbd>Space</kbd> grab' : 'steer to spin · hold GRAB';
+        prompt = keys ? '<kbd>A</kbd><kbd>D</kbd> spin · ' + (r.board.flip ? '<kbd>S</kbd> backflip · <kbd>W</kbd> front flip · ' : '') + 'hold <kbd>Space</kbd> grab' : 'steer to spin · ' + (r.board.flip ? 'BRAKE backflip · GAS front flip · ' : '') + 'hold GRAB';
         btn = 'GRAB';
         break;
       case 'duck':
@@ -1050,6 +1109,28 @@ export class SurfMode {
         btn = 'SWIM UP';
         break;
     }
+    // sitting or paddling with a wave on its way: when it gets here, and what
+    // to do about it (turn round, paddle, or get under it)
+    let cueHot = false;
+    if ((m === 'sit' || m === 'lie' || m === 'paddle') && !r.caught) {
+      const c = this.cue(r);
+      if (c && c.t < 8) {
+        const S = this.env.surf;
+        const toShore = Math.cos(r.yaw) * S.dx - Math.sin(r.yaw) * S.dz;
+        const secs = Math.max(1, Math.ceil(c.t));
+        if (c.soup) {
+          prompt = (keys ? 'WHITEWATER in ' + secs + ' s: paddle at it (<kbd>W</kbd>) and duck dive (<kbd>Space</kbd>)' : 'WHITEWATER in ' + secs + ' s: paddle at it and DUCK DIVE');
+          cueHot = c.t < 2.5;
+        } else if (toShore < 0.45) {
+          prompt = 'WAVE in ' + secs + ' s: ' + (keys ? 'turn round for it (<kbd>A</kbd><kbd>D</kbd>)' : 'turn round for it');
+          cueHot = c.t < 5;
+        } else if (c.t > 3.2) prompt = 'WAVE in ' + secs + ' s: get ready to paddle';
+        else {
+          prompt = keys ? 'PADDLE! PADDLE! (hold <kbd>W</kbd>)' : 'PADDLE! PADDLE! (hold GAS)';
+          cueHot = true;
+        }
+      }
+    }
     // next to a craft's stern: its rope
     const grab = this.grabSrc && (m === 'sit' || m === 'paddle' || m === 'lie');
     if (grab) {
@@ -1069,7 +1150,7 @@ export class SurfMode {
       this.uiKey = key;
       $('surfState').textContent = state;
       $('surfPrompt').innerHTML = prompt;
-      const hot = (r.caught && m !== 'ride') || atLip || !!grab || !!this.towGo;
+      const hot = (r.caught && m !== 'ride') || atLip || !!grab || !!this.towGo || cueHot;
       $('surfPrompt').classList.toggle('hot', hot);
       $('tTrick').classList.toggle('hot', hot);
       $('surfScore').innerHTML = sc;
