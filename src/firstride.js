@@ -114,7 +114,7 @@ export class FirstRide {
     return '';
   }
 
-  // (thumbs on a screen: the gas and SLIDE are two buttons)
+  // (thumbs on a screen: the gas thumb rolls up onto SLIDE to hold both)
   get touch() {
     return this.g.mobile && !this.g.input.usingGamepad;
   }
@@ -127,6 +127,7 @@ export class FirstRide {
     // (what the save had made before school: nothing, for a new rider)
     this.e0 = g.career.data.rt < 90 ? 0 : g.career.data.earned;
     this.passed = LESSONS.map(() => false);
+    this.lt = this.farT = 0;
     document.getElementById('hud').classList.add('fr-on');
     this.ui.card.hidden = false;
     this.ui.card.classList.remove('end');
@@ -215,7 +216,8 @@ export class FirstRide {
 
   // ------------------------------------------------------------- lessons
   // (quick: the first one starts where you already are, with no wait)
-  lesson(i, quick) {
+  // (again: the same lesson, put back in front of the next wave for another go)
+  lesson(i, quick, again) {
     const g = this.g;
     const L = LESSONS[i];
     this.li = i;
@@ -227,7 +229,7 @@ export class FirstRide {
       if (g.spec.id !== L.craft) g.lend(L.craft);
       g.teleport(L.where === 'wave' ? this.waveSpot() : 'lagoon');
       this.fade.classList.remove('on');
-      this.begin();
+      this.begin(again);
     };
     if (quick) this.runPending();
   }
@@ -238,17 +240,21 @@ export class FirstRide {
     if (f) f();
   }
 
-  begin() {
+  begin(again) {
     const g = this.g;
     const u = this.ui;
     const i = this.li;
     this.phase = 'go';
     this.pt = 0;
+    this.wt = 9;
+    this.farT = 0;
+    u.card.classList.remove('ok', 'paid', 'now', 'end');
+    // (another go at the same lesson: the count of tries and the help stay)
+    if (again) return;
+    this.lt = 0; // (how long this lesson has been going)
     this.tries = 0;
     this.offGas = false;
     this.said = '';
-    this.wt = 9;
-    u.card.classList.remove('ok', 'paid', 'now', 'end');
     u.kick.textContent = 'TRICK SCHOOL · ' + (i + 1) + ' OF ' + LESSONS.length;
     u.pips.forEach((p, k) => (p.className = k < i ? 'done' : k === i ? 'on' : ''));
     u.live.hidden = LESSONS[i].where !== 'wave';
@@ -259,7 +265,7 @@ export class FirstRide {
       this.title('PULL A 180');
       // (short on a touch screen: the card shares it with the stick)
       u.text.innerHTML = this.touch
-        ? (lent ? 'This <b>' + lent + '</b> is on loan. ' : '') + 'Hold ' + this.k('gas') + '. At speed, steer hard over and press ' + this.k('slide') + ' with another finger. Hold all three until you face backwards.'
+        ? (lent ? 'This <b>' + lent + '</b> is on loan. ' : '') + 'Hold ' + this.k('gas') + '. At speed, steer hard over and roll your thumb from ' + this.k('gas') + ' up onto ' + this.k('slide') + '. Hold it there until you face backwards.'
         : (lent ? 'You are on a borrowed <b>' + lent + '</b>. ' : '') + 'Hold ' + this.k('gas') + ' and keep it held. Once you are flying, turn hard with ' + this.k('steer') + ' and hold ' + this.k('slide') + ' as well. Keep it all held until you face back the way you came.';
     } else if (i === 1) {
       this.title('JUMP A WAVE');
@@ -423,7 +429,7 @@ export class FirstRide {
     let best = null, bs = 1e9;
     for (let i = 0; i < S.count; i++) {
       const w = S.waves[i];
-      if (w.amp < 1 || w.sc > w.sb + 12) continue; // (too small yet, or white water)
+      if (w.amp < 0.8 || w.sc > w.sb + 12) continue; // (too small yet, or white water)
       const lc = clamp(me.l, w.lc - w.half * 0.6, w.lc + w.half * 0.6);
       const ahead = me.s - w.sc; // (metres it still has to come to reach you)
       const d = Math.hypot(ahead, me.l - lc);
@@ -449,18 +455,25 @@ export class FirstRide {
     return Number.isFinite(best) ? best : 0;
   }
 
-  // where a wave lesson starts: in front of a wave that is on its way, facing it
-  waveSpot() {
-    const g = this.g;
-    const S = g.waves.surf;
-    S.update(g.mp.worldTime ? g.mp.worldTime() : g.phys.time);
-    // (the wave with the most room left before it breaks, but already standing)
+  // the wave to start in front of: the one nearest to breaking that is
+  // standing up and still has room to run
+  wavePick() {
+    const S = this.g.waves.surf;
     let pick = null;
     for (let i = 0; i < S.count; i++) {
       const w = S.waves[i];
       if (w.amp < 0.8 || w.sc > w.sb - 60) continue;
       if (!pick || w.sc > pick.sc) pick = w;
     }
+    return pick;
+  }
+
+  // where a wave lesson starts: in front of a wave that is on its way, facing it
+  waveSpot() {
+    const g = this.g;
+    const S = g.waves.surf;
+    S.update(g.mp.worldTime ? g.mp.worldTime() : g.phys.time);
+    const pick = this.wavePick();
     const s = pick ? Math.min(pick.sc + 120, SURF.sBreak + 130) : SURF.sBreak + 110;
     const l = pick ? clamp(pick.lc, -60, 60) : 0;
     const x = S.cx + S.dx * s + S.nx * l, z = S.cz + S.dz * s + S.nz * l;
@@ -478,9 +491,15 @@ export class FirstRide {
       if (/\b(180|360)\b/.test(label)) return this.pass(label);
       if (!info.water || !/SLIDE/.test(label)) return;
       // (a few good goes at it: that will do, and the next one will be better.
-      // Fewer on a touch screen, where it takes three fingers)
-      if (++this.tries >= (this.touch ? 2 : 4)) return this.pass(label, 'Close enough: hold it a little longer and it is a 180.');
-      this.coach(this.offGas ? 'Stay on ' + this.k('gas') + ' all the way round: no gas, no slide.' : 'Nearly. Keep the turn and ' + this.k('slide') + ' held for longer, right until the nose points back where you came from.');
+      // One fewer on a touch screen, where it is all thumbs)
+      if (++this.tries >= (this.touch ? 3 : 4)) return this.pass(label, 'Close enough: hold it a little longer and it is a 180.');
+      this.coach(
+        this.offGas
+          ? this.touch
+            ? 'Roll your thumb from ' + this.k('gas') + ' onto ' + this.k('slide') + ' without lifting it: the gas has to stay on.'
+            : 'Stay on ' + this.k('gas') + ' all the way round: no gas, no slide.'
+          : 'Nearly. Keep the turn and ' + this.k('slide') + ' held for longer, right until the nose points back where you came from.'
+      );
       this.offGas = false;
     } else if (i === 1) {
       if (!info.air) return;
@@ -520,6 +539,7 @@ export class FirstRide {
     const p = g.phys;
     const u = this.ui;
     const i = this.li;
+    this.lt += dt;
     if (i === 0) {
       // how far round the slide is
       const sl = g.tricks.slide;
@@ -535,8 +555,8 @@ export class FirstRide {
       } else this.title('PULL A 180');
       if (!this.tries && !this.said) {
         const kmh = Math.abs(p.tele.speed) * KMH;
-        if (this.pt > 14 && kmh < 20) this.coach('Hold ' + this.k('gas') + ' down first. No gas means no steering.');
-        else if (this.pt > 26) this.coach('Get some speed up, then turn hard and hold ' + this.k('slide') + ' at the same time, with ' + this.k('gas') + ' still down.');
+        if (this.lt > 14 && kmh < 20) this.coach('Hold ' + this.k('gas') + ' down first. No gas means no steering.');
+        else if (this.lt > 26) this.coach(this.touch ? 'Get some speed up, steer hard over, then slide your thumb from ' + this.k('gas') + ' up onto ' + this.k('slide') + ' without lifting it.' : 'Get some speed up, then turn hard and hold ' + this.k('slide') + ' at the same time, with ' + this.k('gas') + ' still down.');
       }
       return;
     }
@@ -544,14 +564,15 @@ export class FirstRide {
     if ((this.wt += dt) > 0.2) {
       this.wt = 0;
       const S = g.waves.surf;
-      // (wandered off, or reset to open water: back to the swell)
       const me = this.surfAt(p.px, p.pz);
-      this.farT = Math.hypot(me.s, me.l) > 700 ? (this.farT || 0) + 0.2 : 0;
-      if (this.farT > 2) {
-        this.farT = 0;
-        return this.lesson(i);
-      }
       const goal = this.waveGoal();
+      // (wandered right off, or through the set and out the back with nothing
+      // left to hit: back in front of the next wave, so another go is seconds
+      // away. With no wave to be put in front of, only from well out the back.)
+      const lost = Math.hypot(me.s, me.l) > 700 || (!goal && me.s < (this.wavePick() ? SURF.sBreak - 60 : SURF.spawnS + 120));
+      this.farT = lost ? this.farT + 0.2 : 0;
+      // (not in the middle of a jump)
+      if (this.farT > 2.4 && !p.tele.airborne) return this.lesson(i, false, true);
       // (in a lull: head up into the swell, where they come from)
       const gx = goal ? goal.x : S.cx + S.dx * (SURF.sBreak - 120), gz = goal ? goal.z : S.cz + S.dz * (SURF.sBreak - 120);
       const dx = gx - p.px, dz = gz - p.pz;
@@ -561,15 +582,14 @@ export class FirstRide {
       const txt = goal ? (goal.d < 12 ? 'GO!' : Math.round(goal.d / 5) * 5 + ' m') : wait > 1 ? Math.ceil(wait) + ' s' : '';
       if (this._dist !== txt) u.dist.textContent = this._dist = txt;
       const lull = !goal && wait > 3;
-      if (lull && !this.said) this.coach('A set of waves is on its way. Ride up into the swell to meet it.');
-      else if (!lull && this.said.startsWith('A set')) this.coach('');
+      if (lull && !this.said) this.coach('The next set is on its way. Wait here, then go flat out at the first wave.');
+      else if (!lull && this.said.startsWith('The next set')) this.coach('');
     }
     if (i === 2) {
       // in the air: now is when to pull
       const air = p.tele.airborne && (p.tele.airTime || 0) > 0.05;
       if (u.card.classList.contains('now') !== air) u.card.classList.toggle('now', air);
       this.title(air ? 'HOLD ' + this.k('back') + ' NOW' : 'BACKFLIP');
-      if (!this.said && this.pt > 50) this.coach('No luck with the waves? Go slowly, hold ' + this.k('slide') + ' with no steering to sink the nose, let go, then hold ' + this.k('back') + '.');
-    } else if (!this.said && this.pt > 35) this.coach('Aim straight at the wave, not along it, and stay on the gas all the way up its face.');
+    } else if (!this.said && this.lt > 35) this.coach('Aim straight at the wave, not along it, and stay on the gas all the way up its face.');
   }
 }
