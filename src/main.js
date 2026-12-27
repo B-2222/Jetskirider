@@ -189,6 +189,9 @@ const FIXED = 1 / 240;
 // the boat ramp's rule: a rig (4WD and trailer) left outside the car park
 // while its boat is out gets towed after this long (s)
 const RIG_LIMIT = 120;
+// a phone held upright: how far up the screen the picture is moved, as a part
+// of its height (more on a tall screen, where the gap over the buttons is higher up)
+const LIFT = (h) => Math.min(0.12, Math.max(0.05, 0.07 + ((h - 664) / 180) * 0.04));
 // the garage's kinds of craft
 const SKI_CATS = [['ski', 'JET SKIS'], ['standup', 'STAND-UPS'], ['boat', 'BOATS'], ['car', '4WDS'], ['bike', 'DIRT BIKES']];
 const skiCat = (s) => (isBike(s) ? 'bike' : s.car ? 'car' : s.boat ? 'boat' : s.standup ? 'standup' : 'ski');
@@ -3265,6 +3268,8 @@ class Game {
       e.currentTarget.blur(); // so Space keeps steering the game
       this.toggleBoard();
     });
+    // (a phone: the list is a quick look that shuts itself; a touch on it keeps it open)
+    for (const ev of ['scroll', 'pointerdown']) $('mpBoard').addEventListener(ev, () => (this.boardPeek = 8), { passive: true });
     $('mpBoard').addEventListener('click', (e) => {
       const li = e.target.closest('li');
       if (li && li.classList.contains('more')) this.setBoardMode('all');
@@ -5677,8 +5682,16 @@ class Game {
     const T = p.tele;
     const c = this.cam;
     const cam = this.camera;
-    // (only the menu shifts the picture over, into the gap between its panels)
-    if ((this.state !== 'menu' || this.showcaseOn) && cam.view && cam.view.enabled) {
+    // a phone held upright: the picture sits higher, so your craft is in the
+    // clear between the top of the HUD and the buttons, not behind them
+    const W = innerWidth;
+    const H = innerHeight;
+    const lift = this.state === 'ride' && this.mobile && !this.showcaseOn && !this.photo.on && H > W * 1.2 ? Math.round(H * LIFT(H)) : 0;
+    if (lift) {
+      const v = cam.view;
+      if (!v || !v.enabled || v.offsetY !== lift || v.fullWidth !== W || v.fullHeight !== H) cam.setViewOffset(W, H, 0, lift, W, H);
+    } else if ((this.state !== 'menu' || this.showcaseOn) && cam.view && cam.view.enabled) {
+      // (only the menu shifts the picture over, into the gap between its panels)
       cam.clearViewOffset();
       if (this._stageOff) this._stageOff.x = this._stageOff.y = 0;
     }
@@ -6330,16 +6343,22 @@ class Game {
     this.boardT = 0.25;
     const all = this.mp.board().map((r, i) => ({ ...r, rank: i + 1 }));
     const lobby = LOBBIES.find((l) => l.id === this.mp.lobbyId);
+    // (a phone: the open list shuts itself after a few seconds)
+    if (this.mobile && this.boardMode() !== 'shut' && (this.boardPeek -= 0.25) <= 0) this._boardMode = 'shut';
     const mode = this.boardMode();
     const me = all.find((r) => r.me);
-    const title = lobby.name.toUpperCase() + ' · ' + (mode === 'shut' && me ? 'YOU #' + me.rank + ' OF ' + all.length : all.length + (all.length === 1 ? ' RIDER' : ' RIDERS'));
+    const head = lobby.name.toUpperCase() + ' · ' + all.length + (all.length === 1 ? ' RIDER' : ' RIDERS');
+    // (a phone: a small chip with your place by the FPS counter, the lobby's name over the list it opens)
+    const title = this.mobile ? (me ? '#' + me.rank + ' OF ' + all.length : head) : mode === 'shut' && me ? lobby.name.toUpperCase() + ' · YOU #' + me.rank + ' OF ' + all.length : head;
+    if (this.mobile && $('mpBoard').dataset.head !== head) $('mpBoard').dataset.head = head;
     if ($('mpTitle').textContent !== title) $('mpTitle').textContent = title;
     $('mpPanel').classList.toggle('shut', mode === 'shut');
     $('mpPanel').classList.toggle('all', mode === 'all');
     if (mode === 'shut') return;
     // 'top': the top riders (and you, with your place, if you are further
     // down); 'all': everyone, scrolling inside the board
-    const TOP = innerHeight < 640 ? 5 : 8;
+    const TOP = this.mobile ? (innerHeight < 700 ? 3 : 5) : innerHeight < 640 ? 5 : 8;
+    if (this.mobile) this.fitBoard();
     let rows = all;
     if (mode === 'all') {
       if (all.length > TOP) rows = [...all, { less: true }];
@@ -6387,11 +6406,27 @@ class Game {
     }
   }
 
+  // a phone: the open list drops down from its one line, and stops short of
+  // whatever is under it (the trim and trick buttons, the steering, the map)
+  fitBoard() {
+    const box = $('mpBoard').getBoundingClientRect();
+    const top = box.top;
+    let room = innerHeight - top - 12;
+    for (const el of document.querySelectorAll('#touch button, #touch .t-stick, #btnSwap, #minimap')) {
+      if (el.hidden || getComputedStyle(el).visibility === 'hidden') continue;
+      const r = el.getBoundingClientRect();
+      if (r.width && r.right > box.left && r.left < box.right && r.bottom > top) room = Math.min(room, r.top - top - 8);
+    }
+    $('mpBoard').style.maxHeight = Math.max(40, Math.round(room)) + 'px';
+  }
+
   // the live board: 'top' (the top riders and you), 'all' (everyone,
   // scrolling) or 'shut' (one line). Tap its title or press L to go round.
+  // (A phone starts on the one line every time: the list is a quick look.)
   boardMode() {
     if (this._boardMode === undefined) {
       let m = null;
+      if (this.mobile) return (this._boardMode = 'shut');
       try {
         m = kv.getItem('jetski-board-mode');
         if (!m && kv.getItem('jetski-board-shut') === '1') m = 'shut';
@@ -6406,8 +6441,9 @@ class Game {
   setBoardMode(m) {
     this._boardMode = m;
     this.boardScroll = m === 'all';
+    this.boardPeek = 8;
     try {
-      kv.setItem('jetski-board-mode', m);
+      if (!this.mobile) kv.setItem('jetski-board-mode', m);
     } catch {
       /* ignore */
     }
@@ -6417,6 +6453,7 @@ class Game {
 
   toggleBoard() {
     const m = this.boardMode();
+    if (this.mobile) return this.setBoardMode(m === 'shut' ? 'top' : 'shut');
     this.setBoardMode(m === 'top' ? 'all' : m === 'all' ? 'shut' : 'top');
   }
 
