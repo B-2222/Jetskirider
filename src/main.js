@@ -4579,7 +4579,7 @@ class Game {
           : q.mode === 'mobile'
             ? 'Light: lower resolution, less spray, simpler water and shadows. Smoother on slow computers and phones, and it turns itself down further if it needs to.'
             : q.mode === 'ultra'
-              ? 'Ultra: for a strong gaming PC. See-through water (the hull, the prop and the sea floor show under the surface), a sharper picture and sharper shadows. Too slow? Go back to Full.'
+              ? 'Ultra: for a strong gaming PC. See-through water (the hull, the prop and the sea floor show under the surface), the land and the boats mirrored in the sea, a sharper picture and sharper shadows. Too slow? Go back to Full.'
               : 'Everything on. On a phone or a slow computer this can be choppy and use more battery.';
       show('setFps', this.showFps ? '1' : '0');
       show('setSnd', this.audio.muted ? '0' : '1');

@@ -313,6 +313,12 @@ export class Ocean {
       uNearFar: { value: new THREE.Vector2(0.15, 20000) },
       uProj: { value: new THREE.Vector2(1, 1) },
       uClear: { value: 0.75 },
+      // ... and the picture of what stands over the water, upside down, for the
+      // sea to mirror: whether there is one this frame, and which way its
+      // camera faced
+      uMirrorMap: { value: null },
+      uMirror: { value: 0 },
+      uMirrorRot: { value: new THREE.Matrix3() },
     };
     Object.assign(u, (waves.wakes || (waves.wakes = new Wakes())).uniforms(THREE));
     Sky.link(u, sky.uniforms);
@@ -366,6 +372,9 @@ export class Ocean {
         uniform sampler2D uUnderMap, uUnderDepth;
         uniform vec2 uScreen, uNearFar, uProj;
         uniform float uClear;
+        uniform sampler2D uMirrorMap;
+        uniform float uMirror;
+        uniform mat3 uMirrorRot;
         // how far in front of the camera a depth from the picture is (m)
         float viewZ(float d) { return uNearFar.x * uNearFar.y / (uNearFar.y - d * (uNearFar.y - uNearFar.x)); }
         #endif
@@ -451,6 +460,30 @@ export class Ocean {
           #ifndef LITE
           vec4 cl = skyClouds(R);
           refl = mix(refl, cl.rgb, cl.a * 0.9);
+          #endif
+          #ifdef ULTRA
+          // the land, the boats and whatever else stands over the water, mirrored
+          // in it (ultra.js draws them upside down first). A flat sea would show
+          // that picture as it is; the slope of the waves shifts each bit of it
+          // by as much as the slope turns the mirrored ray, and a steep face
+          // shows only sky
+          if (uMirror > 0.5) {
+            vec3 rv = uMirrorRot * R;
+            vec3 r0 = uMirrorRot * reflect(-V, vec3(0.0, 1.0, 0.0));
+            if (rv.z < -0.03 && r0.z < -0.03) {
+              vec2 bend = (rv.xy / -rv.z - r0.xy / -r0.z) * uProj * 0.5;
+              float turn = length(bend);
+              bend *= min(1.0, 0.09 / max(turn, 0.0001));
+              // (that picture is the screen's, left and right swapped)
+              vec2 muv = vec2(1.0, 0.0) + vec2(-1.0, 1.0) * (gl_FragCoord.xy / uScreen) + bend;
+              // (a softer copy of the picture the rougher and the further off the
+              // water is: ripples smear a reflection, they do not pepper it)
+              vec4 mir = textureLod(uMirrorMap, muv, 0.4 + 1.4 * smoothstep(8.0, 160.0, dist));
+              vec2 edge = smoothstep(vec2(0.0), vec2(0.03), muv) * smoothstep(vec2(0.0), vec2(0.03), 1.0 - muv);
+              float mk = mir.a * edge.x * edge.y * (1.0 - smoothstep(0.12, 0.45, turn));
+              refl = mix(refl, mir.rgb / max(mir.a, 0.001), mk);
+            }
+          }
           #endif
           vec3 H = normalize(V + uSunDir);
           float NdH = max(dot(N, H), 0.0);
