@@ -34,6 +34,12 @@ export class Pass {
       e.preventDefault();
     }, { passive: false });
     $('passDailies').addEventListener('click', () => this.g.showTab('progress'));
+    // (the row can be filled in while the menu is still hidden: line it up when it shows)
+    if (window.IntersectionObserver) {
+      new IntersectionObserver((es) => {
+        if (es.some((e) => e.isIntersecting)) this.centre();
+      }).observe($('passTrack'));
+    }
     for (const b of $('menuTabs').children) {
       b.addEventListener('click', () => {
         this.armed = null;
@@ -180,6 +186,8 @@ export class Pass {
     $('pinPass').classList.toggle('off', !S);
     this.refreshShop(C, html);
     if (!S) {
+      set('passKick', 'SEASON PASS · FREE FOR EVERYONE');
+      set('passName', 'BETWEEN SEASONS');
       set('pinPassTier', 'SEASON PASS');
       set('pinPassNote', 'The next season is on its way');
       $('pinPassFill').style.transform = 'scaleX(0)';
@@ -219,13 +227,20 @@ export class Pass {
       rows += `<li class="${cls}${S.tiers[n - 1].length > 1 ? ' two' : ''}"><em>${done ? '✓ ' : ''}${n}</em><span class="pt-list">${S.tiers[n - 1].map((r) => this.rewardHtml(r, done, C)).join('')}</span></li>`;
     }
     html('passTrack', rows);
-    // (the tier you are working on, in view: when the tab opens and when it moves on)
+    this.tierNow = t;
+    this.centre();
+  }
+
+  // The tier you are working on, in view: when the tab first shows and when
+  // the tier moves on (never while you are scrolling the row yourself).
+  centre() {
     const tr = $('passTrack');
-    if (this.shownT !== t && tr.offsetParent) {
-      this.shownT = t;
-      const li = tr.children[Math.min(t, TIERS - 1)];
-      if (li) tr.scrollLeft = Math.max(0, li.offsetLeft - tr.offsetLeft - 40);
-    }
+    const t = this.tierNow;
+    if (t == null || this.shownT === t || !tr.offsetParent) return;
+    const li = tr.children[Math.min(t, TIERS - 1)];
+    if (!li) return;
+    this.shownT = t;
+    tr.scrollLeft = Math.max(0, li.offsetLeft - tr.offsetLeft - 40);
   }
 
   refreshShop(C, html) {
