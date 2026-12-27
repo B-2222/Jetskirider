@@ -76,6 +76,7 @@ import { MiniMap } from './minimap.js';
 import { Wildlife } from './wildlife.js';
 import { kv } from './storage.js';
 import { Quality } from './quality.js';
+import { Ultra } from './ultra.js';
 import { Install } from './install.js';
 import { FullScreen } from './fullscreen.js';
 import { CG } from './crazy.js';
@@ -570,6 +571,7 @@ class Game {
       }
     }
 
+    this.ultra = new Ultra(this);
     this.quality = new Quality(this);
     // (plainer riders on phones, and where the graphics are light)
     if (this.mobile || this.quality.wantsLite) {
@@ -3088,6 +3090,7 @@ class Game {
       this.composer.setPixelRatio(this.pr);
       this.composer.setSize(w, h);
     }
+    this.ultra?.resize();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -4554,6 +4557,9 @@ class Game {
     const show = (id, v) => {
       for (const b of $(id).children) b.setAttribute('aria-pressed', String((b.dataset.g || b.dataset.v) === v));
     };
+    // (ULTRA is for a strong computer: phones and tablets aren't offered it)
+    const ub = $('setGfx').querySelector('[data-g="ultra"]');
+    if (ub) ub.hidden = this.mobile;
     const buzz = this.mobile && !!navigator.vibrate;
     $('setBuzzRow').hidden = !buzz;
     this.input.haptics = store.get('buzz', '1') !== '0';
@@ -4571,7 +4577,9 @@ class Game {
               : 'Full graphics on this computer. If it runs slow, light ones turn on by themselves.'
           : q.mode === 'mobile'
             ? 'Light: lower resolution, less spray, simpler water and shadows. Smoother on slow computers and phones, and it turns itself down further if it needs to.'
-            : 'Everything on. On a phone or a slow computer this can be choppy and use more battery.';
+            : q.mode === 'ultra'
+              ? 'Ultra: for a strong gaming PC. See-through water (the hull, the prop and the sea floor show under the surface), a sharper picture and sharper shadows. Too slow? Go back to Full.'
+              : 'Everything on. On a phone or a slow computer this can be choppy and use more battery.';
       show('setFps', this.showFps ? '1' : '0');
       show('setSnd', this.audio.muted ? '0' : '1');
       show('setBuzz', this.input.haptics ? '1' : '0');
@@ -6923,8 +6931,7 @@ class Game {
       for (const j of this.effects.jets || [this.effects.jet]) j.build(this.camera.position, cd);
       this.effects.wash.build(this.camera.position, cd);
       this.mp.buildJets(this.camera.position, cd);
-      if (this.bloomOn && this.composer) this.composer.render(dt);
-      else this.renderer.render(this.scene, this.camera);
+      this.drawScene(dt);
     }
     this.quality.frame(t0);
     if (!this.fixedQuality) this.adaptQuality(dt);
@@ -7444,6 +7451,14 @@ class Game {
         this.ui.zoneDist.textContent = txt;
       }
     }
+  }
+
+  // the picture itself (ULTRA first draws what is under the water: ultra.js)
+  drawScene(dt) {
+    const pre = this.ultra.on && this.ultra.before();
+    if (this.bloomOn && this.composer) this.composer.render(dt);
+    else this.renderer.render(this.scene, this.camera);
+    if (pre) this.ultra.after();
   }
 
   adaptQuality(dt) {

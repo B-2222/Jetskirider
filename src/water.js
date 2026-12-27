@@ -304,6 +304,15 @@ export class Ocean {
       uSkiDim: { value: new THREE.Vector2(1.7, 0.75) },
       uFogDist: { value: 6500 },
       uShoreW: { value: 1.4 }, // how far out the shore wash reaches (in depth)
+      // ULTRA (ultra.js): the picture of what is under the water and how far off
+      // each bit of it is, that picture's size, the camera's near and far, its
+      // lens, and how clear the water is (1: as FULL draws it)
+      uUnderMap: { value: null },
+      uUnderDepth: { value: null },
+      uScreen: { value: new THREE.Vector2(1, 1) },
+      uNearFar: { value: new THREE.Vector2(0.15, 20000) },
+      uProj: { value: new THREE.Vector2(1, 1) },
+      uClear: { value: 0.6 },
     };
     Object.assign(u, (waves.wakes || (waves.wakes = new Wakes())).uniforms(THREE));
     Sky.link(u, sky.uniforms);
@@ -353,6 +362,13 @@ export class Ocean {
         varying vec3 vWorld;
         varying vec2 vBase;
         varying float vAtt;
+        #ifdef ULTRA
+        uniform sampler2D uUnderMap, uUnderDepth;
+        uniform vec2 uScreen, uNearFar, uProj;
+        uniform float uClear;
+        // how far in front of the camera a depth from the picture is (m)
+        float viewZ(float d) { return uNearFar.x * uNearFar.y / (uNearFar.y - d * (uNearFar.y - uNearFar.x)); }
+        #endif
 
         void main() {
           vec3 toCam = cameraPosition - vWorld;
@@ -454,6 +470,61 @@ export class Ocean {
           vec3 scat = mix(uShallow, uDeep, 1.0 - exp(-depth * 0.16));
           float sunK = 0.35 + 0.65 * clamp(uSunDir.y * 2.2, 0.0, 1.0);
           vec3 body = sand * trans * (0.5 + 0.5 * sunK) * uAmbient + scat * (1.0 - exp(-depth * 0.5)) * uAmbient;
+          #ifdef ULTRA
+          {
+          // see-through water. The light bends going in: follow it down to the
+          // sea floor (a few steps along the height map), so the floor sits
+          // where it should under the waves
+          vec3 Rf = refract(-V, N, 0.75);
+          Rf.y = min(Rf.y, -0.5);
+          Rf = normalize(Rf);
+          float slant = 1.0 / -Rf.y;
+          float fd = depth;
+          vec2 fxz = xz;
+          for (int i = 0; i < 3; i++) {
+            fxz = xz + Rf.xz * slant * min(fd, 30.0);
+            fd = max(vWorld.y - texture2D(uHeightMap, fxz / uWorldSize + 0.5).r, 0.0);
+          }
+          // (how much water the light crossed: down to it, and back up the
+          // slanted way to your eye)
+          float od = fd * (0.5 + 0.5 * slant) * uClear;
+          // the sun's ripples of light on the floor: bright thin lines
+          // (a web: where two drifting ripple fields are level with each other)
+          float cA = texture2D(uNormalMap, fxz * 0.14 + t * vec2(0.021, 0.013)).b;
+          float cB = texture2D(uNormalMap, mat2(0.8, 0.6, -0.6, 0.8) * fxz * 0.19 - t * vec2(0.017, 0.024)).b;
+          float cweb = pow(clamp(1.0 - abs(cA - cB) * 3.4, 0.0, 1.0), 5.0);
+          float caustU = 0.07 + cweb * (0.55 + 0.7 * cA);
+          vec3 extU = vec3(0.55, 0.14, 0.1);
+          vec3 sandU = uSand * (0.6 + caustU * 1.7 * smoothstep(12.0, 0.4, fd));
+          vec3 seen = sandU * exp(-od * extU) * (0.5 + 0.5 * sunK) * uAmbient;
+          float cover = 1.0 - exp(-od * 0.5);
+          vec3 scatU = mix(uShallow, uDeep, 1.0 - exp(-od * 0.16));
+          // what is in the water (ultra.js draws it first): looked up where the
+          // waves bend the light, and tinted by the water in front of it
+          vec2 suv = gl_FragCoord.xy / uScreen;
+          float zs = viewZ(gl_FragCoord.z);
+          float z0 = viewZ(texture2D(uUnderDepth, suv).r);
+          vec3 dN = mat3(viewMatrix) * (N - vec3(0.0, 1.0, 0.0));
+          // (bent more the deeper the thing is, so it joins up with itself at
+          // the waterline; a little where nothing is straight behind)
+          float t0 = z0 - zs;
+          vec2 ruv = suv - dN.xy * uProj * (0.16 * (t0 < 60.0 ? clamp(t0, 0.0, 1.6) : 0.25) / zs);
+          float z1 = viewZ(texture2D(uUnderDepth, ruv).r);
+          // (bent onto something that is in front of the water: straight through)
+          if (z1 < zs) { ruv = suv; z1 = z0; }
+          float thru = max(z1 - zs, 0.0) * dist / zs;
+          // (it is there, and this side of the sea floor)
+          float isObj = step(z1, uNearFar.y * 0.4) * step(thru, fd * slant * 1.15 + 0.35);
+          if (isObj > 0.5) {
+            float odo = thru * (0.5 + 0.5 * max(V.y, 0.08)) * uClear;
+            vec3 oc = texture2D(uUnderMap, ruv).rgb;
+            seen = oc * exp(-odo * extU) * (0.82 + caustU * 0.9 * smoothstep(6.0, 0.3, thru));
+            cover = 1.0 - exp(-odo * 0.5);
+            scatU = mix(uShallow, uDeep, 1.0 - exp(-odo * 0.16));
+          }
+          body = seen + scatU * cover * uAmbient;
+          }
+          #endif
           // light scattering through wave crests when looking toward the sun
           float crest = clamp(gn.w * 2.2 + 0.25, 0.0, 1.0);
           float toSun = pow(max(dot(normalize(V.xz + 1e-4), -normalize(uSunDir.xz + 1e-4)), 0.0), 2.0);
@@ -533,6 +604,16 @@ export class Ocean {
     this.material.needsUpdate = true;
     this.mesh.geometry.dispose();
     this.mesh.geometry = on ? makeOceanGeometry(128, 1.056) : makeOceanGeometry();
+  }
+
+  // ULTRA (ultra.js): a finer mesh, and the see-through water in the shader
+  setUltra(on) {
+    if (!!this.ultra === on) return;
+    this.ultra = on;
+    this.material.defines = on ? { ULTRA: 1 } : {};
+    this.material.needsUpdate = true;
+    this.mesh.geometry.dispose();
+    this.mesh.geometry = on ? makeOceanGeometry(288, 1.03) : makeOceanGeometry();
   }
 
   setTime(tod) {

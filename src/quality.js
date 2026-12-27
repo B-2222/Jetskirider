@@ -11,7 +11,7 @@ import { kv } from './storage.js';
 const KEY = 'jetski-rider-gfx';
 const SLOW_KEY = 'jetski-rider-gfx-slow'; // when this computer was found too slow
 const SLOW_DAYS = 14;
-export const GFX_MODES = ['auto', 'mobile', 'full'];
+export const GFX_MODES = ['auto', 'mobile', 'full', 'ultra'];
 
 // pr: pixels drawn per screen point; dens: how much spray; shadow: redraw the
 // shadow every so many frames (0: none at all)
@@ -36,6 +36,8 @@ export class Quality {
       /* storage unavailable */
     }
     this.mode = GFX_MODES.includes(m) ? m : 'auto';
+    // (ULTRA is for a strong computer: never on a phone)
+    if (this.mode === 'ultra' && game.mobile) this.mode = 'auto';
     // a computer found too slow for the full graphics, not long ago
     let at = 0;
     try {
@@ -64,6 +66,11 @@ export class Quality {
 
   get wantsLite() {
     return this.mode === 'mobile' || (this.mode === 'auto' && (this.g.mobile || this.slowPC));
+  }
+
+  // ULTRA: only ever because the player picked it
+  get wantsUltra() {
+    return this.mode === 'ultra' && !this.g.mobile;
   }
 
   // AUTO on a computer is watching the frame rate (and may go lighter)
@@ -97,7 +104,9 @@ export class Quality {
   apply() {
     const g = this.g;
     const on = this.wantsLite;
-    if (on === this.lite) return;
+    // (ULTRA comes off before anything else changes, and goes on last)
+    if (!this.wantsUltra) this.applyUltra(false);
+    if (on === this.lite) return this.applyUltra(this.wantsUltra);
     if (!this.full) this.full = { pr: g.maxPR, dens: g.effects.density, spray: g.spray.max, shadow: g.sun.shadow.mapSize.x, bloom: g.bloomOn };
     const F = this.full;
     this.lite = on;
@@ -141,6 +150,28 @@ export class Quality {
       g.renderer.shadowMap.autoUpdate = true;
       g.resize();
     }
+    this.applyUltra(this.wantsUltra);
+  }
+
+  // ULTRA, on top of FULL: see-through water (ultra.js), a sharper picture
+  // (more pixels than the screen has, up to twice), sharper shadows, finer foam
+  applyUltra(on) {
+    const g = this.g, F = this.full;
+    if (!F || !g.ultra || on === !!this.ultra) return;
+    this.ultra = on;
+    g.maxPR = g.pr = on ? Math.min(2, Math.max(F.pr, (window.devicePixelRatio || 1) * 1.25)) : F.pr;
+    g.foam.setRes(on ? 2048 : 1024);
+    const sh = g.sun.shadow;
+    const size = on ? 4096 : F.shadow;
+    if (sh.mapSize.x !== size) {
+      sh.mapSize.set(size, size);
+      if (sh.map) {
+        sh.map.dispose();
+        sh.map = null;
+      }
+    }
+    g.ultra.set(on);
+    g.resize();
   }
 
   use(i) {
