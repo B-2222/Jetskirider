@@ -3233,6 +3233,10 @@ class Game {
     });
     if (window.ResizeObserver) {
       new ResizeObserver(() => $('menu').style.setProperty('--ride-h', Math.ceil($('rideCard').offsetHeight) + 'px')).observe($('rideCard'));
+      // (a phone on its side: the pointers under the buttons are kept as
+      // narrow as the buttons, so they can't run over your cash)
+      const btns = document.querySelector('#hud .hud-btns');
+      if (btns) new ResizeObserver(() => { const w = btns.offsetWidth; if (w > 0) { $('hud').style.setProperty('--btns-w', w + 'px'); $('hud').style.setProperty('--btns-h', btns.offsetHeight + 'px'); } }).observe(btns);
     }
     this.setupTabs();
     this.riderUi = new RiderUI(this);
