@@ -260,6 +260,7 @@ class Game {
     this.scene.fog = new THREE.FogExp2(0xffffff, 1 / 7000); // a long way before the haze closes in
 
     this.terrainMesh = buildTerrainMesh(this.terrain);
+    this.terrainMesh.userData.seabed = true; // (ULTRA: the sea draws its own floor)
     this.scene.add(this.terrainMesh);
     this.scene.add(buildVegetation(this.terrain, MAP.veg));
     for (const r of this.world.ramps) this.scene.add(buildRampMesh(this.world, r));
@@ -7455,10 +7456,9 @@ class Game {
 
   // the picture itself (ULTRA first draws what is under the water: ultra.js)
   drawScene(dt) {
-    const pre = this.ultra.on && this.ultra.before();
+    if (this.ultra.on) this.ultra.before();
     if (this.bloomOn && this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
-    if (pre) this.ultra.after();
   }
 
   adaptQuality(dt) {

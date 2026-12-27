@@ -17,7 +17,7 @@
 import * as THREE from 'three';
 
 const UNDER = 3; // layer: the solid things that can be seen through the water
-const TAG_EVERY = 40; // frames between looks for new things to put on it
+const TAG_EVERY = 12; // frames between looks for new things to put on it (a twentieth of a millisecond)
 
 export class Ultra {
   constructor(game) {
@@ -34,6 +34,7 @@ export class Ultra {
     if (on === this.on) return;
     this.on = on;
     g.ocean.setUltra(on);
+    g.foam.clearIdle = on; // (effects.js: no froth over an idling prop)
     if (!on) {
       if (this.under) {
         this.under.depthTexture.dispose();
@@ -85,10 +86,12 @@ export class Ultra {
     });
   }
 
-  // before the frame is drawn. True: call after() once it has been
+  // before the frame is drawn: the picture of what is under the water. It is
+  // lit with the shadows of the frame before (nobody can tell, through
+  // moving water), so the frame itself is then drawn exactly as FULL draws it
   before() {
     const g = this.g, r = g.renderer, cam = g.camera;
-    if (!this.under) return false;
+    if (!this.under || !g.ocean.mesh.visible) return;
     if (--this.tagIn <= 0) {
       this.tag();
       this.tagIn = TAG_EVERY;
@@ -99,6 +102,8 @@ export class Ultra {
     u.uProj.value.set(pe[0], pe[5]);
     const rt0 = r.getRenderTarget();
     const mask = cam.layers.mask;
+    const auto = r.shadowMap.autoUpdate, need = r.shadowMap.needsUpdate;
+    r.shadowMap.autoUpdate = r.shadowMap.needsUpdate = false;
     r.getClearColor(this._clear);
     const alpha = r.getClearAlpha();
     r.setClearColor(0x000000, 0);
@@ -108,13 +113,7 @@ export class Ultra {
     cam.layers.mask = mask;
     r.setRenderTarget(rt0);
     r.setClearColor(this._clear, alpha);
-    // (the shadows drawn just now do for the rest of the frame)
-    this.auto = r.shadowMap.autoUpdate;
-    r.shadowMap.autoUpdate = false;
-    return true;
-  }
-
-  after() {
-    this.g.renderer.shadowMap.autoUpdate = this.auto;
+    r.shadowMap.autoUpdate = auto;
+    r.shadowMap.needsUpdate = need;
   }
 }

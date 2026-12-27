@@ -338,6 +338,7 @@ class Chunks {
   finish(ch, lod, g) {
     const mesh = new THREE.Mesh(g, this.mat);
     mesh.receiveShadow = true;
+    mesh.userData.seabed = true; // (ULTRA: the sea draws its own floor)
     mesh.matrixAutoUpdate = false;
     mesh.visible = false;
     this.group.add(mesh);

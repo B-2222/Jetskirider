@@ -312,7 +312,7 @@ export class Ocean {
       uScreen: { value: new THREE.Vector2(1, 1) },
       uNearFar: { value: new THREE.Vector2(0.15, 20000) },
       uProj: { value: new THREE.Vector2(1, 1) },
-      uClear: { value: 0.6 },
+      uClear: { value: 0.75 },
     };
     Object.assign(u, (waves.wakes || (waves.wakes = new Wakes())).uniforms(THREE));
     Sky.link(u, sky.uniforms);
@@ -481,9 +481,10 @@ export class Ocean {
           float slant = 1.0 / -Rf.y;
           float fd = depth;
           vec2 fxz = xz;
-          for (int i = 0; i < 3; i++) {
+          // (each step only part of the way: it settles on a steep floor too)
+          for (int i = 0; i < 4; i++) {
             fxz = xz + Rf.xz * slant * min(fd, 30.0);
-            fd = max(vWorld.y - texture2D(uHeightMap, fxz / uWorldSize + 0.5).r, 0.0);
+            fd = mix(fd, max(vWorld.y - texture2D(uHeightMap, fxz / uWorldSize + 0.5).r, 0.0), 0.6);
           }
           // (how much water the light crossed: down to it, and back up the
           // slanted way to your eye)
@@ -495,7 +496,10 @@ export class Ocean {
           float cweb = pow(clamp(1.0 - abs(cA - cB) * 3.4, 0.0, 1.0), 5.0);
           float caustU = 0.07 + cweb * (0.55 + 0.7 * cA);
           vec3 extU = vec3(0.55, 0.14, 0.1);
-          vec3 sandU = uSand * (0.6 + caustU * 1.7 * smoothstep(12.0, 0.4, fd));
+          // (sharp in the shallows, gone by eight metres down, and too fine to
+          // make out far off)
+          caustU = mix(0.22, caustU, smoothstep(8.0, 0.3, fd) * (1.0 - smoothstep(30.0, 110.0, dist)));
+          vec3 sandU = uSand * (0.62 + caustU * 1.5);
           vec3 seen = sandU * exp(-od * extU) * (0.5 + 0.5 * sunK) * uAmbient;
           float cover = 1.0 - exp(-od * 0.5);
           vec3 scatU = mix(uShallow, uDeep, 1.0 - exp(-od * 0.16));
@@ -504,7 +508,10 @@ export class Ocean {
           vec2 suv = gl_FragCoord.xy / uScreen;
           float zs = viewZ(gl_FragCoord.z);
           float z0 = viewZ(texture2D(uUnderDepth, suv).r);
-          vec3 dN = mat3(viewMatrix) * (N - vec3(0.0, 1.0, 0.0));
+          // (bent by the swell and the broad ripples only: the fine ones tear the
+          // edges of what is under into shreds)
+          vec3 Nr = normalize(normalize(gn.xyz) + vec3(d1.x * 0.5 + d2.x * 0.55 + d3.x * 0.14, 0.0, d1.y * 0.5 + d2.y * 0.55 + d3.y * 0.14) * rip);
+          vec3 dN = mat3(viewMatrix) * (Nr - vec3(0.0, 1.0, 0.0));
           // (bent more the deeper the thing is, so it joins up with itself at
           // the waterline; a little where nothing is straight behind)
           float t0 = z0 - zs;
@@ -518,7 +525,9 @@ export class Ocean {
           if (isObj > 0.5) {
             float odo = thru * (0.5 + 0.5 * max(V.y, 0.08)) * uClear;
             vec3 oc = texture2D(uUnderMap, ruv).rgb;
-            seen = oc * exp(-odo * extU) * (0.82 + caustU * 0.9 * smoothstep(6.0, 0.3, thru));
+            // (the web of light only on what is properly under: not on the wet
+            // floor of an open boat)
+            seen = oc * exp(-odo * extU) * (0.84 + caustU * 0.9 * smoothstep(0.08, 0.6, thru) * smoothstep(6.0, 0.6, thru));
             cover = 1.0 - exp(-odo * 0.5);
             scatU = mix(uShallow, uDeep, 1.0 - exp(-odo * 0.16));
           }
