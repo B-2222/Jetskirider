@@ -1,6 +1,7 @@
 // The Craft Guide page (craft-guide.html): everything in the garage, with its
 // price, top speed and bars read from the game's own list (src/specs.js), so
-// the page cannot drift from the game. The admin's own craft are left out.
+// the page cannot drift from the game. The admin's own craft are left out, and
+// so is a craft that is no longer sold (retired).
 //
 //   node tools/craft-guide.mjs     rewrites the list inside craft-guide.html
 //
@@ -17,7 +18,6 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // the garage's own words.
 const WORDS = {
   trixx: ['90 hp', 'The ski you start on, and it is free. Light and loose, with the most trim range of any sit-down ski, so it is the easiest one to wheelie, hop and stand on its tail.'],
-  spark: ['60 hp', 'The slowest and lightest sit-down ski. Easy to slide and forgiving while you learn.'],
   explorer: ['170 hp', 'The adventure ski. Long, heavy and steady in rough water: good for cruising a big map, not for tricks.'],
   gti: ['170 hp', 'The all-rounder. Stable and predictable, with enough speed for your first buoy races.'],
   gtr: ['Supercharged, 230 hp', 'The all-rounder’s hull with a lot more push. The tail steps out if you are greedy with the gas.'],
@@ -66,7 +66,7 @@ export async function craftList() {
   // (bundled first: specs.js is written for the browser)
   const r = await esbuild.build({ entryPoints: [path.join(root, 'src/specs.js')], bundle: true, format: 'esm', write: false, logLevel: 'warning' });
   const { SKIS } = await import('data:text/javascript;base64,' + Buffer.from(r.outputFiles[0].contents).toString('base64'));
-  const all = SKIS.filter((s) => !s.admin);
+  const all = SKIS.filter((s) => !s.admin && !s.retired);
   const card = (s) => {
     const [spec, what] = WORDS[s.id] || [s.tagline, s.blurb];
     const bars = [['Speed', s.stats.speed], ['Launch', s.stats.accel], ['Grip', s.stats.grip], ['Freestyle', s.stats.tricks]];

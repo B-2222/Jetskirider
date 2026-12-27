@@ -1,18 +1,22 @@
 // What you're saving for, and every way to earn it.
 //
-//  - THE GOAL: the next craft you can't afford yet (the cheapest one you
-//    don't own, or the one you picked with SAVE UP FOR THIS in the garage).
-//    A chip on the water shows how far off it is; when you can afford it the
-//    chip says so and takes you to it.
+//  - THE GOAL: your next step up (a ski or boat clearly faster than the
+//    fastest you own, or the one you picked with HOW TO EARN IT in the
+//    garage). A chip on the water shows how far off it is; when you can
+//    afford it the chip says so and takes you to it.
 //  - WAYS TO EARN: one list of everything that pays, what it pays, and a GO
 //    button that puts you there. Opened from the chip, from CASH in the
 //    garage, and from a craft you can't afford.
 //
 // It changes no prices and no payouts: it only shows the ones the game has.
 
+// how much faster a craft has to be to count as a step up (so the first goal
+// is a real upgrade on the free ski, not something 3 km/h quicker)
+const STEP_UP = 1.05;
+
 import { SKIS } from './specs.js';
 import { money, RACE_PAY, HIRE } from './career.js';
-import { MISSIONS } from './missions.js';
+import { MISSIONS, TRICK_SCHOOL } from './missions.js';
 import { dayNow, progText, SWEEP_PAY, streakPay } from './daily.js';
 import { DRAG_PAY } from './drag.js';
 import { COP_JOBS } from './police.js';
@@ -93,7 +97,31 @@ export class Earn {
   }
 
   canBeGoal(s) {
-    return s.price > 0 && !s.admin && !this.g.career.owns(s.id);
+    return s.price > 0 && !s.admin && !s.retired && !s.wip && !this.g.career.owns(s.id);
+  }
+
+  // the top speed of the fastest ski or boat you own (m/s)
+  best() {
+    let v = 0;
+    for (const s of SKIS) if (!s.car && !s.admin && this.g.career.owns(s.id)) v = Math.max(v, s.top || 0);
+    return v;
+  }
+
+  // your next step up: of the skis and boats clearly faster than yours, the
+  // dearest you can pay for now, or else the cheapest. (Nothing faster left:
+  // the cheapest craft of any kind you don't own.)
+  stepUp() {
+    const cash = this.g.career.cash;
+    const need = this.best() * STEP_UP;
+    let next = null, can = null, any = null;
+    for (const s of SKIS) {
+      if (!this.canBeGoal(s)) continue;
+      if (!any || s.price < any.price) any = s;
+      if (s.car || !(s.top > need)) continue;
+      if (!next || s.price < next.price) next = s;
+      if (s.price <= cash && (!can || s.price > can.price)) can = s;
+    }
+    return can || next || any;
   }
 
   // { spec, left, pct, picked } or null (you own the lot)
@@ -102,10 +130,7 @@ export class Earn {
     const id = this.g.storeGet(SAVE, '');
     let spec = id ? SKIS.find((s) => s.id === id) : null;
     const picked = !!spec && this.canBeGoal(spec);
-    if (!picked) {
-      spec = null;
-      for (const s of SKIS) if (this.canBeGoal(s) && (!spec || s.price < spec.price)) spec = s;
-    }
+    if (!picked) spec = this.stepUp();
     if (!spec) return null;
     const left = Math.max(0, spec.price - C.cash);
     return { spec, left, pct: Math.min(1, C.cash / spec.price), picked };
@@ -143,7 +168,7 @@ export class Earn {
     const be = $('btnEarn');
     if (be) {
       const s = SKIS[this.g.skiIndex];
-      const short = s && !this.g.career.owns(s.id) && !s.admin ? s.price - this.g.career.cash : 0;
+      const short = s && this.canBeGoal(s) ? s.price - this.g.career.cash : 0;
       be.hidden = !(short > 0);
       if (short > 0) be.textContent = G && G.spec.id === s.id && G.picked ? 'SAVING UP FOR IT' : 'HOW TO EARN IT';
     }
@@ -172,6 +197,7 @@ export class Earn {
     const g = this.g;
     if (g.school && g.school.on) return g.showHint('Finish or leave 4WD School first (✕ on the card).', 2.4);
     if (g.surfSchool && g.surfSchool.on) return;
+    if (g.firstRide && g.firstRide.on) return; // (Trick School: its last card opens this)
     if (g.photo && g.photo.on) return;
     g.closeChat?.();
     g.closeRaces?.();
@@ -236,7 +262,7 @@ export class Earn {
     t.appendChild(bar);
     const b = el('button', can ? 'go small' : '', can ? 'BUY IT' : 'CHANGE');
     b.type = 'button';
-    b.title = can ? 'To the garage, on the ' + G.spec.name : 'Pick another craft in the garage, then SAVE UP FOR THIS';
+    b.title = can ? 'To the garage, on the ' + G.spec.name : 'Pick another craft in the garage, then press HOW TO EARN IT on it';
     b.addEventListener('click', () => this.toGarage(G.spec.id));
     box.append(t, b);
   }
@@ -279,12 +305,15 @@ export class Earn {
       way('RACES AND JOBS', 'Pays every time', 'The MX race, 4WD taxi fares and more: the full list for the coast', () => g.openRaces());
       line('Buoy races, jumps and tricks pay on the water: pick a ski or boat in the garage.', '');
     } else {
+      // Trick School, while any of its lessons still pays
+      const school = TRICK_SCHOOL.reduce((a, l) => a + (C.done(l.id) ? 0 : l.pay), 0);
+      if (school) way('TRICK SCHOOL', money(school) + ' · paid once', 'Three short lessons on borrowed craft at Palm Bay: a 180 powerslide, a wave jump and a backflip on a stand-up.', () => g.replayFirstRide()).classList.add('best');
       const rs = this.rampSpot();
       const zone = !MAP.noZone;
       const bonus = MAP.bonus && MAP.bonus.id !== 'land' ? ' Here: ' + MAP.bonus.text.charAt(0).toLowerCase() + MAP.bonus.text.slice(1) + '.' : '';
       way(
         'JUMPS AND TRICKS',
-        '$25 to $300+ a trick',
+        '$35 to $400+ a trick',
         'Every jump, slide and spin pays. String them together for a combo up to x8.' + bonus,
         rs
           ? () => {
@@ -296,7 +325,7 @@ export class Earn {
                 if (!g.inZone) g.jumpSpot();
               }
             : null
-      ).classList.add('best');
+      ).classList.toggle('best', !school);
       const r = C.race(MAP.id);
       const tall = g.raceTooTall();
       way('BUOY RACE', $$(RACE_PAY[0]) + ' to ' + $$(RACE_PAY[2]), tall ? MAP.race.name + ' goes under a low bridge: bring a ski or a low boat' : MAP.race.name + ': bronze ' + $$(RACE_PAY[0]) + ', silver ' + $$(RACE_PAY[1]) + ', gold ' + $$(RACE_PAY[2]) + '. ' + $$(750) + ' more for every rider you beat.' + (r ? '' : ' You have not raced here yet.'), () => g.goRace('circle'), tall);

@@ -2017,9 +2017,9 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
   #earnBox #earnClose { display: none; }
 }
 
-/* ---------- the first ride (firstride.js) ----------
-   A small card under the score: three steps, then what the cash is for.
-   While it is up the map, the pointers and the chips stay out of the way. */
+/* ---------- Trick School, the starter tutorial (firstride.js) ----------
+   A small card under the score: three lessons on lent craft, then what the cash
+   is for. While it is up the map, the pointers and the chips stay out of the way. */
 .fr { --fr: #35e0ff; position: absolute; left: 50%; top: max(124px, calc(env(safe-area-inset-top, 0px) + 118px)); transform: translateX(-50%); width: min(400px, calc(100vw - 32px)); display: grid; gap: 5px; padding: 9px 12px 10px; background: rgba(4, 18, 26, 0.88); border: 1px solid rgba(53, 224, 255, 0.6); border-radius: 10px; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42); pointer-events: auto; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 .fr-head { display: flex; align-items: center; gap: 8px; }
 .fr-kick { font-family: var(--display); font-weight: 800; font-size: 12px; letter-spacing: 0.1em; color: #04121a; background: var(--fr); border-radius: 4px; padding: 2px 6px 1px; }
@@ -2043,6 +2043,23 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 .fr-acts { display: flex; gap: 6px; margin-top: 2px; }
 .fr-act { flex: 1 1 auto; min-height: 38px; font-family: var(--display); font-weight: 800; font-size: 16px; letter-spacing: 0.06em; color: var(--foam); background: rgba(241, 247, 249, 0.08); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
 .fr-act.main { color: var(--abyss); background: var(--cash); border-color: var(--cash); }
+/* (how far round the slide is) */
+.fr-bar { display: block; height: 8px; border-radius: 4px; background: rgba(241, 247, 249, 0.14); overflow: hidden; }
+.fr-bar[hidden] { display: none; }
+.fr-bar i { display: block; height: 100%; border-radius: 4px; background: var(--fr); transform: scaleX(0); transform-origin: 0 50%; }
+/* (a line of help that changes as you try) */
+.fr-coach { margin: 0; padding: 5px 8px; border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0; background: rgba(241, 247, 249, 0.07); font-size: 13px; line-height: 1.35; color: var(--foam); }
+.fr-coach kbd { font-family: var(--text); font-weight: 700; font-size: 0.8em; background: rgba(241, 247, 249, 0.14); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 1px 6px; }
+/* (skip this one: a quiet text button, so it is never pressed by mistake) */
+.fr-acts.small { justify-content: flex-end; margin-top: 0; }
+.fr-acts.small .fr-act { flex: none; min-height: 28px; padding: 0 10px; font-size: 12px; letter-spacing: 0.08em; color: var(--mist); background: transparent; }
+.fr-acts.small .fr-act:hover { color: var(--foam); border-color: var(--foam); }
+/* (in the air on the stand-up: pull back NOW) */
+.fr.now { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(216, 255, 47, 0.35), 0 12px 34px rgba(0, 0, 0, 0.42); }
+.fr.now .fr-title { color: var(--accent); }
+/* (moved to the next lesson: the screen dips to black) */
+.fr-fade { position: fixed; inset: 0; z-index: 25; background: #04121a; opacity: 0; pointer-events: none; transition: opacity 0.28s; }
+.fr-fade.on { opacity: 1; }
 .fr.ok { border-color: #39d36a; }
 .fr.paid { border-color: var(--cash); box-shadow: 0 0 0 2px rgba(255, 213, 74, 0.3), 0 12px 34px rgba(0, 0, 0, 0.42); }
 .fr.paid .fr-title { color: var(--cash); }
@@ -2060,7 +2077,26 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
   .fr-title { font-size: 20px; }
   .fr-text { font-size: 12.5px; }
   .fr-act { min-height: 34px; font-size: 14px; }
+  .fr-coach { font-size: 12px; padding: 4px 7px; }
+  .fr-acts.small .fr-act { min-height: 26px; }
   #hud.fr-on .chip-col { visibility: hidden; }
+  /* (no room above the stick for both: the help takes the place of the words) */
+  .fr:has(.fr-coach:not([hidden])) .fr-text { display: none; }
+  /* (the card is where a toast would land: they come up at the bottom instead) */
+  body:has(#hud.fr-on) .toast { top: auto; bottom: max(10px, env(safe-area-inset-bottom, 0px)); }
+}
+/* (a short upright phone: the same, so the card stays above the trim buttons) */
+@media (pointer: coarse) and (orientation: portrait) and (max-height: 700px) {
+  .fr:has(.fr-coach:not([hidden])) .fr-text { display: none; }
+}
+/* (a small phone on its side: tighter still, so the card stays above the stick) */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 380px) {
+  .fr { top: max(6px, env(safe-area-inset-top, 0px)); padding: 6px 9px 7px; gap: 3px; }
+  .fr-title { font-size: 18px; }
+  .fr-text { font-size: 12px; line-height: 1.25; }
+  .fr-coach { padding: 3px 7px; line-height: 1.25; }
+  .fr-act { min-height: 32px; }
+  .fr-acts.small .fr-act { min-height: 24px; }
 }
 /* (phones: the goal sits beside the mastery chip, just the amount, so the chips are no taller than
    they were and the tips and the steering below keep their place) */
@@ -2081,5 +2117,5 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
   .hud-prog .mst-chip { grid-template-columns: auto; }
   .hud-prog .mst-chip .mst-pips { display: none; }
 }
-/* (the first ride: no SURF or OUT buttons to wander off with, and the score keeps clear of the card) */
+/* (Trick School: no SURF or OUT buttons to wander off with, and the score keeps clear of the card) */
 #hud.fr-on :is(#btnFoot, #btnSurf, #btnLineup, #btnTowIn) { display: none; }
