@@ -468,7 +468,11 @@ export class Ocean {
           // by as much as the slope turns the mirrored ray, and a steep face
           // shows only sky
           if (uMirror > 0.5) {
-            vec3 rv = uMirrorRot * R;
+            // (by the swell and the broad ripples: the finest ones would pepper it)
+            vec3 Nm = normalize(normalize(gn.xyz) + vec3(d1.x * 0.5 + d2.x * 0.55 + d3.x * 0.2, 0.0, d1.y * 0.5 + d2.y * 0.55 + d3.y * 0.2) * rip);
+            vec3 Rm = reflect(-V, Nm);
+            Rm.y = abs(Rm.y) + 0.015;
+            vec3 rv = uMirrorRot * normalize(Rm);
             vec3 r0 = uMirrorRot * reflect(-V, vec3(0.0, 1.0, 0.0));
             if (rv.z < -0.03 && r0.z < -0.03) {
               vec2 bend = (rv.xy / -rv.z - r0.xy / -r0.z) * uProj * 0.5;
