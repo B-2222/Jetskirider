@@ -629,6 +629,11 @@ export class Remote {
     if (!here || !this.wkOn || !this.riderLk) return this.dropWalker();
     if (!this.walker) {
       this.walker = new Rider(this.riderLk);
+      // (out of a 4WD: dressed as they drove, no life vest)
+      if (this.spec.car && !this.bike) {
+        this.walker.dry = true;
+        this.walker.dress();
+      }
       this.mp.game.scene.add(this.walker.group);
     }
     const g = this.walker.group;

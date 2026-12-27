@@ -740,9 +740,10 @@ class Game {
 
   // is the rider out in the open on this craft? (a 4WD's driver is inside)
   // (a 4WD's driver sits inside: you see them through the glass, but not
-  // on light graphics, where the cabins stay closed)
+  // on light graphics, where the cabins stay closed, and not in the garage,
+  // where you stand by the door)
   riderShown(spec) {
-    return !(spec.car && !isBike(spec) && this.quality && this.quality.lite);
+    return !(spec.car && !isBike(spec) && ((this.quality && this.quality.lite) || this.menuWalker));
   }
 
   // a motocross kit in the bike's colours (bikes.js)
@@ -5064,6 +5065,11 @@ class Game {
     const swim = best.depth > WADE;
     const w = new Walker(this.scene, this.riderLk);
     if (this.kit && this.isBike) w.rider.setMoto(this.kit);
+    // (out of a 4WD you are dressed as you drove: no life vest)
+    else if (this.isCar && !this.isBike) {
+      w.rider.dry = true;
+      w.rider.dress();
+    }
     this.walker = w;
     const face = Math.atan2(-b.fz, b.fx);
     w.place(best.x, swim ? best.wl - FLOAT : best.g, best.z, face);
@@ -5682,6 +5688,8 @@ class Game {
     if (!w) {
       w = this.menuWalker = new Walker(this.scene, this.riderLk);
       w.pose = 'crossed';
+      w.rider.dry = true; // (dressed to drive: no life vest)
+      w.rider.dress();
       const k = this.sky.time.ambient * 1.05;
       w.group.traverse((o) => {
         if (o.material && 'envMapIntensity' in o.material) o.material.envMapIntensity = k;
@@ -5692,12 +5700,15 @@ class Game {
     const x = b.x + rx * (b.hw + 0.7) + b.fx * 0.9, z = b.z + rz * (b.hw + 0.7) + b.fz * 0.9;
     w.place(x, this.walkGround(x, z, b.y + 2), z, Math.atan2(-rz, rx) + 0.35);
     w.hold(dt);
+    // (so nobody is in the seat)
+    if (this.rider) this.rider.group.visible = false;
   }
 
   dropMenuWalker() {
     if (!this.menuWalker) return;
     this.menuWalker.dispose();
     this.menuWalker = null;
+    if (this.rider) this.rider.group.visible = this.riderShown(this.spec);
   }
 
   updateCamera(dt, snap = false) {
