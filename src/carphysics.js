@@ -443,7 +443,32 @@ export class CarPhysics {
 
     // --- steering (Ackermann; less lock at speed, like a real steering box)
     const lockMax = C.steerMax / (1 + Math.max(0, Math.abs(vFwd) - 4) / 14);
-    const want = -c.steer * lockMax; // (positive steer = right; the angle is about +Y, so right is negative)
+    let want = -c.steer * lockMax; // (positive steer = right; the angle is about +Y, so right is negative)
+    // A driver's hands: a real driver feels the front tyres and never winds
+    // on more lock than they can use (past that they only scrub and the nose
+    // ploughs wide), and lets the wheel run back through their fingers when
+    // the tail steps out. Keys and thumbs can't feel that, so the wheel is
+    // held to what the front tyres can take: the way the front axle is
+    // travelling, plus or minus a little more than the slip angle where the
+    // tyres grip hardest. Slow (parking, crawling) it is all yours.
+    {
+      const help = (C.steerHelp ?? 1) * smoothstep(2.5, 7, vFwd);
+      if (help > 0) {
+        const vR = this.vx * -fhz + this.vz * fhx; // sideways (to the right)
+        const yawR = this.wx * ux + this.wy * uy + this.wz * uz; // turning left is positive
+        const a = C.wb * (1 - C.frontShare);
+        const phi = Math.atan2(-(vR - yawR * a), Math.max(1, vFwd)); // where the front axle is going (left positive)
+        const peak = Math.atan2(Math.max(0.3, 0.15 * vFwd), vFwd); // (as the tyres: see sLat below)
+        // (on bitumen and rock a tyre pushed past its peak lets go with a
+        // snap, so stay well inside it; sand and mud pile up against a
+        // sliding tyre and it hardly matters, so there it runs a little over
+        // and the fronts scrub and throw dust)
+        const sb = SLIDE[this.wheels[0].surf] ?? 0.84;
+        const over = (C.steerOver ?? 1) * (0.74 + 0.36 * clamp((sb - 0.7) / 0.27, 0, 1));
+        const room = peak * over + (1 - help) * C.steerMax;
+        want = clamp(want, Math.max(-C.steerMax, phi - room), Math.min(C.steerMax, phi + room));
+      }
+    }
     this.steerAngle = damp(this.steerAngle, want, 0.09, dt);
     const dl = this.steerAngle;
     const tanD = Math.tan(Math.abs(dl));
@@ -473,7 +498,21 @@ export class CarPhysics {
       }
     } else this.revHold = 0;
     const reverse = this.gear < 0;
-    const gas = reverse ? c.brake : c.throttle;
+    let gas = reverse ? c.brake : c.throttle;
+    // A driver's right foot: when the tail is out a long way and still going,
+    // a driver eases off to hold the slide instead of spinning. Keys are all
+    // or nothing, so past a good drift angle the gas is eased for you. (Only
+    // at speed: donuts and burnouts are all yours.)
+    if (reverse || speed <= 6) this._beta = undefined;
+    else if ((C.driftHelp ?? 1) > 0) {
+      const beta = Math.abs(Math.atan2(this.vx * -fhz + this.vz * fhx, Math.max(1, vFwd)));
+      // (and sooner if it is coming round fast: where it will be in a moment)
+      const rate = clamp((beta - (this._beta ?? beta)) / dt, -3, 3);
+      this._betaV = damp(this._betaV || 0, rate, 0.06, dt);
+      const soon = beta + (C.driftLead ?? 0.3) * Math.max(0, this._betaV);
+      this._beta = beta;
+      gas *= 1 - (C.driftHelp ?? 1) * 0.92 * smoothstep(C.driftAt ?? 0.4, (C.driftAt ?? 0.4) + 0.3, soon) * smoothstep(6, 10, speed);
+    }
     const brakeFoot = reverse ? c.throttle : c.brake;
     const hb = c.handbrake || 0; // the handbrake: rear wheels only
     const brakeIn = Math.max(brakeFoot, hb);

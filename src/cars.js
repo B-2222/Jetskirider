@@ -80,8 +80,8 @@ LC80.car = {
   // it twists far more easily than it lifts: it flexes. The sway bars
   // stiffen it back up on the road and mostly let go in low range.
   springTrack: 1.3,
-  swayF: 0.32,
-  swayR: 0.22,
+  swayF: 1.0, // (on the road they hold it flat: about 5 degrees of lean cornering as hard as it will)
+  swayR: 0.7,
   bump: 0.11,
   droop: 0.2, // (about 12 inches of travel, a bit more than a tired stock one)
   abs: true,
@@ -165,8 +165,8 @@ GQ.car = {
   frontShare: GQ_FRONT,
   track: 1.56,
   springTrack: 1.04, // (coils on the axle tubes, a metre apart: the axles flex)
-  swayF: 0.3,
-  swayR: 0.18,
+  swayF: 1.25,
+  swayR: 0.9,
   bump: 0.13,
   droop: 0.25, // (GQs flex: long coils, long shocks)
   abs: true,
@@ -276,6 +276,8 @@ TROPHY.car = {
   frontShare: TT_FRONT,
   track: 2.0,
   springTrack: 1.9, // (independent front: each wheel has its own coilover)
+  swayF: 0.55, // (sway bars: soft springs alone would let it lean right over in a fast corner)
+  swayR: 0.45,
   indepF: true,
   bumpF: 0.3, // about 26 inches of travel up front
   droopF: 0.36,
