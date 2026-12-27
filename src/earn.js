@@ -16,6 +16,7 @@ import { MISSIONS } from './missions.js';
 import { dayNow, progText, SWEEP_PAY, streakPay } from './daily.js';
 import { DRAG_PAY } from './drag.js';
 import { COP_JOBS } from './police.js';
+import { CLEAR_PAY } from './salvage.js';
 import { BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CRATE_EVERY, masteryPay } from './progress.js';
 import { levelPay } from './levels.js';
 
@@ -131,7 +132,7 @@ export class Earn {
         c.bar.style.transform = `scaleX(${G.pct.toFixed(3)})`;
         c.el.title = can ? 'You can afford the ' + G.spec.name + ': go and buy it' : 'Ways to earn cash';
         // (the first time you can afford it: say so)
-        if (can && this._canId !== G.spec.id && this.g.state === 'ride' && this._seen) {
+        if (can && this._canId !== G.spec.id && this.g.state === 'ride' && this._seen && !(this.g.firstRide && this.g.firstRide.on)) {
           this.g.toast('YOU CAN AFFORD IT', 'The ' + G.spec.name + ' is ' + money(G.spec.price) + '. Tap the cash chip to buy it.', 0);
           this.pulse();
         }
@@ -303,9 +304,11 @@ export class Earn {
       if (g.taxi.on) {
         const tx = g.taxi;
         const waiting = tx.state === 'wait' && tx.pax;
-        way('WATER TAXI', 'Fare + tip', waiting ? tx.pax.name + ' is waiting. Fares pay by distance, tips by how smooth the ride is.' : 'Pick people up and drop them off. Nobody is waiting just now: another fare soon.', g.state === 'ride' ? () => g.goJob('taxi') : () => g.openRaces(), g.state === 'ride' && !waiting);
+        const riding = g.state === 'ride';
+        const jobGo = (kind, ready) => () => (ready() ? g.goJob(kind) : g.openRaces());
+        way('WATER TAXI', 'Fare + tip', (waiting ? tx.pax.name + ' is waiting. ' : 'Pick people up and drop them off. ') + 'Fares pay by distance, tips by how smooth the ride is.' + (riding && !waiting ? ' Nobody is waiting just now: another fare soon.' : ''), jobGo('taxi', () => g.taxi.state === 'wait' && !!g.taxi.pax), riding && !waiting);
         const S = g.salvage.spill;
-        way('LOST CARGO', S ? money(Math.round(g.salvage.worth() * mm)) + ' + ' + $$(500) : 'Soon', S ? S.left + ' pieces adrift. Ride over them to pick them up, with a bonus for the lot.' : 'Nothing adrift just now: more turns up soon.', g.state === 'ride' ? () => g.goJob('cargo') : () => g.openRaces(), g.state === 'ride' && !S);
+        way('LOST CARGO', S ? money(Math.round(g.salvage.worth() * mm)) + ' + ' + $$(CLEAR_PAY) : $$(CLEAR_PAY) + ' for the lot', S ? S.left + ' pieces adrift. Ride over them to pick them up, with a bonus for the lot.' : 'Cargo falls off the boats now and then. Ride over the pieces to pick them up, with a bonus for the lot.' + (riding ? ' Nothing adrift just now.' : ''), jobGo('cargo', () => !!g.salvage.spill), riding && !S);
       }
       if (g.cops.on) way('POLICE JOBS', $$(COP_JOBS[0].pay) + ' to ' + $$(COP_JOBS[COP_JOBS.length - 1].pay), COP_JOBS.map((j) => nice(j.name) + ' ' + $$(j.pay)).join(', ') + '. Get caught and you pay a fine.', () => g.openRaces());
       if (!g.taxi.on) line('Taxi fares, lost cargo and police jobs are on every other map (MAP tab in the garage).', '');

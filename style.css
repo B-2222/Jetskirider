@@ -2081,3 +2081,5 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
   .hud-prog .mst-chip { grid-template-columns: auto; }
   .hud-prog .mst-chip .mst-pips { display: none; }
 }
+/* (the first ride: no SURF or OUT buttons to wander off with, and the score keeps clear of the card) */
+#hud.fr-on :is(#btnFoot, #btnSurf, #btnLineup, #btnTowIn) { display: none; }
