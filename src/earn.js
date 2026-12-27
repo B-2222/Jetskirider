@@ -1,14 +1,18 @@
 // What you're saving for, and every way to earn it.
 //
-//  - THE GOAL: the next craft you can't afford yet (the cheapest one you
-//    don't own, or the one you picked with SAVE UP FOR THIS in the garage).
-//    A chip on the water shows how far off it is; when you can afford it the
-//    chip says so and takes you to it.
+//  - THE GOAL: your next step up (a ski or boat clearly faster than the
+//    fastest you own, or the one you picked with HOW TO EARN IT in the
+//    garage). A chip on the water shows how far off it is; when you can
+//    afford it the chip says so and takes you to it.
 //  - WAYS TO EARN: one list of everything that pays, what it pays, and a GO
 //    button that puts you there. Opened from the chip, from CASH in the
 //    garage, and from a craft you can't afford.
 //
 // It changes no prices and no payouts: it only shows the ones the game has.
+
+// how much faster a craft has to be to count as a step up (so the first goal
+// is a real upgrade on the free ski, not something 3 km/h quicker)
+const STEP_UP = 1.05;
 
 import { SKIS } from './specs.js';
 import { money, RACE_PAY, HIRE } from './career.js';
@@ -93,7 +97,31 @@ export class Earn {
   }
 
   canBeGoal(s) {
-    return s.price > 0 && !s.admin && !this.g.career.owns(s.id);
+    return s.price > 0 && !s.admin && !s.retired && !s.wip && !this.g.career.owns(s.id);
+  }
+
+  // the top speed of the fastest ski or boat you own (m/s)
+  best() {
+    let v = 0;
+    for (const s of SKIS) if (!s.car && !s.admin && this.g.career.owns(s.id)) v = Math.max(v, s.top || 0);
+    return v;
+  }
+
+  // your next step up: of the skis and boats clearly faster than yours, the
+  // dearest you can pay for now, or else the cheapest. (Nothing faster left:
+  // the cheapest craft of any kind you don't own.)
+  stepUp() {
+    const cash = this.g.career.cash;
+    const need = this.best() * STEP_UP;
+    let next = null, can = null, any = null;
+    for (const s of SKIS) {
+      if (!this.canBeGoal(s)) continue;
+      if (!any || s.price < any.price) any = s;
+      if (s.car || !(s.top > need)) continue;
+      if (!next || s.price < next.price) next = s;
+      if (s.price <= cash && (!can || s.price > can.price)) can = s;
+    }
+    return can || next || any;
   }
 
   // { spec, left, pct, picked } or null (you own the lot)
@@ -102,10 +130,7 @@ export class Earn {
     const id = this.g.storeGet(SAVE, '');
     let spec = id ? SKIS.find((s) => s.id === id) : null;
     const picked = !!spec && this.canBeGoal(spec);
-    if (!picked) {
-      spec = null;
-      for (const s of SKIS) if (this.canBeGoal(s) && (!spec || s.price < spec.price)) spec = s;
-    }
+    if (!picked) spec = this.stepUp();
     if (!spec) return null;
     const left = Math.max(0, spec.price - C.cash);
     return { spec, left, pct: Math.min(1, C.cash / spec.price), picked };
@@ -143,7 +168,7 @@ export class Earn {
     const be = $('btnEarn');
     if (be) {
       const s = SKIS[this.g.skiIndex];
-      const short = s && !this.g.career.owns(s.id) && !s.admin ? s.price - this.g.career.cash : 0;
+      const short = s && this.canBeGoal(s) ? s.price - this.g.career.cash : 0;
       be.hidden = !(short > 0);
       if (short > 0) be.textContent = G && G.spec.id === s.id && G.picked ? 'SAVING UP FOR IT' : 'HOW TO EARN IT';
     }

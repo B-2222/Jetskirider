@@ -45,6 +45,9 @@ export const SKIS = [
   },
   {
     id: 'spark',
+    // (retired: out of the shop, the goals and the website. Whoever bought one
+    // keeps it: it stays in their garage, their saves and the lobbies.)
+    retired: true,
     price: 1000,
     name: 'TIDDLER 60',
     tagline: '900 cc · 60 hp',

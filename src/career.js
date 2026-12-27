@@ -17,7 +17,9 @@ export const START_SKI = 'trixx';
 export const GUEST_KEY = KEY;
 export const START_CASH = 500;
 // points from tricks turn into cash at this rate
-export const CASH_PER_POINT = 0.06;
+// (0.06 until the starter update: tricks pay a third more now. The server's
+// ceiling on riding money goes up with it: server/src/save-rules.js)
+export const CASH_PER_POINT = 0.08;
 // money from items taken out of the shop and paid back (not in 'earned')
 export const REFUND_MAX = 65000;
 // a buoy race pays by medal (bronze, silver, gold)
@@ -315,6 +317,7 @@ export class Career {
 
   buy(spec) {
     if (spec.admin || this.owns(spec.id)) return 'owned';
+    if (spec.retired) return 'gone'; // (no longer sold)
     if (!this.spend(spec.price || 0)) return 'poor';
     this.data.owned.push(spec.id);
     this.save();

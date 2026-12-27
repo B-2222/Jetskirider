@@ -79,7 +79,7 @@ import { Quality } from './quality.js';
 import { Install } from './install.js';
 import { FullScreen } from './fullscreen.js';
 import { Earn } from './earn.js';
-import { FirstRide } from './firstride.js';
+import { FirstRide, SCHOOL_MAP } from './firstride.js';
 import { CG } from './crazy.js';
 import { arrive, welcome } from './arrive.js';
 import { MAKER } from './brand.js';
@@ -512,7 +512,7 @@ class Game {
     // the admin reset my save (for cheating)
     this.mp.onWipe = () => {
       this.career.wipe();
-      if (!this.career.owns(this.spec.id)) this.selectSki(SKIS.findIndex((x) => x.id === START_SKI));
+      if (!this.career.owns(this.spec.id) && this.spec.id !== this.lentId) this.selectSki(SKIS.findIndex((x) => x.id === START_SKI));
       this.refreshCareerUi();
       this.toast('THE ADMIN RESET YOUR SAVE', 'Cheating is not allowed. You are starting again.', 0);
       this.refreshMp();
@@ -590,7 +590,9 @@ class Game {
     // what you're saving for and every way to earn it; and a new player's first minute
     this.earn = new Earn(this);
     this.firstRide = new FirstRide(this);
-    if (params.get('firstride')) this.firstRide.force = true;
+    // (?firstride=1, or sent here from another map by Controls: play it)
+    if (params.get('firstride') || store.get('ts-go', '')) this.firstRide.force = true;
+    store.set('ts-go', '');
     this.quality.apply();
 
     this.last = performance.now();
@@ -1617,20 +1619,49 @@ class Game {
     this.rideClick();
   }
 
-  // the first ride again (Controls): on a ski or boat you own, from the start spot
+  // Trick School again (Controls): from its first lesson, at Palm Bay
   replayFirstRide() {
     $('help').hidden = true;
-    const go = () => {
-      this.teleport('lagoon');
-      this.firstRide.stop();
-      this.firstRide.force = true;
-      this.firstRide.onRide();
-    };
-    if (this.state === 'ride' && !this.isCar) return go();
+    const F = this.firstRide;
+    if (!F.here) {
+      store.set('ts-go', '1');
+      return this.switchMap(SCHOOL_MAP);
+    }
+    if (this.state === 'ride' && !this.isCar) {
+      F.pause();
+      F.force = true;
+      return F.onRide();
+    }
     if (this.spec.car || !this.career.owns(this.spec.id)) this.selectSki(Math.max(0, this.skiIndexOf(START_SKI)));
     if (this.carPreview || this.spec.car) return;
-    this.afterRide = go;
+    F.force = true;
     this.rideClick();
+  }
+
+  // A craft lent for a while (Trick School): yours to ride, not to keep. It
+  // is never saved as your ski, earns no mastery, and goes back with unlend().
+  lend(id) {
+    const i = this.skiIndexOf(id);
+    if (i < 0) return;
+    if (!this.lentId) this.ownIndex = this.skiIndex;
+    this.lentId = id;
+    this.selectSki(i);
+    if (this.state === 'ride') {
+      this.syncSkiHud();
+      this.refreshHudProg();
+    }
+  }
+
+  unlend() {
+    if (!this.lentId) return;
+    this.lentId = null;
+    const i = this.ownIndex;
+    const mine = i >= 0 && SKIS[i] && this.career.owns(SKIS[i].id) ? i : this.skiIndexOf(START_SKI);
+    this.selectSki(mine);
+    if (this.state === 'ride') {
+      this.syncSkiHud();
+      this.refreshHudProg();
+    }
   }
 
   // start (or pick up) Surf School: at Breaker Beach, off your ski or boat
@@ -1723,9 +1754,15 @@ class Game {
     this.refreshMenu();
   }
 
+  // is this craft in your garage list? (the admin's own need the code, and a
+  // retired craft is only there for whoever already has one)
+  inGarage(s) {
+    return (!s.admin || this.career.isAdmin) && (!s.retired || this.career.owns(s.id));
+  }
+
   // step through the garage in price order
   stepSki(d) {
-    const order = this.order.filter((i) => !SKIS[i].admin || this.career.isAdmin);
+    const order = this.order.filter((i) => this.inGarage(SKIS[i]));
     const k = Math.max(0, order.indexOf(this.skiIndex));
     this.selectSki(order[(k + d + order.length) % order.length]);
   }
@@ -3408,6 +3445,9 @@ class Game {
         crateAll++;
         if (C.hasCos(cat.kind, it.id)) crateHave++;
       } else if (it.mastery && !it.admin) {
+        // (a retired craft's wrap counts only for whoever can still earn it)
+        const sk = SKIS.find((k) => k.id === it.mastery);
+        if (sk && sk.retired && !C.owns(sk.id) && !C.hasCos(cat.kind, it.id)) continue;
         mastAll++;
         if (C.hasCos(cat.kind, it.id)) mastHave++;
       }
@@ -3761,7 +3801,8 @@ class Game {
       this.trial = null;
       this.buildSki();
       chip.hidden = true;
-      const how = w.mastery ? 'Master the ' + SKIS.find((k) => k.id === w.mastery).name + ' to unlock it' : w.crate ? 'Find it in mystery crates' : w.earn ? 'Win it: ' + this.howEarned(w).toLowerCase() : w.price ? 'Buy it in STYLE' : '';
+      const wSki = w.mastery ? SKIS.find((k) => k.id === w.mastery) : null;
+      const how = wSki ? (wSki.retired && !this.career.owns(wSki.id) ? '' : 'Master the ' + wSki.name + ' to unlock it') : w.crate ? 'Find it in mystery crates' : w.earn ? 'Win it: ' + this.howEarned(w).toLowerCase() : w.price ? 'Buy it in STYLE' : '';
       this.toast('TRIAL OVER', w.name + (how ? ' · ' + how : ''), 0);
       return;
     }
@@ -4007,7 +4048,8 @@ class Game {
     if (this.careerKey !== this.career.key || A.swapped) {
       this.careerKey = this.career.key;
       A.swapped = false;
-      if (!this.career.owns(this.spec.id)) this.selectSki(SKIS.findIndex((s) => s.id === START_SKI));
+      if (this.spec.id === this.lentId) this.buildSki(); // (on a lent craft: it stays lent)
+      else if (!this.career.owns(this.spec.id)) this.selectSki(SKIS.findIndex((s) => s.id === START_SKI));
       else {
         this.spec = this.tuned(SKIS[this.skiIndex]);
         this.buildSki();
@@ -4102,6 +4144,7 @@ class Game {
     $('lobbyPick').hidden = true;
     if (!back) return;
     this.afterRide = null;
+    if (this.firstRide) this.firstRide.force = false;
     this.surfSchool.want = false;
     this.schoolPending = false;
   }
@@ -4157,7 +4200,7 @@ class Game {
       const i = +b.dataset.i;
       const sk = SKIS[i];
       const own = C.owns(sk.id);
-      b.hidden = (sk.admin && !C.isAdmin) || skiCat(sk) !== this.skiCat;
+      b.hidden = !this.inGarage(sk) || skiCat(sk) !== this.skiCat;
       b.setAttribute('aria-selected', i === this.skiIndex ? 'true' : 'false');
       b.classList.toggle('locked', !own);
       const pr = b.querySelector('.price');
@@ -4360,7 +4403,7 @@ class Game {
   }
 
   ride() {
-    if (!this.career.owns(this.spec.id)) {
+    if (!this.career.owns(this.spec.id) && this.spec.id !== this.lentId) {
       this.toast('LOCKED', 'That ski is not yours yet. Buy it, or pick one you own.', 0);
       return;
     }
@@ -4387,7 +4430,9 @@ class Game {
       store.set('mst-hint', '1');
       setTimeout(() => !this.surf.on && this.showHint('<b>SKI MASTERY</b>: every ski levels up as you ride it (top left). Reach M10 and it unlocks its own animated wrap.', 7), 9500);
     }
-    if (!this.shownHint || (this.spec.bash && !this.shownBash)) {
+    if (first) {
+      // (Trick School says what to press: the other how-tos wait their turn)
+    } else if (!this.shownHint || (this.spec.bash && !this.shownBash)) {
       // (a tinny rides like nothing else: its own how-to the first time)
       if (this.spec.bash) this.shownBash = true;
       this.shownHint = true;
@@ -4806,6 +4851,8 @@ class Game {
 
   openMenu() {
     this.closeChat();
+    // (Trick School waits, and its lent craft goes back: the garage is yours)
+    if (this.firstRide) this.firstRide.pause();
     if (this.photo && this.photo.on) this.photo.exit();
     if (this.walker) this.endWalk();
     if (this.surf.on) this.surf.stop(true);
@@ -6242,7 +6289,7 @@ class Game {
       else if (inp.padWas(PAD.RS) || inp.padPressed.has(PAD.RIGHT)) this.setCam(this.camMode === 4 ? 0 : 4);
       if (inp.padPressed.has(PAD.LEFT)) this.toggleLookBack();
       if (inp.padPressed.has(PAD.DOWN) && !this.wipe.on) this.respawn(true);
-      if (inp.padPressed.has(PAD.UP) && !this.wipe.on) this.school && this.school.on ? this.school.padAct() : this.jumpSpot();
+      if (inp.padPressed.has(PAD.UP) && !this.wipe.on) this.school && this.school.on ? this.school.padAct() : this.firstRide.on ? this.firstRide.padAct() : this.jumpSpot();
       if (!this.isCar && inp.padWas(PAD.LS)) this.surf.toggle();
       if (this.isCar) {
         if (inp.padWas(PAD.LB)) this.carShift(-1);

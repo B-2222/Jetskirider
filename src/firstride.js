@@ -1,254 +1,535 @@
-// The first ride: one minute that shows a brand-new player what the game is.
-// Straight onto the water: hold the gas, follow the arrow to a ramp, land
-// the jump, get paid, and see what the cash is for. Three steps, hardly any
-// reading, and ✕ skips it. It pays nothing of its own: the money on the card
-// is what the jump itself earned.
+// TRICK SCHOOL: the starter tutorial. A brand-new rider is lent a fast ski and
+// taught the things that are fun and not obvious, one short lesson each:
 //
-// It runs once, for a save that has never ridden, on a ski or a boat. (The
-// 4WDs have 4WD School and surfing has Surf School: tutorial.js, surfschool.js.)
-import { Beacon, el } from './tutorial.js';
+//   1. a 180 powerslide           on a lent DUGITE 325
+//   2. big air off a wave         on the same 325
+//   3. a backflip                 on a lent FREESTYLE STANDUP
+//
+// Each lesson pays once (missions.js: TRICK_SCHOOL), and the tricks pay what
+// tricks always pay, so a rider who passes all three ends up with enough for
+// a first ski of their own, and the last card takes them to the garage to buy
+// it. The lent craft go back; the free SHENANIGAN 90 is theirs either way.
+//
+// ✕ skips the whole school (straight onto the 90), SKIP THIS ONE skips a
+// lesson, and Controls has "Play Trick School" for later. Leave part-way and
+// the next RIDE picks it up at the same lesson.
+//
+// It runs at Palm Bay (flat water and a friendly wave zone), for a save that
+// has never ridden. (The 4WDs have 4WD School and surfing has Surf School:
+// tutorial.js, surfschool.js.)
+import { el } from './tutorial.js';
 import { money } from './career.js';
+import { TRICK_SCHOOL, TRICK_SCHOOL_PAY } from './missions.js';
+import { skiById } from './specs.js';
+import { SURF } from './surf.js';
 
-const DONE = 'fr-done';
+const DONE = 'fr-done'; // finished or skipped: not offered again
+const AT = 'ts-at'; // left part-way: the lesson to pick up at
+export const SCHOOL_MAP = 'bay';
+export const LENT_SKI = 'rxp'; // DUGITE 325
+export const LENT_STANDUP = 'sfree'; // FREESTYLE STANDUP
 const KMH = 3.6;
-const CYAN = 0x35e0ff;
+const TURN = 2.62; // a slide this far round (rad) is a 180 (tricks.js: 150 degrees)
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// what each lesson is ridden on, and where
+const LESSONS = [
+  { craft: LENT_SKI, where: 'flat', name: '180 POWERSLIDE' },
+  { craft: LENT_SKI, where: 'wave', name: 'WAVE JUMP' },
+  { craft: LENT_STANDUP, where: 'wave', name: 'BACKFLIP' },
+];
 
 export class FirstRide {
   constructor(game) {
     this.g = game;
     this.on = false;
-    this.beacon = null; // (built when it first runs: most players never need it)
+    this.here = game.map.id === SCHOOL_MAP;
+    this.li = 0;
     const hud = document.getElementById('hud');
     const c = el('section', 'fr');
     c.id = 'firstRide';
     c.hidden = true;
     c.setAttribute('aria-live', 'polite');
-    c.setAttribute('aria-label', 'Your first ride');
+    c.setAttribute('aria-label', 'Trick School');
     c.innerHTML = `
-      <div class="fr-head"><span class="fr-kick">FIRST RIDE</span><span class="fr-pips"><i></i><i></i><i></i></span><button class="fr-x" type="button" title="Skip the first ride" aria-label="Skip the first ride">✕</button></div>
-      <div class="fr-main"><b class="fr-title"></b><span class="fr-live"><span class="fr-dir" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2 L21 13 H15 V22 H9 V13 H3 Z"/></svg></span><b class="fr-dist"></b></span></div>
+      <div class="fr-head"><span class="fr-kick">TRICK SCHOOL</span><span class="fr-pips"><i></i><i></i><i></i></span><button class="fr-x" type="button" title="Skip Trick School" aria-label="Skip Trick School">✕</button></div>
+      <div class="fr-main"><b class="fr-title"></b><span class="fr-live" hidden><span class="fr-dir" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2 L21 13 H15 V22 H9 V13 H3 Z"/></svg></span><b class="fr-dist"></b></span></div>
+      <span class="fr-bar" hidden><i></i></span>
       <p class="fr-text"></p>
+      <p class="fr-coach" hidden></p>
       <div class="fr-acts" hidden></div>`;
     hud.appendChild(c);
     const q = (s) => c.querySelector(s);
-    this.ui = { card: c, pips: [...c.querySelectorAll('.fr-pips i')], title: q('.fr-title'), live: q('.fr-live'), dir: q('.fr-dir'), dist: q('.fr-dist'), text: q('.fr-text'), acts: q('.fr-acts') };
-    q('.fr-x').addEventListener('click', () => this.stop(true));
+    this.ui = { card: c, kick: q('.fr-kick'), pips: [...c.querySelectorAll('.fr-pips i')], title: q('.fr-title'), live: q('.fr-live'), dir: q('.fr-dir'), dist: q('.fr-dist'), bar: q('.fr-bar'), fill: q('.fr-bar i'), text: q('.fr-text'), coach: q('.fr-coach'), acts: q('.fr-acts') };
+    q('.fr-x').addEventListener('click', () => (this.phase === 'end' ? this.close() : this.ask()));
     c.addEventListener('pointerdown', (e) => e.stopPropagation());
+    // (the screen dips to black while you are moved or handed another craft)
+    this.fade = el('div', 'fr-fade');
+    document.getElementById('app').appendChild(this.fade);
   }
 
-  // a save that has never ridden (or ?firstride=1, to see it again)
+  // ---------------------------------------------------------------- when
+  // a save that has never ridden, or one that left the school part-way
+  // (or ?firstride=1 / Controls, to play it again)
   wanted() {
     const g = this.g;
     if (this.force) return true;
     if (g.storeGet(DONE, '')) return false;
+    if (g.storeGet(AT, '')) return true;
     const d = g.career.data;
     const fresh = d.rt < 90 && d.owned.length === 1 && !d.stats.races && !Object.keys(d.missions).length && d.lv === 1;
-    // (anyone who has played before never sees it)
+    // (anyone who has played before is never sent to school)
     if (!fresh) g.storeSet(DONE, '1');
     return fresh;
   }
 
-  // RIDE was pressed: start it, if this is that first ride
+  // RIDE was pressed: start it, if this is that ride
   onRide() {
     const g = this.g;
-    if (this.on || g.isCar || g.spec.car || (g.school && g.school.on) || g.surfSchool.want || g.afterRide) return false;
+    if (this.on || !this.here || g.isCar || g.spec.car || (g.school && g.school.on) || g.surfSchool.want || g.afterRide) return false;
     if (!this.wanted()) return false;
+    const again = this.force;
     this.force = false;
-    this.start();
+    this.start(again ? 0 : clamp(parseInt(g.storeGet(AT, '0'), 10) || 0, 0, LESSONS.length - 1));
     return true;
   }
 
-  key(name) {
+  // ------------------------------------------------------------ the words
+  // the button for it, on whatever this rider is holding
+  k(name) {
     const g = this.g;
     const pad = g.input.usingGamepad;
-    if (name === 'gas') return pad ? '<span class="pb pb-RT">RT</span>' : g.mobile ? '<b>GAS</b>' : '<kbd>W</kbd>';
-    if (name === 'steer') return pad ? '<span class="pb pb-LS">LS</span>' : g.mobile ? 'your <b>left thumb</b>' : '<kbd>A</kbd> <kbd>D</kbd>';
+    const touch = g.mobile && !pad;
+    const pb = (n) => `<span class="pb pb-${n}">${n}</span>`;
+    if (name === 'gas') return pad ? pb('RT') : touch ? '<b>GAS</b>' : '<kbd>W</kbd>';
+    if (name === 'steer') return pad ? pb('LS') : touch ? 'your left thumb' : '<kbd>A</kbd> or <kbd>D</kbd>';
+    if (name === 'slide') return pad ? pb('A') : touch ? '<b>SLIDE</b>' : '<kbd>Shift</kbd>';
+    if (name === 'back') return pad ? pb('B') : touch ? '<b>PULL BACK</b>' : '<kbd>Space</kbd>';
     return '';
   }
 
-  start() {
+  // ------------------------------------------------------- start and stop
+  start(from = 0) {
     const g = this.g;
     this.on = true;
     this.t = 0;
-    this.earned = 0;
-    // (what the save had made before this ride: nothing, for a new player)
+    // (what the save had made before school: nothing, for a new rider)
     this.e0 = g.career.data.rt < 90 ? 0 : g.career.data.earned;
-    this.missed = false;
-    this.ramp = null;
-    if (!this.beacon) this.beacon = new Beacon(g.scene, CYAN, 0x0a8fb0);
+    this.passed = LESSONS.map(() => false);
     document.getElementById('hud').classList.add('fr-on');
     this.ui.card.hidden = false;
-    this.step(0);
+    this.ui.card.classList.remove('end');
+    this.lesson(from, true);
   }
 
-  stop(byUser) {
-    if (!this.on) return;
-    const g = this.g;
+  // hand the lent craft back (your own ski again)
+  giveBack() {
+    if (this.g.lentId) this.g.unlend();
+  }
+
+  hide() {
     this.on = false;
+    this.phase = '';
+    this.pending = null;
     this.ui.card.hidden = true;
+    this.fade.classList.remove('on');
     document.getElementById('hud').classList.remove('fr-on');
-    if (this.beacon) this.beacon.set(null);
+  }
+
+  // the garage, a 4WD, a board, on foot: school waits (RIDE picks it up again)
+  pause() {
+    if (!this.on) return;
+    const ended = this.phase === 'end';
+    this.hide();
+    this.giveBack();
+    if (ended) this.g.storeSet(DONE, '1');
+  }
+
+  // ✕: ask first (it pays, and it only asks once)
+  ask() {
+    if (!this.on || this.phase === 'ask') return;
+    const u = this.ui;
+    this.back = { phase: this.phase, pt: this.pt };
+    this.phase = 'ask';
+    u.card.classList.remove('ok', 'paid', 'now');
+    u.live.hidden = u.bar.hidden = u.coach.hidden = true;
+    this.title("SKIP TRICK SCHOOL?");
+    const left = TRICK_SCHOOL.reduce((a, l) => a + (this.g.career.done(l.id) ? 0 : l.pay), 0);
+    u.text.innerHTML = (left ? 'It pays <b>' + money(left) + '</b> and takes about two minutes. ' : '') + 'You can play it later from Controls in the garage.';
+    this.acts([
+      ['KEEP GOING', () => this.resume(), true],
+      ['SKIP IT', () => this.quit()],
+    ]);
+  }
+
+  resume() {
+    if (this.phase !== 'ask') return;
+    const b = this.back;
+    if (b.phase === 'go') return this.begin();
+    if (b.phase === 'paid') return this.next();
+    this.phase = b.phase;
+    this.pt = b.pt;
+    if (b.phase === 'end') this.renderEnd();
+  }
+
+  // skipped for good: straight onto your own ski, back at the start
+  quit() {
+    const g = this.g;
+    const riding = g.state === 'ride';
+    this.hide();
     g.storeSet(DONE, '1');
+    g.storeSet(AT, '');
+    const lent = !!g.lentId;
+    this.giveBack();
+    if (riding && lent) g.teleport('lagoon');
+    this.after();
+    if (riding) g.showHint(g.ctlHint(), 8);
+  }
+
+  // the end card closed: carry on riding
+  close() {
+    this.hide();
+    this.g.storeSet(DONE, '1');
+    this.after();
+  }
+
+  after() {
+    const g = this.g;
     g.canvas.focus?.();
     if (g.earn) {
       g.earn.refresh();
       g.earn.pulse();
     }
-    if (byUser && g.state === 'ride') g.showHint(g.ctlHint(), 7);
   }
 
-  step(i) {
+  // ------------------------------------------------------------- lessons
+  // (quick: the first one starts where you already are, with no wait)
+  lesson(i, quick) {
+    const g = this.g;
+    const L = LESSONS[i];
+    this.li = i;
+    g.storeSet(AT, String(i));
+    this.phase = 'move';
+    this.pt = quick ? 9 : 0;
+    this.fade.classList.toggle('on', !quick);
+    this.pending = () => {
+      if (g.spec.id !== L.craft) g.lend(L.craft);
+      g.teleport(L.where === 'wave' ? this.waveSpot() : 'lagoon');
+      this.fade.classList.remove('on');
+      this.begin();
+    };
+    if (quick) this.runPending();
+  }
+
+  runPending() {
+    const f = this.pending;
+    this.pending = null;
+    if (f) f();
+  }
+
+  begin() {
     const g = this.g;
     const u = this.ui;
-    this.si = i;
-    this.st = 0;
-    this.coached = false;
-    u.card.classList.remove('ok', 'paid');
-    u.pips.forEach((p, k) => (p.className = k < Math.min(i, 3) ? 'done' : k === i ? 'on' : ''));
-    u.acts.hidden = true;
-    u.acts.textContent = '';
-    u.live.hidden = true;
+    const i = this.li;
+    this.phase = 'go';
+    this.pt = 0;
+    this.tries = 0;
+    this.said = '';
+    this.wt = 9;
+    u.card.classList.remove('ok', 'paid', 'now', 'end');
+    u.kick.textContent = 'TRICK SCHOOL · ' + (i + 1) + ' OF ' + LESSONS.length;
+    u.pips.forEach((p, k) => (p.className = k < i ? 'done' : k === i ? 'on' : ''));
+    u.live.hidden = LESSONS[i].where !== 'wave';
+    u.bar.hidden = true;
+    this.coach('');
+    const lent = g.lentId ? skiById(g.lentId).name : '';
     if (i === 0) {
-      u.title.innerHTML = 'HOLD ' + this.key('gas') + ' TO GO';
-      u.text.innerHTML = g.mobile && !g.input.usingGamepad ? 'Keep your right thumb on it. No gas means no steering.' : 'Keep it held down. No gas means no steering.';
+      this.title('PULL A 180');
+      u.text.innerHTML = (lent ? 'You are on a borrowed <b>' + lent + '</b>. ' : '') + 'Hold ' + this.k('gas') + ' to get going. Then turn hard with ' + this.k('steer') + ', hold ' + this.k('slide') + ', and keep both held until you face back the way you came.';
     } else if (i === 1) {
-      this.ramp = this.pickRamp();
-      if (this.ramp) {
-        u.title.textContent = 'HIT THE RAMP';
-        u.text.innerHTML = 'Follow the arrow. Steer with ' + this.key('steer') + ' and stay on the gas all the way up.';
-        u.live.hidden = false;
-      } else {
-        u.title.textContent = 'PULL A TRICK';
-        u.text.innerHTML = g.mobile && !g.input.usingGamepad ? 'Hold <b>SLIDE</b> and turn hard to throw the back out.' : g.input.usingGamepad ? 'Hold <span class="pb pb-A">A</span> and turn hard to throw the back out.' : 'Hold <kbd>Shift</kbd> and turn hard to throw the back out.';
-      }
-    } else if (i === 2) {
-      u.card.classList.add('paid');
-      const made = Math.max(this.earned, g.career.data.earned - this.e0);
-      u.title.textContent = '+' + money(made) + ' ALREADY';
-      u.text.innerHTML = 'Jumps, tricks, missions and races all pay. Cash buys faster skis and boats.';
-      if (this.beacon) this.beacon.set(null);
+      this.title('JUMP A WAVE');
+      u.text.innerHTML = 'Follow the arrow to the swell. Hit a wave straight on and flat out, before it breaks. In the air, ' + this.k('back') + ' lifts the nose.';
     } else {
-      const G = g.earn && g.earn.goal();
-      u.card.classList.add('paid');
-      u.pips.forEach((p) => (p.className = 'done'));
-      if (G && G.left > 0) {
-        u.title.textContent = 'NEXT: ' + G.spec.name;
-        u.text.innerHTML = '<b>' + money(G.left) + ' to go.</b> Races, tricks and missions all pay.';
-      } else if (G) {
-        u.title.textContent = 'YOU CAN BUY A ' + G.spec.name;
-        u.text.innerHTML = 'Your first new ride, already. Buy it in the garage, or keep earning for a faster one.';
-      } else {
-        u.title.textContent = 'THAT IS THE GAME';
-        u.text.innerHTML = 'Races, tricks and missions all pay.';
-      }
-      const add = (label, fn, main) => {
-        const b = el('button', 'fr-act' + (main ? ' main' : ''), label);
-        b.type = 'button';
-        b.addEventListener('click', fn);
-        u.acts.appendChild(b);
-      };
-      if (G && G.left <= 0) {
-        add('TO THE GARAGE', () => {
-          this.stop();
-          g.earn.toGarage(G.spec.id);
-        }, true);
-      } else {
-        add('WAYS TO EARN', () => {
-          this.stop();
-          g.earn.open();
-        }, true);
-      }
-      add('KEEP RIDING', () => this.stop());
-      u.acts.hidden = false;
+      this.title('BACKFLIP');
+      u.text.innerHTML = (lent ? 'Now a <b>' + lent + '</b>. ' : '') + 'Ride at a wave flat out. The moment you leave the water, hold ' + this.k('back') + ' and keep it held until you can see the water again.';
     }
+    this.acts([['SKIP THIS ONE', () => this.skip()]], true);
   }
 
-  // the ramp ahead that is easiest to line up for (the nearest run-up)
-  pickRamp() {
+  title(html) {
+    if (this._title === html) return;
+    this._title = html;
+    this.ui.title.innerHTML = html;
+  }
+
+  // a line of help under the words (it changes as you try)
+  coach(html) {
+    const c = this.ui.coach;
+    if (this.said === html && c.hidden === !html) return;
+    this.said = html;
+    c.hidden = !html;
+    c.innerHTML = html;
+  }
+
+  // the card's buttons: [label, fn, main]. small: one quiet text button
+  acts(list, small) {
+    const a = this.ui.acts;
+    a.textContent = '';
+    a.classList.toggle('small', !!small);
+    for (const [label, fn, main] of list) {
+      const b = el('button', 'fr-act' + (main ? ' main' : ''), label);
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        b.blur();
+        fn();
+      });
+      a.appendChild(b);
+    }
+    a.hidden = !list.length;
+  }
+
+  skip() {
+    if (this.on && this.phase === 'go') this.next();
+  }
+
+  // the gamepad's ▲ presses the card's main button (or skips this lesson)
+  padAct() {
+    if (!this.on) return false;
+    const b = this.ui.acts.querySelector('.fr-act.main') || this.ui.acts.querySelector('.fr-act');
+    if (!b || this.ui.acts.hidden) return false;
+    b.click();
+    return true;
+  }
+
+  // the lesson's trick is landed: paid (once), then on to the next
+  pass(label, soft) {
     const g = this.g;
-    const ramps = g.world.ramps;
-    if (!ramps || !ramps.length) return null;
+    const u = this.ui;
+    const L = TRICK_SCHOOL[this.li];
+    const pay = g.career.complete(L.id) ? g.career.earn(L.pay, 'm') : 0;
+    this.passed[this.li] = true;
+    this.phase = 'paid';
+    this.pt = 0;
+    u.card.classList.remove('now');
+    u.card.classList.add('paid');
+    u.live.hidden = u.bar.hidden = true;
+    this.coach('');
+    this.acts([]);
+    u.pips.forEach((p, k) => (p.className = k <= this.li ? 'done' : ''));
+    this.title(pay ? '+' + money(pay) : 'NAILED IT');
+    u.text.innerHTML = '<b>' + label + '.</b> ' + (soft ? soft + ' ' : '') + (pay ? 'School pays once for each lesson. The trick itself pays every time you land it.' : 'You have had the school pay for this one. The trick itself pays every time.');
+    g.audio.chime?.('lesson');
+    if (pay) g.audio.cash?.();
+    g.refreshCareerUi?.();
+  }
+
+  next() {
+    if (this.li + 1 < LESSONS.length) return this.lesson(this.li + 1);
+    this.finish();
+  }
+
+  // school's out: the lent craft goes back, and the money has somewhere to go
+  finish() {
+    const g = this.g;
+    this.phase = 'move';
+    this.pt = 0;
+    this.fade.classList.add('on');
+    g.storeSet(AT, '');
+    g.storeSet(DONE, '1');
+    this.pending = () => {
+      this.giveBack();
+      g.teleport('lagoon');
+      this.fade.classList.remove('on');
+      this.phase = 'end';
+      this.pt = 0;
+      this.renderEnd();
+      g.audio.chime?.('lesson');
+    };
+  }
+
+  renderEnd() {
+    const g = this.g;
+    const u = this.ui;
+    const made = Math.max(0, g.career.data.earned - this.e0);
+    const G = g.earn && g.earn.goal();
+    u.card.classList.remove('ok', 'now');
+    u.card.classList.add('paid', 'end');
+    u.kick.textContent = "SCHOOL'S OUT";
+    u.pips.forEach((p, k) => (p.className = this.passed[k] ? 'done' : ''));
+    u.live.hidden = u.bar.hidden = true;
+    this.coach('');
+    const list = [];
+    if (G && G.left <= 0) {
+      this.title('BUY YOUR FIRST SKI');
+      u.text.innerHTML = 'You made <b>' + money(made) + '</b>. The loan skis go back, but the <b>' + G.spec.name + '</b> can be yours right now. Your SHENANIGAN 90 stays too.';
+      list.push(['TO THE GARAGE', () => {
+        this.close();
+        g.earn.toGarage(G.spec.id);
+      }, true]);
+    } else {
+      this.title('YOU MADE ' + money(made));
+      u.text.innerHTML = G ? 'The loan skis go back. Your first buy, the <b>' + G.spec.name + '</b>, is <b>' + money(G.left) + '</b> away. Tricks, races and missions all pay.' : 'The loan skis go back. Tricks, races and missions all pay.';
+      list.push(['WAYS TO EARN', () => {
+        this.close();
+        g.earn.open();
+      }, true]);
+    }
+    list.push(['KEEP RIDING', () => this.close()]);
+    this.acts(list);
+  }
+
+  // ---------------------------------------------------------------- waves
+  // where the surf is, in its own terms: s along the way the waves travel
+  // (from the middle of the zone), l along the crest
+  surfAt(x, z) {
+    const S = this.g.waves.surf;
+    const rx = x - S.cx, rz = z - S.cz;
+    return { s: rx * S.dx + rz * S.dz, l: rx * S.nx + rz * S.nz };
+  }
+
+  // the wave to go for: the nearest one coming at you that has not broken
+  waveGoal() {
+    const g = this.g;
+    const S = g.waves.surf;
     const p = g.phys;
+    S.update(p.time);
+    const me = this.surfAt(p.px, p.pz);
     let best = null, bs = 1e9;
-    for (const r of ramps) {
-      // (the foot of the ramp, and how far off its run-up line you are)
-      const dx = r.x - p.px, dz = r.z - p.pz;
-      const d = Math.hypot(dx, dz);
-      const along = dx * r.c - dz * r.s; // metres of run-up left (negative: you're past it)
-      const across = Math.abs(dx * r.s + dz * r.c);
-      // (the one you're lined up with and about to hit stays; any other needs a run-up)
-      const onIt = r === this.ramp && along > -2 && across < 6;
-      const score = d + (onIt ? -200 : along < 30 ? 400 : 0);
+    for (let i = 0; i < S.count; i++) {
+      const w = S.waves[i];
+      if (w.amp < 1 || w.sc > w.sb + 12) continue; // (too small yet, or white water)
+      const lc = clamp(me.l, w.lc - w.half * 0.6, w.lc + w.half * 0.6);
+      const ahead = me.s - w.sc; // (metres it still has to come to reach you)
+      const d = Math.hypot(ahead, me.l - lc);
+      const score = d + (ahead < 6 ? 400 : 0); // (behind it: the next one instead)
       if (score < bs) {
         bs = score;
-        best = r;
+        best = { x: S.cx + S.dx * w.sc + S.nx * lc, z: S.cz + S.dz * w.sc + S.nz * lc, d, behind: ahead < 6 };
       }
     }
-    return best;
+    return best && !best.behind ? best : null;
   }
 
-  // a trick landed (main.js: the Tricks callback). earned: { cash } or null
-  onTrick(label, pts, kind, info, earned) {
-    if (!this.on || kind === 'note' || !earned || !(earned.cash > 0)) return;
-    if (this.si > 1) return;
-    this.earned += earned.cash;
-    // (any trick that pays will do: the ramp is just the easiest one to find)
-    this.ui.card.classList.add('ok');
-    this.g.audio.chime?.('lesson');
-    this.step(2);
+  // seconds until the next wave is worth going for (a lull between sets)
+  nextWaveIn() {
+    const S = this.g.waves.surf;
+    const t = this.g.phys.time;
+    const k0 = Math.floor(t / SURF.period) * SURF.setN - SURF.setN;
+    let best = Infinity;
+    for (let k = k0; k <= k0 + SURF.setN * 4; k++) {
+      const dt = S.spawnTime(k) + 9 - t; // (nine seconds for it to stand up)
+      if (dt > 0 && dt < best) best = dt;
+    }
+    return Number.isFinite(best) ? best : 0;
+  }
+
+  // where a wave lesson starts: in front of a wave that is on its way, facing it
+  waveSpot() {
+    const g = this.g;
+    const S = g.waves.surf;
+    S.update(g.mp.worldTime ? g.mp.worldTime() : g.phys.time);
+    // (the wave with the most room left before it breaks, but already standing)
+    let pick = null;
+    for (let i = 0; i < S.count; i++) {
+      const w = S.waves[i];
+      if (w.amp < 0.8 || w.sc > w.sb - 60) continue;
+      if (!pick || w.sc > pick.sc) pick = w;
+    }
+    const s = pick ? Math.min(pick.sc + 120, SURF.sBreak + 130) : SURF.sBreak + 110;
+    const l = pick ? clamp(pick.lc, -60, 60) : 0;
+    const x = S.cx + S.dx * s + S.nx * l, z = S.cz + S.dz * s + S.nz * l;
+    // (facing into the swell)
+    return { x, z, yaw: Math.atan2(S.dz, -S.dx) };
+  }
+
+  // ---------------------------------------------------------- what happens
+  // a trick landed (main.js: the Tricks callback)
+  onTrick(label, pts, kind, info) {
+    if (!this.on || this.phase !== "go" || kind === "note") return;
+    info = info || {};
+    const i = this.li;
+    if (i === 0) {
+      if (/\b(180|360)\b/.test(label)) return this.pass(label);
+      if (!info.water || !/SLIDE/.test(label)) return;
+      // (four good goes at it: that will do, and the next one will be better)
+      if (++this.tries >= 4) return this.pass(label, 'Close enough: hold it a little longer and it is a 180.');
+      this.coach('Nearly. Keep the turn and ' + this.k('slide') + ' held for longer, right until the nose points back where you came from.');
+    } else if (i === 1) {
+      if (!info.air) return;
+      if (!info.wave) return this.coach('That was air, but not off a wave. Follow the arrow out to the swell.');
+      if (info.air >= 0.9 || ++this.tries >= 3) return this.pass(label);
+      this.coach('That is the idea. Now a bigger one: hit the steep part of the wave, flat out.');
+    } else {
+      if (/FLIP/.test(label)) return this.pass(label);
+      if (!info.air) return;
+      this.tries++;
+      this.coach(this.tries < 2 ? 'Good air. Next time hold ' + this.k('back') + ' the moment you leave the water, and keep it held.' : 'Hold ' + this.k('back') + ' sooner and for longer: all the way round, until you can see the water.');
+    }
   }
 
   update(dt) {
     if (!this.on) return;
     const g = this.g;
     if (g.state !== 'ride') return;
-    // (a 4WD, a board or on foot: this was for the ski)
-    if (g.isCar || g.walker || (g.surf && g.surf.on)) return this.stop();
+    // (a 4WD, a board or on foot: school waits)
+    if (g.isCar || g.walker || (g.surf && g.surf.on)) return this.pause();
+    this.t += dt;
+    this.pt += dt;
+    if (this.phase === 'move') {
+      if (this.pt > 0.32) this.runPending();
+    } else if (this.phase === 'go') this.tick(dt);
+    else if (this.phase === 'paid') {
+      if (this.pt > 2.8) this.next();
+    } else if (this.phase === 'end' && this.pt > 60) this.close();
+  }
+
+  // the lesson's live help
+  tick(dt) {
+    const g = this.g;
     const p = g.phys;
     const u = this.ui;
-    this.t += dt;
-    this.st += dt;
-    if (this.beacon) this.beacon.update(dt);
-    if (this.si === 0) {
-      const kmh = Math.abs(p.tele.speed) * KMH;
-      if (kmh > 30) {
-        g.audio.chime?.('step');
-        return this.step(1);
+    const i = this.li;
+    if (i === 0) {
+      // how far round the slide is
+      const sl = g.tricks.slide;
+      const sliding = sl.on && sl.time > 0.15;
+      if (u.bar.hidden === sliding) u.bar.hidden = !sliding;
+      if (sliding) {
+        const f = Math.min(1, Math.abs(sl.yaw) / TURN);
+        u.fill.style.transform = `scaleX(${f.toFixed(3)})`;
+        // (the slide is scored when it ends: all the way round, then let go)
+        this.title(f >= 1 ? "THAT'S A 180!" : 'KEEP HOLDING');
+      } else this.title('PULL A 180');
+      if (!this.tries && !this.said) {
+        const kmh = Math.abs(p.tele.speed) * KMH;
+        if (this.pt > 14 && kmh < 20) this.coach('Hold ' + this.k('gas') + ' down first. No gas means no steering.');
+        else if (this.pt > 26) this.coach('Get some speed up, then turn hard and hold ' + this.k('slide') + ' at the same time.');
       }
-      if (this.st > 12 && !this.coached) {
-        this.coached = true;
-        u.text.innerHTML = g.mobile && !g.input.usingGamepad ? 'Press and hold the big round <b>GAS</b> button, bottom right.' : g.input.usingGamepad ? 'Squeeze the right trigger and keep it squeezed.' : 'Press the <kbd>W</kbd> key (or the up arrow) and keep it held down.';
-      }
-    } else if (this.si === 1) {
-      if (this.ramp) {
-        // (missed it, or facing the wrong way for a while: the best ramp from here)
-        if ((this.rt = (this.rt || 0) + dt) > 1.5) {
-          this.rt = 0;
-          const r = this.pickRamp();
-          if (r && r !== this.ramp) {
-            this.ramp = r;
-            this.missed = true;
-          }
-        }
-        const r = this.ramp;
-        // aim at the foot of the ramp from the run-up side
-        const gx = r.x - r.c * 6, gz = r.z + r.s * 6;
-        this.beacon.set({ x: gx, z: gz, r: 5 }, 0.2);
-        const dx = gx - p.px, dz = gz - p.pz;
-        const d = Math.hypot(dx, dz);
-        const rel = Math.atan2(dx * -p.fhz + dz * p.fhx, dx * p.fhx + dz * p.fhz);
-        u.dir.style.transform = `rotate(${rel.toFixed(2)}rad)`;
-        const txt = d < 8 ? 'GO!' : Math.round(d / 5) * 5 + ' m';
-        if (this._dist !== txt) u.dist.textContent = this._dist = txt;
-      }
-      // (gone past it, or a while without a jump: any trick pays, so say so)
-      if (!this.coached && (this.st > 45 || this.missed)) {
-        this.coached = true;
-        const slide = g.mobile && !g.input.usingGamepad ? 'hold <b>SLIDE</b>' : g.input.usingGamepad ? 'hold <span class="pb pb-A">A</span>' : 'hold <kbd>Shift</kbd>';
-        u.text.innerHTML = this.ramp ? 'Missed it? Swing round and line up from further back. Or ' + slide + ' and turn hard: a slide pays too.' : 'Any trick will do: a jump off a wave counts too.';
-      }
-    } else if (this.si === 2) {
-      if (this.st > 3.6) this.step(3);
-    } else if (this.st > 14) this.stop();
+      return;
+    }
+    // the wave lessons: an arrow to the next wave, or how long until one comes
+    if ((this.wt += dt) > 0.2) {
+      this.wt = 0;
+      const S = g.waves.surf;
+      const goal = this.waveGoal();
+      // (in a lull: head up into the swell, where they come from)
+      const gx = goal ? goal.x : S.cx + S.dx * (SURF.sBreak - 120), gz = goal ? goal.z : S.cz + S.dz * (SURF.sBreak - 120);
+      const dx = gx - p.px, dz = gz - p.pz;
+      const rel = Math.atan2(dx * -p.fhz + dz * p.fhx, dx * p.fhx + dz * p.fhz);
+      u.dir.style.transform = `rotate(${rel.toFixed(2)}rad)`;
+      const wait = goal ? 0 : this.nextWaveIn();
+      const txt = goal ? (goal.d < 12 ? 'GO!' : Math.round(goal.d / 5) * 5 + ' m') : wait > 1 ? Math.ceil(wait) + ' s' : '';
+      if (this._dist !== txt) u.dist.textContent = this._dist = txt;
+      const lull = !goal && wait > 3;
+      if (lull && !this.said) this.coach('A set of waves is on its way. Ride up into the swell to meet it.');
+      else if (!lull && this.said.startsWith('A set')) this.coach('');
+    }
+    if (i === 2) {
+      // in the air: now is when to pull
+      const air = p.tele.airborne && (p.tele.airTime || 0) > 0.05;
+      if (u.card.classList.contains('now') !== air) u.card.classList.toggle('now', air);
+      this.title(air ? 'HOLD ' + this.k('back') + ' NOW' : 'BACKFLIP');
+      if (!this.said && this.pt > 50) this.coach('No luck with the waves? Go slowly, hold ' + this.k('slide') + ' with no steering to sink the nose, let go, then hold ' + this.k('back') + '.');
+    } else if (!this.said && this.pt > 35) this.coach('Aim straight at the wave, not along it, and stay on the gas all the way up its face.');
   }
 }
