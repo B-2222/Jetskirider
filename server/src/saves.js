@@ -93,7 +93,8 @@ export async function save(env, b, ctx) {
       if (v.stale) return { ok: false, stale: true, c: r.c, n: r.n, rev: r.rev };
       fix = v.changed || took;
       delete v.notes.tk;
-      c = fix ? Career.pack(v.d) : b.c;
+      // (quiet: kept as the server has it, without sending it back)
+      c = fix || v.quiet ? Career.pack(v.d) : b.c;
       flags = v.flags;
       // (notes only: nothing below depends on it)
       seen = lookSave({ P, raw, N: v.d, was: M0, m: v.notes, now, giftXp: gifts.xp, had: flags.map((f) => f[0]) });
