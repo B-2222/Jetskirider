@@ -186,6 +186,7 @@
           <button class="icon-btn" id="btnAls" title="Rolling anti-lag (N)" hidden>ALS</button>
           <button class="icon-btn" id="btnMute" title="Sound on/off (M)">SND</button>
           <button class="icon-btn set-hud" id="btnSetHud" title="Settings: graphics, sound, FPS counter" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.15 10.1L22.07 10.37L22.07 13.63L19.15 13.9L18.4 15.71L20.27 17.97L17.97 20.27L15.71 18.4L13.9 19.15L13.63 22.07L10.37 22.07L10.1 19.15L8.29 18.4L6.03 20.27L3.73 17.97L5.6 15.71L4.85 13.9L1.93 13.63L1.93 10.37L4.85 10.1L5.6 8.29L3.73 6.03L6.03 3.73L8.29 5.6L10.1 4.85L10.37 1.93L13.63 1.93L13.9 4.85L15.71 5.6L17.97 3.73L20.27 6.03L18.4 8.29Z"/><circle cx="12" cy="12" r="3.3"/></svg><span>SETTINGS</span></button>
+          <button class="icon-btn set-hud fs-btn" id="btnFullHud" title="Full screen" aria-label="Full screen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="fs-out" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="fs-in" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg><span>FULL</span></button>
         </div>
         <button class="icon-btn" id="btnMore" title="More buttons" aria-label="More buttons" aria-expanded="false">•••</button>
         <button class="icon-btn" id="btnPause" title="Garage / pause (Esc)">MENU</button>
@@ -283,6 +284,7 @@
       </nav>
       <div class="mbar-end">
         <button class="set-btn" id="btnSetTop" type="button" title="Settings: graphics, sound, FPS counter" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.15 10.1L22.07 10.37L22.07 13.63L19.15 13.9L18.4 15.71L20.27 17.97L17.97 20.27L15.71 18.4L13.9 19.15L13.63 22.07L10.37 22.07L10.1 19.15L8.29 18.4L6.03 20.27L3.73 17.97L5.6 15.71L4.85 13.9L1.93 13.63L1.93 10.37L4.85 10.1L5.6 8.29L3.73 6.03L6.03 3.73L8.29 5.6L10.1 4.85L10.37 1.93L13.63 1.93L13.9 4.85L15.71 5.6L17.97 3.73L20.27 6.03L18.4 8.29Z"/><circle cx="12" cy="12" r="3.3"/></svg><span>SETTINGS</span></button>
+        <button class="set-btn fs-btn" id="btnFullTop" type="button" title="Full screen" aria-label="Full screen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="fs-out" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="fs-in" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg><span>FULL SCREEN</span></button>
         <div class="wallet" title="Your cash"><span class="lbl">CASH</span><b id="wallet">$0</b></div>
         <button class="ad-btn" id="btnFreeCash" hidden></button>
         <div class="account" id="account" hidden><span id="accountText">Guest</span><button id="btnAccount">SIGN UP / LOG IN</button></div>
@@ -556,6 +558,8 @@
       <div class="set-row"><span class="lbl">FPS COUNTER</span><div class="seg" id="setFps"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
       <div class="set-row"><span class="lbl">SOUND</span><div class="seg" id="setSnd"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
       <div class="set-row" id="setBuzzRow" hidden><span class="lbl">VIBRATION</span><div class="seg" id="setBuzz"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
+      <div class="set-row" id="setFullRow" hidden><span class="lbl">FULL SCREEN</span><div class="seg" id="setFull"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
+      <p class="set-note" id="setFullNote" hidden></p>
       <div class="set-row" id="setAppRow" hidden><span class="lbl">HOME SCREEN APP</span><div class="seg"><button id="btnApp">Add</button></div></div>
       <p class="set-note" id="setAppNote" hidden></p>
       <button class="go small" id="btnSetClose">DONE</button>
