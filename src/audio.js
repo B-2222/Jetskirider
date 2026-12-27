@@ -807,6 +807,22 @@ export class Audio {
     this.oneShotNoise(t + 0.11, 2800, 0.04 + s * 0.08, 0.07);
     this.oneShotNoise(t + 0.08, 2400, 0.08 + s * 0.18, 0.9 + s * 0.5);
   }
+  // everything loose in a boat jumping and landing again: the esky's hollow
+  // knock, the tank's thud and slosh, rods clattering in their holders
+  gearRattle(strength) {
+    if (!this.ready || this.silent) return;
+    const t = this.ctx.currentTime;
+    const s = clamp(strength, 0, 1);
+    // (they leave the floor on the slam and come down a moment later)
+    const down = 0.2 + 0.16 * s;
+    this.thump(t + 0.02, 250, 150, 0.1 + s * 0.14, 0.09);
+    this.thump(t + down, 230, 120, 0.16 + s * 0.22, 0.12);
+    this.thump(t + down + 0.06, 150, 84, 0.12 + s * 0.2, 0.16);
+    this.oneShotNoise(t + down + 0.01, 1500, 0.06 + s * 0.12, 0.12);
+    this.oneShotNoise(t + down + 0.09, 600, 0.05 + s * 0.1, 0.4);
+    const n = 5 + Math.round(s * 5);
+    for (let i = 0; i < n; i++) this.oneShotNoise(t + 0.03 + i * (0.045 + Math.random() * 0.03), 3800 + Math.random() * 2600, (0.035 + s * 0.06) * (1 - (i / n) * 0.6), 0.035);
+  }
   slap(strength) {
     if (!this.ready || this.silent || this.slapCool > 0) return;
     this.slapCool = 0.09;

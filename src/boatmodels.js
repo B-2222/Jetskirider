@@ -11,7 +11,7 @@
 
 import * as THREE from 'three';
 import { MAKER } from './brand.js';
-import { lerp } from './util.js';
+import { lerp, clamp } from './util.js';
 import { BoatHelm } from './cockpit.js';
 import { col, DEG, sm, tint, merge, box, cyl, tube, soft, profile, canvasTex } from './boatgeo.js';
 import { outboard, surfaceDrive, sternLeg, pod, shaftDrive, motorBracket, exhaustTips, engineHatch, spinProp, updateRams, tiltRange, driveAngle } from './boatmotors.js';
@@ -1697,9 +1697,338 @@ function profileBracket(x, y, z, c) {
   return tint(g, c);
 }
 
+// ------------------------------------------------------------------ the king tinny
+// What plate alloy looks like when somebody has spent real money on it: the
+// colourway's paint (matte black, mostly), three torn slashes of colour
+// running back from the bow, the name in letters a foot high under a crown,
+// and what is hung on the back, on the quarter.
+function kingTex(cw) {
+  const key = 'king|' + cw.hull + '|' + cw.accent;
+  if (STRIPES.has(key)) return STRIPES.get(key);
+  const W = 2048, H = 512, S = H / 2;
+  const base = col(cw.hull), l = base.getHSL({}).l;
+  const dark = l < 0.3, bare = !dark && l < 0.82;
+  const acc = '#' + col(cw.accent).getHexString();
+  const ink = dark ? '#f1f3f4' : '#121416';
+  const t = canvasTex(W, H, (g) => {
+    g.fillStyle = '#' + base.getHexString();
+    g.fillRect(0, 0, W, H);
+    for (const port of [false, true]) {
+      // (as you look at that side: the bow to the right to starboard, to the
+      // left to port)
+      const X = (u) => (port ? 1 - u : u) * W;
+      const Y = (v) => (port ? H - (0.03 + 0.46 * v) * H : H - (0.52 + 0.47 * v) * H);
+      g.save();
+      g.beginPath();
+      g.rect(0, Y(1), W, Y(0) - Y(1));
+      g.clip();
+      // the sheet: brushed lengthwise if it is bare, a matte coat that is not
+      // quite even if it is painted
+      for (let i = 0; i < (bare ? 170 : 60); i++) {
+        const u = ((i * 0.6180339) % 1) * 1.1 - 0.1, v = (i * 0.7548776) % 1, w = 0.06 + ((i * 0.569) % 1) * 0.3;
+        g.fillStyle = i % 2 ? `rgba(255,255,255,${bare ? 0.06 : 0.022})` : `rgba(10,12,14,${bare ? 0.05 : 0.03})`;
+        g.fillRect(Math.min(X(u), X(u + w)), Y(v), w * W, bare ? 2 + (i % 3) * 2 : 10 + (i % 4) * 9);
+      }
+      // the welded seams between the plates, hardly there
+      for (const u of [0.31, 0.63]) {
+        g.fillStyle = dark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.1)';
+        g.fillRect(X(u) - 2, Y(1), 4, S);
+      }
+      // three slashes back from the bow, each thinning to a point
+      const slash = (k, fill, dv) => {
+        const v0 = 0.08 + 0.26 * k + dv, th = 0.2, tail = 0.36 + 0.1 * k, vt = 0.05 + 0.09 * k + dv;
+        g.fillStyle = fill;
+        g.beginPath();
+        g.moveTo(X(1.0), Y(v0 + th));
+        g.bezierCurveTo(X(0.86), Y(v0 + th * 0.9), X(tail + 0.2), Y(vt + 0.1), X(tail), Y(vt));
+        g.bezierCurveTo(X(tail + 0.24), Y(vt + 0.01), X(0.88), Y(v0 + 0.02), X(1.0), Y(v0));
+        g.closePath();
+        g.fill();
+      };
+      for (let k = 0; k < 3; k++) slash(k, dark ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.3)', -0.018);
+      for (let k = 0; k < 3; k++) slash(k, acc, 0);
+      // a fine line of the colour under the gunwale, and one along the chine
+      g.fillStyle = acc;
+      g.fillRect(0, Y(0.955), W, 5);
+      g.fillStyle = dark ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.28)';
+      g.fillRect(0, Y(0.06), W, 3);
+      // the name, and the crown over its first letter
+      g.save();
+      g.translate(X(0.45), Y(0.47));
+      g.transform(1, 0, -0.2, 1, 0, 0);
+      g.font = '900 100px Arial Black, Arial, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.lineJoin = 'round';
+      g.fillStyle = acc;
+      g.fillText('KING BASHER', 7, 7);
+      g.lineWidth = 9;
+      g.strokeStyle = dark ? '#0b0c0d' : '#f4f5f6';
+      g.strokeText('KING BASHER', 0, 0);
+      g.fillStyle = ink;
+      g.fillText('KING BASHER', 0, 0);
+      const wName = g.measureText('KING BASHER').width;
+      g.translate(-wName / 2 + 34, -64);
+      g.fillStyle = acc;
+      g.beginPath();
+      for (const [x, y] of [[-34, 14], [-40, -16], [-21, 0], [-11, -22], [0, 0], [11, -22], [21, 0], [40, -16], [34, 14]]) g.lineTo(x, y);
+      g.closePath();
+      g.fill();
+      g.fillRect(-34, 18, 68, 7);
+      g.restore();
+      // what is on the back of it
+      g.save();
+      g.translate(X(0.1), Y(0.5));
+      g.transform(1, 0, -0.2, 1, 0, 0);
+      g.strokeStyle = acc;
+      g.lineWidth = 7;
+      g.strokeRect(-96, -52, 192, 104);
+      g.font = '900 86px Arial Black, Arial, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = acc;
+      g.fillText('V8', 0, 4);
+      g.restore();
+      g.restore();
+    }
+  });
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  STRIPES.set(key, t);
+  return t;
+}
+// Tread plate: little raised bars, each at right angles to the ones beside it
+function treadTex(bump) {
+  const key = 'tread|' + bump;
+  if (STRIPES.has(key)) return STRIPES.get(key);
+  const N = 256, c = 32;
+  const t = canvasTex(N, N, (g) => {
+    g.fillStyle = bump ? '#5a5a5a' : '#b4b9bd';
+    g.fillRect(0, 0, N, N);
+    if (!bump) for (let i = 0; i < 64; i++) {
+      g.fillStyle = i % 2 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)';
+      g.fillRect(0, (i * 53) % N, N, 1 + (i % 3));
+    }
+    const bar = (i, j, dx, dy, fill, rx, ry) => {
+      g.save();
+      g.translate((i + 0.5) * c + dx, (j + 0.5) * c + dy);
+      g.rotate((((i + j) % 2 ? 1 : -1) * Math.PI) / 4);
+      g.fillStyle = fill;
+      g.beginPath();
+      g.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+    };
+    for (let i = 0; i < N / c; i++) for (let j = 0; j < N / c; j++) {
+      if (bump) bar(i, j, 0, 0, '#ffffff', 12.5, 3.4);
+      else {
+        bar(i, j, 1.6, 2, 'rgba(18,22,26,0.5)', 12.5, 3.6);
+        bar(i, j, 0, 0, '#d9dde0', 12.5, 3.4);
+        bar(i, j, -0.7, -0.9, 'rgba(255,255,255,0.75)', 9, 1.5);
+      }
+    }
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  if (bump) t.colorSpace = THREE.NoColorSpace;
+  STRIPES.set(key, t);
+  return t;
+}
+// a sheet of it between stations [x, y, half width] (its pattern the same
+// size wherever it is laid)
+function treadSheet(pts, z0 = 0) {
+  const pos = [], uv = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [xa, ya, wa] = pts[i], [xb, yb, wb] = pts[i + 1];
+    for (const [x, y, z] of [[xa, ya, -wa], [xa, ya, wa], [xb, yb, -wb], [xb, yb, -wb], [xa, ya, wa], [xb, yb, wb]]) {
+      pos.push(x, y, z + z0);
+      uv.push(x / 0.3, (z + z0) / 0.3);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return tint(g, 0xffffff);
+}
+
+// The dear one: 16 ft of plate alloy, wide and deep, with tread-plate decks,
+// a casting deck and black rails up front, two padded boxes to sit on, and a
+// V8 on the transom that stands taller than whoever is driving it. What is
+// not tied down (an esky, a fuel tank, three rods in their holders) comes
+// back as `loose`: BoatModel throws it about when the boat slams.
+export function buildKingBasher(o = {}) {
+  const cw = o.cw || { hull: 0x15171a, deck: 0xb9bdc1, accent: 0xa4f01e, seat: 0x16181b, trim: 0x1a1c1f };
+  const L = 4.9, B = 2.1, F = 0.62;
+  const group = new THREE.Group();
+  const lum = col(cw.hull).getHSL({}).l, dark = lum < 0.3, bare = !dark && lum < 0.82;
+  const h = hullGeo({ L, B, F, rise: 0.3, D: 0.2, dead: 15, bs: 0.42, nose: 0.86, keelUp: 0.55, flare: 0.14, top: 0xffffff, bottom: dark ? 0xffffff : bare ? 0xf2f3f4 : 0x9aa2a8, transom: 0xffffff, rail: false, sides: true });
+  const metal = (r, m) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: r, metalness: m, side: THREE.DoubleSide });
+  const hm = metal(bare ? 0.34 : dark ? 0.62 : 0.4, bare ? 0.72 : 0.12);
+  hm.map = kingTex(cw);
+  group.add(mesh(h.geo, hm));
+  const tin = cw.deck, cap = cw.trim, black = 0x17191c, acc = cw.accent, steel = 0xc9cdd1;
+  const depth = 0.5, gw = 0.1, cd = 0.22;
+  const uC = 0.6, uB = 0.87; // the casting deck starts; the bow bulkhead
+  const fy = (u) => h.sheerY(u) - depth; // the floor
+  const cy = (u) => h.sheerY(u) - cd; // the casting deck
+  const inW = (u) => h.halfW(u) - gw;
+  const parts = [cockpitGeo(h, 0.012, uC, depth, gw, tin, cap, tin), cockpitGeo(h, uC, uB, cd, gw, tin, cap, tin)];
+  // the step up to the casting deck, with a locker door in it
+  parts.push(box(0.03, cy(uC) - fy(uC), inW(uC) * 2, h.x(uC), (cy(uC) + fy(uC)) / 2, 0, tin));
+  // the foredeck and the bulkhead under it
+  parts.push(deckGeo(h, uB, 0.998, 0.03, cap));
+  parts.push(bulkhead(h, uB, 0.03, cy(uB) - 0.02, h.sheerY(uB) + 0.012, 0.975, tin));
+  // the transom: plate doubled where the motor bolts on, capped, with a knee
+  // in each corner
+  parts.push(box(0.035, F - 0.06, B * 0.95, -L / 2 + 0.03, F / 2 + 0.03, 0, tin), box(0.09, 0.03, B * 0.985, -L / 2 + 0.03, F + 0.012, 0, cap), box(0.07, 0.46, 0.66, -L / 2 + 0.05, F - 0.2, 0, black));
+  for (const s of [1, -1]) parts.push(box(0.26, 0.03, 0.2, -L / 2 + 0.15, F - 0.004, s * (B / 2 - 0.13), cap));
+  // a long pocket down each side
+  for (const s of [1, -1]) for (const [ua, ub] of [[0.06, 0.24], [0.24, 0.42], [0.42, 0.58]]) {
+    const a = [h.x(ua), fy(ua) + 0.22, s * (inW(ua) - 0.085)], b2 = [h.x(ub), fy(ub) + 0.22, s * (inW(ub) - 0.085)];
+    const len = Math.hypot(b2[0] - a[0], b2[2] - a[2]) + 0.01, ang = Math.atan2(-(b2[2] - a[2]), b2[0] - a[0]);
+    for (const [wd, ht, dy, dz] of [[0.17, 0.014, 0, 0], [0.012, 0.07, 0.03, -0.085]]) {
+      parts.push(tint(new THREE.BoxGeometry(len, ht, wd).translate(0, dy, s * dz).rotateY(ang).translate((a[0] + b2[0]) / 2, (a[1] + b2[1]) / 2, (a[2] + b2[2]) / 2), tin));
+    }
+  }
+  // two welded boxes to sit on: the driver's by the motor, another forward
+  const xS = h.x(0.155), zS = 0.5, topS = fy(0.155) + 0.34;
+  const xP = h.x(0.4), zP = -0.46, topP = fy(0.4) + 0.34;
+  for (const [x, z, top, u] of [[xS, zS, topS, 0.155], [xP, zP, topP, 0.4]]) {
+    parts.push(soft(0.46, top - fy(u), 0.52, x, (top + fy(u)) / 2, z, tin, 0.018));
+    parts.push(box(0.012, 0.2, 0.34, x + 0.232, (top + fy(u)) / 2, z, black)); // its door
+  }
+  // the bow: a roller on a plate out over the stem, a cleat, the bow eye
+  parts.push(box(0.3, 0.025, 0.13, h.x(1) + 0.03, h.sheerY(1) + 0.02, 0, tin), cyl(0.035, 0.035, 0.1, h.x(1) + 0.14, h.sheerY(1) + 0.045, 0, black, 10, Math.PI / 2));
+  parts.push(tube([h.x(0.935) - 0.08, h.sheerY(0.935) + 0.085, 0], [h.x(0.935) + 0.08, h.sheerY(0.935) + 0.085, 0], 0.013, steel, 7), cyl(0.014, 0.02, 0.06, h.x(0.935) - 0.03, h.sheerY(0.935) + 0.055, 0, steel, 8), cyl(0.014, 0.02, 0.06, h.x(0.935) + 0.03, h.sheerY(0.935) + 0.055, 0, steel, 8));
+  parts.push(tint(new THREE.TorusGeometry(0.05, 0.014, 6, 14).translate(h.x(0.972), h.sheerY(0.97) - 0.22, 0), steel));
+  // a boarding platform each side of the motor, on its brackets
+  for (const s of [1, -1]) {
+    parts.push(box(0.36, 0.028, 0.5, -L / 2 - 0.18, 0.2, s * 0.7, tin));
+    for (const dz of [-0.2, 0.2]) parts.push(profileBracket(-L / 2 - 0.005, 0.186, s * 0.7 + dz, tin).scale(1, 1, 1));
+  }
+  group.add(mesh(merge(parts), metal(0.4, 0.62)));
+  // tread plate: the floor, the casting deck, the platforms
+  const tread = [];
+  {
+    const st = [];
+    for (let i = 0; i <= 12; i++) {
+      const u = lerp(0.016, uC, i / 12);
+      st.push([h.x(u), fy(u) + 0.006, Math.min(inW(u), Math.max(0.02, h.at(u, fy(u)) - 0.015)) - 0.004]);
+    }
+    tread.push(treadSheet(st));
+    const sc = [];
+    for (let i = 0; i <= 10; i++) {
+      const u = lerp(uC, uB, i / 10);
+      sc.push([h.x(u), cy(u) + 0.006, inW(u) - 0.004]);
+    }
+    tread.push(treadSheet(sc));
+    for (const s of [1, -1]) tread.push(treadSheet([[-L / 2 - 0.355, 0.2155, 0.245], [-L / 2 - 0.005, 0.2155, 0.245]], s * 0.7));
+  }
+  const tm = new THREE.MeshStandardMaterial({ vertexColors: true, map: treadTex(false), bumpMap: treadTex(true), bumpScale: 1.6, roughness: 0.34, metalness: 0.78 });
+  group.add(mesh(merge(tread), tm));
+  // paint and padding: the cushions (a band of the colour across each), the
+  // hatches, the rubbing strip in the colour right round the gunwale
+  const trim = [];
+  for (const [x, z, top] of [[xS, zS, topS], [xP, zP, topP]]) {
+    trim.push(soft(0.45, 0.075, 0.5, x, top + 0.036, z, cw.seat, 0.03), soft(0.452, 0.077, 0.07, x, top + 0.036, z, acc, 0.03));
+  }
+  trim.push(box(0.4, 0.008, 0.5, h.x(0.73), cy(0.73) + 0.012, 0, black), box(0.05, 0.014, 0.1, h.x(0.73) - 0.14, cy(0.73) + 0.018, 0, steel));
+  trim.push(box(0.26, 0.01, 0.32, h.x(0.925) - 0.14, h.sheerY(0.91) + 0.034, 0, black));
+  trim.push(box(0.016, 0.2, 0.4, h.x(uC) - 0.018, (cy(uC) + fy(uC)) / 2, 0, black));
+  for (const s of [1, -1]) for (let i = 0; i < 26; i++) {
+    const a = i / 26, b2 = (i + 1) / 26;
+    trim.push(tube([h.x(a), h.sheerY(a) - 0.012, s * (h.halfW(a) + 0.012)], [h.x(b2), h.sheerY(b2) - 0.012, s * (h.halfW(b2) + 0.012)], 0.02, acc, 7));
+  }
+  group.add(mesh(merge(trim), MAT.solid));
+  // black tube: the bow rails, a grab rail by each seat, the rod holders
+  const rails = [];
+  const rail = (pts, r = 0.015) => rails.push(tint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)), false, 'catmullrom', 0.18), pts.length * 7, r, 7), black));
+  const on = (u, inn, up, s) => [h.x(u), h.sheerY(u) + up, s * Math.max(0.02, h.halfW(u) - inn)];
+  for (const s of [1, -1]) {
+    rail([on(0.64, 0.05, 0, s), on(0.652, 0.05, 0.13, s), on(0.685, 0.05, 0.175, s), on(0.8, 0.055, 0.19, s), on(0.9, 0.055, 0.185, s), on(0.955, 0.04, 0.17, s), on(0.985, 0.012, 0.15, s), on(0.992, 0.0, 0.0, s)]);
+    rails.push(tube(on(0.8, 0.055, 0, s), on(0.8, 0.055, 0.19, s), 0.013, black, 7));
+    rail([on(0.33, 0.05, 0, s), on(0.337, 0.05, 0.065, s), on(0.352, 0.05, 0.085, s), on(0.43, 0.05, 0.085, s), on(0.445, 0.05, 0.065, s), on(0.452, 0.05, 0, s)]);
+  }
+  rail([on(0.115, 0.05, 0, 1), on(0.122, 0.05, 0.07, 1), on(0.137, 0.05, 0.09, 1), on(0.235, 0.05, 0.09, 1), on(0.25, 0.05, 0.07, 1), on(0.257, 0.05, 0, 1)]);
+  // (the rods stand in three tubes welded inside the port gunwale)
+  const rodAt = [0.085, 0.135, 0.185].map((u) => [h.x(u), h.sheerY(u) - 0.02, -(inW(u) - 0.035)]);
+  for (const [x, y, z] of rodAt) rails.push(tube([x + 0.05, y - 0.26, z], [x, y, z], 0.028, black, 9), tint(new THREE.TorusGeometry(0.028, 0.008, 6, 12).rotateX(Math.PI / 2).translate(x, y, z), steel));
+  group.add(mesh(merge(rails), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.55 })));
+
+  // ---- what is loose in it
+  const loose = [];
+  // the esky: against the casting deck's step until the bow comes up
+  {
+    const g = new THREE.Group();
+    const w = 0.42, ht = 0.36, len = 0.7; // (across the boat it is `len`)
+    const body = [soft(w, ht, len, 0, ht / 2, 0, 0xf1f3f4, 0.035), box(w + 0.012, 0.03, 0.05, 0, ht * 0.45, len * 0.3, black), box(w + 0.012, 0.03, 0.05, 0, ht * 0.45, -len * 0.3, black)];
+    for (const s of [1, -1]) body.push(soft(0.16, 0.04, 0.03, 0, ht * 0.72, s * (len / 2 + 0.012), black, 0.012));
+    g.add(mesh(merge(body), MAT.solid));
+    // its lid, hinged along the forward edge
+    const lid = new THREE.Group();
+    lid.position.set(w / 2 - 0.01, ht, 0);
+    lid.add(mesh(merge([soft(w + 0.014, 0.06, len + 0.014, -w / 2 + 0.01, 0.03, 0, acc, 0.025), box(0.05, 0.05, 0.1, -w + 0.012, 0.012, 0, black)]), MAT.solid));
+    g.add(lid);
+    const x0 = h.x(uC) - 0.26;
+    g.position.set(x0, fy(0.55) + 0.008, 0.26);
+    group.add(g);
+    loose.push({ obj: g, lid, slide: 0.42, hop: 0.85, tilt: 0.5, home: g.position.clone() });
+  }
+  // the fuel tank, with a hose that is nowhere near big enough
+  {
+    const g = new THREE.Group();
+    const body = [soft(0.5, 0.24, 0.32, 0, 0.12, 0, 0xc8281a, 0.05), cyl(0.04, 0.04, 0.045, 0.13, 0.26, 0, black, 10), box(0.2, 0.03, 0.05, -0.08, 0.262, 0, black), box(0.012, 0.03, 0.05, 0.02, 0.25, 0, black), box(0.012, 0.03, 0.05, -0.18, 0.25, 0, black)];
+    body.push(tube([-0.2, 0.2, 0.06], [-0.3, 0.3, 0.3], 0.013, black, 6), tube([-0.3, 0.3, 0.3], [-0.36, 0.5, 0.42], 0.013, black, 6));
+    g.add(mesh(merge(body), MAT.solid));
+    g.position.set(-L / 2 + 0.42, fy(0.08) + 0.008, -0.5);
+    group.add(g);
+    loose.push({ obj: g, slide: 0.07, hop: 1, tilt: 0.9, home: g.position.clone() });
+  }
+  // three rods: the butt in its tube, the rest of it whipping about
+  rodAt.forEach(([x, y, z], i) => {
+    const g = new THREE.Group();
+    const len = 1.75 + 0.14 * ((i * 2) % 3), wrap = [acc, 0xe9ecee, 0xd4a72c][i];
+    const rod = [tube([0, -0.05, 0], [0, 0.32, 0], 0.024, 0x1c1d1f, 8), tube([0, 0.32, 0], [0, 0.4, 0], 0.021, wrap, 8)];
+    // the blank, thinner all the way up, and its guides
+    const n = 6;
+    for (let k = 0; k < n; k++) {
+      const a = 0.4 + ((len - 0.4) * k) / n, b2 = 0.4 + ((len - 0.4) * (k + 1)) / n;
+      rod.push(tint(new THREE.CylinderGeometry(0.017 - 0.002 * (k + 1), 0.017 - 0.002 * k, b2 - a, 6).translate(0, (a + b2) / 2, 0), k % 2 ? wrap : 0xe6e9eb));
+      rod.push(tint(new THREE.TorusGeometry(0.022 - 0.002 * k, 0.004, 4, 8).rotateY(Math.PI / 2).translate(0.03 - 0.003 * k, b2 - 0.01, 0), steel));
+    }
+    // the reel under it
+    rod.push(cyl(0.05, 0.05, 0.06, 0.075, 0.22, 0, 0x2b2e32, 12, Math.PI / 2), cyl(0.04, 0.04, 0.068, 0.075, 0.22, 0, wrap, 12, Math.PI / 2), box(0.05, 0.06, 0.02, 0.035, 0.22, 0, 0x2b2e32), tube([0.075, 0.22, 0.034], [0.1, 0.18, 0.08], 0.007, steel, 5));
+    g.add(mesh(merge(rod), MAT.solid, false));
+    g.position.set(x, y, z);
+    g.rotation.set(-0.06, 0, 0.19 + 0.05 * i); // raked aft, a touch outboard
+    group.add(g);
+    loose.push({ obj: g, rod: true, rest: g.rotation.clone(), k: 52 - 7 * i, ph: i * 1.7 });
+  });
+
+  // ---- the motor: black, with the colour down its side, and a tiller as
+  // thick as your wrist
+  const d = outboard({ size: 0.92, shaft: 0.86, cowl: 0x131416, lower: 0x1b1d20, hp: '450', type: 'V8', style: 'panel', accent: '#' + col(acc).getHexString(), ink: '#0c0d0f' });
+  d.group.position.set(-L / 2 - 0.03, F - 0.01, 0);
+  group.add(d.group);
+  const arm = [tube([0.0, 0.2, 0], [0.36, 0.215, 0], 0.052, 0x24282c, 10), tube([0.32, 0.213, 0], [0.66, 0.262, 0], 0.036, 0x24282c, 10), tube([0.64, 0.259, 0], [0.9, 0.298, 0], 0.045, 0x0c0d0e, 12), box(0.022, 0.055, 0.055, 0.65, 0.262, 0, 0xc42a1c), soft(0.16, 0.1, 0.12, 0.08, 0.2, 0, 0x1b1d20, 0.03)];
+  d.steer.add(mesh(merge(arm), MAT.dark || MAT.soft));
+  const tiller = new THREE.Object3D();
+  tiller.position.set(0.79, 0.282, 0);
+  d.steer.add(tiller);
+  // the driver's other hand: on the rail beside them
+  const hand = new THREE.Object3D();
+  hand.position.set(...on(0.2, 0.05, 0.09, 1));
+  group.add(hand);
+  const anchors = {
+    seat: [xS - 0.02, topS + 0.15, zS],
+    footL: [xS + 0.72, fy(0.3) + 0.04, zS - 0.18], footR: [xS + 0.7, fy(0.3) + 0.04, zS + 0.14],
+  };
+  return { group, drives: [d], L, B, hull: h, helm: { x: xS, y: fy(0.155), z: zS }, stand: false, seated: true, deckY: fy(0.155), tiller, rail: hand, anchors, sink: 0.05, loose };
+}
+
 export const TRAFFIC_BUILDERS = {
   tinny: buildTinny,
   larrikin: buildLarrikin,
+  kingbasher: buildKingBasher,
   tug: buildTug,
   jetboat: buildJetboat,
   cruise: buildCruise,
@@ -1753,6 +2082,8 @@ export class BoatModel {
     const mid = b.drives[Math.floor(b.drives.length / 2)];
     this.nozzleExit = mid.prop;
     this.nozzlePitch = mid.pivot;
+    // (what is not tied down in it: rattle())
+    this.loose = b.loose || null;
     // a tinny: no wheel, the driver sits by the motor with a hand on its tiller
     if (b.tiller) {
       const at = (p) => new THREE.Vector3(p[0], p[1] + dy, p[2]);
@@ -1842,6 +2173,122 @@ export class BoatModel {
       if (d.rams) updateRams(d);
     }
     if (this.wheel) this.wheel.rotation.x = steer * 5; // (seen from the helm: clockwise for a right turn)
+    if (this.loose) this.rattle(dt);
+  }
+
+  // Gear that is not tied down. It slides aft as the bow comes up, hops and
+  // tips when the hull slams and rattles back to where it lives, and a rod
+  // whips in its holder. All of it is worked out from how this boat itself
+  // is moving, so another player's does the same. Leaves how hard the last
+  // knock was in `jolt` (0 if none this frame).
+  rattle(dt) {
+    this.jolt = 0;
+    if (!(dt > 0)) return;
+    dt = Math.min(dt, 0.05);
+    const R = this._rt || (this._rt = { on: false, th: 0, w: 0, fall: 0, drop: 0, y: 0, vy: 0, cool: 0, q: new THREE.Quaternion(), p: new THREE.Vector3() });
+    const q = this.group.getWorldQuaternion(R.q);
+    const y = this.group.getWorldPosition(R.p).y;
+    const th = Math.atan2(2 * (q.x * q.y + q.w * q.z), 1 - 2 * (q.x * q.x + q.z * q.z)); // bow up +
+    const w = R.on ? clamp((th - R.th) / dt, -12, 12) : 0;
+    const vy = R.on ? clamp((y - R.y) / dt, -30, 30) : 0;
+    const wd = R.on ? clamp((w - R.w) / dt, -70, 70) : 0;
+    // a knock: the bow was coming down fast and has stopped, or the whole
+    // boat was falling and has stopped (how fast, remembered for a moment:
+    // the water takes a few frames to stop it)
+    const keep = Math.exp(-dt / 0.3);
+    R.fall = Math.min(R.fall * keep, w);
+    R.drop = Math.min(R.drop * keep, vy);
+    R.cool -= dt;
+    let jolt = 0;
+    if (R.on && R.cool <= 0) {
+      if (th < 0.3 && w > -0.6 && R.fall < -1.1) jolt = clamp((-R.fall - 0.6) / 2.2, 0.15, 1.2);
+      if (th < 0.6 && vy > -0.8 && R.drop < -2.5) jolt = Math.max(jolt, clamp((-R.drop - 1.5) / 5, 0.15, 1.2));
+      if (jolt) {
+        R.cool = 0.22;
+        R.fall = R.drop = 0;
+      }
+    }
+    R.on = true;
+    R.th = th; R.w = w; R.y = y; R.vy = vy;
+    this.jolt = jolt;
+    // (a small knock still shifts everything: the square root of it)
+    const sn = Math.sin(th), cs = Math.max(Math.cos(th), 0.2), rnd = Math.random, j = Math.sqrt(jolt);
+    for (const it of this.loose) {
+      if (it.rod) {
+        // a rod: sprung in its holder, hardly damped, lagging whatever the boat does
+        const c = 0.17 * Math.sqrt(it.k);
+        if (it.a === undefined) it.a = it.va = it.b = it.vb = 0;
+        if (jolt) {
+          it.va += (rnd() - 0.25) * j * 9;
+          it.vb += (rnd() - 0.5) * j * 7;
+        }
+        it.va += (-it.k * it.a - c * it.va - 0.5 * wd + 3 * sn) * dt;
+        it.vb += (-it.k * it.b - c * it.vb) * dt;
+        it.a = clamp(it.a + it.va * dt, -0.5, 0.5);
+        it.b = clamp(it.b + it.vb * dt, -0.35, 0.35);
+        it.obj.rotation.z = it.rest.z + it.a;
+        it.obj.rotation.x = it.rest.x + it.b;
+        continue;
+      }
+      if (it.s === undefined) it.s = it.vs = it.y = it.vy = it.rx = it.vrx = it.rz = it.vrz = it.la = it.lv = 0;
+      const up = it.y > 0.004;
+      if (jolt) {
+        // (only what is sitting on the floor can be thrown off it)
+        if (!up) it.vy = Math.min(it.vy + j * it.hop * (2.6 + rnd() * 0.8) * cs, 3);
+        it.vs += j * 0.5;
+        it.vrx += (rnd() - 0.5) * j * it.tilt * 14;
+        it.vrz += (rnd() - 0.5) * j * it.tilt * 11;
+        if (it.lid && jolt > 0.2) it.lv += j * (7 + rnd() * 3);
+      }
+      // along the floor: downhill when the bow is up, home again when it is not
+      it.vs += (-9.8 * sn * 0.55 - 16 * it.s - (up ? 1 : 6) * it.vs) * dt;
+      it.s += it.vs * dt;
+      if (it.s < -it.slide) {
+        // (it fetches up against whatever is behind it)
+        if (it.vs < -0.5 && !up) it.vy += 0.45;
+        it.s = -it.slide;
+        it.vs = 0;
+      } else if (it.s > 0.015) {
+        it.s = 0.015;
+        it.vs = 0;
+      }
+      // off the floor and back down on to it
+      if (up || it.vy > 0) {
+        it.vy -= 9.8 * cs * dt;
+        it.y += it.vy * dt;
+        if (it.y > 0.4) {
+          // (it never leaves the boat)
+          it.y = 0.4;
+          it.vy = Math.min(it.vy, 0);
+        }
+        if (it.y <= 0) {
+          it.y = 0;
+          it.vy = it.vy < -0.9 ? -it.vy * 0.3 : 0;
+        }
+      }
+      const k = up ? 30 : 150, c = up ? 3 : 11;
+      it.vrx += (-k * it.rx - c * it.vrx) * dt;
+      it.vrz += (-k * it.rz - c * it.vrz) * dt;
+      it.rx = clamp(it.rx + it.vrx * dt, -0.5, 0.5);
+      it.rz = clamp(it.rz + it.vrz * dt, -0.5, 0.5);
+      it.obj.position.set(it.home.x + it.s, it.home.y + it.y, it.home.z);
+      it.obj.rotation.set(it.rx, 0, it.rz);
+      if (it.lid) {
+        // its lid flies open and drops shut again
+        if (it.la > 0 || it.lv > 0) {
+          it.lv += (-9 - 30 * it.la - 2.5 * it.lv) * dt;
+          it.la += it.lv * dt;
+          if (it.la >= 1.25) {
+            it.la = 1.25;
+            it.lv = Math.min(it.lv, 0);
+          } else if (it.la <= 0) {
+            it.la = 0;
+            it.lv = it.lv < -2 ? -it.lv * 0.25 : 0;
+          }
+        }
+        it.lid.rotation.z = -it.la;
+      }
+    }
   }
 
   dispose() {

@@ -5,6 +5,7 @@ import { NEWS_ART } from './newsart.js';
 
 export const NEWS = [
   { id: 'tinny', title: 'TINNY BASHING', body: 'Stand a tinny up on its stern, balance it, then slam it down and bounce it up again.', go: { ski: 'tinny' } },
+  { id: 'kingbasher', title: 'KING BASHER', body: 'The million-dollar tinny. A 450 hp V8 stands it up in a blink, and it takes good hands to keep it there.', go: { ski: 'kingbasher' } },
   { id: 'rider', title: 'REAL RIDERS', body: 'Every rider is new: proper faces, spray jackets and life vests. Make yours in the RIDER tab.', go: { tab: 'rider' } },
   { id: 'lights', title: 'PARTY LIGHTS', body: 'Ride 5 days in a row and win the lights for your skis and boats. Plus a free wrap every month.', go: { tab: 'progress' } },
   { id: 'surf', title: 'SURFING', body: 'Stop, tap SURF (or U) and jump in with a board. Barrels, airs, and tow-ins to the giants.', go: { help: true } },

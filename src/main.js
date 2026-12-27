@@ -6605,6 +6605,7 @@ class Game {
       if (T.slam > 0) {
         const s = clamp(T.slam, 0.15, 1);
         this.audio.tinSlam(s);
+        if (this.model.loose) this.audio.gearRattle(s);
         this.cam.shake = Math.max(this.cam.shake, s * 0.9);
         this.input.rumble(0.4 + 0.6 * s, 0.6 * s + 0.2, 140 + 160 * s);
         this.effects.impactFlag = this.effects.smallImpact = 0;

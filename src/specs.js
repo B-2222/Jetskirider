@@ -710,6 +710,33 @@ SKIS.push(
       { name: 'Storm Grey', hull: 0x4a5157, deck: 0xb3b0a8, accent: 0xf0a92b, seat: 0x1c1f22, trim: 0xf0a92b },
     ],
   },
+  // the one to save up for: a wide plate-alloy tinny with a V8 hung on it. It
+  // pushes nearly as hard as it weighs, so it stands up sooner and steeper and stays
+  // there as long as you can keep it (bash.push), but it falls off its balance
+  // sooner (tip), is knocked about more (wob) and the motor's torque is always
+  // leaning it one way (twist). The gear in it is loose (boatmodels.js).
+  {
+    id: 'kingbasher', boat: 'kingbasher', style: 'boat',
+    price: 1000000,
+    name: 'KING BASHER',
+    tagline: 'Plate-alloy tinny · 450 hp V8 tiller outboard',
+    blurb: 'A 16 ft plate-alloy tinny with checker-plate decks, an esky, three rods and a 450 hp V8 on the back that is taller than you are. It stands on its stern sooner and steeper than any other tinny and has the push to stay there all day, but all that motor is forever trying to throw it over: it takes a good pair of hands to keep it up.',
+    L: 4.9, B: 2.1, mass: 760,
+    thrust: 7300, top: 27.2, jet: 28.5, // ~98 km/h
+    trimUp: 14 * DEG, trimDown: 6 * DEG, steerMax: 34 * DEG,
+    turnR: 4.4, grip: 40, gMax: 1.5, slide: 0.62, sternBias: 1.1, carve: 0.95, unhook: 0.34,
+    leanTorque: 3300, yawK: 1.7, bankK: 0.42, bankMax: 0.36, leanRate: 1.5, wheelieMax: 1.16, hop: 0.6, popK: 1,
+    hullK: 0.95, drive: 'outboard', propX: 0.5, propY: -0.74, propRise: 0.12, tiltRise: 0.34, trimRate: 0.8, rooster: 1.1, cgAft: 0.22, trimLift: 0.07, holeLift: 2.5,
+    bash: { hold: 1.13, step: 0.04, max: 1.29, kick: 3.0, push: 0.92, tip: 1.5, wob: 1.8, twist: 0.05, ease: 5, drag: 0.05, cruise: 12, v0: 9, low: 0.6, rise: 3.6, reach: 0.95 },
+    drives: 1, idleRpm: 700, maxRpm: 6400, cyl: 8, supercharged: false,
+    stats: { speed: 0.42, accel: 0.8, grip: 0.4, tricks: 1.0 },
+    colorways: [
+      { name: 'Midnight Lime', hull: 0x15171a, deck: 0xb9bdc1, accent: 0xa4f01e, seat: 0x16181b, trim: 0x1a1c1f },
+      { name: 'Midnight Blaze', hull: 0x15171a, deck: 0xb9bdc1, accent: 0xff5a14, seat: 0x16181b, trim: 0x1a1c1f },
+      { name: 'Ice Shark', hull: 0xe9edf0, deck: 0xb9bdc1, accent: 0x12c6e6, seat: 0x1b1e22, trim: 0x1a1c1f },
+      { name: 'Raw Plate', hull: 0xb7bcc0, deck: 0xb9bdc1, accent: 0xe0202c, seat: 0x16181b, trim: 0x1a1c1f },
+    ],
+  },
   // ---- the really fast ones (and really expensive)
   {
     id: 'mx37', boat: 'mx37', style: 'boat',

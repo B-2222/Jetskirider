@@ -148,6 +148,16 @@ const VOICES = {
     exhaust: 'under', voices: 1, gurgle: 1.25, intake: 0.7, level: 0.85, drive: 1.05,
     gear: { by: 'rpm', k: 14, gain: 0.004 },
   },
+  // the king tinny's V8: one big outboard with its exhaust let out above the
+  // water, so you hear all of it. Deep and lumpy at idle, a hard bark when it
+  // is opened up, and it pops when you shut it
+  kingbasher: {
+    kind: 'v8', fires: 8, cylOff: XPLANE_OFF, cylAmp: XPLANE_AMP,
+    f: [58, 160, 400, 1020], bw: [38, 84, 190, 600], g: [1.0, 0.84, 0.5, 0.24],
+    noise: 0.85, lump: 0.21, thump: 1.45, seed: 67,
+    exhaust: 'open', open: 0.8, voices: 1, gurgle: 0.9, intake: 0.9, level: 1.2, drive: 1.2,
+    gear: { by: 'rpm', k: 15, gain: 0.005 }, crackle: 0.45,
+  },
   // three V8 outboards: the exhaust goes out through the props, so on the
   // plane you mostly hear the powerheads and the gearcases whining; at rest
   // they burble out of the idle relief

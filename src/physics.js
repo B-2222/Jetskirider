@@ -196,8 +196,13 @@ export class SkiPhysics {
   // throws the bow up, harder the faster it is going, and off a slam (it is
   // bouncing up already)
   bashKick(b, th, w) {
-    const rate = this.spec.bash.kick * Math.sqrt(b.go) * (b.popK > 1 ? 1.24 + 0.2 * (b.popK - 1) : 1);
-    return clamp(16 * (rate - w), 0, 20) * smoothstep(0, 0.06, b.t) * smoothstep(0.7, 0.45, b.t) * smoothstep(0.42, 0.24, th);
+    const B = this.spec.bash;
+    let rate = B.kick * Math.sqrt(b.go) * (b.popK > 1 ? 1.24 + 0.2 * (b.popK - 1) : 1);
+    // (a long hull swung up too fast throws its own middle clear of the water)
+    if (B.rise) rate = Math.min(rate, B.rise / (0.5 * this.spec.L * Math.max(Math.cos(th), 0.3)));
+    // (with push to spare the motor keeps throwing it up well past where a small one lets go)
+    const far = B.reach ?? 0.42;
+    return clamp(16 * (rate - w), 0, 20) * smoothstep(0, 0.06, b.t) * smoothstep(0.7, 0.45, b.t) * smoothstep(far, far - 0.18, th);
   }
 
   // How a boat stood on its stern swings, in rad/s² (bow up +). It turns
@@ -219,7 +224,7 @@ export class SkiPhysics {
     let a = (-G * (r * c - h * s) + push * (0.25 + 0.12 * Math.max(this.trim, 0))) / q - 0.35 * w;
     if (b.st === 'up') {
       a += 2.6 * b.go * (1 - smoothstep(0.2, 1.0, th)) + this.bashKick(b, th, w);
-      a += clamp(9 * (b.want - th) - 4.5 * w, -1.7, 0.7 + 0.7 * b.hold) * smoothstep(0.55, 0.9, th);
+      a += clamp(9 * (b.want - th) - 4.5 * w, -(this.spec.bash.ease ?? 1.7), 0.7 + 0.7 * b.hold) * smoothstep(0.55, 0.9, th);
       // too slow for the water to carry it: the stern sinks and it is over
       a -= 3 * (1 - b.sup) * smoothstep(0.5, 0.8, th);
     } else a -= 0.4 + (this.ctrl.lean > 0.3 ? 1.2 : 0) + (slow * (r * s + h * c)) / q;
@@ -266,7 +271,9 @@ export class SkiPhysics {
     b.t += dt;
     b.since += dt;
     b.up = smoothstep(0.4, 0.8, th);
-    b.sup = smoothstep(3.5, 6.5, ucm); // how well the water carries it
+    // (a motor with push to spare stands it up, and keeps it up, at less speed)
+    const lo = B.low ?? 1;
+    b.sup = smoothstep(3.5 * lo, 6.5 * lo, ucm); // how well the water carries it
     b.hold = c.throttle > 0.5 ? 1 : 0;
     const spd = Math.abs(ucm);
     const pull = c.lean < -0.3;
@@ -274,7 +281,7 @@ export class SkiPhysics {
     const drive = clamp(power * 1.25, 0, 1);
     // how steep it will go: hardly at all standing still, all the way with a
     // bit of way on; and only as far as the gas holds it
-    const way = smoothstep(2.2, 6.5, b.st === 'up' ? spd + 2.2 : spd);
+    const way = smoothstep(2.2 * lo, 6.5 * lo, b.st === 'up' ? spd + 2.2 * lo : spd);
     if (b.st === 'flat') {
       if (!pull) b.spent = false;
       if (pull && !b.spent && !air && ucm > 1 && c.throttle > 0.15) {
@@ -287,7 +294,7 @@ export class SkiPhysics {
         b.lean *= 0.3;
         // which way it wants to fall this time
         b.seed = (b.seed * 7.13 + 0.381) % 1;
-        b.go = Math.min((ucm / 14.5) ** 2, 1.2);
+        b.go = Math.min((ucm / (B.v0 ?? 14.5)) ** 2, 1.2);
         b.popK = 1 + 0.22 * Math.min(b.chain - 1, 4);
         if (way > 0.6) T.dig = Math.max(T.dig || 0, 0.55 + 0.12 * Math.min(b.chain, 5));
       }
@@ -306,7 +313,8 @@ export class SkiPhysics {
       // slowly at first; steer against it. (A bigger bounce is harder to hold.)
       if (stood) {
         const slip = B.tip * (0.25 + 1.15 * smoothstep(0.6, 6, b.upT) + 0.05 * Math.min(b.chain, 6));
-        const push = (b.seed < 0.5 ? -1 : 1) * 0.05 + 0.05 * Math.sin(b.t * 1.7 + b.seed * 6);
+        // (a big motor knocks it about more, and its torque leans it to port)
+        const push = ((b.seed < 0.5 ? -1 : 1) * 0.05 + 0.05 * Math.sin(b.t * 1.7 + b.seed * 6)) * (B.wob ?? 1) - (B.twist ?? 0) * drive;
         b.lean += (slip * b.lean + push + sN * 0.95) * dt;
         b.lean = clamp(b.lean, -1.2, 1.2);
       } else b.lean = damp(b.lean, sN * 0.12, 0.3, dt);
@@ -318,7 +326,7 @@ export class SkiPhysics {
       const going = wPitch < -0.35 && b.top > 0.55 && th < b.top - 0.2;
       // (no way on, so it never came up: let go and try again)
       if (b.t > 1.3 && th < 0.3) b.spent = true;
-      if (b.off > 0.07 || lost || going || b.spent || c.throttle < 0.12 && th > 0.4 || (b.t > 1 && spd < 2.2 && th > 0.5) || b.dry > 0.35) {
+      if (b.off > 0.07 || lost || going || b.spent || c.throttle < 0.12 && th > 0.4 || (b.t > 1 && spd < 2.2 * lo && th > 0.5) || b.dry > 0.35) {
         b.st = th > 0.5 ? 'drop' : 'flat';
         b.t = b.dropT = 0;
         b.from = Math.max(th, 0);
@@ -1122,8 +1130,10 @@ export class SkiPhysics {
         // that pushes back as well as up: it only keeps its speed while the
         // motor pushes about as hard as the boat weighs
         const slow = clamp((0.8 * (0.85 * G * sth - push)) / Math.max(cth, 0.35), -1.5, 6) * smoothstep(0.15, 0.6, th) * smoothstep(1, 4, ucm);
+        // (stood up at a speed no small tinny gets to, its whole bottom is a brake)
+        const brake = sp.bash.drag ? sp.bash.drag * Math.max(0, ucm - sp.bash.cruise) ** 2 * smoothstep(0.15, 0.6, th) : 0;
         const along = Fx * fhx + Fz * fhz;
-        const df = (-m * slow - along) * w * smoothstep(0.2, 0.5, th);
+        const df = (-m * (slow + brake) - along) * w * smoothstep(0.2, 0.5, th);
         Fx += fhx * df; Fz += fhz * df;
         // the swing itself
         const wp = this.wx * rx + this.wy * ry + this.wz * rz;

@@ -101,7 +101,8 @@ function triangles(model) {
   const root = model.group;
   root.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
-  const skip = new Set([model.steer, model.pole, model.wheel, ...(model.drives || []).map((d) => d.group)].filter(Boolean));
+  // (nor what is loose in a boat)
+  const skip = new Set([model.steer, model.pole, model.wheel, ...(model.drives || []).map((d) => d.group), ...(model.loose || []).map((l) => l.obj)].filter(Boolean));
   const out = [];
   const m4 = new THREE.Matrix4(), v = new THREE.Vector3();
   const walk = (o) => {

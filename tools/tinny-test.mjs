@@ -1,7 +1,7 @@
 // Headless tinny bashing:  node tools/tinny-test.mjs [test,...] [every]
 // hold: stand it up and keep it there; tip: hold it without steering; bash:
 // pull, let go, pull again on the bounce; slide, plane, rest: the rest of it.
-// SKI=larrikin for the other one.
+// SKI=larrikin or SKI=kingbasher for the other two.
 import { SkiPhysics } from '../src/physics.js';
 import { skiById } from '../src/specs.js';
 import { Waves } from '../src/waves.js';
