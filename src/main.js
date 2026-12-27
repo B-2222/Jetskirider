@@ -1793,7 +1793,7 @@ class Game {
         if (this.career.mastered() >= 3) this.challenge('master3');
         if (w) setTimeout(() => this.showcase(w.id, { kicker: spec.name + ' MASTERED', sub: 'Its own animated wrap is yours', owned: true }), 1200);
       } else {
-        this.toast('MASTERY ' + u.lv + ' · ' + spec.name, u.crate ? '+1 mystery crate' : 'Keep riding it: M' + MASTERY_MAX + ' unlocks its own wrap', u.pay);
+        this.toast('MASTERY ' + u.lv + ' · ' + spec.name, u.crate ? '+1 mystery crate' : masteryWrapOf(spec.id) ? 'Keep riding it: M' + MASTERY_MAX + ' unlocks its own wrap' : 'Keep riding it: every level pays more', u.pay);
         if (this.ui && this.state === 'ride') this.banner('MASTERY ' + u.lv, 1.8);
       }
     }

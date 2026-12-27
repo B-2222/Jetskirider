@@ -31,7 +31,7 @@ const POOL = [
   { id: 'waves', text: 'Launch off 10 waves', has: ['WAVE '], n: 10, pay: 2500 },
   { id: 'barrels', text: 'Get barrelled 3 times', has: ['BARREL'], n: 3, pay: 3000 },
   { id: 'clean', text: 'Stomp 5 clean landings', has: ['CLEAN LANDING'], n: 5, pay: 2500 },
-  { id: 'wheelies', text: 'Hold 5 wheelies or tail stands', has: ['WHEELIE', 'TAIL STAND'], n: 5, pay: 2000 },
+  { id: 'wheelies', text: 'Hold 5 wheelies or tail stands', has: ['WHEELIE', 'TAIL STAND', 'TINNY BASH'], n: 5, pay: 2000 },
   { id: 'flips', text: 'Land 3 backflips (stand-up)', has: ['BACKFLIP'], n: 3, pay: 3500, need: 1 },
   { id: 'supers', text: 'Land 3 Supermans (sit-down)', has: ['SUPERMAN'], n: 3, pay: 3500, need: 1 },
   { id: 'air', text: 'Get 20 seconds of air in total', ev: 'air', n: 20, pay: 2500 },
