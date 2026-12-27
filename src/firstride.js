@@ -19,7 +19,7 @@
 // tutorial.js, surfschool.js.)
 import { el } from './tutorial.js';
 import { money } from './career.js';
-import { TRICK_SCHOOL, TRICK_SCHOOL_PAY } from './missions.js';
+import { TRICK_SCHOOL } from './missions.js';
 import { skiById } from './specs.js';
 import { SURF } from './surf.js';
 
@@ -75,8 +75,14 @@ export class FirstRide {
     const g = this.g;
     if (this.force) return true;
     if (g.storeGet(DONE, '')) return false;
-    if (g.storeGet(AT, '')) return true;
     const d = g.career.data;
+    // (left part-way: picked up again, unless that was long ago)
+    if (g.storeGet(AT, '')) {
+      if (d.rt < 1800) return true;
+      g.storeSet(AT, '');
+      g.storeSet(DONE, '1');
+      return false;
+    }
     const fresh = d.rt < 90 && d.owned.length === 1 && !d.stats.races && !Object.keys(d.missions).length && d.lv === 1;
     // (anyone who has played before is never sent to school)
     if (!fresh) g.storeSet(DONE, '1');
@@ -102,10 +108,15 @@ export class FirstRide {
     const touch = g.mobile && !pad;
     const pb = (n) => `<span class="pb pb-${n}">${n}</span>`;
     if (name === 'gas') return pad ? pb('RT') : touch ? '<b>GAS</b>' : '<kbd>W</kbd>';
-    if (name === 'steer') return pad ? pb('LS') : touch ? 'your left thumb' : '<kbd>A</kbd> or <kbd>D</kbd>';
+    if (name === 'steer') return pad ? pb('LS') : touch ? 'the <b>STEER</b> stick' : '<kbd>A</kbd> or <kbd>D</kbd>';
     if (name === 'slide') return pad ? pb('A') : touch ? '<b>SLIDE</b>' : '<kbd>Shift</kbd>';
     if (name === 'back') return pad ? pb('B') : touch ? '<b>PULL BACK</b>' : '<kbd>Space</kbd>';
     return '';
+  }
+
+  // (thumbs on a screen: the gas and SLIDE are two buttons)
+  get touch() {
+    return this.g.mobile && !this.g.input.usingGamepad;
   }
 
   // ------------------------------------------------------- start and stop
@@ -234,6 +245,7 @@ export class FirstRide {
     this.phase = 'go';
     this.pt = 0;
     this.tries = 0;
+    this.offGas = false;
     this.said = '';
     this.wt = 9;
     u.card.classList.remove('ok', 'paid', 'now', 'end');
@@ -245,13 +257,18 @@ export class FirstRide {
     const lent = g.lentId ? skiById(g.lentId).name : '';
     if (i === 0) {
       this.title('PULL A 180');
-      u.text.innerHTML = (lent ? 'You are on a borrowed <b>' + lent + '</b>. ' : '') + 'Hold ' + this.k('gas') + ' to get going. Then turn hard with ' + this.k('steer') + ', hold ' + this.k('slide') + ', and keep both held until you face back the way you came.';
+      // (short on a touch screen: the card shares it with the stick)
+      u.text.innerHTML = this.touch
+        ? (lent ? 'This <b>' + lent + '</b> is on loan. ' : '') + 'Hold ' + this.k('gas') + '. At speed, steer hard over and press ' + this.k('slide') + ' with another finger. Hold all three until you face backwards.'
+        : (lent ? 'You are on a borrowed <b>' + lent + '</b>. ' : '') + 'Hold ' + this.k('gas') + ' and keep it held. Once you are flying, turn hard with ' + this.k('steer') + ' and hold ' + this.k('slide') + ' as well. Keep it all held until you face back the way you came.';
     } else if (i === 1) {
       this.title('JUMP A WAVE');
-      u.text.innerHTML = 'Follow the arrow to the swell. Hit a wave straight on and flat out, before it breaks. In the air, ' + this.k('back') + ' lifts the nose.';
+      u.text.innerHTML = 'Follow the arrow to the swell. Hit a wave straight on and flat out, before it breaks.' + (this.touch ? '' : ' In the air, ' + this.k('back') + ' lifts the nose.');
     } else {
       this.title('BACKFLIP');
-      u.text.innerHTML = (lent ? 'Now a <b>' + lent + '</b>. ' : '') + 'Ride at a wave flat out. The moment you leave the water, hold ' + this.k('back') + ' and keep it held until you can see the water again.';
+      u.text.innerHTML =
+        (lent ? 'Now a <b>' + lent + '</b>. ' : '') +
+        (this.touch ? 'Hit a wave flat out. In the air, hold ' + this.k('back') + ' until you see the water again.' : 'Ride at a wave flat out. The moment you leave the water, hold ' + this.k('back') + ' and keep it held until you can see the water again.');
     }
     this.acts([['SKIP THIS ONE', () => this.skip()]], true);
   }
@@ -260,6 +277,11 @@ export class FirstRide {
     if (this._title === html) return;
     this._title = html;
     this.ui.title.innerHTML = html;
+  }
+
+  // something school is in the way of (the races list): the card says so
+  note(html) {
+    if (this.on && this.phase === 'go') this.coach(html);
   }
 
   // a line of help under the words (it changes as you try)
@@ -361,14 +383,18 @@ export class FirstRide {
     const list = [];
     if (G && G.left <= 0) {
       this.title('BUY YOUR FIRST SKI');
-      u.text.innerHTML = 'You made <b>' + money(made) + '</b>. The loan skis go back, but the <b>' + G.spec.name + '</b> can be yours right now. Your SHENANIGAN 90 stays too.';
+      u.text.innerHTML = 'You made <b>' + money(made) + '</b>: enough for the <b>' + G.spec.name + '</b>. The loan skis go back, and your SHENANIGAN 90 stays yours.';
       list.push(['TO THE GARAGE', () => {
         this.close();
         g.earn.toGarage(G.spec.id);
       }, true]);
     } else {
-      this.title('YOU MADE ' + money(made));
-      u.text.innerHTML = G ? 'The loan skis go back. Your first buy, the <b>' + G.spec.name + '</b>, is <b>' + money(G.left) + '</b> away. Tricks, races and missions all pay.' : 'The loan skis go back. Tricks, races and missions all pay.';
+      // (skipped lessons still pay, whenever they are played)
+      const owed = TRICK_SCHOOL.reduce((a, l) => a + (g.career.done(l.id) ? 0 : l.pay), 0);
+      this.title(this.passed.some(Boolean) ? 'YOU MADE ' + money(made) : 'YOUR FIRST SKI');
+      u.text.innerHTML =
+        (G ? 'Your first buy, the <b>' + G.spec.name + '</b>, is <b>' + money(G.left) + '</b> away.' : 'The loan skis go back.') +
+        (owed ? ' The lessons you skipped still pay <b>' + money(owed) + '</b>, in the ways to earn list.' : ' Tricks, races and missions all pay.');
       list.push(['WAYS TO EARN', () => {
         this.close();
         g.earn.open();
@@ -451,9 +477,11 @@ export class FirstRide {
     if (i === 0) {
       if (/\b(180|360)\b/.test(label)) return this.pass(label);
       if (!info.water || !/SLIDE/.test(label)) return;
-      // (four good goes at it: that will do, and the next one will be better)
-      if (++this.tries >= 4) return this.pass(label, 'Close enough: hold it a little longer and it is a 180.');
-      this.coach('Nearly. Keep the turn and ' + this.k('slide') + ' held for longer, right until the nose points back where you came from.');
+      // (a few good goes at it: that will do, and the next one will be better.
+      // Fewer on a touch screen, where it takes three fingers)
+      if (++this.tries >= (this.touch ? 2 : 4)) return this.pass(label, 'Close enough: hold it a little longer and it is a 180.');
+      this.coach(this.offGas ? 'Stay on ' + this.k('gas') + ' all the way round: no gas, no slide.' : 'Nearly. Keep the turn and ' + this.k('slide') + ' held for longer, right until the nose points back where you came from.');
+      this.offGas = false;
     } else if (i === 1) {
       if (!info.air) return;
       if (!info.wave) return this.coach('That was air, but not off a wave. Follow the arrow out to the swell.');
@@ -471,8 +499,11 @@ export class FirstRide {
     if (!this.on) return;
     const g = this.g;
     if (g.state !== 'ride') return;
-    // (a 4WD, a board or on foot: school waits)
-    if (g.isCar || g.walker || (g.surf && g.surf.on)) return this.pause();
+    if (g.isCar) return this.pause();
+    // (on foot or on a board: the card waits until you are back on the craft)
+    const away = !!g.walker || !!(g.surf && g.surf.on);
+    if (this.ui.card.hidden !== away) this.ui.card.hidden = away;
+    if (away) return;
     this.t += dt;
     this.pt += dt;
     if (this.phase === 'move') {
@@ -494,6 +525,8 @@ export class FirstRide {
       const sl = g.tricks.slide;
       const sliding = sl.on && sl.time > 0.15;
       if (u.bar.hidden === sliding) u.bar.hidden = !sliding;
+      // (let off the gas part-way round: that is what ended it)
+      if (sliding && Math.abs(sl.yaw) < TURN && p.ctrl.throttle < 0.3) this.offGas = true;
       if (sliding) {
         const f = Math.min(1, Math.abs(sl.yaw) / TURN);
         u.fill.style.transform = `scaleX(${f.toFixed(3)})`;
@@ -503,7 +536,7 @@ export class FirstRide {
       if (!this.tries && !this.said) {
         const kmh = Math.abs(p.tele.speed) * KMH;
         if (this.pt > 14 && kmh < 20) this.coach('Hold ' + this.k('gas') + ' down first. No gas means no steering.');
-        else if (this.pt > 26) this.coach('Get some speed up, then turn hard and hold ' + this.k('slide') + ' at the same time.');
+        else if (this.pt > 26) this.coach('Get some speed up, then turn hard and hold ' + this.k('slide') + ' at the same time, with ' + this.k('gas') + ' still down.');
       }
       return;
     }
@@ -511,6 +544,13 @@ export class FirstRide {
     if ((this.wt += dt) > 0.2) {
       this.wt = 0;
       const S = g.waves.surf;
+      // (wandered off, or reset to open water: back to the swell)
+      const me = this.surfAt(p.px, p.pz);
+      this.farT = Math.hypot(me.s, me.l) > 700 ? (this.farT || 0) + 0.2 : 0;
+      if (this.farT > 2) {
+        this.farT = 0;
+        return this.lesson(i);
+      }
       const goal = this.waveGoal();
       // (in a lull: head up into the swell, where they come from)
       const gx = goal ? goal.x : S.cx + S.dx * (SURF.sBreak - 120), gz = goal ? goal.z : S.cz + S.dz * (SURF.sBreak - 120);

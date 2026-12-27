@@ -52,7 +52,6 @@ export const TRICK_SCHOOL = [
   { id: 'tut-ski-wave', pay: 1000 },
   { id: 'tut-ski-flip', pay: 2000 },
 ];
-export const TRICK_SCHOOL_PAY = TRICK_SCHOOL.reduce((a, l) => a + l.pay, 0);
 
 // ev: what happened; v: its value (a trick label, a speed in km/h, a count...)
 export function checkMissions(career, ev, v) {

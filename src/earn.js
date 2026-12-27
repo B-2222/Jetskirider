@@ -16,7 +16,7 @@ const STEP_UP = 1.05;
 
 import { SKIS } from './specs.js';
 import { money, RACE_PAY, HIRE } from './career.js';
-import { MISSIONS } from './missions.js';
+import { MISSIONS, TRICK_SCHOOL } from './missions.js';
 import { dayNow, progText, SWEEP_PAY, streakPay } from './daily.js';
 import { DRAG_PAY } from './drag.js';
 import { COP_JOBS } from './police.js';
@@ -197,6 +197,7 @@ export class Earn {
     const g = this.g;
     if (g.school && g.school.on) return g.showHint('Finish or leave 4WD School first (✕ on the card).', 2.4);
     if (g.surfSchool && g.surfSchool.on) return;
+    if (g.firstRide && g.firstRide.on) return; // (Trick School: its last card opens this)
     if (g.photo && g.photo.on) return;
     g.closeChat?.();
     g.closeRaces?.();
@@ -261,7 +262,7 @@ export class Earn {
     t.appendChild(bar);
     const b = el('button', can ? 'go small' : '', can ? 'BUY IT' : 'CHANGE');
     b.type = 'button';
-    b.title = can ? 'To the garage, on the ' + G.spec.name : 'Pick another craft in the garage, then SAVE UP FOR THIS';
+    b.title = can ? 'To the garage, on the ' + G.spec.name : 'Pick another craft in the garage, then press HOW TO EARN IT on it';
     b.addEventListener('click', () => this.toGarage(G.spec.id));
     box.append(t, b);
   }
@@ -304,12 +305,15 @@ export class Earn {
       way('RACES AND JOBS', 'Pays every time', 'The MX race, 4WD taxi fares and more: the full list for the coast', () => g.openRaces());
       line('Buoy races, jumps and tricks pay on the water: pick a ski or boat in the garage.', '');
     } else {
+      // Trick School, while any of its lessons still pays
+      const school = TRICK_SCHOOL.reduce((a, l) => a + (C.done(l.id) ? 0 : l.pay), 0);
+      if (school) way('TRICK SCHOOL', money(school) + ' · paid once', 'Three short lessons on borrowed craft at Palm Bay: a 180 powerslide, a wave jump and a backflip on a stand-up.', () => g.replayFirstRide()).classList.add('best');
       const rs = this.rampSpot();
       const zone = !MAP.noZone;
       const bonus = MAP.bonus && MAP.bonus.id !== 'land' ? ' Here: ' + MAP.bonus.text.charAt(0).toLowerCase() + MAP.bonus.text.slice(1) + '.' : '';
       way(
         'JUMPS AND TRICKS',
-        '$25 to $300+ a trick',
+        '$35 to $400+ a trick',
         'Every jump, slide and spin pays. String them together for a combo up to x8.' + bonus,
         rs
           ? () => {
@@ -321,7 +325,7 @@ export class Earn {
                 if (!g.inZone) g.jumpSpot();
               }
             : null
-      ).classList.add('best');
+      ).classList.toggle('best', !school);
       const r = C.race(MAP.id);
       const tall = g.raceTooTall();
       way('BUOY RACE', $$(RACE_PAY[0]) + ' to ' + $$(RACE_PAY[2]), tall ? MAP.race.name + ' goes under a low bridge: bring a ski or a low boat' : MAP.race.name + ': bronze ' + $$(RACE_PAY[0]) + ', silver ' + $$(RACE_PAY[1]) + ', gold ' + $$(RACE_PAY[2]) + '. ' + $$(750) + ' more for every rider you beat.' + (r ? '' : ' You have not raced here yet.'), () => g.goRace('circle'), tall);

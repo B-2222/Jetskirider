@@ -2080,6 +2080,23 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
   .fr-coach { font-size: 12px; padding: 4px 7px; }
   .fr-acts.small .fr-act { min-height: 26px; }
   #hud.fr-on .chip-col { visibility: hidden; }
+  /* (no room above the stick for both: the help takes the place of the words) */
+  .fr:has(.fr-coach:not([hidden])) .fr-text { display: none; }
+  /* (the card is where a toast would land: they come up at the bottom instead) */
+  body:has(#hud.fr-on) .toast { top: auto; bottom: max(10px, env(safe-area-inset-bottom, 0px)); }
+}
+/* (a short upright phone: the same, so the card stays above the trim buttons) */
+@media (pointer: coarse) and (orientation: portrait) and (max-height: 700px) {
+  .fr:has(.fr-coach:not([hidden])) .fr-text { display: none; }
+}
+/* (a small phone on its side: tighter still, so the card stays above the stick) */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 380px) {
+  .fr { top: max(6px, env(safe-area-inset-top, 0px)); padding: 6px 9px 7px; gap: 3px; }
+  .fr-title { font-size: 18px; }
+  .fr-text { font-size: 12px; line-height: 1.25; }
+  .fr-coach { padding: 3px 7px; line-height: 1.25; }
+  .fr-act { min-height: 32px; }
+  .fr-acts.small .fr-act { min-height: 24px; }
 }
 /* (phones: the goal sits beside the mastery chip, just the amount, so the chips are no taller than
    they were and the tips and the steering below keep their place) */

@@ -591,8 +591,9 @@ class Game {
     this.earn = new Earn(this);
     this.firstRide = new FirstRide(this);
     // (?firstride=1, or sent here from another map by Controls: play it)
-    if (params.get('firstride') || store.get('ts-go', '')) this.firstRide.force = true;
+    const tsGo = !!store.get('ts-go', '') && this.firstRide.here;
     store.set('ts-go', '');
+    if (params.get('firstride') || tsGo) this.firstRide.force = true;
     this.quality.apply();
 
     this.last = performance.now();
@@ -602,7 +603,7 @@ class Game {
     this.setupCrazy();
     this.renderer.setAnimationLoop((t) => this.frame(t));
     if (params.get('autostart')) this.ride();
-    else if (this.jumpHint !== undefined || this.surfSchool.want) this.rideClick();
+    else if (this.jumpHint !== undefined || this.surfSchool.want || tsGo) this.rideClick();
   }
 
   makeBuoyList() {
@@ -1760,6 +1761,12 @@ class Game {
     return (!s.admin || this.career.isAdmin) && (!s.retired || this.career.owns(s.id));
   }
 
+  // A school that owns the ride (4WD School, or Trick School and its lent
+  // craft): races, jobs and teleports wait until it is over.
+  get schooling() {
+    return !!(this.school && this.school.on) || !!(this.firstRide && this.firstRide.on);
+  }
+
   // step through the garage in price order
   stepSki(d) {
     const order = this.order.filter((i) => this.inGarage(SKIS[i]));
@@ -2230,7 +2237,8 @@ class Game {
     const r = this.race;
     const p = this.phys;
     const now = this.mp.worldClock();
-    const free = this.state === 'ride' && !this.wipe.on && (r.state === 'idle' || r.state === 'done') && !this.cops.active && !this.taxi.carrying;
+    // (not in Trick School: its first lesson is right beside the start circle)
+    const free = this.state === 'ride' && !this.wipe.on && (r.state === 'idle' || r.state === 'done') && !this.cops.active && !this.taxi.carrying && !(this.firstRide && this.firstRide.on);
     const tall = this.raceTooTall();
     const inside = free && !tall && r.inCircle(p.px, p.pz);
     // (too tall for a bridge on the course: say so, rather than trap it there)
@@ -2363,7 +2371,7 @@ class Game {
   // free to line up on the drag strip: on the water (not in a 4WD), not in
   // the buoy race or 4WD School
   dragOk() {
-    return !this.isCar && !this.carPreview && !this.spec.car && this.race.state === 'idle' && !this.raceQ && !(this.school && this.school.on) && !(this.photo && this.photo.on) && !this.watching && !this.showcaseOn && !this.cops.active && !this.taxi.carrying;
+    return !this.isCar && !this.carPreview && !this.spec.car && this.race.state === 'idle' && !this.raceQ && !this.schooling && !(this.photo && this.photo.on) && !this.watching && !this.showcaseOn && !this.cops.active && !this.taxi.carrying;
   }
 
   // start a police job where you are
@@ -2495,7 +2503,7 @@ class Game {
   // to the waiting taxi passenger or the lost cargo
   goJob(kind) {
     this.closeRaces();
-    if (this.school && this.school.on) return;
+    if (this.schooling) return;
     const s = kind === 'taxi' ? this.taxi.goSpot() : this.salvage.goSpot();
     if (!s) return this.showHint('Nothing to go to just now.', 2);
     this.teleport(s);
@@ -2709,7 +2717,7 @@ class Game {
     const el = this.ui.jobDir;
     const r = this.race;
     let tg = null, lbl = '', dmin = Infinity;
-    const free = this.state === 'ride' && !this.wipe.on && !this.taxi.carrying && !this.cops.active && this.drag.state === 'idle' && r.state !== 'grid' && r.state !== 'run' && !this.raceQ && !(this.school && this.school.on) && !(this.mxRace && this.mxRace.hush);
+    const free = this.state === 'ride' && !this.wipe.on && !this.taxi.carrying && !this.cops.active && this.drag.state === 'idle' && r.state !== 'grid' && r.state !== 'run' && !this.raceQ && !this.schooling && !(this.mxRace && this.mxRace.hush);
     if (free) {
       const tx = this.isBike ? null : this.taxi.mark(); // (no room on a bike)
       if (tx) {
@@ -6840,12 +6848,12 @@ class Game {
       const riding = !this.wipe.on && !this.walker;
       if (this.taxi.carrying && (this.walker ? 'walk' : this.spec.id !== this.taxiSpecId ? 'swap' : '')) this.taxi.cancel(this.walker ? 'walk' : 'swap');
       // (no fares on a dirt bike: nowhere for a passenger to sit)
-      const busy = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || !!(this.school && this.school.on) || !!this.isBike || !!(this.mxRace && (this.mxRace.busy() || this.mxRace.q));
+      const busy = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || this.schooling || !!this.isBike || !!(this.mxRace && (this.mxRace.busy() || this.mxRace.q));
       this.taxi.update(dt, time, p, this.spec, riding, this.isCar, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: 0 }, this.model, this.skiGroup, busy);
       this.taxi.tick(time, this.camera.position);
       // (cargo near by isn't worth a word in the middle of a race or a timed lap)
       const racing = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || !!(this.mxRace && (this.mxRace.busy() || this.mxRace.q)) || !!(this.mxLaps && this.mxLaps.state === 'run');
-      this.salvage.update(dt, time, p, this.spec, riding && !(this.school && this.school.on), this.isCar, racing);
+      this.salvage.update(dt, time, p, this.spec, riding && !this.schooling, this.isCar, racing);
       this.career.hireTick(dt);
       if (!this.tillFullSaid && this.career.data.till > 0 && this.career.data.till >= this.career.tillCap()) {
         this.tillFullSaid = true;
@@ -7293,6 +7301,7 @@ class Game {
   // another map reloads the game into that map, at that race.
   openRaces() {
     if (this.state !== 'ride') return;
+    if (this.firstRide && this.firstRide.on) return this.firstRide.note('Races and jobs wait until Trick School is over. ✕ skips the school.');
     if (this.school && this.school.on) return this.showHint('Teleports are off during 4WD School. ✕ on the card leaves it.', 2.4);
     const car = this.isCar;
     if (car && !MAP.coast) return this.showHint('Races are on the water: <kbd>Tab</kbd> back to your ski or boat first.', 2.6);
@@ -7468,6 +7477,7 @@ class Game {
 
   // G / pad up: hop between the first two spots
   jumpSpot() {
+    if (this.firstRide && this.firstRide.on) return;
     if (this.school && this.school.on) return this.showHint('Teleports are off during 4WD School. ✕ on the card leaves it.', 2.4);
     const names = this.spotNames();
     if (this.isCar) {
@@ -7504,7 +7514,7 @@ class Game {
     const dz = WAVE_ZONE.z - p.pz;
     const d = Math.hypot(dx, dz) - WAVE_ZONE.rIn;
     // a bigger set on the horizon: say so while there is time to get there
-    const taken = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || this.taxi.carrying || !!(this.school && this.school.on) || !!(this.surfSchool && this.surfSchool.on);
+    const taken = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || this.taxi.carrying || this.schooling || !!(this.surfSchool && this.surfSchool.on);
     if (d < 450 && this.state === 'ride' && !taken) {
       const S = this.waves.surf;
       S.update(p.time);
