@@ -2171,12 +2171,12 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 .pt-crate { display: inline-block; width: 18px; height: 15px; flex: none; border-radius: 3px; background: linear-gradient(#ffc04a 0 34%, #a8701a 34% 44%, #e09a2a 44%); }
 .pt-crate.elite { background: linear-gradient(#ff5a5a 0 34%, #7a1414 34% 44%, #d92b2b 44%); }
 .pearl-shop { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
-.pearl-shop button { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 1px 8px; text-align: left; padding: 7px 9px 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--foam); }
+.pearl-shop button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 1px 8px; text-align: left; padding: 7px 9px 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--foam); }
 .pearl-shop button:hover { border-color: var(--pearl); }
 .pearl-shop button .pt-sw { grid-row: 1 / span 2; width: 26px; height: 26px; }
 .pearl-shop button b { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pearl-shop button small { grid-column: 2; color: var(--mist); font-size: 11px; }
-.pearl-shop button em { grid-column: 1 / -1; font-style: normal; font-family: var(--display); font-weight: 800; letter-spacing: 0.06em; font-size: 15px; color: var(--pearl); }
+.pearl-shop button em { grid-column: 3; grid-row: 1 / span 2; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-style: normal; font-family: var(--display); font-weight: 800; letter-spacing: 0.06em; font-size: 15px; color: var(--pearl); }
 .pearl-shop button.own em { color: var(--mist); }
 .pearl-shop button.on { border-color: var(--accent); }
 .pearl-shop button.on em { color: var(--accent); }
@@ -2195,4 +2195,9 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 @media (max-width: 520px) {
   .pass-title h2 { font-size: 28px; }
   .pass-today, .pearl-shop { grid-template-columns: 1fr; }
+}
+/* (phones on their side: eight tabs fit when only the open one and PASS keep their icon) */
+@media (max-height: 520px) and (max-width: 900px) {
+  .tabs button { padding-inline: 5px; }
+  .tabs button:not([aria-selected="true"]):not(.tab-pass) svg { display: none; }
 }
