@@ -26,6 +26,7 @@ export class Input {
     this.padIndex = -1;
     this.padBlocked = false;
     this.onPadChange = null;
+    this.away = null; // () => reading the page under the game: the keys scroll it
     this._rumbleT = 0;
     this._impactUntil = 0;
     addEventListener('gamepadconnected', (e) => {
@@ -42,6 +43,7 @@ export class Input {
       }
       const tag = (e.target && e.target.tagName) || '';
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (this.away && this.away()) return;
       this.keys.add(e.code);
       this.pressed.add(e.code);
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();

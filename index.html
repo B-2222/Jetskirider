@@ -363,6 +363,21 @@
         </section>
         </div>
         <div class="tab" data-tab="progress" role="tabpanel" hidden>
+        <section class="streak" aria-label="Riding streak">
+          <div class="row"><span class="lbl">STREAK</span><span class="world-val" id="streakInfo"></span></div>
+          <div class="win-card">
+            <div class="streak-dots" id="streakDots" aria-hidden="true"><i>1</i><i>2</i><i>3</i><i>4</i><i>5</i></div>
+            <div class="win-row"><span class="win-sw party"></span><span class="win-txt"><b>Party Lights</b><small id="streakNote"></small></span><button id="streakPreview" type="button">PREVIEW</button></div>
+            <small class="win-foot" id="streakPause"></small>
+          </div>
+        </section>
+        <section class="month" id="monthBox" aria-label="Monthly challenge" hidden>
+          <div class="row"><span class="lbl" id="monthLbl">CHALLENGE</span><span class="world-val" id="monthInfo"></span></div>
+          <div class="win-card">
+            <div class="win-row"><span class="win-sw" id="monthSwatch"></span><span class="win-txt"><b id="monthName"></b><small id="monthNote"></small></span><button id="monthPreview" type="button">PREVIEW</button></div>
+            <ol class="daily-list" id="monthList"></ol>
+          </div>
+        </section>
         <section class="daily" aria-label="Daily challenges">
           <div class="row"><span class="lbl">DAILY</span><span class="world-val" id="dailyInfo"></span></div>
           <ol class="daily-list" id="dailyList"></ol>
@@ -455,7 +470,7 @@
 
     <!-- web only (the CrazyGames and claude.ai builds leave this out): the
          pages next to the game, and a note about what the browser keeps -->
-    <footer class="site-links" id="siteLinks" aria-label="About this site"><a href="./how-to-play.html" target="_blank" rel="noopener">How to play</a><a href="./craft-guide.html" target="_blank" rel="noopener">Craft guide</a><a href="./about.html" target="_blank" rel="noopener">About and contact</a><a href="./privacy.html" target="_blank" rel="noopener">Privacy</a></footer>
+    <footer class="site-links" id="siteLinks" aria-label="About this site"><a class="site-more" href="#site">About the game ↓</a><a href="./how-to-play.html" target="_blank" rel="noopener">How to play</a><a href="./craft-guide.html" target="_blank" rel="noopener">Craft guide</a><a href="./about.html" target="_blank" rel="noopener">About and contact</a><a href="./privacy.html" target="_blank" rel="noopener">Privacy</a></footer>
     <div class="keep-note" id="keepNote" role="region" aria-label="Cookies and saved progress" hidden><p>This browser keeps your progress and login. jetski-rider.com uses Google AdSense, and Google may use cookies to show and measure ads. No ads are showing yet. <a href="./privacy.html#ads" target="_blank" rel="noopener">Read more</a></p><button id="keepOk" type="button">OK</button></div>
     <div class="keep-note app-note" id="appNote" role="region" aria-label="Add to your home screen" hidden><p id="appText"></p><span class="app-btns"><button id="appAdd" type="button">ADD</button><button id="appNo" class="no" type="button">Not now</button></span></div>
     <!-- /web only -->
@@ -644,8 +659,10 @@
         <li><b>Maps:</b> Palm Bay, Thunder Reef (giant fast surf), Glass Lake (flat water and quick rollers), Storm Coast (rough, rain, heavy surf), The Gorge (river drops and chutes), Breaker Beach (clean waves on a sandbar), The Bombie (giant waves way out deep: made for tow-in surfing), Harbour City (canals, bridges and big ship wakes) and the Turquoise Coast (4WD tracks and a sheltered bay). Each one has its own cash bonus.</li>
         <li><b>Buoy race:</b> ride into the glowing race circle (follow the green RACE arrow at the top, or pick <i>Race circle</i> in the garage) and stay in it for 10 seconds. Anyone in the circle with you races you. Everyone goes to the start line, then 3, 2, 1, GO: cross the start line, take every gate in order and come back to the finish. Follow the green arrow over your ski. Faster times win better medals, and beating mates pays extra.</li>
         <li><b>Levels:</b> everything you do earns XP. Every level pays cash, every five give you a new title, and some style items unlock free. At level 50 you can PRESTIGE: back to level 1 with a star and +10% cash for good.</li>
-        <li><b>Daily:</b> three new challenges every day (the same for everyone, new at midnight Perth time), a bonus for finishing all three, and a streak bonus for riding on days in a row.</li>
-        <li><b>Style:</b> ski wraps, jet colours, outfits and name tags. Tap once to see the price, tap again to buy; tap something you own to wear it. Everyone online sees your style.</li>
+        <li><b>Daily:</b> three new challenges every day (the same for everyone, new at midnight Perth time), a bonus for finishing all three, and a streak bonus for riding on days in a row. Time challenges only count while you are moving.</li>
+        <li><b>Party Lights:</b> ride 5 days in a row to win the lights for your jet skis and boats, for good. Miss a day and the streak starts again, but everyone gets one pause, once ever, that covers a missed day.</li>
+        <li><b>Monthly challenge:</b> finish every task before the month ends for a free wrap. A new one each month (garage, PROGRESS).</li>
+        <li><b>Style:</b> wraps, jet colours, outfits and name tags. Tap once to see the price, tap again to buy; tap something you own to wear it. Everyone online sees your style.</li>
         <li><b>Weekly leaderboard:</b> the biggest trick of the week and the fastest lap on each map and the MX track (bikes and 4WDs have their own, with an all-time board too). You need an account to be on it. The top 3 wear a crown online. It resets every Monday.</li>
         <li class="web-only"><b>Account:</b> SIGN UP in the garage with your email and a password and your progress saves to your account. Log in on any device to carry on.</li>
       </ul>
@@ -670,6 +687,64 @@
 
   <div id="flash"></div>
 </div>
+<!-- web only: about the game, below it on the same page (scroll down from the
+     garage). It is plain HTML, so it can be read while the game loads, and
+     when a browser can't start the game at all -->
+<main id="site">
+  <div class="site-in">
+    <h1>Jetski Rider</h1>
+    <p class="site-lead">A free 3D game about riding fast on water. Jet skis, boats, surfboards, 4WDs and dirt bikes, on your own or online with your mates. It runs in your browser, and there is nothing to install.</p>
+    <nav class="site-nav" aria-label="Guides"><a href="./how-to-play.html">How to play</a><a href="./maps.html">Maps</a><a href="./tricks.html">Tricks</a><a href="./surfing.html">Surfing</a><a href="./craft-guide.html">Craft guide</a><a href="./updates.html">Updates</a></nav>
+
+    <section>
+      <div><h2>Real waves, real wakes</h2>
+      <p>The sea is worked out live as you ride. Waves arrive in sets, stand up and break, and every boat leaves a wake you can jump. Hit a wave flat out and you can spin, flip or hang off the back in a Superman before you land.</p>
+      <p>Chain tricks together and the combo climbs to eight times the points. The <a href="./tricks.html">tricks guide</a> explains how to do each one.</p></div>
+      <img src="./shots/superman-small.jpg" width="800" height="450" loading="lazy" decoding="async" alt="A rider stretched out flat behind a yellow jet ski in mid-air">
+    </section>
+    <section>
+      <div><h2>Go surfing</h2>
+      <p>Stop your ski in deep water, grab a board and paddle in. There are four boards, and a short Surf School if you have never tried it. When you are ready, get towed into eight-metre waves at The Bombie.</p>
+      <p>Start with the <a href="./surfing.html">surfing guide</a>.</p></div>
+      <img src="./shots/tow-in-small.jpg" width="800" height="450" loading="lazy" decoding="async" alt="A surfer being towed onto a giant blue wave by a jet ski">
+    </section>
+    <section>
+      <div><h2>Take it off the water</h2>
+      <p>The Turquoise Coast has sand tracks, mud, dunes and steep clay climbs for the 4WDs, plus a full motocross track for the dirt bikes. 4WD School teaches tyre pressures, low range and diff locks in nine short lessons.</p>
+      <p>The <a href="./craft-guide.html">craft guide</a> lists everything you can drive, with prices and top speeds.</p></div>
+      <img src="./shots/hill-climb-small.jpg" width="800" height="450" loading="lazy" decoding="async" alt="A white 4WD climbing a rocky track with one front wheel in the air">
+    </section>
+    <section>
+      <div><h2>Nine maps</h2>
+      <p>A calm lagoon, a flat lake, a canyon river with nine drops, a storm that never stops, and a harbour town with canals to race through. Each map pays extra for a different kind of trick.</p>
+      <p>See the <a href="./maps.html">maps page</a> for tips and medal times.</p></div>
+      <img src="./shots/map-harbour-small.jpg" width="800" height="450" loading="lazy" decoding="async" alt="A jet ski in a stone canal beside colourful apartment buildings">
+    </section>
+
+    <h2>Your first five minutes</h2>
+    <ol>
+      <li>Press RIDE. You start with a free ski, and you do not need an account.</li>
+      <li>Hold <b>W</b> for gas and steer with <b>A</b> and <b>D</b>. On a phone, your left thumb steers and the pedals are on the right.</li>
+      <li>Keep some gas on in the corners. A jet ski only turns while the jet is pushing water.</li>
+      <li>Hit a ramp and land level. Tricks, races and jobs earn cash, and cash buys faster craft.</li>
+      <li>Want company? Pick a lobby in the ONLINE tab. The two big ones hold 32 riders each.</li>
+    </ol>
+    <p>All the controls are on the <a href="./how-to-play.html">how to play</a> page.</p>
+
+    <h2>Questions people ask</h2>
+    <h3>Is it really free?</h3>
+    <p>Yes. Everything in the garage is bought with cash you earn in the game.</p>
+    <h3>What does it run on?</h3>
+    <p>Any fairly recent computer, phone or tablet, in an up-to-date Chrome, Safari, Edge or Firefox. If it feels slow, choose Light graphics in Settings.</p>
+    <h3>Will I lose my progress?</h3>
+    <p>As a guest, your progress is saved in that browser only. Make an account and it follows you to any device. There is more on the <a href="./about.html#saves">about page</a>.</p>
+    <h3>Who makes it?</h3>
+    <p>Barsa. New things are added all the time, and players’ ideas go straight onto the list. The latest changes are on the <a href="./updates.html">updates page</a>.</p>
+
+    <p class="site-foot"><a href="./about.html">About and contact</a><a href="./privacy.html">Privacy policy</a><a href="#app">Back to the game</a></p>
+  </div>
+</main>
+<!-- /web only -->
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

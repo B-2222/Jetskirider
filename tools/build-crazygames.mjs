@@ -51,7 +51,7 @@ const fonts = fs.readFileSync(path.join(root, 'vendor/fonts/fonts.css'), 'utf8')
 
 // (without the links to the website's own pages and its note about saves:
 // CrazyGames does not want links to a site where the game can be played)
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/<!-- web only[\s\S]*?<!-- \/web only -->/, '');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/<!-- web only[\s\S]*?<!-- \/web only -->/g, '');
 const css = fs.readFileSync(path.join(root, 'style.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''); // (no comments)
 const body = html.slice(html.indexOf('<body>') + 6, html.indexOf('<script type="module"'));
 const page = `<!doctype html>
