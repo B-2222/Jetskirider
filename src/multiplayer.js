@@ -781,6 +781,12 @@ export class Remote {
       rider: clamp(s.ln || 0, -1, 1),
       airborne: !!s.a,
       slip: 0,
+      // (their tricks: stretched out, hands off, tucked for a flip, whipped)
+      sman: clamp(+s.sm || 0, 0, 1),
+      nohand: clamp(+s.nh || 0, 0, 1),
+      tuck: clamp(+s.tu || 0, 0, 1),
+      whip: clamp(+s.wh || 0, -1, 1),
+      flip: s.fl > 0 ? 1 : s.fl < 0 ? -1 : 0,
     };
     this.model.update(tele, dt);
     if (this.rider.group.visible && (dist < 90 || this.frame % 4 === 0)) {
@@ -1964,7 +1970,7 @@ export class Multiplayer {
       pw: r2(T.power * T.pumpLoad),
       ln: r2(p.ctrl.lean),
       li: r2(p.leanIn || 0),
-      sm: r2(T.superman || 0),
+      sm: r2(T.superman || T.sman || 0),
       jo: r2(g.effects.jetOut || 0),
       jw: r2(g.effects.washAmt || 0),
       tu: r2(T.tuck || 0),
@@ -1984,6 +1990,13 @@ export class Multiplayer {
     // a boat: engine power, how hard the prop bites and how deep it runs
     // (what everyone else needs to draw its rooster tail and standing blast)
     if (g.spec.boat) st.bp = [r2(T.power || 0), r2(T.pumpLoad || 0), r2(T.nozzleDepth || 0)];
+    // a dirt bike: hands off, a whip, which way it's flipping (the Superman
+    // and the tuck go as a ski's do)
+    if (g.isBike) {
+      st.nh = r2(T.nohand || 0);
+      st.wh = r2(T.whip || 0);
+      st.fl = T.flip || 0;
+    }
     // a ski: its rooster tail exactly as I see it (presence merges: null
     // clears it when the jet stops)
     const J = g.effects.tailNet;

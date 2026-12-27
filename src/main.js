@@ -99,6 +99,7 @@ import { Input, PAD } from './input.js';
 import { Multiplayer, LOBBIES, lobbyMax } from './multiplayer.js';
 import { Audio } from './audio.js';
 import { Tricks } from './tricks.js';
+import { BikeTricks } from './biketricks.js';
 import { EffectComposer } from '../vendor/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from '../vendor/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from '../vendor/addons/postprocessing/UnrealBloomPass.js';
@@ -414,6 +415,8 @@ class Game {
         if (info && info.air) this.missionEvent('air', info.air);
       }
     });
+    // (a dirt bike's: flips, whips, Supermans and wheelies, through the same book)
+    this.bikeTricks = new BikeTricks(this.tricks);
     this.wetLens = new WetLens(document.body);
     this.mp = new Multiplayer(this);
     this.photo = new PhotoMode(this);
@@ -680,6 +683,7 @@ class Game {
     }
     this.isCar = wantCar;
     this.isBike = wantCar && bike;
+    if (this.bikeTricks) this.bikeTricks.reset(); // (a jump half counted on the last bike isn't this one's)
     if (this.input) this.input.bike = this.isBike;
     this.carPreview = !!spec.car && !MAP.coast;
     if (bike) {
@@ -4733,6 +4737,7 @@ class Game {
     this.lastTryHint = now;
     this.tryHints = (this.tryHints || 0) + 1;
     const pad = this.input.usingGamepad;
+    if (this.isBike) return this.showHint('Not enough air left for a trick: hit a bigger jump, and go for it as you leave the lip', 3);
     if (this.spec.standup) {
       const pull = pad ? 'hold ' + pb('B') : this.mobile ? 'hold PULL BACK' : 'hold <kbd>Space</kbd>';
       this.showHint('Not enough air left to flip: hit a bigger wave flat out and ' + pull + ' as you leave the lip', 3);
@@ -4740,6 +4745,23 @@ class Game {
       const x = pad ? pb('X') : this.mobile ? 'TRICK' : '<kbd>X</kbd>';
       this.showHint('Not enough air for a Superman: hit a bigger jump and press ' + x + ' right after take-off', 3);
     }
+  }
+
+  // a dirt bike's first few big jumps: what you can do up there
+  bikeAirHint(dt) {
+    const T = this.phys.tele;
+    if (!T.airborne || T.airTime < 0.5 || (T.tLand || 0) < 0.7 || this.hintTimer > 0) return;
+    const n = parseInt(store.get('bike-air', '0'), 10) || 0;
+    if (n >= 4 || performance.now() - (this.lastAirHint || -1e9) < 25000) return;
+    this.lastAirHint = performance.now();
+    store.set('bike-air', String(n + 1));
+    this.showHint(this.bikeTrickTip(), 8);
+  }
+
+  bikeTrickTip() {
+    if (this.input.usingGamepad) return 'In the air: hold ' + pb('A') + ' off the lip to <b>backflip</b> (stick up for a front flip) · steer to <b>whip</b> · ' + pb('LT') + ' <b>Superman</b> · ' + pb('B') + ' <b>no-hander</b> · both for a <b>Rock Solid</b>';
+    if (this.mobile) return 'In the air: hold <b>LEAN BACK</b> off the lip to backflip (<b>LEAN FWD</b> front flips) · steer to whip · <b>BRAKE</b> is a Superman · <b>REAR BRAKE</b> a no-hander';
+    return 'In the air: hold <kbd>Shift</kbd> off the lip to <b>backflip</b> (<kbd>X</kbd> front flips) · <kbd>A</kbd><kbd>D</kbd> <b>whip</b> · <kbd>S</kbd> <b>Superman</b> · <kbd>Space</kbd> <b>no-hander</b> · both for a <b>Rock Solid</b>';
   }
 
   showStandupHint() {
@@ -4787,6 +4809,10 @@ class Game {
     tb('trimUp').textContent = four ? 'GEAR +' : 'TRIM +';
     tb('trimDown').hidden = tb('trimUp').hidden = bk || four || !!this.spec.standup || !this.spec.trimUp;
     $('tRbrake').hidden = !bk;
+    $('tRbrake').textContent = 'REAR BRAKE';
+    tb('brake').textContent = 'BRAKE';
+    $('touch').classList.remove('air');
+    $('hud').classList.toggle('bike', bk); // (its tricks and the lap clock share a spot: see the styles)
     this.input.bike = bk;
     this.input.bash = !!this.spec.bash;
     this.input.four = four;
@@ -4838,6 +4864,18 @@ class Game {
     if (on && this.stuckT > (this.isCar ? 2.5 : 1.2) && !T.lcArmed && this.drag.state === 'idle') this.recoverT = 4;
     else this.recoverT = on ? Math.max(0, (this.recoverT || 0) - dt) : 0;
     set('tRecover', this.recoverT > 0, 'RECOVER', false);
+    // (a dirt bike in the air with room for a trick: its buttons say what
+    // they'll do up there)
+    const up = on && !!this.isBike && T.airborne && T.airTime > 0.2 && (T.tLand || 0) > 0.55 ? 1 : 0;
+    if (this.isBike && was.air !== up) {
+      was.air = up;
+      const tb = (n) => document.querySelector('#touch [data-btn="' + n + '"]');
+      tb('fwd').textContent = up ? 'FRONT FLIP' : 'LEAN FWD';
+      tb('back').textContent = up ? 'BACKFLIP' : 'LEAN BACK';
+      tb('brake').textContent = up ? 'SUPERMAN' : 'BRAKE';
+      $('tRbrake').textContent = up ? 'NO HANDS' : 'REAR BRAKE';
+      $('touch').classList.toggle('air', !!up);
+    }
   }
 
   // what the keys in a tip are called on a phone's buttons
@@ -5430,8 +5468,11 @@ class Game {
     const p = this.phys;
     w.on = true;
     w.t = 0;
+    // (off a bike in the middle of a trick, or as it lands: that jump's worth nothing)
+    const lost = this.isBike ? this.bikeTricks.fail() : 0;
     this.tricks.fail();
     this.banner(reason, 1.8);
+    if (lost > 0) this.popTrick('TRICK LOST · ' + money(Math.round(lost * CASH_PER_POINT * this.starMult())) + ' GONE', 0, 'note', null);
     // throw the rider clear
     const rg = this.rider.group;
     this.rider.ragdoll = true;
@@ -6019,8 +6060,14 @@ class Game {
       const rk = m.side ? 0 : Math.max(c.rooster, c.bash * 0.45);
       // (towing: back and up far enough to see over the boat on the trailer)
       const tw = this.isCar && this.trailer && this.trailer.hitched && !m.side ? this.trailer.D.Lt * 0.8 + 1.5 : 0;
-      const dist = m.dist + spd * 0.055 + c.userPitch * 2 + rk * 3.5 + tw;
-      const h = m.h + c.userPitch * 5 + Math.max(0, T.pitch) * 1.2 + rk * 0.6 + tw * 0.3;
+      // (a dirt bike off a jump: back and up a little, to see what the rider
+      // does up there and where it's coming down; and going right round in
+      // a flip the camera stays where it was, it doesn't climb with the nose)
+      const bk = !!this.isBike && !this.wipe.on;
+      c.air = damp(c.air || 0, bk && T.airborne && T.airTime > 0.25 && (T.tLand || 0) > 0.25 ? 1 : 0, 0.45, dt);
+      const cp = bk ? clamp(T.pitch, -0.6, 0.9) * (1 - (T.tuck || 0)) : T.pitch;
+      const dist = m.dist + spd * 0.055 + c.userPitch * 2 + rk * 3.5 + tw + c.air * 1.2;
+      const h = m.h + c.userPitch * 5 + Math.max(0, cp) * 1.2 + rk * 0.6 + tw * 0.3 + c.air * 0.45;
       const des = new THREE.Vector3(target.x - fx * dist, target.y + h, target.z - fz * dist);
       if (snap) c.pos.copy(des);
       else {
@@ -6031,6 +6078,9 @@ class Game {
       const wh = Math.max(this.world.waterHeight(c.pos.x, c.pos.z, p.time), this.world.groundAt(c.pos.x, c.pos.z)) + 0.45;
       if (c.pos.y < wh) c.pos.y = wh;
       cam.position.copy(c.pos);
+      // (a bike landing off a jump: the camera sinks with the hit and comes back up)
+      c.dip = damp(c.dip || 0, 0, 0.22, dt);
+      cam.position.y -= c.dip;
       c.shake = Math.max(0, c.shake - dt * 2.2);
       const sh = c.shake * 0.12 + smoothstep(18, 32, spd) * 0.012;
       if (sh > 0) {
@@ -6152,8 +6202,23 @@ class Game {
       this.uiCache.boostHot = !!T.boosting;
       u.boostVal.classList.toggle('hot', !!T.boosting);
     }
-    u.live.hidden = true;
-    u.combo.hidden = true;
+    if (this.isBike) {
+      // (a bike does tricks: the score, what it's doing now and the combo)
+      set('score', u.score, this.tricks.score.toLocaleString());
+      set('best', u.best, this.tricks.best.toLocaleString());
+      const live = this.tricks.live;
+      if (live) {
+        u.live.hidden = false;
+        set('liveName', u.liveName, live);
+        set('livePts', u.livePts, String(Math.round(this.tricks.livePts)));
+      } else u.live.hidden = true;
+      const combo = this.tricks.combo;
+      u.combo.hidden = combo < 2;
+      if (combo >= 2) set('combo', u.combo, 'x' + combo);
+    } else {
+      u.live.hidden = true;
+      u.combo.hidden = true;
+    }
     if (this.hintTimer > 0) {
       this.hintTimer -= dt;
       if (this.hintTimer <= 0) u.hint.classList.remove('show');
@@ -6378,8 +6443,8 @@ class Game {
 
   ctlHint() {
     if (this.isBike) {
-      if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LT') + ' front brake · ' + pb('B') + ' back brake · ' + pb('LS') + ' steer, push up to lean forward, down to lean back · ' + pb('A') + ' lean back · ' + pb('RB') + pb('LB') + ' gears · ' + pb('DOWN') + ' recover';
-      return this.mobile ? 'GAS to go, BRAKE for the front brake, REAR BRAKE to slide the back. LEAN BACK for wheelies and jumps, LEAN FWD in a turn to turn tighter.' : '<kbd>W</kbd> gas · <kbd>S</kbd> front brake · <kbd>Space</kbd> back brake · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>Shift</kbd> lean back (wheelies) · <kbd>X</kbd> lean forward (tighter turns) · <kbd>E</kbd><kbd>Q</kbd> gears · <kbd>R</kbd> recover';
+      if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LT') + ' front brake · ' + pb('B') + ' back brake · ' + pb('LS') + ' steer, push up to lean forward, down to lean back · ' + pb('A') + ' lean back · ' + pb('RB') + pb('LB') + ' gears · ' + pb('DOWN') + ' recover · in the air: ' + pb('A') + ' backflip, steer to whip, ' + pb('LT') + ' Superman, ' + pb('B') + ' no-hander';
+      return this.mobile ? 'GAS to go, BRAKE for the front brake, REAR BRAKE to slide the back. LEAN BACK for wheelies, LEAN FWD in a turn to turn tighter. In the air: hold LEAN BACK to backflip, steer to whip, BRAKE for a Superman, REAR BRAKE for a no-hander.' : '<kbd>W</kbd> gas · <kbd>S</kbd> front brake · <kbd>Space</kbd> back brake · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>Shift</kbd> lean back (wheelies) · <kbd>X</kbd> lean forward (tighter turns) · <kbd>E</kbd><kbd>Q</kbd> gears · <kbd>R</kbd> recover · in the air: <kbd>Shift</kbd> backflip, <kbd>A</kbd><kbd>D</kbd> whip, <kbd>S</kbd> Superman, <kbd>Space</kbd> no-hander';
     }
     if (this.isCar) {
       if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LT') + ' brake (hold when stopped to reverse) · ' + pb('LS') + ' steer · ' + pb('RB') + pb('LB') + ' gears · ' + pb('A') + ' boost · ' + pb('B') + ' handbrake · ' + pb('X') + ' diff locks · ' + pb('VIEW') + ' low range · ' + pb('DOWN') + ' recover';
@@ -6656,7 +6721,8 @@ class Game {
       // boats have no rider to throw about: no leaning, no tricks (and a
       // 4WD's Q and E are low range and the diff locks, not trim)
       // (a dirt bike's rider leans: back for wheelies, forward to keep the
-      // front down; no tricks yet)
+      // front down; its tricks are the lean, the steering and the brakes
+      // once it's in the air, not the trick button)
       // (except a tinny: the driver's weight is what stands it on its stern)
       if ((this.spec.boat && !this.spec.bash) || (this.isCar && !this.isBike)) p.ctrl.lean = 0;
       if (this.spec.boat || (this.isCar && !this.isBike)) p.ctrl.trick = 0;
@@ -6731,6 +6797,7 @@ class Game {
         const s = clamp((fx.impactFlag - 3) / 7, 0.1, 1);
         this.audio.slap(0.4 + 0.6 * s);
         this.cam.shake = Math.max(this.cam.shake, s * 0.8);
+        if (this.isBike) this.cam.dip = Math.max(this.cam.dip || 0, 0.12 + 0.3 * s);
         this.input.rumble(0.3 + 0.6 * s, 0.5 * s + 0.2, 100 + 220 * s);
       }
     } else {
@@ -6883,6 +6950,9 @@ class Game {
           // (the combo still runs out)
           const tr = this.tricks;
           if (tr.comboTimer > 0 && (tr.comboTimer -= dt) <= 0) tr.combo = 1;
+        } else if (this.isBike) {
+          this.bikeTricks.update(dt, p);
+          this.bikeAirHint(dt);
         } else if (!this.isCar) this.tricks.update(dt, p);
         this.progressTick(dt);
         if (!this.surf.on) this.checkWipeout(dt);

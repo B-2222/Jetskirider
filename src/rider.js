@@ -296,7 +296,10 @@ export class Rider {
   // on a dirt bike: sat down through the corners (the inside leg out when
   // it's tight and slow), up on the pegs on the straights, through the rough
   // and over the jumps, weight back for a wheelie and forward over the bars,
-  // a boot down on the ground when it's stopped
+  // a boot down on the ground when it's stopped. In the air: tucked up
+  // through a flip, stretched out flat behind the bars in a Superman, sat
+  // up with both arms in the air in a no-hander (both at once: a Rock
+  // Solid, let go of everything), looking where they're going in a whip.
   updateBike(dt, model, skiGroup, s) {
     const T = s.tele;
     const A = model.anchors;
@@ -321,7 +324,19 @@ export class Rider {
     if (Math.abs(lean) > 0.12) this.legSide = lean > 0 ? 1 : -1;
     const outT = air ? 0 : corner * smoothstep(1.5, 3.5, u) * (1 - smoothstep(13, 19, u)) * (1 - this.stand);
     this.legOutK = damp(this.legOutK || 0, outT, outT > (this.legOutK || 0) ? 0.12 : 0.2, dt);
-    this.headYaw = damp(this.headYaw, clamp(-s.steer * 0.35 - (T.slip || 0) * 0.4, -0.8, 0.8), 0.15, dt);
+    // the tricks (0..1 each; a whip -1 left .. 1 right)
+    const sm = clamp(T.sman || 0, 0, 1), nh = clamp(T.nohand || 0, 0, 1), tk = clamp(T.tuck || 0, 0, 1), whp = clamp(T.whip || 0, -1, 1);
+    // (whipped sideways they look back down the way they're going)
+    this.headYaw = damp(this.headYaw, clamp(-s.steer * 0.35 * (1 - Math.abs(whp)) - (T.slip || 0) * 0.4 + whp * 0.7, -0.8, 0.8), 0.15, dt);
+    // (the bike's pitch, for holding the body up against it: not while it's going right round)
+    const bp = (T.pitch || 0) * (1 - tk);
+    const over = (T.flip || 0) < 0 || (!T.flip && rIn > 0.2); // (going over forwards)
+    // down off a jump: they soak it up, knees and elbows folding with the
+    // hit and pushing back up (the harder it lands, the deeper)
+    if (this._bAir && !air) this.landK = Math.max(this.landK || 0, clamp(((T.landV || 0) - 2.5) / 7, 0, 1));
+    this._bAir = air;
+    this.landK = damp(this.landK || 0, 0, 0.2, dt);
+    const lk = this.landK;
     const st = this.stand, lb = this.leanBack, lf = this.leanFwd, lo = this.legOutK, sk = this.stopK;
     const side = this.legSide || 1;
 
@@ -333,22 +348,32 @@ export class Rider {
     const sitY = seat.y + 0.09;
     const upX = peg.x - 0.03 - lb * 0.18 + lf * 0.1;
     const upY = peg.y + 0.7 - this.bRough * 0.1 - (air ? 0.05 : 0);
-    hip.set(sitX + (upX - sitX) * st, sitY + (upY - sitY) * st, -sk * 0.04 + lo * side * 0.03);
-    // the body: forward over the bars (more when stood up), back for a
-    // wheelie, nearer upright than the bike in a corner
-    let tl = 0.48 + st * 0.26 + lf * 0.32 - lb * 0.35 + clamp(T.pitch || 0, -0.4, 0.9) * 0.55;
-    tl = clamp(tl, -0.1, 1.2);
-    const rollIn = clamp(-lean * 0.3, -0.3, 0.3);
-    const chest = this.chest;
-    _c.set(Math.sin(tl), Math.cos(tl) * Math.cos(rollIn), Math.cos(tl) * Math.sin(rollIn));
-    chest.copy(hip).addScaledVector(_c, DIM.torso);
-
-    // hands on the grips (model space)
+    // (tucked up for a flip: down off straight legs, in tight to the bike)
+    hip.set(sitX + (upX - sitX) * st, sitY + (upY - sitY) * st * (1 - 0.45 * tk) * (1 - 0.5 * lk), -sk * 0.04 + lo * side * 0.03);
+    // the grips (model space)
     const hl = this._hl, hr = this._hr;
     model.gripL.getWorldPosition(hl);
     model.gripR.getWorldPosition(hr);
     skiGroup.worldToLocal(hl);
     skiGroup.worldToLocal(hr);
+    // (a Superman: the hips out behind the bike, level with the bars)
+    if (sm > 0.001) hip.lerp(_b.set((hl.x + hr.x) / 2 - 1.0, (hl.y + hr.y) / 2 + 0.03, 0), sm);
+    // the body: forward over the bars (more when stood up), back for a
+    // wheelie, nearer upright than the bike in a corner
+    let tl = 0.48 + st * 0.26 + lf * 0.32 - lb * 0.35 + clamp(bp, -0.4, 0.9) * 0.55;
+    tl = clamp(tl, -0.1, 1.2);
+    // (hands off: sat right up; flat out behind the bars for a Superman;
+    // tucked: pulled in against the tank, or back off the bars going over
+    // backwards)
+    tl += (0.04 - tl) * nh * (1 - sm);
+    tl += (1.38 - tl) * sm;
+    tl += tk * (1 - sm) * (over ? 0.2 : -0.1) + lk * 0.22;
+    const rollIn = clamp(-lean * 0.3, -0.3, 0.3);
+    const chest = this.chest;
+    _c.set(Math.sin(tl), Math.cos(tl) * Math.cos(rollIn), Math.cos(tl) * Math.sin(rollIn));
+    chest.copy(hip).addScaledVector(_c, DIM.torso);
+
+    // hands on the grips
     // (the wrists sit behind and above the bar; the body leans to suit)
     model.gripR.parent.getWorldQuaternion(this._barQ);
     this._skiQi.copy(skiGroup.quaternion).invert();
@@ -356,7 +381,15 @@ export class Rider {
     const wr = this._wr || (this._wr = [new THREE.Vector3(), new THREE.Vector3()]);
     for (let i = 0; i < 2; i++) wr[i].set(-0.07, 0.035, 0).applyQuaternion(this._barQ).add(i ? hr : hl);
     const tw = -s.steer * 0.26;
-    this.reachFor(hip, chest, wr, tw, 0.36);
+    // (with their hands off there's nothing to reach for)
+    if (nh > 0.001) {
+      const c0 = this._c0 || (this._c0 = new THREE.Vector3());
+      c0.copy(chest);
+      this.reachFor(hip, chest, wr, tw, 0.36);
+      chest.lerp(c0, nh);
+      _c.subVectors(chest, hip).normalize();
+      chest.copy(hip).addScaledVector(_c, DIM.torso);
+    } else this.reachFor(hip, chest, wr, tw, 0.36);
     const up = _c.subVectors(chest, hip).normalize();
     const right = new THREE.Vector3(Math.sin(tw), 0, Math.cos(tw));
     right.addScaledVector(up, -right.dot(up)).normalize();
@@ -367,7 +400,9 @@ export class Rider {
     // head: up, eyes on where it's going
     this.head.position.copy(chest).addScaledVector(up, DIM.neck + 0.03).addScaledVector(fwd, 0.02);
     {
-      const headPitch = clamp(tl * 0.6 - clamp(T.pitch || 0, -0.4, 1.0) * 0.5, -0.3, 0.7);
+      // (flat out in a Superman they look up, ahead; going over backwards
+      // they throw their head back to spot the landing)
+      const headPitch = clamp(tl * 0.6 - clamp(bp, -0.4, 1.0) * 0.5, -0.3, 0.7) * (1 - sm) + 0.85 * sm + tk * (1 - sm) * (over ? -0.2 : 0.35);
       const hq = this.head.quaternion;
       hq.setFromRotationMatrix(_m);
       _q.setFromAxisAngle(UP, this.headYaw);
@@ -384,15 +419,39 @@ export class Rider {
       const arm = this.arm[i];
       const sh = new THREE.Vector3().copy(chest).addScaledVector(right, sgn * DIM.shoulder).addScaledVector(up, -0.045);
       const grip = i === 0 ? hl : hr;
-      const hand = wr[i];
+      const hand = new THREE.Vector3().copy(wr[i]);
       const pole = new THREE.Vector3(-0.35, 0.05, sgn * 0.9);
+      if (nh > 0.001) {
+        // hands off: both arms up and out wide (out to the sides, flat out
+        // behind the bars)
+        _b.copy(sh)
+          .addScaledVector(right, sgn * (0.4 + 0.12 * sm))
+          .addScaledVector(up, 0.38 - 0.26 * sm)
+          .addScaledVector(fwd, 0.06 - 0.1 * sm);
+        hand.lerp(_b, nh);
+        pole.lerp(_b.set(0, 0, 0).addScaledVector(up, -0.5).addScaledVector(right, sgn * 0.6).addScaledVector(fwd, -0.3), nh);
+      }
       const el = new THREE.Vector3();
       this.ik(sh, hand, DIM.upper, DIM.fore, pole, el);
-      _a.subVectors(hand, el).normalize();
-      const wrist = new THREE.Vector3().copy(el).addScaledVector(_a, DIM.fore);
+      const dir = _a.subVectors(hand, el).normalize();
+      const wrist = new THREE.Vector3().copy(el).addScaledVector(dir, DIM.fore);
       this.setArm(i, sh, el, wrist);
       arm.glove.position.copy(grip);
       arm.glove.quaternion.copy(this._barQ);
+      if (nh > 0.001) {
+        // (an open glove on the end of the arm, not round the grip)
+        const gz = new THREE.Vector3().copy(fwd).multiplyScalar(-sgn);
+        gz.addScaledVector(dir, -gz.dot(dir));
+        if (gz.lengthSq() < 1e-4) gz.copy(right);
+        gz.normalize();
+        const gy = new THREE.Vector3().crossVectors(gz, dir).normalize();
+        gz.crossVectors(dir, gy);
+        const fm = this._fm || (this._fm = new THREE.Matrix4());
+        fm.makeBasis(dir, gy, gz);
+        _q.setFromRotationMatrix(fm);
+        arm.glove.quaternion.slerp(_q, nh);
+        arm.glove.position.lerp(_b.copy(wrist).addScaledVector(dir, 0.07), nh);
+      }
     }
     // legs: boots on the pegs (on the balls of the feet stood up); the
     // inside one out in a corner; stopped, the left one down
@@ -413,14 +472,20 @@ export class Rider {
         foot.lerp(A.footDown, sk);
         pole.lerp(new THREE.Vector3(0.6, 0.3, -0.9), sk);
       }
+      if (sm > 0.001) {
+        // (a Superman: off the pegs and straight out behind, a little apart)
+        foot.lerp(_b.set(hj.x - 0.84, hj.y + 0.1 + 0.03 * sgn, sgn * 0.17), sm);
+        pole.lerp(_b.set(0, -1, sgn * 0.2), sm);
+      }
       const ankle = new THREE.Vector3(foot.x - 0.05, foot.y + 0.07, foot.z);
       const kn = new THREE.Vector3();
       this.ik(hj, ankle, DIM.thigh, DIM.shin, pole, kn);
       _a.subVectors(ankle, kn).normalize();
       const an = new THREE.Vector3().copy(kn).addScaledVector(_a, DIM.shin);
       this.setLeg(i, hj, kn, an);
-      leg.foot.position.set(an.x + 0.06, an.y - 0.045, an.z);
-      leg.foot.rotation.set(0, 0, 0);
+      leg.foot.position.set(an.x + 0.06 - 0.09 * sm, an.y - 0.045 - 0.03 * sm, an.z);
+      // (trailing out behind, the toes hang down)
+      leg.foot.rotation.set(0, 0, -1.3 * sm);
     }
   }
 

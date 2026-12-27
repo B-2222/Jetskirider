@@ -31,13 +31,22 @@
 //    nose), the back locks up and slides.
 //  - The rider's weight: lean back to wheelie or lift the nose in the air,
 //    forward to keep the front down or nose it over.
+//  - Tricks in the air. Hold your weight back (or forward) off a jump
+//    with the air to get round and the rider throws a backflip (or a
+//    front flip), tucking up harder the less time there is, and stops it
+//    at the landing's angle; let go early and they bring it back. Steer
+//    and they whip it: lay it over and swing the back out, then pull it
+//    straight again before the ground. A brake pulled once you're up is
+//    not a brake any more but a trick: the lever a Superman (hands on the
+//    bars, body out behind), the pedal a no-hander. Land still stretched
+//    out or with your hands off and you're off.
 //  - Crashes: landing crooked, nose first or on the back fender, casing a
 //    jump flat, lean past what the tyres can hold, looping a wheelie,
 //    going over the bars, hitting something hard, the bars or the rider
 //    touching down. The rider is thrown off and the bike falls over and
 //    slides along on its bars, pegs and plastics.
 
-import { clamp, damp } from './util.js';
+import { clamp, damp, wrapAngle } from './util.js';
 import { CarPhysics, HARD } from './carphysics.js';
 
 const G = 9.81;
@@ -68,6 +77,26 @@ function torqueAt(curve, rpm) {
   return curve[curve.length - 1][1];
 }
 
+const TAU = Math.PI * 2;
+
+// what the rider's up to in the air
+const airState = () => ({
+  on: false,
+  tLand: 0, // seconds until the wheels touch (worked out a few times a second)
+  want: 0.06, // the angle to land at: the slope it's coming down on, a touch nose-up
+  pT: 0,
+  hc: 1, hs: 0, // the nose's heading against the axle's, from when it could last be told
+  thU: 0, th0: 0, pWas: 0, // pitch, counted on round past upside down
+  flip: 0, // +1 a backflip under way, -1 a front flip
+  n: 0, base: 0, hold: 0, pre: false,
+  out: 0, // just round: stopping it for the landing
+  tk: 0, // tucked up
+  wh: 0, whK: 0, // a whip (-1 left .. 1 right), and the strength it takes
+  nh: 0, sm: 0, // hands off, and stretched out behind
+  lf: false, lr: false, fbWas: false, rbWas: false, // the brakes, pulled in the air
+  try: 0,
+});
+
 export class BikePhysics extends CarPhysics {
   // (CarPhysics's constructor calls setSpec before this class's own fields
   // could be set, so everything of the bike's own is made in here)
@@ -90,12 +119,16 @@ export class BikePhysics extends CarPhysics {
       this.vWas = 0;
       this.decel = 0;
       this.wheelie = 0;
+      this.stoppie = 0;
+      this.airS = airState();
       this.wheels = [];
     }
     this.m = spec.mass;
     this.Ix = c.Ix;
     this.Iy = c.Iy;
     this.Iz = c.Iz;
+    // how fast the rider gets it round (rad/s, untucked: half as fast again tucked right up)
+    this.flipRate = 3.6 + 0.26 * ((spec.stats && spec.stats.tricks) || 8);
     this.R = c.Rr;
     this.cgH = c.cgH;
     this.top = spec.top;
@@ -227,9 +260,48 @@ export class BikePhysics extends CarPhysics {
     this.decel = 0;
     this.vWas = 0;
     this.wheelie = 0;
+    this.stoppie = 0;
+    Object.assign(this.airS, airState());
+    this.fhx = Math.cos(yaw);
+    this.fhz = -Math.sin(yaw);
     this.tele.airTime = 0;
     this.tele.impact = 0;
     this.frozen = false;
+  }
+
+  // (upside down in a flip the nose points back the way it came: then it's
+  // the heading the step worked out)
+  get yaw() {
+    const { qx, qy, qz, qw } = this;
+    const fx = 1 - 2 * (qy * qy + qz * qz), fz = 2 * (qx * qz - qy * qw);
+    const uy = 1 - 2 * (qx * qx + qz * qz);
+    if (uy > 0.35 && fx * fx + fz * fz > 0.25) return Math.atan2(-fz, fx);
+    return Math.atan2(-this.fhz, this.fhx);
+  }
+
+  // in the air: when and where it comes down, and how the ground lies there
+  airAhead(fhx, fhz) {
+    const A = this.airS, C = this.spec.car;
+    const g = G * (1 - (this.fun.lowGrav || 0));
+    const lift = C.cgH + 0.1; // (the wheels hang down a little)
+    const STEP = 0.07;
+    let prev = this.py - lift - this.ground(this.px, this.pz).h;
+    let tHit = 4;
+    for (let i = 1; i <= 57; i++) {
+      const t = i * STEP;
+      const cl = this.py + this.vy * t - 0.5 * g * t * t - lift - this.ground(this.px + this.vx * t, this.pz + this.vz * t).h;
+      if (cl <= 0) {
+        tHit = prev > 0 ? t - STEP + (STEP * prev) / (prev - cl) : t - STEP;
+        break;
+      }
+      prev = cl;
+    }
+    A.tLand = Math.max(0, tHit);
+    const lx = this.px + this.vx * tHit, lz = this.pz + this.vz * tHit;
+    const sA = this.ground(lx + fhx * 1.2, lz + fhz * 1.2).h, sB = this.ground(lx - fhx * 1.2, lz - fhz * 1.2).h;
+    // (coming up short into the face of the next jump they don't match its
+    // slope: the front goes in first and the forks take it)
+    A.want = clamp(Math.atan2(sA - sB, 2.4) + 0.06, -0.6, 0.2);
   }
 
   // the rider comes off (the game reads `crashed` and throws them clear)
@@ -275,8 +347,36 @@ export class BikePhysics extends CarPhysics {
       return o;
     };
     const V = this._v || (this._v = { x: 0, y: 0, z: 0 });
+    // the rider turning the bike in the air about a line of their choosing
+    // (k: rad/s2). A bike's harder to turn end over end than to spin or
+    // roll, so a plain push about a line that isn't one of its own axes
+    // would send it off about another as well: laid over in a whip, the
+    // swing of the back would drop the nose.
+    const turn = (ax, ay, az, k) => {
+      const af = (ax * fx + ay * fy + az * fz) * k * this.Ix, au = (ax * ux + ay * uy + az * uz) * k * this.Iy, ar = (ax * rx + ay * ry + az * rz) * k * this.Iz;
+      Tx += fx * af + ux * au + rx * ar;
+      Ty += fy * af + uy * au + ry * ar;
+      Tz += fz * af + uz * au + rz * ar;
+    };
     const hl = Math.hypot(fx, fz) || 1;
-    const fhx = fx / hl, fhz = fz / hl;
+    let fhx = fx / hl, fhz = fz / hl;
+    // (upside down in a flip, or with the nose at the sky, the nose no longer
+    // says which way the bike's heading: the axle does, turned by however
+    // far the two were apart when the nose last could)
+    const A = this.airS;
+    {
+      const rl = Math.hypot(rx, rz);
+      if (rl > 0.3) {
+        const hx = rz / rl, hz = -rx / rl;
+        if ((uy > 0.35 && hl > 0.5) || this.contactsWas > 0 || this.down > 0) {
+          A.hc = hx * fhx + hz * fhz;
+          A.hs = hx * fhz - hz * fhx;
+        } else {
+          fhx = hx * A.hc - hz * A.hs;
+          fhz = hx * A.hs + hz * A.hc;
+        }
+      }
+    }
     this.fhx = fhx;
     this.fhz = fhz;
     const vFwd = this.vx * fhx + this.vz * fhz;
@@ -293,7 +393,55 @@ export class BikePhysics extends CarPhysics {
     let fb = down ? 0.15 : clamp(c.brake, 0, 1); // front brake (the lever)
     let rb = down ? 0.3 : clamp(c.handbrake || 0, 0, 1); // back brake (the pedal)
     const leanIn = down ? 0 : clamp(c.lean || 0, -1, 1); // the rider's weight: + forward, - back
-    const pitch = Math.asin(clamp(fy, -1, 1));
+    // (the nose's angle, counted on round past straight up: the same as
+    // asin(fy) until it's on its back)
+    const pitch = Math.atan2(fy, fx * fhx + fz * fhz);
+    // --- up in the air ---------------------------------------------------------
+    const air0 = !grounded && !down;
+    if (air0) {
+      if (!A.on) {
+        A.on = true;
+        A.pT = 0;
+        A.thU = A.th0 = A.pWas = pitch;
+        A.flip = A.n = A.hold = A.out = 0;
+        A.pre = Math.abs(leanIn) > 0.5; // (already hauling on it as it left the lip)
+      }
+      A.thU += wrapAngle(pitch - A.pWas);
+      A.pWas = pitch;
+      if ((A.pT -= dt) <= 0) {
+        this.airAhead(fhx, fhz);
+        A.pT = 1 / 24;
+      } else A.tLand = Math.max(0, A.tLand - dt);
+    } else if (A.on) {
+      A.on = false;
+      A.flip = A.n = A.hold = A.out = 0;
+      A.tLand = 0;
+    }
+    // a brake pulled once you're up there is a trick: the lever a Superman,
+    // the pedal a no-hander (held from the ground, it's still a brake; and
+    // with too little air left for one, a brake's all it is). Coming in to
+    // land the rider gets back on by themselves, and what you're still
+    // holding is a brake again: braking for the corner after a jump is not
+    // a crash.
+    {
+      const fP = !down && c.brake > 0.5, rP = !down && (c.handbrake || 0) > 0.5;
+      if (air0 && this.airWas > 0.04) {
+        if (fP && !A.fbWas) A.lf = true;
+        if (rP && !A.rbWas) A.lr = true;
+      }
+      if (!fP || !air0) A.lf = false;
+      if (!rP || !air0) A.lr = false;
+      A.fbWas = fP;
+      A.rbWas = rP;
+      const room = this.airWas > 0.22 && A.tLand > 0.55, late = A.tLand < 0.3;
+      const sm = A.lf && !late && (room || A.sm > 0.1), nh = A.lr && !late && (room || A.nh > 0.1);
+      A.sm = damp(A.sm, sm ? 1 : 0, sm ? 0.09 : 0.07, dt);
+      A.nh = damp(A.nh, nh ? 1 : 0, nh ? 0.07 : 0.06, dt);
+      if (sm) fb = 0;
+      if (nh) rb = 0;
+      A.try = air0 && this.airWas > 0.3 && !late && ((A.lf && !sm) || (A.lr && !nh)) ? 1 : 0;
+      A.tk = damp(A.tk, A.flip ? 1 : 0, A.flip ? 0.12 : 0.1, dt);
+    }
     // the rider's wrist: with the front coming up they roll off the gas
     // (leaning back, they hold it up at the balance point instead; push it
     // past that and it loops). A keyboard's gas is all or nothing: this is
@@ -332,7 +480,8 @@ export class BikePhysics extends CarPhysics {
     // in the air the rider keeps the back wheel from screaming (or it
     // lands spinning far faster than the bike's going and fires it off);
     // leaning back, they rev it on purpose to lift the nose
-    if (!grounded && leanIn > -0.2 && wr.om * wr.R > Math.max(0, vFwd) * 1.05 + 1) gas = 0;
+    // (and coming out of a flip, whatever they're leaning)
+    if (!grounded && (leanIn > -0.2 || A.out > 0) && wr.om * wr.R > Math.max(0, vFwd) * 1.05 + 1) gas = 0;
     if (lofted) {
       gas *= 1 - 0.95 * clamp((pAhead - bal) / 0.18, 0, 1);
       // and a dab of the back brake brings it down if it's going over
@@ -512,12 +661,23 @@ export class BikePhysics extends CarPhysics {
     // weaker in the air, a foot down when stopped; a front tyre that has
     // washed out can't be saved
     const mgh = m * G * C.cgH;
+    // a whip: steer in the air and they lay it over and swing the back
+    // out, and pull it straight again in time for the ground
+    {
+      const on = air0 && !A.flip && A.out <= 0 && Math.abs(st) > 0.35 && this.airWas > 0.18 && A.tLand > (Math.abs(A.wh) > 0.15 ? 0.62 : 0.9);
+      A.wh = damp(A.wh, on ? st : 0, on ? 0.12 : 0.08, dt);
+      A.whK = air0 ? Math.max(Math.abs(A.wh), damp(A.whK, 0, 0.3, dt)) : 0;
+    }
+    const whK = clamp(A.whK * 1.4, 0, 1);
     if (!down) {
       let Kp = 6 * mgh, Kd = 1.1 * mgh;
       if (!grounded) {
-        // (in the air: weak, but quick enough to square it up for the landing)
+        // (in the air: weak, but quick enough to square it up for the landing;
+        // throwing a whip and bringing it back, with everything they've got)
         Kp *= 0.06;
         Kd *= 0.1;
+        Kp += (this.Ix * 70 - Kp) * whK;
+        Kd += (this.Ix * 13 - Kd) * whK;
       } else if (v < 1.5) {
         // (a foot down)
         Kp *= 2.2;
@@ -535,8 +695,10 @@ export class BikePhysics extends CarPhysics {
       }
       // (in the air they bring it upright for the landing, keeping a little
       // of the lean for the corner they're coming down into)
-      let tq = Kp * ((grounded ? leanT : leanT * 0.3) - lean) - Kd * wRoll;
-      const cap = (grounded ? 1.6 * Math.max(0.3, this.nK) : 0.25) * mgh;
+      // (on its back in a flip the same push tips it the other way)
+      const leanAir = leanT * 0.3 * (1 - Math.min(1, Math.abs(A.wh) * 2)) + A.wh * 1.05;
+      let tq = Kp * ((grounded ? leanT : leanAir) - lean) * (grounded ? 1 : clamp(uy * 2.5, -1, 1)) - Kd * wRoll;
+      const cap = (grounded ? 1.6 * Math.max(0.3, this.nK) : 0.25 + 1.1 * whK) * mgh;
       tq = clamp(tq, -cap, cap);
       Tx += fx * tq;
       Ty += fy * tq;
@@ -547,9 +709,10 @@ export class BikePhysics extends CarPhysics {
         const hv = Math.hypot(this.vx, this.vz);
         if (hv > 4) {
           const crs = fhz * this.vx - fhx * this.vz, dot = fhx * this.vx + fhz * this.vz;
-          const yb = Math.atan2(crs, dot);
-          const ty = clamp(yb * 1300 - this.wy * 300, -850, 850);
-          Ty += ty;
+          // (a whip: the nose swung in the way it's laid over)
+          const yb = Math.atan2(crs, dot) - A.wh * 0.8;
+          const ty = clamp(yb * (1300 + 1100 * whK) - this.wy * (300 + 160 * whK), -850 - 900 * whK, 850 + 900 * whK);
+          turn(0, 1, 0, ty / this.Iy);
         }
       }
     }
@@ -569,6 +732,10 @@ export class BikePhysics extends CarPhysics {
     // wheels; in the air, throwing it about turns the bike.
     if (!down) {
       let pt;
+      // (in the air they pitch it about the level line across the bike, not
+      // its own axle: laid over in a whip the axle points at the ground, and
+      // turning it about that would swing the nose round as well)
+      let pR = pRate;
       if (grounded) {
         // (back: only so far, once the front's up it's the gas that holds it)
         // (forward in a turn they weight the outside peg too: the front's
@@ -581,27 +748,79 @@ export class BikePhysics extends CarPhysics {
         // forward over the bars)
         if (leanIn === 0 && !wf.contact && wr.contact && pitch > 0.35) pt -= (pitch - 0.35) * 600;
       } else {
-        pt = -leanIn * 430;
-        // (left alone, the rider lines it up with the ground where it's
-        // going to come down, a touch nose-up, back wheel first)
-        if (Math.abs(leanIn) < 0.2) {
-          const gH = this.ground(this.px, this.pz).h;
-          const above = Math.max(0, this.py - C.cgH - gH);
-          const tl = clamp((this.vy + Math.sqrt(this.vy * this.vy + 2 * G * above)) / G, 0, 3);
-          const lx = this.px + this.vx * tl, lz = this.pz + this.vz * tl;
-          const sA = this.ground(lx + fhx * 1.2, lz + fhz * 1.2).h, sB = this.ground(lx - fhx * 1.2, lz - fhz * 1.2).h;
-          const want = clamp(Math.atan2(sA - sB, 2.4) + 0.06, -0.6, 0.45);
-          // (kicked nose down off the top of a landing: they throw everything
-          // back to catch it)
-          const dive = clamp((want - pitch - 0.12) / 0.3, 0, 1);
-          pt += clamp((want - pitch) * (280 + 260 * dive) - pRate * (110 + 70 * dive), -300, 300 + 450 * dive);
+        pt = 0;
+        pR = this.wx * -fhz + this.wz * fhx;
+        const want = A.want, tL = A.tLand;
+        const wB = this.flipRate, wM = wB * 1.5;
+        const held = Math.abs(leanIn) > 0.5;
+        const dirIn = leanIn < 0 ? 1 : -1; // (back: the nose up and over)
+        if (!A.flip) {
+          // hauling back (or forward) off the lip, or for a moment once up,
+          // with the air to get it all the way round: they go for the flip
+          A.hold = held ? A.hold + dt : 0;
+          if (!held) A.pre = false;
+          const need = (TAU - 0.4) / wM + 0.32;
+          if (held && A.out <= 0 && this.airWas > 0.1 && A.hold > (A.pre ? 0.05 : 0.16) && tL > need && Math.abs(lean) < 0.5 && !this.drowned) {
+            A.flip = dirIn;
+            A.n = 1;
+            A.base = Math.round((A.thU - want) / TAU);
+          } else if (held && A.hold > 0.2 && this.airWas > 0.3 && tL < need && !A.pre && !A.n && A.out <= 0) A.try = 1; // (asked for one there's no air left for)
+        }
+        if (A.flip) {
+          // round to the landing's angle, as many times as they've gone for
+          let left = (want + TAU * (A.base + A.n * A.flip) - A.thU) * A.flip;
+          const going = held && dirIn === A.flip;
+          // (still holding on as it comes round, with the air for another)
+          if (going && left < 1.7 && tL - left / wM > (TAU - 0.4) / wM + 0.3) {
+            A.n++;
+            left += TAU;
+          }
+          if (!going && A.n === 1 && left > 4.6) {
+            // (let go before it was a quarter round: they bring it back)
+            A.flip = 0;
+            A.out = 0.7;
+          } else if (left < 0.14) {
+            A.flip = 0;
+            A.out = 0.55;
+          } else {
+            // as fast as it needs to get round in the air there is (tucked
+            // right up if that's what it takes), easing off as it comes
+            // round to spot the landing
+            const w = Math.min(clamp(left / Math.max(0.1, tL - 0.14), wB * (going ? 1 : 0.8), wM), 1.3 + 4.6 * left);
+            pt = this.Iz * clamp(8 * (A.flip * w - pR), -40, 40);
+          }
+        }
+        if (!A.flip) {
+          const e0 = wrapAngle(want - pitch);
+          if (A.out > 0) {
+            // (just round: they stop it dead at the landing's angle)
+            A.out -= dt;
+            pt = this.Iz * clamp(60 * e0 - 14 * pR, -42, 42);
+          } else if (Math.abs(leanIn) < 0.2) {
+            // (left alone, the rider lines it up with the ground where it's
+            // going to come down, a touch nose-up, back wheel first; kicked
+            // nose down off the top of a landing, they throw everything back
+            // to catch it)
+            // (throwing a whip they hold the nose where it was: laying it
+            // over and swinging it round would drop it otherwise)
+            const dive = clamp((e0 - 0.12) / 0.3, 0, 1);
+            pt = -leanIn * 430 + clamp(e0 * (280 + 260 * dive + 2300 * whK) - pR * (110 + 70 * dive + 550 * whK), -300 - 1300 * whK, 300 + 450 * dive + 1300 * whK);
+          } else {
+            // (their weight thrown back or forward: the nose up or down
+            // from there, as far as leaning will take it; less of it as the
+            // ground comes up)
+            const e = wrapAngle(clamp(want - leanIn * 0.55 * clamp(tL / 0.45, 0.45, 1), -0.95, 0.95) - pitch);
+            pt = clamp(e * 900 - pR * 240, -430, 430);
+          }
         }
       }
       // (on the ground the rider's legs soak up the pitching)
-      if (grounded) pt -= pRate * 140;
-      Tx += rx * pt;
-      Ty += ry * pt;
-      Tz += rz * pt;
+      if (grounded) {
+        pt -= pRate * 140;
+        Tx += rx * pt;
+        Ty += ry * pt;
+        Tz += rz * pt;
+      } else turn(-fhz, 0, fhx, pt / this.Iz);
     }
 
     // --- wheels: contact and suspension travel --------------------------------
@@ -1082,6 +1301,8 @@ export class BikePhysics extends CarPhysics {
     // --- did that put you on the ground? -----------------------------------------------
     const air = contacts === 0;
     if (!air) this.wheelie = !wf.contact && wr.contact ? this.wheelie + dt : 0;
+    // (stood on its nose on the front brake)
+    this.stoppie = !air && !down && wf.contact && !wr.contact && fb > 0.2 && speed > 2 && pitch < -0.1 ? this.stoppie + dt : 0;
     if (!down) {
       // landing: how square it came down to the slope
       if (contacts > 0 && this.contactsWas === 0 && this.airWas > 0.25) {
@@ -1093,16 +1314,21 @@ export class BikePhysics extends CarPhysics {
         const sn = 1 / Math.hypot(1, (hA - hB) / 2.4);
         const vIn = -(vyWas * sn - vFwd * ((hA - hB) / 2.4) * sn);
         T.landV = vIn;
+        T.lands = (T.lands || 0) + 1;
+        T.landAir = this.airWas;
         if (vIn > 12.5) this.crash('CASED IT');
+        // (still stretched out behind it, or with their hands in the air)
+        else if (A.sm > 0.35 || A.nh > 0.5) this.crash('BAILED');
         else if (Math.abs(lean) > 0.62 && vIn > 3) this.crash('CRASHED');
         else if (rel < -0.62 && wf.contact && !wr.contact) this.crash('OVER THE BARS');
         else if (rel > 0.95) this.crash('LOOPED OUT');
       }
       if (!this.down) {
         if (contacts > 0 && Math.abs(lean) > 1.15) this.crash('LOWSIDE');
-        else if (pitch > 1.2 && (contacts > 0 || this.airWas < 0.3)) this.crash('LOOPED OUT');
-        else if (pitch < -1.0 && (contacts > 0 || this.airWas < 0.3)) this.crash('OVER THE BARS');
-        else if (uy < 0.15) this.crash('CRASHED');
+        // (upside down on purpose is not a crash until it touches something)
+        else if (pitch > 1.2 && (contacts > 0 || (this.airWas < 0.3 && !A.flip))) this.crash('LOOPED OUT');
+        else if (pitch < -1.0 && (contacts > 0 || (this.airWas < 0.3 && !A.flip))) this.crash('OVER THE BARS');
+        else if (uy < 0.15 && (contacts > 0 || scrape > 0 || !(A.flip || A.out > 0))) this.crash('CRASHED');
         else if (speed > 6 && slideA > 1.2 && contacts > 0) this.crash('LOWSIDE');
         else if (hit > m * G * (hitWhat === 'rider' ? 0.25 : 0.55)) this.crash(hitWhat === 'bar' ? 'LOWSIDE' : 'CRASHED');
         else if (this.drowned) this.crash('DROWNED IT');
@@ -1159,6 +1385,17 @@ export class BikePhysics extends CarPhysics {
     T.clutch = e0.locked ? 0 : 1;
     T.shifting = shifting;
     T.wheelie = this.wheelie;
+    T.stoppie = this.stoppie;
+    // the air: how far round it's been since the lip (rad, + backwards: it
+    // keeps the last jump's until the next), and what the rider's doing
+    if (A.on) T.rot = A.thU - A.th0;
+    T.flip = A.flip;
+    T.whip = A.wh;
+    T.nohand = A.nh;
+    T.sman = A.sm;
+    T.tuck = A.tk;
+    T.tLand = air ? A.tLand : 0;
+    T.trickTry = A.try;
     T.down = this.down;
     T.lean = lean;
     T.leanIn = 0;

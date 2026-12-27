@@ -165,6 +165,16 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .mx-split.down { color: #39ff6a; }
 /* the MX race: the race card and results, in the MX track's orange */
 .race-hud.mx-race { grid-template-columns: auto; justify-items: center; min-width: 210px; border-color: #ffb03a; padding: 6px 14px 7px; }
+/* a dirt bike's tricks are called where the lap clock is: on a big screen
+   they go under it; on a small one (a phone, a tablet upright) there's no
+   room under it, so the clock steps aside for as long as a trick is up */
+@media (min-width: 961px) and (min-height: 521px) {
+  #hud.bike:has(.mx-hud:not([hidden]), .mx-race:not([hidden])) .trick-zone { top: max(17%, 134px); }
+}
+@media (max-width: 960px), (max-height: 520px) {
+  #hud.bike :is(.mx-hud, .mx-race) { transition: opacity 0.15s; }
+  #hud.bike:has(.trick-zone .live:not([hidden]), .trick-zone .pop) :is(.mx-hud, .mx-race) { opacity: 0; }
+}
 .mx-race .race-main span { color: #ffb03a; white-space: nowrap; }
 .race-hud.mx-race.queue { border-color: #ffb03a; }
 .race-hud.mx-race.queue .race-main b { color: #ffb03a; }
@@ -296,6 +306,9 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 #touch .t-brake { width: 84px; height: 84px; border-radius: 50%; }
 #touch .t-small { font-size: 13.5px; width: 84px; min-height: 50px; padding: 6px 6px; line-height: 1.15; }
 #touch button.lit { border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+/* (a dirt bike in the air: its buttons are tricks now, and they show it) */
+#touch.air :is([data-btn="fwd"], [data-btn="back"], [data-btn="brake"], #tRbrake):not(.on) { border-color: var(--accent); color: var(--accent); }
+#touch.air .t-brake { font-size: 13px; letter-spacing: 0.04em; padding: 0; }
 #touch #tRecover { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); pointer-events: auto; padding: 12px 20px 11px; font-size: 17px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
 
 /* ---------- garage ---------- */
