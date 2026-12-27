@@ -1662,6 +1662,13 @@ body:has(#hud .tut:not([hidden])) #touch:not(.surfing) .t-mid { visibility: hidd
 .sf-score { display: flex; gap: 12px; font-family: var(--display); font-weight: 600; letter-spacing: 0.06em; font-size: 13px; color: var(--mist); white-space: nowrap; }
 .sf-score b { color: var(--foam); font-size: 15px; font-variant-numeric: tabular-nums; }
 .surf-hud.scored .sf-score span:first-child b { color: var(--accent); }
+.sf-score span:empty { display: none; }
+#surfCash b { color: var(--cash); }
+.pop.pay { color: var(--cash); animation-duration: 2.5s; }
+/* (TOW-IN, until you've had one: it asks to be pressed) */
+#btnTowIn.new { color: #04121a; background: #3fd2ff; border-color: #3fd2ff; animation: sf-pulse 0.7s ease-in-out infinite alternate; }
+/* (the moves and what they pay pop up under the card, not behind it) */
+#hud.surfing .trick-zone { top: max(22%, 174px); }
 @keyframes sf-pulse { from { opacity: 0.65; } to { opacity: 1; } }
 .surf-under { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 30%, rgba(40, 140, 140, 0.55), rgba(4, 30, 40, 0.92) 75%); display: grid; place-content: center; justify-items: center; gap: 10px; }
 .surf-under b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 30px; letter-spacing: 0.04em; color: var(--foam); text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5); }
@@ -1699,6 +1706,7 @@ body:has(#hud .tut:not([hidden])) #touch:not(.surfing) .t-mid { visibility: hidd
   /* (the craft's name is off the screen while you surf: no room kept for it) */
   #hud.surfing .score, #hud.surfing .chip-col { display: none; }
   #hud.surfing .hud-btns { margin-left: auto; }
+  #hud.surfing .trick-zone { top: 17%; }
   #touch.surfing .t-mid { left: auto; right: calc(max(18px, env(safe-area-inset-right, 0px)) + 212px); transform: none; bottom: calc(var(--ctl-b) + 8px) !important; }
   .surf-hud { left: max(12px, env(safe-area-inset-left, 0px)); transform: none; justify-items: start; top: max(10px, env(safe-area-inset-top, 0px)); min-width: 0; max-width: min(236px, 32vw); padding: 5px 10px 6px; }
   .sf-top { flex-wrap: wrap; gap: 0 8px; }

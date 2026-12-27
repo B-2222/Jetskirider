@@ -57,25 +57,25 @@ const wrap = (a) => {
 export const BOARDS = [
   {
     id: 'short', name: "6'0\" SHORTBOARD", short: 'SHORTBOARD', L: 1.83, W: 0.49, T: 0.062, vol: 28, fins: 3, tail: 'squash',
-    nose: 0.3, rocker: [0.13, 0.065], paddle: 1.8, lean: 58 * DEG, rail: 0.2, drag: 0.026, pivot: 1, spin: 6.2, flip: 7.8, pick: 0.85, pearl: 1, duck: true,
+    nose: 0.3, rocker: [0.13, 0.065], paddle: 1.8, lean: 58 * DEG, rail: 0.2, drag: 0.026, pivot: 1, spin: 8.2, flip: 7.8, pick: 0.85, pearl: 1, duck: true,
     feet: [-0.5, 0.12], deck: 0xf2efe6, rails: 0x2f80c8, pad: 0x26292e,
     about: 'Quick from rail to rail and the tightest turns. Harder to catch waves on.',
   },
   {
     id: 'fish', name: "5'8\" FISH", short: 'FISH', L: 1.73, W: 0.535, T: 0.066, vol: 34, fins: 2, tail: 'swallow',
-    nose: 0.36, rocker: [0.09, 0.045], paddle: 1.9, lean: 52 * DEG, rail: 0.25, drag: 0.021, pivot: 0.8, spin: 5.4, flip: 6.8, pick: 1.0, pearl: 0.85, duck: true,
+    nose: 0.36, rocker: [0.09, 0.045], paddle: 1.9, lean: 52 * DEG, rail: 0.25, drag: 0.021, pivot: 0.8, spin: 7.2, flip: 6.8, pick: 1.0, pearl: 0.85, duck: true,
     feet: [-0.46, 0.13], deck: 0xf7e7c4, rails: 0xe0663a, pad: 0x3a2c24,
     about: 'Wide and flat: fast down the line and easy to catch waves. Skates in the big ones.',
   },
   {
     id: 'step', name: "6'10\" STEP-UP", short: 'STEP-UP', L: 2.08, W: 0.49, T: 0.07, vol: 38, fins: 3, tail: 'pin',
-    nose: 0.26, rocker: [0.15, 0.075], paddle: 1.95, lean: 55 * DEG, rail: 0.28, drag: 0.024, pivot: 0.75, spin: 4.6, flip: 5.6, pick: 1.0, pearl: 0.55, duck: true,
+    nose: 0.26, rocker: [0.15, 0.075], paddle: 1.95, lean: 55 * DEG, rail: 0.28, drag: 0.024, pivot: 0.75, spin: 6.0, flip: 5.6, pick: 1.0, pearl: 0.55, duck: true,
     feet: [-0.6, 0.12], deck: 0xeef2f4, rails: 0x1d2d44, pad: 0x1b1d20,
     about: 'Longer, with a pin tail and more rocker: for the big sets and late drops.',
   },
   {
     id: 'long', name: "9'2\" LONGBOARD", short: 'LONGBOARD', L: 2.79, W: 0.57, T: 0.076, vol: 72, fins: 1, tail: 'square',
-    nose: 0.46, rocker: [0.11, 0.05], paddle: 2.2, lean: 40 * DEG, rail: 0.55, drag: 0.027, pivot: 0.45, spin: 2.4, flip: 0, pick: 1.4, pearl: 0.7, duck: false,
+    nose: 0.46, rocker: [0.11, 0.05], paddle: 2.2, lean: 40 * DEG, rail: 0.55, drag: 0.027, pivot: 0.45, spin: 3.2, flip: 0, pick: 1.4, pearl: 0.7, duck: false,
     feet: [-0.78, 0.0], deck: 0xf4ead8, rails: 0x3f8f6b, pad: null, nose10: true,
     about: 'Catches anything and glides. Walk to the nose (hold W while you trim) to hang ten.',
   },
@@ -275,9 +275,12 @@ export class SurfRider {
       if (atLip && wi.amp > 1.0) return this.wipeout('OVER THE FALLS', wi.amp, 1);
       // the section collapsing on you: in the pocket when the tube shuts,
       // or the lip coming down on your head
-      if (this.standing && m !== 'air' && wi.q >= 1.4 && this._q >= 0 && this._q < 1.4 && wi.sl > -1.5 && wi.sl < wi.reach + 1.2 && wi.amp > 1.0)
+      // (not on the rope on the way out the back: the ski drags you up and
+      // over it, or through it)
+      const out = m === 'tow' && this.vS < -1;
+      if (this.standing && !out && m !== 'air' && wi.q >= 1.4 && this._q >= 0 && this._q < 1.4 && wi.sl > -1.5 && wi.sl < wi.reach + 1.2 && wi.amp > 1.0)
         return this.wipeout(this.barrelT > 0.4 ? 'THE BARREL CLOSED' : 'CLOSED OUT ON', wi.amp, 1);
-      if (this.lipLand && this.lipK > (this.barrel > 0.3 ? 0.6 : 0.35) && this.standing) return this.wipeout('THE LIP LANDED ON YOU', wi.amp, 1);
+      if (this.lipLand && this.lipK > (this.barrel > 0.3 ? 0.6 : 0.35) && this.standing && !out) return this.wipeout('THE LIP LANDED ON YOU', wi.amp, 1);
       // whitewater rolling over you lying down or sitting: duck under it, or
       // it takes you for a ride
       const soupH = wi.q >= 1.4 ? wi.amp * 0.48 * Math.exp(-(wi.q * SURF.curl) / SURF.vPeel / 18) : 0;
@@ -621,13 +624,19 @@ export class SurfRider {
     let off = wrap(going - this.yaw);
     const spun = Math.abs(A.spin) / DEG;
     if (Math.abs(off) > Math.PI / 2 && spun > 130) off = wrap(off + Math.PI);
+    // (how long until you're down)
+    const fall = Math.max(0, this.y - w.h);
+    const tLeft = (this.vy + Math.sqrt(this.vy * this.vy + 2 * G * fall)) / G;
     // spin with the steering. Hands off, you bring the board round under you
-    // to the way you're going, as anyone would
+    // to the way you're going, as anyone would. Still holding it, you go
+    // round as far as there's the air for: lined up to land, nose or tail
+    // first, without the time for another half turn, you hold it there
     const steering = Math.abs(inp.steer) > 0.2;
-    const want = steering ? -inp.steer * b.spin : clamp(off * 5, -3, 3);
+    const set = steering && spun > 130 && Math.abs(off) < 0.5 && tLeft * b.spin < Math.PI * 0.85;
+    const want = steering && !set ? -inp.steer * b.spin : clamp(off * 5, -3, 3);
     this.spinRate = (this.spinRate || 0) + clamp(want - (this.spinRate || 0), -30 * dt, 30 * dt);
     this.yaw = wrap(this.yaw + this.spinRate * dt);
-    if (steering) A.spin += this.spinRate * dt;
+    if (steering && !set) A.spin += this.spinRate * dt;
     // flips: held, it goes round; let go and you finish the turn you're in
     // (or come back out of one barely started)
     if (inp.fwd < 0.3) A.lock &= ~1;
@@ -636,8 +645,6 @@ export class SurfRider {
     const left = wrap(A.flip); // (from the nearest time the right way up)
     // (round once and still holding it: you only go round again if there's
     // the height left to get all the way)
-    const fall = Math.max(0, this.y - w.h);
-    const tLeft = (this.vy + Math.sqrt(this.vy * this.vy + 2 * G * fall)) / G;
     const again = Math.abs(A.flip) < 4 || Math.abs(left) > 0.5 || tLeft * b.flip > Math.PI * 1.8;
     const wantF = Math.abs(fl) > 0.3 && again ? fl * b.flip : clamp(-left * 6, -b.flip * 0.85, b.flip * 0.85);
     this.flipRate = (this.flipRate || 0) + clamp(wantF - (this.flipRate || 0), -45 * dt, 45 * dt);
@@ -674,7 +681,8 @@ export class SurfRider {
     // the right way up, you get your feet down)
     const tilt = Math.abs(wrap(A.flip));
     const flips = Math.round(A.flip / (Math.PI * 2));
-    const ok = Math.abs(off) < 0.95 || (spinDeg > 130 && Math.abs(Math.abs(off) - Math.PI) < 0.95 && sp > 3);
+    // (up to 65 degrees off the way you're going, the fins slide round and bite)
+    const ok = Math.abs(off) < 1.13 || (spinDeg > 130 && Math.abs(Math.abs(off) - Math.PI) < 1.13 && sp > 3);
     if (tilt > 1.05 || !ok || hit > 9.5) {
       this.emit('crash', { spin: spinDeg, h: A.top, flips });
       return this.wipeout(tilt > 1.05 ? 'LANDED ON YOUR HEAD' : hit > 9.5 ? 'LANDED FLAT' : 'SIDEWAYS LANDING', Math.max(0.6, wi.amp), 0.6);
@@ -948,6 +956,18 @@ export const BANDS = [
 ];
 export const bandOf = (s) => BANDS.find((b) => s >= b[0])[1];
 
+// What a wave pays, by its score, on top of what each move paid as you did
+// it: nothing for a poor one, about a bronze medal's worth a minute for good
+// ones, and a bonus for an excellent wave (8 and up) and a bigger one for a
+// near-perfect one (9 and up).
+//   2.0 $40 · 4.0 $160 · 5.0 $250 · 6.0 $360 · 7.0 $490 · 8.0 $840 · 9.0 $1,310
+export const WAVE_PAY = { from: 2, per: 10, excellent: 200, perfect: 500 };
+export const wavePay = (score) => {
+  if (!(score >= WAVE_PAY.from)) return 0;
+  const bonus = score >= 9 ? WAVE_PAY.perfect : score >= 8 ? WAVE_PAY.excellent : 0;
+  return Math.round((WAVE_PAY.per * score * score + bonus) / 5) * 5;
+};
+
 export class SurfJudge {
   constructor(onMove) {
     this.onMove = onMove || (() => {});
@@ -1083,7 +1103,7 @@ export class SurfJudge {
     if (flips) {
       const n = Math.abs(flips);
       name = (n > 1 ? 'DOUBLE ' : '') + (flips > 0 ? 'BACKFLIP' : 'FRONT FLIP');
-      q = (flips > 0 ? 3.2 : 3.4) + 2.2 * (n - 1);
+      q = (flips > 0 ? 2.8 : 3.0) + 2.2 * (n - 1);
       if (sName) {
         // (a flip with a spin in it: a rodeo)
         name = (n > 1 ? 'DOUBLE ' : '') + 'RODEO ' + (spin > 300 ? sName : 'FLIP');
@@ -1271,25 +1291,6 @@ export class TowBot {
     return false;
   }
 
-  // the next whitewater that will roll over (s, l): how many metres behind it
-  // is (Infinity: nothing worth running from)
-  threat(s, l) {
-    const S = this.surf;
-    let best = Infinity;
-    for (let i = 0; i < S.count; i++) {
-      const w = S.waves[i];
-      const gap = s - w.sc;
-      if (gap < -2 || gap > 75 || gap > best) continue;
-      if (Math.abs(l - w.lc) > w.half + 18) continue;
-      // (how long it'll have been broken here by the time it arrives)
-      const al = Math.abs(l - w.lp);
-      const pd = ((s - w.sb) / SURF.c) * SURF.vPeel;
-      if (pd < al) continue;
-      if (w.amp * 0.48 * Math.exp(-(pd - al) / SURF.vPeel / 18) > 0.7) best = gap;
-    }
-    return best;
-  }
-
   // idle: coast to a stop, swinging round to face (yaw)
   idle(dt, yaw) {
     this.v = Math.max(0, this.v - 3.5 * dt);
@@ -1356,42 +1357,24 @@ export class TowBot {
         break;
       }
       case 'out': {
-        // tow them out the back, round through the channel beside the break
-        // (not through the middle of it), to wait outside for a set
+        // tow them out the back to wait outside for a set: straight out,
+        // through the break (round by the channel beside it is the safe way,
+        // and takes half a minute: the rope drags them over what's breaking)
         if (!towing) {
           this.setMode('come');
           break;
         }
         if (this.modeT < 0.05) {
-          const l0 = this.lOf(this.x, this.z);
-          this.chan = Math.sign(l0) || 1;
-          this.lost = 0;
           this.hold.s = SURF.sBreak - 45 - 8 * (SURF.A0 / 2.4);
-          this.hold.l = this.chan * 40;
+          this.hold.l = clamp(this.lOf(this.x, this.z), -40, 40);
           this.hold.a = 0;
-          this.wp = this.sOf(this.x, this.z) > this.hold.s + 20 ? 0 : 2;
         }
         const sNow = this.sOf(this.x, this.z), lNow = this.lOf(this.x, this.z);
-        const CH = 135;
-        // (0: across to the channel, 1: out along it, 2: in to the hold)
-        if (this.wp === 0 && Math.abs(lNow - this.chan * CH) < 18) this.wp = 1;
-        if (this.wp === 1 && sNow < this.hold.s + 10) this.wp = 2;
-        // caught inside with more on the way: run from the whitewater, in and
-        // across toward the channel, keeping ahead of it with you behind
-        if (this.wp === 0) {
-          const sr = this.sOf(r.x, r.z), lr = this.lOf(r.x, r.z);
-          const gap = this.threat(sr, lr);
-          if (gap < 60) {
-            const near = 1 - smooth(12, 55, gap);
-            this.head(dt, lerp(0, SURF.c + 1.5, near), this.chan * lerp(13, 9, near));
-            break;
-          }
-        }
-        const h = this.wp === 0 ? this.at(sNow - 6, this.chan * CH, p) : this.wp === 1 ? this.at(this.hold.s, this.chan * CH, p) : this.at(this.hold.s, this.hold.l, p);
+        const h = this.at(this.hold.s, this.hold.l, p);
         const d = Math.hypot(h.x - this.x, h.z - this.z);
         // (gently while they get up on it)
-        this.drive(dt, h.x, h.z, r.towUp < 1 ? 7 : this.wp < 2 ? 13 : clamp(d * 0.4, 5, 12));
-        if (this.wp === 2 && d < 22) {
+        this.drive(dt, h.x, h.z, r.towUp < 1 ? 7 : clamp(d * 0.4, 5, 14));
+        if (d < 22) {
           this.hold.a = Math.atan2(lNow - this.hold.l, sNow - this.hold.s);
           this.setMode('hold');
         }
@@ -1408,7 +1391,7 @@ export class TowBot {
         this.hold.a += (5 / R) * dt;
         const h = this.at(this.hold.s + Math.cos(this.hold.a) * R, this.hold.l + Math.sin(this.hold.a) * R, p);
         this.drive(dt, h.x, h.z, 5.5);
-        const w = this.modeT > 3 ? this.pick(t) : null;
+        const w = this.modeT > 1.5 ? this.pick(t) : null;
         if (w) {
           this.wave = w.k;
           // (run toward the side of the peak it's on, or the longer wall)
@@ -1446,7 +1429,8 @@ export class TowBot {
         this.onT = on ? (this.onT || 0) + dt : 0;
         // (and always a bit ahead of the curl as it peels along)
         const lT = w.lp + this.side * Math.max(8 + 6 * Math.min(1, this.modeT / 4), w.pd + 16);
-        const vl = clamp((lT - l0) * 0.5, -5, 5) + this.side * (on ? 5 : w.pd > 0 ? 4 : 2);
+        // (on it: off down the line, so they let go already going along the wall)
+        const vl = clamp((lT - l0) * 0.5, -5, 5) + this.side * (on ? 8 : w.pd > 0 ? 4 : 2);
         this.drive(dt, this.x + (S.dx * vs + S.nx * vl), this.z + (S.dz * vs + S.nz * vl), Math.hypot(vs, vl), 1.6);
         if (this.onT > 0.6) this.call = 'go';
         break;
