@@ -1838,6 +1838,26 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
   #hud .vts-lbl { font-size: 12px; letter-spacing: 0.14em; color: var(--mist); }
   #hud::after { height: 150px; }
 }
+/* (chat while you ride: the last three lines, small, beside the map and over
+   the trim buttons, not across them) */
+@media (pointer: coarse) and (max-width: 720px) and (min-height: 521px) {
+  .chat:not(.open) { bottom: calc(var(--ctl-b) + 234px); width: calc(100vw - 162px); }
+  .chat:not(.open) .chat-line { font-size: 12.5px; line-height: 1.3; padding: 2px 7px; }
+  .chat:not(.open) .chat-line:nth-last-child(n + 4) { display: none; }
+}
+/* (the buttons under the three dots: onto a second line before they run off the side) */
+@media (pointer: coarse) and (max-width: 960px), (pointer: coarse) and (max-height: 520px) {
+  .hud-more.open { flex-wrap: wrap; justify-content: flex-end; width: max-content; max-width: calc(100vw - 2 * max(16px, env(safe-area-inset-right, 0px))); }
+}
+/* (the smallest phones: the top buttons on one line, and TRICK clear of SLIDE) */
+@media (pointer: coarse) and (max-width: 340px) and (min-height: 521px) {
+  .hud-top .hud-btns { gap: 4px; }
+  .hud-btns .icon-btn { min-width: 42px; padding-inline: 3px; font-size: 12.5px; letter-spacing: 0; }
+}
+@media (pointer: coarse) and (max-width: 340px) and (min-height: 521px) and (max-height: 600px) {
+  #touch:not(.surfing) .t-mid { bottom: calc(var(--ctl-b) + 152px) !important; }
+  #btnSwap, #touch #tRecover { bottom: calc(var(--ctl-b) + 202px); }
+}
 /* (two pointers go one over the other by the map, not across your craft) */
 @media (pointer: coarse) and (max-width: 720px) and (min-height: 601px) and (max-height: 660px) {
   #hud .pointers:not(:has(#zoneDir:not([hidden])):has(#circleDir:not([hidden])):has(#jobDir:not([hidden]))) { width: 184px; }
@@ -1859,6 +1879,10 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 }
 @media (max-width: 350px) and (min-height: 521px) {
   .tabs button { font-size: 10.5px; letter-spacing: 0; }
+}
+/* (a small phone on its side: the game's name makes way, so every tab shows) */
+@media (max-height: 520px) and (max-width: 720px) {
+  .brand { display: none; }
 }
 /* (the narrowest phones: DIRT BIKES ran off the side of the garage) */
 @media (max-width: 370px) and (min-height: 521px) {

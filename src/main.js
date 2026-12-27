@@ -5690,7 +5690,7 @@ class Game {
     // clear between the top of the HUD and the buttons, not behind them
     const W = innerWidth;
     const H = innerHeight;
-    const lift = this.state === 'ride' && this.mobile && !this.showcaseOn && !this.photo.on && H > W * 1.2 ? Math.round(H * LIFT(H)) : 0;
+    const lift = this.state === 'ride' && this.mobile && !this.showcaseOn && !this.photo.on && W <= 720 && H > W * 1.2 ? Math.round(H * LIFT(H)) : 0;
     if (lift) {
       const v = cam.view;
       if (!v || !v.enabled || v.offsetY !== lift || v.fullWidth !== W || v.fullHeight !== H) cam.setViewOffset(W, H, 0, lift, W, H);
@@ -6482,6 +6482,8 @@ class Game {
     if (this.photo.on) {
       if (this.state !== 'ride') this.photo.exit();
       else {
+        // (the picture is not moved up for the buttons here: a photo is framed on the middle)
+        if (this.camera.view && this.camera.view.enabled) this.camera.clearViewOffset();
         this.photo.frame(dt);
         this.frames = (this.frames || 0) + 1;
         return;
