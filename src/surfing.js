@@ -492,7 +492,8 @@ export class SurfRider {
     // an air: go up the face fast and pop (Space) on the way up: it holds for
     // the half second or so it takes to get there, and the lip throws you as
     // you reach it (no need to hit the button on the exact frame)
-    const rising = this.vy > 0.45 && V > 5.5 && wi.amp > 0.7 && !towing;
+    // (not in Surf School: the button there is for pumping, and nothing else)
+    const rising = this.vy > 0.45 && V > 5.5 && wi.amp > 0.7 && !towing && !this.easy;
     this.airArm = Math.max(0, (this.airArm || 0) - dt);
     let armed = false;
     if (inp.actHit && rising && wi.frac > 0.45 && this.rideT > 0.4) {

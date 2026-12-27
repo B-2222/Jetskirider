@@ -459,7 +459,7 @@ export class SurfMode {
     this.fails = 0;
     this.towTips = (this.towTips || 0) + 1;
     const keys = !g.mobile && !g.input.usingGamepad;
-    g.showHint(keys ? '<b>Hard to catch?</b> Press <kbd>T</kbd> for a <b>tow-in</b>: a ski comes over, tows you out and slings you onto a wave.' : '<b>Hard to catch?</b> ' + (g.mobile ? 'Tap' : 'Press') + ' <b>TOW-IN</b>: a ski comes over, tows you out and slings you onto a wave.', 7);
+    g.showHint('<b>Hard to catch?</b> ' + (keys ? 'Press <kbd>T</kbd> for a <b>tow-in</b>' : g.mobile ? 'Tap <b>TOW-IN</b>' : 'Press <b>D-pad right</b> for a <b>tow-in</b>') + ': a ski comes over, tows you out and slings you onto a wave.', 7);
     $('btnTowIn').classList.add('new');
     return true;
   }
@@ -472,7 +472,7 @@ export class SurfMode {
     if (this.bot) {
       if (r.mode === 'tow' && this.towId === 'bot') r.letGo(r.wi, 'go');
       this.dropBot();
-      return this.tip(g.mobile ? 'Tow buddy sent home. TOW-IN calls it back.' : 'Tow buddy sent home. <kbd>T</kbd> calls it back.', 2.2);
+      return this.tip('Tow buddy sent home. ' + (g.mobile ? 'TOW-IN' : g.input.usingGamepad ? 'D-pad right' : '<kbd>T</kbd>') + ' calls it back.', 2.2);
     }
     const S = this.env.surf;
     const B = new TowBot(this.env, 3.4);
@@ -496,7 +496,7 @@ export class SurfMode {
     const keys = !g.mobile && !g.input.usingGamepad;
     $('btnTowIn').classList.add('on');
     this.handOff = 0;
-    this.tip(keys ? '<b>Tow buddy</b> on the way. Sit tight: it hands you the rope, tows you out the back and runs you onto a wave. When it says <b>LET GO</b>, press <kbd>Space</kbd> and you\'re surfing.' : '<b>Tow buddy</b> on the way. Sit tight: it hands you the rope, tows you out the back and runs you onto a wave. When it says <b>LET GO</b>, hit the LET GO button and you\'re surfing.', 7);
+    this.tip('<b>Tow buddy</b> on the way. Sit tight: it hands you the rope, tows you out the back and runs you onto a wave. When it says <b>LET GO</b>, ' + (keys ? 'press <kbd>Space</kbd>' : g.mobile ? 'hit the LET GO button' : 'press <b>A</b>') + ' and you\'re surfing.', 7);
   }
 
   dropBot() {
@@ -651,6 +651,7 @@ export class SurfMode {
         g.audio.splash(s);
         this.splash(r.x, r.y, r.z, s, 50 * s + 10);
         g.foam.stamp(r.x, r.z, 2 + e.amp * 0.6, 0.8, 1.1);
+        this.lastWhy = e.why;
         g.cam.shake = Math.max(g.cam.shake || 0, 0.25 + 0.6 * e.big);
         g.input.rumble(0.4 + 0.5 * s, 0.6, 200 + 300 * e.big);
         g.banner(e.why, 1.8);
@@ -662,6 +663,12 @@ export class SurfMode {
         break;
       case 'surface':
         if (this.towTip()) break;
+        // (a nose dive: what to do about it, once)
+        if (this.lastWhy === 'PEARLED' && !this.pearlTip && !this.bot) {
+          this.pearlTip = true;
+          this.tip('<b>Nose-dived:</b> the wave was too steep by the time you stood up. Paddle sooner, take the <b>step-up</b> board for big waves (' + (keys ? '<kbd>Q</kbd><kbd>E</kbd>' : 'BOARD') + '), or get a <b>tow-in</b> (' + (keys ? '<kbd>T</kbd>' : g.mobile ? 'TOW-IN' : 'D-pad right') + ').', 7);
+          break;
+        }
         if (this.buddyNear(r, 16)) this.tip(this.inSchool() ? (keys ? 'Up for air, and your tow buddy\'s right there: <kbd>Space</kbd> to grab the rope!' : 'Up for air, and your tow buddy\'s right there: GRAB ROPE!') : 'Up for air, and your tow buddy\'s right there with the rope. Hang on!', 2.4);
         else if (this.bot) this.tip('Up for air. Hang tight, your tow buddy\'s on the way.', 2.4);
         else this.tip(g.mobile ? 'Up for air. Paddle back out, or LINE-UP.' : 'Up for air. Paddle back out (<kbd>W</kbd>), or <kbd>G</kbd> for the line-up.', 2.4);
@@ -674,7 +681,7 @@ export class SurfMode {
         g.audio.slap(0.15);
         const who = this.towId === 'bot' ? 'the tow buddy' : this.towSrc ? this.towSrc.name : (this.sources().find((x) => x.id === this.towId) || {}).name || 'your mate';
         if (this.towId === 'bot') this.towDone();
-        if (this.towId === 'bot' && !this.inSchool()) this.tip('<b>You\'ve got the rope.</b> Hang on: it pulls you up, tows you out the back and runs you onto a wave. ' + (keys ? 'Let go (<kbd>Space</kbd>) when it says <b>LET GO</b>.' : 'Hit LET GO when it says <b>LET GO</b>.'), 5);
+        if (this.towId === 'bot' && !this.inSchool()) this.tip('<b>You\'ve got the rope.</b> Hang on: it pulls you up, tows you out the back and runs you onto a wave. ' + (keys ? 'Let go (<kbd>Space</kbd>) when it says <b>LET GO</b>.' : g.mobile ? 'Hit LET GO when it says <b>LET GO</b>.' : 'Press <b>A</b> when it says <b>LET GO</b>.'), 5);
         else this.tip(`Got hold of ${who}'s rope. Hang on: it'll pull you up. ` + (keys ? '<kbd>A</kbd><kbd>D</kbd> carve out wide, <kbd>Space</kbd> lets go.' : "Steer to carve out wide, LET GO when you're on a wave."), 3.5);
         break;
       }
@@ -689,7 +696,7 @@ export class SurfMode {
         else {
           // (let go out the back: it comes round for you again, in a while)
           this.handOff = 8;
-          this.tip(this.bot && !this.letOff ? 'Let go of the rope. Your tow buddy comes back round for you' + (keys ? ' (<kbd>T</kbd> sends it home).' : ' (TOW-IN sends it home).') : 'Let go of the rope.', this.bot ? 3 : 1.2);
+          this.tip(this.bot && !this.letOff ? 'Let go of the rope. Your tow buddy comes back round for you' + (keys ? ' (<kbd>T</kbd> sends it home).' : g.mobile ? ' (TOW-IN sends it home).' : ' (D-pad right sends it home).') : 'Let go of the rope.', this.bot ? 3 : 1.2);
         }
         this.letOff = false;
         if (e.why !== 'go' || !e.wave) this.towId = null;
@@ -1157,7 +1164,7 @@ export class SurfMode {
     if (!el) {
       if (!html) return;
       el = this.callEl = document.createElement('div');
-      el.className = 'surf-call';
+      el.className = 'surf-call free';
       el.hidden = true;
       $('hud').appendChild(el);
     }
@@ -1176,7 +1183,7 @@ export class SurfMode {
     switch (m) {
       case 'sit':
         state = 'SITTING';
-        prompt = keys ? '<kbd>W</kbd> paddle · <kbd>A</kbd><kbd>D</kbd> turn · <kbd>T</kbd> tow-in · <kbd>Q</kbd><kbd>E</kbd> board' : 'GAS to paddle · TOW-IN for a tow · BOARD to swap';
+        prompt = keys ? '<kbd>W</kbd> paddle · <kbd>A</kbd><kbd>D</kbd> turn · <kbd>T</kbd> tow-in · <kbd>Q</kbd><kbd>E</kbd> board' : g.mobile ? 'GAS to paddle · TOW-IN for a tow · BOARD to swap' : 'GAS to paddle · D-pad right for a tow-in';
         btn = 'LIE DOWN';
         break;
       case 'lie':
@@ -1224,7 +1231,7 @@ export class SurfMode {
     }
     // sitting or paddling with a wave on its way: when it gets here, and what
     // to do about it (turn round, paddle, or get under it)
-    let cueHot = false;
+    let cueHot = false, cueBtn = false;
     if ((m === 'sit' || m === 'lie' || m === 'paddle') && !r.caught) {
       const c = this.cue(r);
       if (c && c.t < 8) {
@@ -1233,7 +1240,7 @@ export class SurfMode {
         const secs = Math.max(1, Math.ceil(c.t));
         if (c.soup) {
           prompt = (keys ? 'WHITEWATER in ' + secs + ' s: paddle at it (<kbd>W</kbd>) and duck dive (<kbd>Space</kbd>)' : 'WHITEWATER in ' + secs + ' s: paddle at it and DUCK DIVE');
-          cueHot = c.t < 2.5;
+          cueHot = cueBtn = c.t < 2.5;
         } else if (toShore < 0.45) {
           prompt = 'WAVE in ' + secs + ' s: ' + (keys ? 'turn round for it (<kbd>A</kbd><kbd>D</kbd>)' : 'turn round for it');
           cueHot = c.t < 5;
@@ -1241,6 +1248,8 @@ export class SurfMode {
         else {
           prompt = keys ? 'PADDLE! PADDLE! (hold <kbd>W</kbd>)' : 'PADDLE! PADDLE! (hold GAS)';
           cueHot = true;
+          // (sitting up: the button lies you down to paddle)
+          cueBtn = m === 'sit';
         }
       }
     }
@@ -1271,14 +1280,15 @@ export class SurfMode {
     const live = this.judge.ride ? this.judge.ride.moves.map((x) => x.name).slice(-3).join(' · ') : '';
     const made = (g.career.data.src.t || 0) - (this.cash0 || 0);
     const cs = made > 0 ? `EARNED <b>${money(made)}</b>` : '';
-    const key = state + '|' + prompt + '|' + sc + '|' + ht + '|' + live + '|' + cs + '|' + (this.showScore > 0);
+    const key = state + '|' + prompt + '|' + sc + '|' + ht + '|' + live + '|' + cs + '|' + (this.showScore > 0) + '|' + cueHot + cueBtn;
     if (key !== this.uiKey) {
       this.uiKey = key;
       $('surfState').textContent = state;
       $('surfPrompt').innerHTML = prompt;
-      const hot = (r.caught && m !== 'ride') || atLip || !!grab || !!this.towGo || cueHot;
-      $('surfPrompt').classList.toggle('hot', hot);
-      $('tTrick').classList.toggle('hot', hot);
+      const act = (r.caught && m !== 'ride') || atLip || !!grab || !!this.towGo;
+      $('surfPrompt').classList.toggle('hot', act || cueHot);
+      // (the action button lights up when it's the thing to press)
+      $('tTrick').classList.toggle('hot', act || cueBtn);
       $('surfScore').innerHTML = sc;
       $('surfHeat').innerHTML = ht;
       $('surfCash').innerHTML = cs;
