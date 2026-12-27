@@ -2204,3 +2204,10 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 @media (max-height: 520px) and (max-width: 900px) {
   .tabs button { padding-inline: 5px; }
 }
+/* (ordinary laptops, 1280 and 1366 wide: the same, and the "Guest" note
+   beside SIGN UP makes room, as it already does on smaller windows) */
+@media (min-width: 1241px) and (max-width: 1640px) {
+  .tabs button { font-size: 16px; gap: 5px; padding-inline: 7px; }
+  .tabs button:not([aria-selected="true"]):not(.tab-pass) svg { display: none; }
+  .mbar .account span { display: none; }
+}
