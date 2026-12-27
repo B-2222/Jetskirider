@@ -2126,7 +2126,10 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 .tabs button.tab-pass { color: var(--pearl); }
 .tabs button.tab-pass svg { stroke: var(--pearl-hi); fill: rgba(191, 247, 255, 0.18); }
 .tabs button.tab-pass[aria-selected="true"] { border-bottom-color: var(--pearl-hi); }
-.pass { display: grid; gap: 10px; }
+.pass { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.pass #passOn { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.pass #passOn[hidden] { display: none; }
+.pass .row > .lbl { width: auto; }
 .pass-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
 .pass-title small { display: block; font-family: var(--display); font-weight: 700; letter-spacing: 0.14em; font-size: 12.5px; color: var(--pearl-hi); }
 .pass-title h2 { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 34px; line-height: 0.92; margin: 2px 0 0; }
@@ -2146,19 +2149,22 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 .pass-today li b { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-family: var(--display); font-weight: 800; font-size: 15px; color: var(--pearl); }
 .pass-today li.done { opacity: 0.62; }
 .pass-today li.done b { color: var(--accent); }
-.pass-track { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.pass-track li { display: grid; grid-template-columns: 30px 1fr; align-items: center; gap: 9px; padding: 6px 9px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
-.pass-track li em { font-style: normal; font-family: var(--display); font-weight: 900; font-size: 18px; text-align: center; color: var(--mist); }
+.pass-track { list-style: none; margin: 0; padding: 0 0 7px; display: flex; gap: 5px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: rgba(233, 222, 252, 0.45) transparent; }
+.pass-track li { flex: 0 0 104px; display: grid; grid-template-rows: auto 1fr; gap: 4px; padding: 5px 6px 7px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.pass-track li.two { flex-basis: 200px; }
+.pass-track li em { font-style: normal; font-family: var(--display); font-weight: 900; font-size: 15px; letter-spacing: 0.06em; color: var(--mist); }
 .pass-track li.done { border-color: rgba(216, 255, 47, 0.3); }
 .pass-track li.done em { color: var(--accent); }
 .pass-track li.next { border-color: var(--pearl-hi); background: linear-gradient(100deg, rgba(120, 96, 190, 0.3), rgba(5, 20, 29, 0.78) 80%); }
 .pass-track li.next em { color: var(--pearl-hi); }
-.pt-list { display: grid; gap: 5px; min-width: 0; }
-.pt-rew { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13.5px; }
-.pt-rew b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pt-rew small { color: var(--mist); font-size: 11px; white-space: nowrap; }
-.pt-rew .pearl { font-size: 17px; }
-.pt-rew button { margin-left: auto; flex: none; background: transparent; border: 1px solid var(--pearl); color: var(--pearl); border-radius: 4px; padding: 5px 9px 3px; font-family: var(--display); font-weight: 800; letter-spacing: 0.08em; font-size: 13px; }
+.pt-list { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; min-width: 0; }
+.pt-rew { display: grid; justify-items: center; align-content: start; gap: 2px; min-width: 0; text-align: center; font-size: 12.5px; line-height: 1.15; }
+.pt-rew b { max-width: 100%; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.pt-rew small { color: var(--mist); font-size: 10.5px; white-space: nowrap; }
+.pt-rew .pearl { font-size: 30px; margin: 2px 0 1px; }
+.pt-rew .pt-sw { width: 32px; height: 32px; border-radius: 8px; margin: 1px 0; }
+.pt-rew .pt-crate { width: 34px; height: 28px; margin: 3px 0 2px; }
+.pt-rew button { margin-top: 3px; background: transparent; border: 1px solid var(--pearl); color: var(--pearl); border-radius: 4px; padding: 4px 8px 2px; font-family: var(--display); font-weight: 800; letter-spacing: 0.08em; font-size: 12.5px; }
 .pt-rew button:hover { background: var(--pearl); color: var(--abyss); }
 .pt-rew button.on { border-color: var(--accent); color: var(--accent); }
 .pt-sw { display: inline-block; width: 18px; height: 18px; flex: none; border-radius: 5px; border: 1px solid rgba(255, 255, 255, 0.45); }

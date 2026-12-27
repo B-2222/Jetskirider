@@ -130,6 +130,60 @@ export function jacketTex(k, o = {}) {
           g.fill();
         }
       }
+    } else if (k.pattern === 'swell') {
+      // (season pass kits) three swells rolling round the body, the tallest
+      // at the back, each with a line of foam on its crest
+      const cols = k.camo || [k.panel];
+      cols.forEach((c, i) => {
+        const top = 0.5 - i * 0.15, amp = 0.045 - i * 0.008, ph = i * 1.9;
+        const y = (x) => Y(top + amp * Math.sin((x / w) * Math.PI * 4 + ph) + 0.02 * Math.sin((x / w) * Math.PI * 10 + ph * 2));
+        g.fillStyle = c;
+        g.beginPath();
+        g.moveTo(0, H);
+        for (let x = 0; x <= w; x += 8) g.lineTo(x, y(x));
+        g.lineTo(w, H);
+        g.fill();
+        g.strokeStyle = 'rgba(255,255,255,0.5)';
+        g.lineWidth = 4;
+        g.beginPath();
+        for (let x = 0; x <= w; x += 8) (x ? g.lineTo(x, y(x) + 3) : g.moveTo(x, y(x) + 3));
+        g.stroke();
+      });
+    } else if (k.pattern === 'sunset') {
+      // bands of sky from the hem up, and a low sun on the back and the chest
+      const cols = k.camo || [k.panel];
+      const band = 0.13;
+      cols.forEach((c, i) => {
+        g.fillStyle = c;
+        g.fillRect(0, Y(0.08 + (i + 1) * band), w, H * band + 1);
+      });
+      g.fillStyle = cols[cols.length - 1];
+      const sunY = Y(0.08 + cols.length * band);
+      for (const [cx, r] of [[w / 2, w * 0.075], [w * 0.1, w * 0.035], [w * 0.9, w * 0.035]]) {
+        g.beginPath();
+        g.arc(cx, sunY, r, Math.PI, 0);
+        g.fill();
+      }
+    } else if (k.pattern === 'floral') {
+      // a holiday shirt: flowers all over
+      const r = rnd(11), cols = k.camo || [k.panel];
+      for (let i = 0; i < 46; i++) {
+        const x = r() * w, y = r() * H, s = 15 + r() * 15, a0 = r() * 6.3;
+        for (const dx of [0, -w, w]) {
+          if (x + dx < -40 || x + dx > w + 40) continue;
+          g.fillStyle = cols[i % 2];
+          for (let p = 0; p < 5; p++) {
+            const a = a0 + (p / 5) * Math.PI * 2;
+            g.beginPath();
+            g.ellipse(x + dx + Math.cos(a) * s * 0.62, y + Math.sin(a) * s * 0.62, s * 0.56, s * 0.3, a, 0, 7);
+            g.fill();
+          }
+          g.fillStyle = cols[2] || k.text;
+          g.beginPath();
+          g.arc(x + dx, y, s * 0.24, 0, 7);
+          g.fill();
+        }
+      }
     } else if (!o.plain) {
       // plain: a panel under each arm, shaped to the waist
       g.fillStyle = mix(k.vest, lum(k.vest) > 0.2 ? '#000000' : '#ffffff', 0.07);

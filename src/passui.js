@@ -27,11 +27,20 @@ export class Pass {
       if (b) this.itemClick(b.dataset.k, true);
     });
     $('pinPass').addEventListener('click', () => this.open());
+    // (a mouse wheel moves the tiers along)
+    $('passTrack').addEventListener('wheel', (e) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      e.currentTarget.scrollLeft += e.deltaY;
+      e.preventDefault();
+    }, { passive: false });
     $('passDailies').addEventListener('click', () => this.g.showTab('progress'));
     for (const b of $('menuTabs').children) {
       b.addEventListener('click', () => {
         this.armed = null;
-        if (b.dataset.tab === 'pass') this.refresh();
+        if (b.dataset.tab === 'pass') {
+          this.shownT = -1;
+          this.refresh();
+        }
       });
     }
     this.refresh();
@@ -39,6 +48,7 @@ export class Pass {
 
   open() {
     this.g.showTab('pass');
+    this.shownT = -1;
     this.refresh();
   }
 
@@ -138,8 +148,8 @@ export class Pass {
   }
 
   rewardHtml(r, done, C) {
-    if (r.p) return `<span class="pt-rew">${PEARL}<b>${r.p} ${PEARLS}</b></span>`;
-    if (r.c || r.e) return `<span class="pt-rew"><i class="pt-crate${r.e ? ' elite' : ''}" aria-hidden="true"></i><b>${r.e ? 'Elite crate' : 'Mystery crate'}</b></span>`;
+    if (r.p) return `<span class="pt-rew">${PEARL}<b>${r.p}</b><small>${PEARLS}</small></span>`;
+    if (r.c || r.e) return `<span class="pt-rew"><i class="pt-crate${r.e ? ' elite' : ''}" aria-hidden="true"></i><b>${r.e ? 'Elite crate' : 'Crate'}</b><small>${r.e ? 'Best odds' : 'Mystery'}</small></span>`;
     const [kind, id] = r.i.split(':');
     const it = itemOf(kind, id);
     if (!it) return '';
@@ -206,9 +216,16 @@ export class Pass {
     for (let n = 1; n <= TIERS; n++) {
       const done = n <= p.t;
       const cls = done ? 'done' : n === t + 1 ? 'next' : '';
-      rows += `<li class="${cls}"><em>${done ? '✓' : n}</em><span class="pt-list">${S.tiers[n - 1].map((r) => this.rewardHtml(r, done, C)).join('')}</span></li>`;
+      rows += `<li class="${cls}${S.tiers[n - 1].length > 1 ? ' two' : ''}"><em>${done ? '✓ ' : ''}${n}</em><span class="pt-list">${S.tiers[n - 1].map((r) => this.rewardHtml(r, done, C)).join('')}</span></li>`;
     }
     html('passTrack', rows);
+    // (the tier you are working on, in view: when the tab opens and when it moves on)
+    const tr = $('passTrack');
+    if (this.shownT !== t && tr.offsetParent) {
+      this.shownT = t;
+      const li = tr.children[Math.min(t, TIERS - 1)];
+      if (li) tr.scrollLeft = Math.max(0, li.offsetLeft - tr.offsetLeft - 40);
+    }
   }
 
   refreshShop(C, html) {
