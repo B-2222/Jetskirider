@@ -1920,3 +1920,142 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
   .chip-col > .mp-panel { position: relative; }
   .mp-panel .mp-board, .mp-panel.all .mp-board { left: calc(100% + 8px); top: -4px; }
 }
+
+/* ---------- what you're saving for, and ways to earn (earn.js) ----------
+   A chip on the water with the next craft and how far off it is, and one
+   list of everything that pays. */
+.goal-chip { pointer-events: auto; cursor: pointer; display: grid; gap: 3px; min-width: 148px; max-width: 200px; text-align: left; padding: 5px 10px 6px; background: rgba(5, 20, 29, 0.62); border: 1px solid rgba(255, 213, 74, 0.55); border-radius: 6px; color: var(--foam); font-family: var(--text); }
+.goal-chip:hover { border-color: var(--cash); background: rgba(5, 20, 29, 0.8); }
+.goal-chip small { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; color: var(--mist); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.goal-chip b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 19px; line-height: 1; color: var(--cash); white-space: nowrap; }
+.goal-bar { display: block; height: 4px; border-radius: 2px; background: rgba(241, 247, 249, 0.14); overflow: hidden; }
+.goal-bar i { display: block; height: 100%; background: var(--cash); transform-origin: left; transition: transform 0.4s; }
+.goal-chip.can { border-color: var(--accent); background: rgba(216, 255, 47, 0.16); animation: goal-can 1.1s ease-in-out infinite alternate; }
+.goal-chip.can { background: rgba(20, 40, 12, 0.78); }
+.goal-chip.can small { color: var(--foam); }
+.goal-chip.can b { color: var(--accent); }
+.goal-chip.can .goal-bar i { background: var(--accent); }
+.goal-chip.bump { animation: chip-bump 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes goal-can { to { box-shadow: 0 0 18px rgba(216, 255, 47, 0.45); } }
+#hud:has(:is(.mx-hud, .race-hud, .drag-hud, .cops-hud, .race-results):not([hidden])) .goal-chip { visibility: hidden; }
+
+/* the garage: CASH is a button */
+.wallet-btn { cursor: pointer; align-items: center; }
+.wallet-btn:hover, .wallet-btn:focus-visible { border-color: var(--cash); }
+.wallet-earn { font-family: var(--display); font-weight: 800; font-size: 11px; letter-spacing: 0.1em; line-height: 1; color: #04121a; background: var(--cash); border-radius: 3px; padding: 3px 5px 2px; }
+.school-btn.earn-btn { color: #04121a; background: var(--cash); border-color: var(--cash); }
+.school-btn.earn-btn:hover { background: #ffe07a; }
+#btnEarn:not([hidden]) ~ #btnSchool { display: none; }
+
+#earnBox { position: absolute; inset: 0; z-index: 27; background: rgba(4, 18, 26, 0.72); display: grid; place-items: center; padding: 16px; overflow-y: auto; }
+#earnBox .earn-panel { width: min(100%, 520px); gap: 10px; padding: 16px 18px; }
+.earn-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.earn-x { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--mist); font-size: 14px; cursor: pointer; line-height: 1; }
+.earn-x:hover { color: var(--foam); border-color: var(--foam); }
+.earn-goal { display: flex; align-items: center; gap: 12px; padding: 9px 12px; background: rgba(255, 213, 74, 0.07); border: 1px solid rgba(255, 213, 74, 0.5); border-radius: 8px; }
+.earn-goal.can { background: rgba(216, 255, 47, 0.1); border-color: var(--accent); }
+.eg-txt { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.eg-txt small { font-family: var(--display); font-weight: 700; font-size: 11px; letter-spacing: 0.14em; color: var(--mist); }
+.eg-txt > b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 24px; line-height: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eg-txt > span:not(.goal-bar) { font-size: 13px; color: var(--cash); }
+.earn-goal.can .eg-txt > span:not(.goal-bar) { color: var(--accent); }
+.earn-goal.can .goal-bar i { background: var(--accent); }
+.earn-goal > button { flex: none; font-family: var(--display); font-weight: 800; letter-spacing: 0.06em; font-size: 14px; color: var(--foam); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px 6px; cursor: pointer; }
+.earn-goal > button:hover, .earn-goal > button.pad-focus { border-color: var(--accent); }
+.earn-goal > button.go { transform: none; color: var(--abyss); background: var(--accent); border-color: var(--accent); font-size: 18px; }
+#earnBox .earn-list { gap: 6px; max-height: calc(100vh - 235px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding-right: 2px; }
+.earn-list .earn-way { align-items: center; text-align: left; padding: 9px 10px 8px 12px; border-left: 3px solid var(--cash); }
+.earn-list .earn-way:disabled { border-left-color: var(--line); }
+.ew-txt { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.ew-txt b { font-size: 18px; letter-spacing: 0.04em; }
+.pick-list .ew-txt small { font-size: 12.5px; line-height: 1.35; white-space: normal; }
+.ew-pay { flex: none; display: grid; justify-items: end; gap: 5px; }
+.ew-pay i { font-style: normal; font-size: 15px; letter-spacing: 0.02em; color: var(--cash); white-space: nowrap; }
+.ew-pay em { font-style: normal; font-size: 15px; letter-spacing: 0.08em; color: var(--abyss); background: var(--accent); border-radius: 4px; padding: 4px 12px 2px; }
+.earn-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 4px 10px 4px 12px; font-size: 13px; line-height: 1.35; color: #dfe9ee; border-bottom: 1px solid rgba(241, 247, 249, 0.07); }
+.earn-line b { flex: none; font-family: var(--display); font-weight: 800; letter-spacing: 0.03em; font-size: 14px; color: var(--cash); white-space: nowrap; }
+.earn-line.dim { color: var(--mist); border-bottom: 0; }
+.earn-line.done { color: var(--mist); }
+.earn-line.done b { color: #6be38f; }
+@media (max-width: 520px) {
+  .wallet-earn { font-size: 0; padding: 0; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; }
+  .wallet-earn::after { content: "+"; font-size: 15px; line-height: 1; }
+  #earnBox { padding: 8px; }
+  #earnBox .earn-panel { padding: 12px 12px; }
+  #earnBox .earn-panel h2 { font-size: 26px; }
+  .ew-pay i { font-size: 13px; }
+}
+@media (max-height: 520px) {
+  #earnBox { padding: 6px; place-items: start center; }
+  #earnBox .earn-panel { padding: 8px 12px; gap: 6px; }
+  #earnBox .earn-panel h2 { font-size: 22px; }
+  #earnBox .earn-list { max-height: calc(100vh - 150px); }
+  .earn-goal { padding: 5px 10px; }
+  .eg-txt > b { font-size: 19px; }
+  #earnBox #earnClose { display: none; }
+}
+
+/* ---------- the first ride (firstride.js) ----------
+   A small card under the score: three steps, then what the cash is for.
+   While it is up the map, the pointers and the chips stay out of the way. */
+.fr { --fr: #35e0ff; position: absolute; left: 50%; top: max(124px, calc(env(safe-area-inset-top, 0px) + 118px)); transform: translateX(-50%); width: min(400px, calc(100vw - 32px)); display: grid; gap: 5px; padding: 9px 12px 10px; background: rgba(4, 18, 26, 0.88); border: 1px solid rgba(53, 224, 255, 0.6); border-radius: 10px; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42); pointer-events: auto; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.fr-head { display: flex; align-items: center; gap: 8px; }
+.fr-kick { font-family: var(--display); font-weight: 800; font-size: 12px; letter-spacing: 0.1em; color: #04121a; background: var(--fr); border-radius: 4px; padding: 2px 6px 1px; }
+.fr-pips { flex: 1; display: flex; gap: 4px; }
+.fr-pips i { flex: 1; height: 4px; border-radius: 2px; background: rgba(241, 247, 249, 0.14); }
+.fr-pips i.done { background: var(--fr); }
+.fr-pips i.on { background: linear-gradient(90deg, var(--fr) 0 40%, rgba(53, 224, 255, 0.35) 40%); animation: fr-pip 1.2s ease-in-out infinite alternate; }
+@keyframes fr-pip { to { opacity: 0.55; } }
+.fr-x { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--mist); font-size: 12px; cursor: pointer; line-height: 1; }
+.fr-x:hover { color: var(--foam); border-color: var(--foam); }
+.fr-main { display: flex; align-items: center; gap: 10px; }
+.fr-title { flex: 1; min-width: 0; font-family: var(--display); font-style: italic; font-weight: 900; font-size: 27px; line-height: 1; letter-spacing: 0.01em; text-transform: uppercase; }
+.fr-title kbd, .fr-text kbd { font-family: var(--text); font-style: normal; font-weight: 700; font-size: 0.72em; background: rgba(241, 247, 249, 0.14); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 1px 6px; vertical-align: 0.12em; }
+.fr-title b { color: var(--accent); }
+.fr-live { flex: none; display: flex; align-items: center; gap: 7px; }
+.fr-dir { width: 30px; height: 30px; border-radius: 50%; background: rgba(53, 224, 255, 0.16); display: grid; place-items: center; transition: transform 0.12s linear; }
+.fr-dir svg { width: 18px; height: 18px; fill: var(--fr); }
+.fr-dist { font-family: var(--display); font-weight: 800; font-size: 19px; min-width: 54px; }
+.fr-text { margin: 0; font-size: 14px; line-height: 1.4; color: #dfe9ee; }
+.fr-text b { color: var(--foam); }
+.fr-acts { display: flex; gap: 6px; margin-top: 2px; }
+.fr-act { flex: 1 1 auto; min-height: 38px; font-family: var(--display); font-weight: 800; font-size: 16px; letter-spacing: 0.06em; color: var(--foam); background: rgba(241, 247, 249, 0.08); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.fr-act.main { color: var(--abyss); background: var(--cash); border-color: var(--cash); }
+.fr.ok { border-color: #39d36a; }
+.fr.paid { border-color: var(--cash); box-shadow: 0 0 0 2px rgba(255, 213, 74, 0.3), 0 12px 34px rgba(0, 0, 0, 0.42); }
+.fr.paid .fr-title { color: var(--cash); }
+.fr.paid .fr-kick { background: var(--cash); }
+.fr.paid .fr-pips i.done { background: var(--cash); }
+#hud.fr-on :is(.minimap, .pointers, .hud-prog, .hint) { visibility: hidden; }
+@media (pointer: coarse) {
+  .fr { top: max(150px, calc(env(safe-area-inset-top, 0px) + 144px)); padding: 7px 10px 8px; gap: 4px; }
+  .fr-title { font-size: 23px; }
+  .fr-text { font-size: 13px; line-height: 1.3; }
+}
+/* (a phone on its side: top left, under the craft's name, clear of the ski and the buttons) */
+@media (pointer: coarse) and (orientation: landscape) {
+  .fr { left: max(16px, env(safe-area-inset-left, 0px)); transform: none; top: max(12px, env(safe-area-inset-top, 0px)); width: min(310px, 42vw); }
+  .fr-title { font-size: 20px; }
+  .fr-text { font-size: 12.5px; }
+  .fr-act { min-height: 34px; font-size: 14px; }
+  #hud.fr-on .chip-col { visibility: hidden; }
+}
+/* (phones: the goal sits beside the mastery chip, just the amount, so the chips are no taller than
+   they were and the tips and the steering below keep their place) */
+@media (pointer: coarse) {
+  .hud-prog { flex-direction: row; flex-wrap: wrap; align-items: stretch; }
+  .goal-chip { min-width: 0; padding: 4px 8px 5px; align-content: center; }
+  .goal-chip small { display: none; }
+  .goal-chip b { font-size: 16px; }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  .hud-prog { max-width: calc(100vw - 150px); }
+  /* (with a crate chip up too: the mastery chip is just its level, so all three stay on one line) */
+  .hud-prog:has(.goal-chip:not([hidden])):has(:is(.crate-chip, .moor-chip, .rig-chip, .trial-chip):not([hidden])) .mst-chip { grid-template-columns: auto; }
+  .hud-prog:has(.goal-chip:not([hidden])):has(:is(.crate-chip, .moor-chip, .rig-chip, .trial-chip):not([hidden])) .mst-chip .mst-pips { display: none; }
+}
+/* (a narrow phone: the mastery chip is just its level) */
+@media (pointer: coarse) and (max-width: 380px) {
+  .hud-prog .mst-chip { grid-template-columns: auto; }
+  .hud-prog .mst-chip .mst-pips { display: none; }
+}

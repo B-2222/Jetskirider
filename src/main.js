@@ -78,6 +78,8 @@ import { kv } from './storage.js';
 import { Quality } from './quality.js';
 import { Install } from './install.js';
 import { FullScreen } from './fullscreen.js';
+import { Earn } from './earn.js';
+import { FirstRide } from './firstride.js';
 import { CG } from './crazy.js';
 import { arrive, welcome } from './arrive.js';
 import { MAKER } from './brand.js';
@@ -400,7 +402,9 @@ class Game {
     this.audio = new Audio();
     this.buildSki();
     this.tricks = new Tricks((label, pts, kind, combo, info) => {
-      this.popTrick(label, pts, kind, this.earnTrick(pts, kind, info));
+      const paid = this.earnTrick(pts, kind, info);
+      this.popTrick(label, pts, kind, paid);
+      if (this.firstRide) this.firstRide.onTrick(label, pts, kind, info, paid);
       if (kind !== 'note') this.progressTrick(label, pts, combo, info || {});
       if (kind !== 'note' && this.mp) this.mp.noteTrick(label, pts);
       this.missionEvent('trick', label);
@@ -583,6 +587,10 @@ class Game {
     };
     this.install = new Install(this);
     this.full = new FullScreen(this);
+    // what you're saving for and every way to earn it; and a new player's first minute
+    this.earn = new Earn(this);
+    this.firstRide = new FirstRide(this);
+    if (params.get('firstride')) this.firstRide.force = true;
     this.quality.apply();
 
     this.last = performance.now();
@@ -1609,6 +1617,22 @@ class Game {
     this.rideClick();
   }
 
+  // the first ride again (Controls): on a ski or boat you own, from the start spot
+  replayFirstRide() {
+    $('help').hidden = true;
+    const go = () => {
+      this.teleport('lagoon');
+      this.firstRide.stop();
+      this.firstRide.force = true;
+      this.firstRide.onRide();
+    };
+    if (this.state === 'ride' && !this.isCar) return go();
+    if (this.spec.car || !this.career.owns(this.spec.id)) this.selectSki(Math.max(0, this.skiIndexOf(START_SKI)));
+    if (this.carPreview || this.spec.car) return;
+    this.afterRide = go;
+    this.rideClick();
+  }
+
   // start (or pick up) Surf School: at Breaker Beach, off your ski or boat
   openSurfSchool() {
     const s = this.surfSchool;
@@ -2155,6 +2179,7 @@ class Game {
     const c = money(this.career.cash);
     $('wallet').textContent = c;
     if (this.ui) this.ui.cash.textContent = c;
+    if (this.earn) this.earn.refresh();
     if (this.state === 'menu') this.refreshMenu();
   }
 
@@ -3191,6 +3216,7 @@ class Game {
     $('raceGoClose').addEventListener('click', () => this.closeRaces());
     $('btnSchool').addEventListener('click', () => (SKIS[this.skiIndex].car ? this.openSchool() : this.openSurfSchool()));
     $('helpSurf').addEventListener('click', () => this.openSurfSchool());
+    $('helpFirst').addEventListener('click', () => this.replayFirstRide());
     $('specStop').addEventListener('click', () => this.stopSpectate());
     $('specPrev').addEventListener('click', () => this.stepSpectate(-1));
     $('specNext').addEventListener('click', () => this.stepSpectate(1));
@@ -4071,6 +4097,7 @@ class Game {
   closePick(back) {
     $('lobbyPick').hidden = true;
     if (!back) return;
+    this.afterRide = null;
     this.surfSchool.want = false;
     this.schoolPending = false;
   }
@@ -4176,6 +4203,7 @@ class Game {
       $('towVal').textContent = t ? t.name : 'Nothing';
     }
     $('btnRide').disabled = !own;
+    if (this.earn) this.earn.refresh();
     // (a controller on RIDE stays on the button in its place)
     if (this.padFocusEl && this.padFocusEl.hidden && (this.padFocusEl === $('btnRide') || this.padFocusEl === $('btnBuy'))) this.setPadFocus(own ? $('btnRide') : $('btnBuy'));
     if (this.adm) this.adm.refreshMenu(s);
@@ -4348,7 +4376,10 @@ class Game {
     this.syncSkiHud();
     this.refreshHudProg();
     if (this.school) this.school.onRide();
-    if (!store.get('mst-hint', '') && masteryWrapOf(SKIS[this.skiIndex].id) && this.career.owns(SKIS[this.skiIndex].id)) {
+    // (a brand-new player's first ride has its own card: no other hints over it)
+    const first = this.firstRide.onRide();
+    if (first) this.shownHint = true;
+    if (!first && !store.get('mst-hint', '') && masteryWrapOf(SKIS[this.skiIndex].id) && this.career.owns(SKIS[this.skiIndex].id)) {
       store.set('mst-hint', '1');
       setTimeout(() => !this.surf.on && this.showHint('<b>SKI MASTERY</b>: every ski levels up as you ride it (top left). Reach M10 and it unlocks its own animated wrap.', 7), 9500);
     }
@@ -4376,6 +4407,12 @@ class Game {
     // (just teleported to the race circle from another map: say what it is)
     if (this.jumpHint === 'circle' && !this.isCar) this.circleHint();
     this.jumpHint = undefined;
+    // (GO on the ways to earn list, pressed in the garage)
+    if (this.afterRide) {
+      const f = this.afterRide;
+      this.afterRide = null;
+      f();
+    }
   }
 
   circleHint() {
@@ -6079,6 +6116,7 @@ class Game {
       else if (!$('help').hidden) $('help').hidden = true;
       else if (!$('lobbyPick').hidden) this.closePick(true);
       else if (!$('raceGo').hidden) this.closeRaces();
+      else if (this.earn.isOpen) this.earn.close();
       else if (this.state === 'ride') this.openMenu();
       else if (this.hasRidden) this.ride();
     }
@@ -6217,6 +6255,7 @@ class Game {
     if (inp.padWas(PAD.A) && this.padFocusEl && document.contains(this.padFocusEl)) this.padFocusEl.click();
     if (inp.padWas(PAD.B)) {
       if (helpOpen) $('help').hidden = true;
+      else if (this.earn.isOpen) this.earn.close();
       else if (!$('lobbyPick').hidden) this.closePick(true);
       else if (this.hasRidden) this.ride();
     }
@@ -6230,7 +6269,7 @@ class Game {
   }
 
   padNav(dx, dy) {
-    const root = !$('settings').hidden ? $('settings') : !$('help').hidden ? $('help') : !$('raceGo').hidden ? $('raceGo') : !$('lobbyPick').hidden ? $('lobbyPick') : $('menu');
+    const root = !$('settings').hidden ? $('settings') : !$('help').hidden ? $('help') : this.earn.isOpen ? $('earnBox') : !$('raceGo').hidden ? $('raceGo') : !$('lobbyPick').hidden ? $('lobbyPick') : $('menu');
     const items = [...root.querySelectorAll('button, input')].filter((el) => el.offsetParent !== null && !el.disabled);
     if (!items.length) return;
     let cur = this.padFocusEl;
@@ -6614,6 +6653,7 @@ class Game {
     this.updateRig(dt);
     this.updateCrawlHint();
     if (this.school) this.school.update(dt);
+    this.firstRide.update(dt);
     this.surfSchool.update(dt);
     if (this.riderShown(this.spec) && !(this.isBike && this.wipe.on)) this.rider.update(dt, this.model, this.skiGroup, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: T.superman || 0 });
 
@@ -7228,6 +7268,10 @@ class Game {
     };
     const far = (d) => (d > 950 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 10) * 10 + ' m');
     const p = this.phys;
+    big('WAYS TO EARN', 'Everything that pays, what it pays, and what you are saving for', () => {
+      this.closeRaces();
+      this.earn.open();
+    }).classList.add('rg-job', 'rg-cash');
     head('HERE · ' + MAP.name);
     const r = this.career.race(MAP.id);
     const medal = r ? ['Bronze', 'Silver', 'Gold'][r.medal] : '';
