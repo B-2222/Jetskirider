@@ -938,6 +938,8 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .showcasing #menu .menu-panel, .showcasing #menu .menu-side, .showcasing #menu .mbar, .showcasing #menu .ride-card, .showcasing #menu .stage-name, .showcasing #hud { opacity: 0; pointer-events: none; transition: opacity 0.3s; }
 .showcasing #menu { background: none !important; }
 .showcasing #siteLinks { opacity: 0; }
+/* (a toast that is up while a wrap is shown off goes above the buttons, not under the wrap's name) */
+.showcasing .toast { top: auto; bottom: 84px; z-index: 45; }
 
 /* ---------- mini map ---------- */
 .minimap { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); top: max(128px, calc(env(safe-area-inset-top, 0px) + 122px)); border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.85); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35); pointer-events: auto; cursor: pointer; background: #14537c; }
