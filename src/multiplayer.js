@@ -794,7 +794,14 @@ export class Remote {
       this.rider.update(dist < 90 ? dt : dt * 4, this.model, this.group, { steer: s.st || 0, lean: s.ln || 0, tele, sea: 0.5, superman: 0 });
     }
     const g = this.mp.game;
-    if (dist < 260 && g.carFx) g.carFx.remote(dt, this, this.pos.x, this.pos.y, this.pos.z, this.vel.x, this.vel.z, typeof s.sf === 'string' ? s.sf : 'dirt', budget);
+    const kind = typeof s.sf === 'string' ? s.sf : 'dirt';
+    if (dist < 260 && g.carFx) g.carFx.remote(dt, this, this.pos.x, this.pos.y, this.pos.z, this.vel.x, this.vel.z, kind, budget);
+    // (and the roost off their back tyre, as much of it as they're throwing)
+    const ro = clamp(+s.ro || 0, 0, 3);
+    if (ro > 0.05 && dist < 140 && g.carFx && !s.a && !s.w) {
+      const hl = Math.hypot(fx.x, fx.z) || 1;
+      g.carFx.remoteRoost(dt, ro, kind, this.pos.x - (fx.x / hl) * C.b, this.pos.y - C.cgH, this.pos.z - (fx.z / hl) * C.b, fx.x / hl, fx.z / hl, this.vel.x, this.vel.z, budget * (dist < 60 ? 1 : 0.5));
+    }
   }
 
   // a light version of the local spray: their jet / rooster tail, wake foam
@@ -2001,6 +2008,7 @@ export class Multiplayer {
       st.nh = r2(T.nohand || 0);
       st.wh = r2(T.whip || 0);
       st.fl = T.flip || 0;
+      st.ro = r2(g.carFx ? g.carFx.roostAmt : 0);
     }
     // a ski: its rooster tail exactly as I see it (presence merges: null
     // clears it when the jet stops)

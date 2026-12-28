@@ -6817,6 +6817,7 @@ class Game {
       // a 4WD: dust, mud and splashes (and a thump when it lands hard)
       const fx = this.carFx;
       fx.impactFlag = 0;
+      fx.budget = this.quality.lite ? (this.quality.plain ? 0.35 : 0.6) : 1; // (a bike's roost: less of it on the light graphics)
       fx.update(dt, p, this.world, this.sky.time.ambient);
       const e = this.effects;
       e.sprayLevel = fx.sprayLevel;

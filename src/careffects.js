@@ -1,13 +1,15 @@
 // What a 4WD throws up: dust off sand and tracks (pale on the white sand,
 // orange on the clay), clods of mud out of the bog, and water off the tyres
 // and bow wave when fording. A dirt bike on the gas throws a roost of dirt
-// up off its back tyre as well, and kicks clods out when it lands. Dust is its own soft particle cloud (it hangs
+// up off its back tyre as well (clods and a spray of fine dirt: roost.js),
+// and kicks clods out when it lands. Dust is its own soft particle cloud (it hangs
 // and drifts); water goes into the game's spray so it lands and foams like
 // everything else.
 
 import * as THREE from 'three';
 import { clamp } from './util.js';
 import { HARD } from './carphysics.js';
+import { Roost } from './roost.js';
 
 const SMOKE = [0.84, 0.84, 0.86]; // burnt rubber
 
@@ -207,7 +209,14 @@ export class CarEffects {
     this.foam = foam;
     this.density = density;
     this.acc = [0, 0, 0, 0];
+    // a bike's roost: clods and fine dirt (how much is flying, for the
+    // sound and for everyone else's picture of it: roostAmt)
+    this.dirt = new Roost(scene, density < 1);
+    this.budget = 1; // (the light graphics throw less)
     this.roostAcc = 0;
+    this.sprayAcc = 0;
+    this.dustAcc = 0;
+    this.roostAmt = 0;
     this.smokeAcc = [0, 0, 0, 0];
     this.sprayLevel = 0;
     this.impactFlag = 0;
@@ -224,6 +233,7 @@ export class CarEffects {
     const C = car.spec.car;
     this.cloud.uniforms.uLight.value = 0.25 + 0.75 * light;
     let wet = 0;
+    this.roostAmt = 0;
     // (a dirt bike has two wheels, each its own size)
     for (let i = 0; i < car.wheels.length; i++) {
       const w = car.wheels[i];
@@ -261,7 +271,10 @@ export class CarEffects {
     }
     this.wasAir = T.ground < 0.1;
     this.lastVy = car.vy;
-    this.cloud.update(dt, (x, z) => world.carGround(x, z, this._g || (this._g = {})).h);
+    const gAt = this._gAt || (this._gAt = (x, z) => this._w.carGround(x, z, this._g || (this._g = {})).h);
+    this._w = world;
+    this.cloud.update(dt, gAt);
+    this.dirt.update(dt, gAt, 0.25 + 0.75 * light);
   }
 
   // one tyre: dust off dry ground, clods out of mud, water off the tread
@@ -297,34 +310,83 @@ export class CarEffects {
     }
   }
 
-  // a dirt bike's roost: the knobs of the back tyre, driving hard on loose
-  // ground, dig it out and throw it up and back in a tail of clods (the
-  // harder it's spinning, the more and the higher)
+  // a dirt bike's roost: the knobs of the back tyre, driving on loose
+  // ground, dig it out and throw it up and back in a tall fan: clods that
+  // tumble and land, a spray of fine dirt between them, and the dust it
+  // all raises hanging behind. On the gas there's always some; spin it up
+  // off the line and it stands as high as the rider; slide it through a
+  // corner and it goes out sideways off the side knobs.
   roost(dt, w, car, vs) {
     const lift = (LIFT[w.surf] ?? 0.5) * (w.water > 0.05 ? 0 : 1);
     if (lift <= 0 || w.surf === 'mud') return; // (mud flies already)
     const T = car.tele;
     const spin = Math.max(0, vs - Math.max(0, T.u)); // (driving, not braking)
-    // (and leant over on the gas out of a corner it sprays it off the side knobs)
-    const pw = (T.power || 0) * Math.min(1, Math.abs(vs) / 8);
-    const amt = clamp(spin * 0.5 + pw * (0.5 + Math.abs(T.slip || 0) * 1.5) - 0.1, 0, 2.6);
-    if (amt <= 0) return;
-    this.roostAcc = Math.min(12, this.roostAcc + lift * amt * 95 * this.density * dt);
-    const tint = TINT[w.surf] || TINT.dirt;
-    // (dug out from under the top: darker and browner than the dust it raises)
-    const dark = this._dk || (this._dk = [0, 0, 0]);
-    dark[0] = tint[0] * 0.5;
-    dark[1] = tint[1] * 0.43;
-    dark[2] = tint[2] * 0.36;
-    const fx = car.fhx, fz = car.fhz;
+    // (leaned over the rider feathers it, but it's the gas you're holding
+    // that you see: a berm taken on the throttle gets blown apart)
+    const ask = car.down > 0 || car.drowned ? 0 : clamp((car.ctrl && car.ctrl.throttle) || 0, 0, 1);
+    const lean = T.lean || 0;
+    const leanK = clamp((Math.abs(lean) - 0.15) / 0.3, 0, 1);
+    const drive = (0.45 * (T.power || 0) + 0.55 * ask) * clamp(Math.abs(vs) / 7, 0.25, 1);
+    let vt = w.vt || 0; // (the tyre's own sideways slide: + to the right)
+    const slide = Math.min(1.6, Math.abs(vt) * 0.3) * clamp(Math.abs(vs) / 5, 0, 1);
+    const amt = clamp(spin * 0.42 + drive * (0.78 + slide + 0.9 * leanK) + slide * 0.45 - 0.06, 0, 3);
+    // (and off the side knobs it goes out, away from the way it's leaned)
+    vt -= lean * Math.max(4, Math.abs(vs)) * 0.55;
+    this.roostAmt = amt;
+    if (amt <= 0.02) return;
+    const tl = w.tl, tt = w.tt;
+    if (!tl || !tt) return;
+    this.throwDirt(dt, amt * lift, w.surf, w.cx, w.cy, w.cz, -tl[0], -tl[1], -tl[2], w.nx, w.ny, w.nz, tt[0], tt[1], tt[2], vt, Math.abs(vs), car.vx, car.vy, car.vz);
+  }
+
+  // dirt off a tyre: from (x, y, z) on the ground, back along (bx..), up
+  // off the ground (nx..), out along (tx..) with the tyre's slide vt; vs:
+  // how fast the tread is going; (cvx..): the bike's own speed
+  throwDirt(dt, amt, surf, x, y, z, bx, by, bz, nx, ny, nz, tx, ty, tz, vt, vs, cvx, cvy, cvz) {
+    const R = this.dirt;
+    const B = this.budget * (this.density < 1 ? 0.75 : 1);
+    const tint = TINT[surf] || TINT.dirt;
+    R.colours(tint);
+    this.roostAcc = Math.min(24, this.roostAcc + amt * 105 * B * dt);
+    this.sprayAcc = Math.min(10, this.sprayAcc + amt * 40 * B * dt);
+    this.dustAcc = Math.min(4, this.dustAcc + amt * 11 * this.density * dt);
+    const gx = -nx / Math.max(0.3, ny), gz = -nz / Math.max(0.3, ny);
+    const sBase = Math.max(5, vs) * (0.68 + 0.13 * amt);
+    const rnd = Math.random;
     while (this.roostAcc > 1) {
       this.roostAcc -= 1;
-      const s = Math.max(3, Math.abs(vs)) * (0.2 + Math.random() * 0.32);
-      const side = (Math.random() - 0.5) * (0.7 + s * 0.1);
-      this.cloud.emit(
-        w.cx - fx * 0.12 + (Math.random() - 0.5) * 0.1, w.cy + 0.06, w.cz - fz * 0.12 + (Math.random() - 0.5) * 0.1,
-        car.vx * 0.3 - fx * s * 0.5 - fz * side, 0.8 + s * (0.45 + Math.random() * 0.5), car.vz * 0.3 - fz * s * 0.5 + fx * side,
-        0.045 + Math.random() * 0.065, 0.8 + Math.random() * 0.8, dark, 1);
+      const s = sBase * (0.26 + rnd() * 0.52);
+      // (how far round the back of the tyre it let go: low and flat, or
+      // carried up and flung high)
+      const el = 0.4 + rnd() * 0.85;
+      const cb = Math.cos(el) * 0.6 * s, cu = Math.sin(el) * s;
+      const sd = vt * 0.55 + (rnd() - 0.5) * (0.8 + s * 0.14);
+      const o = 0.04 + rnd() * 0.22, up = 0.03 + o * 0.5;
+      const big = rnd();
+      R.clod(x + bx * o + nx * up, y + by * o + ny * up, z + bz * o + nz * up,
+        cvx * 0.2 + bx * cb + nx * cu + tx * sd, cvy * 0.2 + by * cb + ny * cu + ty * sd, cvz * 0.2 + bz * cb + nz * cu + tz * sd,
+        0.013 + big * big * big * 0.03 + rnd() * 0.01, 1.7 + rnd() * 1.1, y, gx, gz);
+    }
+    while (this.sprayAcc > 1) {
+      this.sprayAcc -= 1;
+      const s = sBase * (0.34 + rnd() * 0.4);
+      const el = 0.5 + rnd() * 0.65;
+      const cb = Math.cos(el) * 0.6 * s, cu = Math.sin(el) * s;
+      const sd = vt * 0.6 + (rnd() - 0.5) * (0.5 + s * 0.08);
+      const o = 0.1 + rnd() * 0.2;
+      R.handful(x + bx * o + nx * 0.14, y + by * o + ny * 0.14, z + bz * o + nz * 0.14,
+        cvx * 0.22 + bx * cb + nx * cu + tx * sd, cvy * 0.2 + by * cb + ny * cu + ty * sd, cvz * 0.22 + bz * cb + nz * cu + tz * sd,
+        0.2 + rnd() * 0.22 + amt * 0.05, 0.5 + rnd() * 0.42, y - 0.5);
+    }
+    // the dust all that raises: it rolls up behind and hangs there
+    if ((LIFT[surf] ?? 0.5) > 0) {
+      while (this.dustAcc > 1) {
+        this.dustAcc -= 1;
+        const s = 1 + rnd() * 2.2;
+        this.cloud.emit(x + bx * (0.3 + rnd() * 0.5) + (rnd() - 0.5) * 0.5, y + 0.25 + rnd() * 0.5, z + bz * (0.3 + rnd() * 0.5) + (rnd() - 0.5) * 0.5,
+          cvx * 0.18 + bx * s + tx * vt * 0.4 + (rnd() - 0.5) * 1.4, 0.9 + rnd() * 1.9, cvz * 0.18 + bz * s + tz * vt * 0.4 + (rnd() - 0.5) * 1.4,
+          1.3 + rnd() * 1.5, 2.8 + rnd() * 2.8, tint);
+      }
     }
   }
 
@@ -377,13 +439,21 @@ export class CarEffects {
     }
     // (a bike coming down off a jump: its tyres punch into the dirt and
     // kick clods of it out to the sides and on ahead)
-    if (bike && im > 4.5 && g.kind !== 'mud') {
-      const dark = [tint[0] * 0.5, tint[1] * 0.43, tint[2] * 0.36];
-      const m = Math.round(Math.min(34, (im - 3) * 4) * this.density);
+    if (bike && im > 4 && g.kind !== 'mud') {
+      const R = this.dirt, rnd = Math.random;
+      R.colours(tint);
+      const B = this.budget * (this.density < 1 ? 0.75 : 1);
+      const m = Math.round(Math.min(70, (im - 2.5) * 8) * B);
       for (let k = 0; k < m; k++) {
         const w = car.wheels[k & 1];
-        const a = Math.random() * Math.PI * 2, s = 1.2 + Math.random() * im * 0.4;
-        this.cloud.emit(w.cx, g.h + 0.08, w.cz, car.vx * 0.45 + Math.cos(a) * s, 1 + Math.random() * (1.5 + im * 0.22), car.vz * 0.45 + Math.sin(a) * s, 0.04 + Math.random() * 0.06, 0.8 + Math.random() * 0.7, dark, 1);
+        const a = rnd() * Math.PI * 2, s = 1.5 + rnd() * im * 0.45;
+        R.clod(w.cx + Math.cos(a) * 0.15, g.h + 0.06, w.cz + Math.sin(a) * 0.15, car.vx * 0.4 + Math.cos(a) * s, 1.2 + rnd() * (1.8 + im * 0.3), car.vz * 0.4 + Math.sin(a) * s, 0.014 + rnd() * rnd() * 0.034, 1.5 + rnd(), g.h, 0, 0);
+      }
+      const h = Math.round(Math.min(14, im * 1.4) * B);
+      for (let k = 0; k < h; k++) {
+        const w = car.wheels[k & 1];
+        const a = rnd() * Math.PI * 2, s = 2 + rnd() * im * 0.4;
+        R.handful(w.cx, g.h + 0.15, w.cz, car.vx * 0.35 + Math.cos(a) * s, 1.5 + rnd() * (1.5 + im * 0.25), car.vz * 0.35 + Math.sin(a) * s, 0.25 + rnd() * 0.25, 0.45 + rnd() * 0.35, g.h - 0.4);
       }
     }
   }
@@ -405,12 +475,30 @@ export class CarEffects {
     acc.set(key, a);
   }
 
+  // someone else's bike on the gas: the roost off its back tyre (amt: how
+  // much, as they see it; (x, y, z): the tyre on the ground; (hx, hz): the
+  // way the bike's pointing)
+  remoteRoost(dt, amt, kind, x, y, z, hx, hz, vx, vz, budget = 1) {
+    const lift = LIFT[kind] ?? 0.5;
+    if (lift <= 0 || kind === 'mud' || amt <= 0.05) return;
+    const was = this.budget;
+    this.budget = was * budget * 0.7;
+    const v = Math.hypot(vx, vz);
+    this.throwDirt(dt, amt * lift, kind, x, y, z, -hx, 0, -hz, 0, 1, 0, -hz, 0, hx, 0, Math.max(v, 6 + amt * 2), vx, 0, vz);
+    this.budget = was;
+  }
+
   // (not driving: just let the dust that's up settle)
   settle(dt, world) {
-    if (this.cloud.n) this.cloud.update(dt, (x, z) => world.carGround(x, z, this._g || (this._g = {})).h);
+    if (!this.cloud.n && !this.dirt.busy) return;
+    this._w = world;
+    const gAt = this._gAt || (this._gAt = (x, z) => this._w.carGround(x, z, this._g || (this._g = {})).h);
+    if (this.cloud.n) this.cloud.update(dt, gAt);
+    this.dirt.update(dt, gAt, this.cloud.uniforms.uLight.value);
   }
 
   clear() {
     this.cloud.clear();
+    this.dirt.clear();
   }
 }
