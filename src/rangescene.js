@@ -90,9 +90,9 @@ function landMaterial(lite) {
             float surf = vTsf.z, wet = clamp(vTsf.w, 0.0, 1.0);
             float isClay = 1.0 - smoothstep(0.0, 1.0, abs(surf - 1.0)), isRock = smoothstep(1.0, 2.0, surf);
             float en = lvn(wp * 0.8) - 0.5 + (lvn(wp * 3.1) - 0.5) * 0.4;
-            vec3 tb = mix(vec3(0.6, 0.55, 0.44), vec3(0.42, 0.17, 0.06), isClay);
-            vec3 rutC = mix(vec3(0.4, 0.35, 0.26), vec3(0.24, 0.09, 0.035), isClay);
-            vec3 loose = mix(vec3(0.7, 0.66, 0.56), vec3(0.5, 0.22, 0.08), isClay);
+            vec3 tb = mix(vec3(0.68, 0.58, 0.41), vec3(0.42, 0.17, 0.06), isClay);
+            vec3 rutC = mix(vec3(0.48, 0.39, 0.26), vec3(0.24, 0.09, 0.035), isClay);
+            vec3 loose = mix(vec3(0.78, 0.68, 0.5), vec3(0.5, 0.22, 0.08), isClay);
             // (worn rock: paler than the rock round it, black where tyres have scrubbed)
             vec3 worn = rck * 1.22;
             tb = mix(tb, worn, isRock);

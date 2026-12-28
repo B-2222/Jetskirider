@@ -796,14 +796,15 @@ export class RangeLand {
     const mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
     const b = this.biome(x, z, this._b3 || (this._b3 = {}));
     const e = this.damE(x, z);
-    const litter = [0.115, 0.1, 0.055], moss = [0.05, 0.085, 0.03], sand = [0.72, 0.69, 0.6], scrub = [0.07, 0.095, 0.04], granite = [0.31, 0.235, 0.155], lichen = [0.19, 0.135, 0.09], dry = [0.33, 0.27, 0.12], clay = [0.5, 0.24, 0.09];
+    const litter = [0.115, 0.1, 0.055], moss = [0.05, 0.085, 0.03], sand = [0.76, 0.66, 0.49], scrub = [0.1, 0.125, 0.055], granite = [0.31, 0.235, 0.155], lichen = [0.19, 0.135, 0.09], dry = [0.33, 0.27, 0.12], clay = [0.5, 0.24, 0.09];
     // forest floor: leaf litter, greener in the gullies
     let col = mix(litter, moss, sm(-0.3, 0.5, N.fbm(x / 60, z / 60, 2)) * 0.8);
     this.coverK = 1;
     // sand country: white sand, grey-green scrub in patches
     if (b.sand > 0) {
-      const sc = sm(-0.25, 0.3, N.fbm(x / 18, z / 18, 2));
-      col = mix(col, mix(sand, scrub, sc * 0.85), b.sand);
+      // (heath in clumps with clean edges: half-covered sand reads as grey)
+      const sc = sm(0.04, 0.16, N.fbm(x / 18, z / 18, 2) + 0.12 * N2.noise(x / 2.3, z / 2.3));
+      col = mix(col, mix(sand, scrub, sc * 0.9), b.sand);
     }
     // rock country: granite, dark with lichen in streaks, dry grass in the hollows
     if (b.rock > 0) {
@@ -821,7 +822,7 @@ export class RangeLand {
       if (q) {
         const k = 1 - sm(q.w - 0.3, q.w + 1.4, q.d);
         const surf = q.t.surf;
-        const base = surf === 'sand' ? [0.7, 0.66, 0.56] : surf === 'rock' ? [0.36, 0.28, 0.19] : [0.52, 0.27, 0.11];
+        const base = surf === 'sand' ? [0.78, 0.69, 0.52] : surf === 'rock' ? [0.36, 0.28, 0.19] : [0.52, 0.27, 0.11];
         col = mix(col, base, k);
       }
     }

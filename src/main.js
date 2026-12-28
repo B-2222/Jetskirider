@@ -1247,7 +1247,8 @@ class Game {
     const b = bays[Math.floor(Math.random() * bays.length)];
     const x = b.x, z = b.z - b.l / 2 + 3.2, yaw = Math.PI / 2;
     this.phys.reset(x, z, yaw);
-    if (canTrailer(boat)) {
+    // (not at the range: nobody tows a trailer up a rock crawl)
+    if (canTrailer(boat) && !MAP.coast.range) {
       // (a new trailer clears anything parked: keep the ski)
       const pb = this.parkedBoat;
       this.parkedBoat = null;
