@@ -835,7 +835,18 @@ export class SkiPhysics {
         ? clamp(Math.atan2(aLat, G) * 0.85 + sN * 0.22 * clamp(ucm / 7, 0, 1), -0.72, 0.72) + Math.sign(sN) * this.leanIn * 0.3
         : clamp(Math.atan2(aLat, G) * 0.75 + sN * 0.1 * clamp(ucm / 8, 0, 1), -0.6, 0.6) + Math.sign(sN) * this.leanIn * 0.55;
     this.bankS = damp(this.bankS || 0, clamp(bankRaw, -0.85, 0.85), 0.22, dt);
-    const bankT = this.bankS;
+    let bankT = this.bankS;
+    // A pad-bottom speedboat flat out and trimmed right out is balanced on a
+    // strip of its bottom no wider than a plank: it starts to rock from chine
+    // to chine, a little further each time (chine walk), and weaves a touch
+    // with it, until the trim comes back in or the speed comes off.
+    if (sp.chineWalk) {
+      const want = smoothstep(0.45, 0.7, this.trim) * smoothstep(sp.top * 0.8, sp.top * 0.94, Math.abs(ucm)) * smoothstep(0.02, 0.1, wet) * upright;
+      this.walkA = damp(this.walkA || 0, want, want > (this.walkA || 0) ? 1.5 : 0.35, dt);
+      this.walkP = (this.walkP || 0) + dt * 9;
+      bankT += sp.chineWalk * 0.34 * this.walkA * Math.sin(this.walkP);
+      Ty += this.Iy * 5 * sp.chineWalk * this.walkA * Math.cos(this.walkP) * Math.max(uy, 0) * Math.min(1, wet * 4);
+    }
     const roll = -Math.asin(clamp(ry, -1, 1));
     const wRoll = this.wx * fx + this.wy * fy + this.wz * fz;
     const bankK = (wet * 0.85 + 0.15 * Math.min(1, groundN * 3)) * upright;

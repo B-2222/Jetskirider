@@ -16,6 +16,7 @@ import { BoatHelm } from './cockpit.js';
 import { col, DEG, sm, tint, merge, box, cyl, tube, soft, profile, canvasTex } from './boatgeo.js';
 import { outboard, surfaceDrive, sternLeg, pod, shaftDrive, motorBracket, exhaustTips, engineHatch, spinProp, updateRams, tiltRange, driveAngle } from './boatmotors.js';
 import { buildSquall } from './squallcat.js';
+import { buildTaipan } from './taipan.js';
 export { merge, soft };
 
 // ------------------------------------------------------------------ hulls
@@ -1721,6 +1722,7 @@ export const TRAFFIC_BUILDERS = {
   jethydro: buildJetHydro,
   turbinecat: buildTurbineCat,
   hydro: buildHydro,
+  taipan: buildTaipan,
 };
 
 // ------------------------------------------------------------------ a boat you drive
