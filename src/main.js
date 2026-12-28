@@ -75,7 +75,8 @@ import { Traffic } from './traffic.js';
 import { MiniMap } from './minimap.js';
 import { Wildlife } from './wildlife.js';
 import { kv } from './storage.js';
-import { Quality } from './quality.js';
+import { Quality, gfxStart } from './quality.js';
+import { FarDetail } from './fardetail.js';
 import { Install } from './install.js';
 import { FullScreen } from './fullscreen.js';
 import { Earn } from './earn.js';
@@ -208,7 +209,13 @@ class Game {
     this.canvas = $('gl');
     const coarse = matchMedia('(pointer: coarse)').matches;
     this.mobile = coarse;
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: !coarse, powerPreference: 'high-performance' });
+    // what the graphics start on (quality.js). A computer that starts on the
+    // light graphics because it is a slow one draws without anti-aliasing,
+    // like a phone: on a weak graphics chip that is a good part of each frame.
+    // (The full graphics smooth their edges in their own pass, so they look
+    // the same either way.)
+    const gs = gfxStart(coarse);
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: !coarse && !gs.noAA, powerPreference: 'high-performance' });
     this.maxPR = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2);
     if (params.get('pr')) this.maxPR = parseFloat(params.get('pr'));
     this.pr = this.maxPR;
@@ -225,7 +232,10 @@ class Game {
     // bloom on the brightest highlights (sun glints, backlit spray), a light
     // grade and a vignette. Desktop only; it switches itself off if the frame
     // rate struggles (?bloom=0 turns it off).
-    this.setupPost(!coarse && params.get('bloom') !== '0');
+    // (not set up on a device that starts on the light graphics, until the
+    // full ones are picked: quality.js)
+    this.wantPost = !coarse && params.get('bloom') !== '0';
+    this.setupPost(this.wantPost && !gs.lite);
 
     // --- world -------------------------------------------------------------
     this.waves = new Waves();
@@ -574,7 +584,7 @@ class Game {
       }
     }
 
-    this.quality = new Quality(this);
+    this.quality = new Quality(this, gs);
     // (plainer riders on phones, and where the graphics are light)
     if (this.mobile || this.quality.wantsLite) {
       setRiderDetail(0.72);
@@ -584,6 +594,19 @@ class Game {
     this.onLighter = () => {
       if (this.state === 'ride') this.showHint('<b>LIGHTER GRAPHICS ON</b> to keep it smooth on this computer. Change it in Settings.', 5);
       this.refreshSettings?.();
+    };
+    // The light graphics (quality.js), each time they go on, off or a step up
+    // or down: the small parts of far-off things are left out (bigger ones on
+    // the plainest steps), and the sea and the sky are drawn after the things
+    // in front of them, so a slow graphics chip only works out the part of
+    // each that shows. The picture is the same either way round; the full
+    // graphics keep the order they have always had.
+    this.far = new FarDetail(this.scene);
+    this.onQuality = () => {
+      const q = this.quality, lite = !!q.lite;
+      this.far.set(lite ? (q.plain ? 4 : 2.5) : 0);
+      this.sky.setBehind(lite);
+      this.ocean.mesh.renderOrder = lite ? 900 : -10;
     };
     this.install = new Install(this);
     this.full = new FullScreen(this);
@@ -2820,10 +2843,12 @@ class Game {
     this.scene.fog.color.setRGB(tod.horizon[0], tod.horizon[1], tod.horizon[2]);
     const now = performance.now();
     const moved = Math.abs(tod.phase - (this.envPhase ?? -1));
-    if (force || !this.envTex || (now - (this.envT || 0) > 2500 && Math.min(moved, 1 - moved) > 0.002)) {
+    // (on the light graphics a re-bake is a stutter a slow computer can feel,
+    // so there it waits four times as long: the light moves too slowly to tell)
+    const step = this.quality && this.quality.lite ? 0.008 : 0.002;
+    if (force || !this.envTex || (now - (this.envT || 0) > 2500 && Math.min(moved, 1 - moved) > step)) {
       this.envT = now;
       this.envPhase = tod.phase;
-      if (this.envTex) this.envTex.dispose();
       this.envTex = this.sky.makeEnvironment(this.renderer);
       this.scene.environment = this.envTex;
       this.applyEnv();
@@ -4655,7 +4680,9 @@ class Game {
           ? q.lite
             ? this.mobile
               ? 'Light graphics are on, as this is a phone or tablet. They turn themselves down if it gets slow.'
-              : 'Light graphics are on, as this computer was running slow with the full ones. Pick Full to go back to them.'
+              : q.guess
+                ? 'Light graphics are on, as this looks like a Chromebook or a slow computer. They turn themselves down if it gets slow. Pick Full to try the full ones.'
+                : 'Light graphics are on, as this computer was running slow with the full ones. Pick Full to go back to them.'
             : this.mobile
               ? 'Full graphics on this device. Phones and tablets get the light ones.'
               : 'Full graphics on this computer. If it runs slow, light ones turn on by themselves.'
@@ -6612,6 +6639,7 @@ class Game {
       else {
         // (the picture is not moved up for the buttons here: a photo is framed on the middle)
         if (this.camera.view && this.camera.view.enabled) this.camera.clearViewOffset();
+        this.far.update(dt, this.camera, this.renderer.domElement.height);
         this.photo.frame(dt);
         this.frames = (this.frames || 0) + 1;
         return;
@@ -6995,7 +7023,13 @@ class Game {
       }
       this.updateCirclePointer();
       this.updateJobPointer();
-      this.drawMiniMap(dt);
+      // (the light graphics redraw the mini map every other frame, and every
+      // third on the plainest steps)
+      this.mapT = (this.mapT || 0) + dt;
+      if (!this.quality.lite || this.frames % (this.quality.plain ? 3 : 2) === 0) {
+        this.drawMiniMap(this.mapT);
+        this.mapT = 0;
+      }
     } else {
       if (!this.ui.race.hidden) this.ui.race.hidden = true;
       if (!this.ui.drag.hidden) this.ui.drag.hidden = true;
@@ -7018,6 +7052,7 @@ class Game {
       for (const j of this.effects.jets || [this.effects.jet]) j.build(this.camera.position, cd);
       this.effects.wash.build(this.camera.position, cd);
       this.mp.buildJets(this.camera.position, cd);
+      this.far.update(dt, this.camera, this.renderer.domElement.height);
       if (this.bloomOn && this.composer) this.composer.render(dt);
       else this.renderer.render(this.scene, this.camera);
     }
