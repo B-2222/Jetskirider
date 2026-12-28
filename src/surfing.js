@@ -560,7 +560,8 @@ export class SurfRider {
     const rising = on && down < -0.15 && this.vy > 0.5 && wi.amp > 0.7 && clear;
     // (going up it with the speed for an air: Space sets one up, and it goes
     // when you get to the top)
-    this.lipNear = rising && wi.frac > 0.3 && U > 5 && !this.easy && !!this.runUp;
+    const noAir = this.easy && !this.airOk; // (Surf School: only in its airs lesson)
+    this.lipNear = rising && wi.frac > 0.3 && U > 5 && !noAir && !!this.runUp;
     let armed = false;
     if (inp.actHit && this.lipNear && this.rideT > 0.4) {
       this.airArm = 0.9;
@@ -571,7 +572,7 @@ export class SurfRider {
     let hold = false; // at the top, or under the roof: no further up
     if (on && down < 0 && wi.frac > 0.72 && wi.sl > -2.6 && this.rideT > 0.4) {
       const fast = this.vy > 3 && U > 6.5 && this.runUp;
-      if (clear && !this.easy && wi.amp > 0.7 && wi.sl > -0.6 && (this.airArm > 0 || fast)) {
+      if (clear && !noAir && wi.amp > 0.7 && wi.sl > -0.6 && (this.airArm > 0 || fast)) {
         this.runUp = false;
         // off the top and into the air. How high depends on how you hit it:
         // how fast you came up the face, how steep the section is (the pocket

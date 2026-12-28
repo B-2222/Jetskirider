@@ -35,6 +35,8 @@ const KEYS = {
   pump: ['Space', 'X', 'PUMP'],
   grab: ['Space', 'X', 'GRAB ROPE'],
   go: ['Space', 'X', 'LET GO'],
+  air: ['Space', 'X', 'AIR'],
+  hold: ['Space', 'X', 'GRAB'],
   look: ['B', 'LEFT', 'REAR'],
   tow: ['T', 'RIGHT', 'TOW'],
 };
@@ -215,6 +217,23 @@ export class SurfSchool {
       return t.lineYaw(t.d.ph === 'up' ? upA : 1.2);
     };
     const easy = { ds: -16, dl: 12 }; // (just outside the peak, off on the open side)
+    // down to the bottom for speed, then straight up the face and off the top
+    const upOver = (t) => {
+      const r = t.r;
+      if (!r.standing) return t.aimShore();
+      if (r.mode === 'air') return null;
+      if (t.d.ph !== 'up' && r.wi.frac < 0.3) t.d.ph = 'up';
+      return t.lineYaw(t.d.ph === 'up' ? -0.95 : 1.1);
+    };
+    // (what the coach says on the way to an air; said: what to say in the air)
+    const airCoach = (said) => (t) => {
+      if (!up(t)) return null;
+      const r = t.r;
+      if (r.mode === 'air') return said(t, r);
+      if (r.airArm > 0) return 'Loaded! Hold your line to the top…';
+      if (r.lipNear && r.wi.frac > 0.5) return t.call(`<b>POP!</b> ${Tap} ${K('air')}`);
+      return t.d.ph === 'up' ? 'Straight up the wave…' : 'Down to the bottom for speed…';
+    };
     return [
       {
         name: 'Paddle out',
@@ -399,6 +418,37 @@ export class SurfSchool {
           },
         ],
       },
+      {
+        name: 'Get air',
+        intro: 'Last one, and the most fun: flying off the top of the wave and landing it.',
+        air: true,
+        steps: [
+          {
+            title: 'Pop off the top',
+            text: () => `Catch one and ride down to the bottom for speed. Then follow the arrow <b>straight up</b> the wave, and ${tap} ${K('air')} on the way up. You fly off the top. Let the board come down by itself.`,
+            wave: easy,
+            arrow: upOver,
+            check: (t) => !!t.d.landed && t.d.landed.pop > 0 && t.d.landed.h >= 0.4,
+            coach: airCoach(() => 'Flying! Hands off, and it lands by itself.'),
+          },
+          {
+            title: 'Time the pop',
+            text: () => `The pop is all timing. ${Tap} ${K('air')} <b>late</b>, just as you reach the top, and you go much higher. Too early and it's a small one. Get a <b>GOOD POP</b> or better.`,
+            wave: easy,
+            arrow: upOver,
+            check: (t) => !!t.d.landed && t.d.landed.pop >= 0.7 && t.d.landed.h >= 0.6,
+            coach: airCoach((t, r) => (r.air.pop >= 1 ? 'Perfect pop!' : r.air.pop >= 0.7 ? 'Good pop! Land it.' : `Too early. Wait for <b>POP!</b>, then ${tap} ${K('air')}.`)),
+          },
+          {
+            title: 'Grab it',
+            text: () => `Pop off the top again. In the air, <b>hold</b> ${K('hold')} to grab your board, and let go before you land. ${mob ? 'Steering' : K('steer')} in the air spins you, and on a short board ${K('sit')} flips you: those score big.`,
+            wave: easy,
+            arrow: upOver,
+            check: (t) => !!t.d.landed && t.d.landed.grab >= 0.25,
+            coach: airCoach((t, r) => (r.air.grab > 0.5 ? 'Got it! Let go before you land.' : t.call(`<b>GRAB!</b> Hold ${K('hold')}`))),
+          },
+        ],
+      },
     ];
   }
 
@@ -558,7 +608,7 @@ export class SurfSchool {
     this.guide.visible = false;
     this.setHl(null);
     this.setCoach(null);
-    if (M.rider) M.rider.easy = false;
+    if (M.rider) M.rider.easy = M.rider.airOk = false;
     if (M.camMode === 0) M.camMode = this.cam0;
     this.g.schoolChanged();
   }
@@ -627,6 +677,9 @@ export class SurfSchool {
     this.stepT = 0;
     if (!this.tries) this.readT = 0;
     this.d = { up: 0 };
+    // (airs are off in the lessons, so nobody flies off the top by mistake:
+    // all but the lesson that teaches them)
+    this.r.airOk = !!this.L[this.li].air;
     this.over = null;
     this.gap = 999;
     this.prog = null;
@@ -744,7 +797,10 @@ export class SurfSchool {
       d.towed = true;
       d.up = 0;
     } else if (e.type === 'grab') d.towed = false;
-    else if (e.type === 'wipe' || e.type === 'kick' || e.type === 'end') this.over = { type: e.type, why: e.why };
+    else if (e.type === 'land') {
+      d.landed = e;
+      d.ph = 'down';
+    } else if (e.type === 'wipe' || e.type === 'kick' || e.type === 'end') this.over = { type: e.type, why: e.why };
   }
 
   status(s, v) {

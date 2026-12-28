@@ -173,8 +173,8 @@ export class SurfMode {
     const g = this.g, p = g.phys;
     const inZone = g.waves.zoneMask(p.px, p.pz) > 0.2;
     const zone = inZone ? '' : ' The waves break in the wave zone: <kbd>G</kbd> takes you straight out to the break.';
-    if (g.mobile) g.showHint(`<b>SURFING:</b> GAS paddles, the long button pops up, duck dives and pumps. <b>${inZone ? '' : 'LINE-UP</b> takes you out to the waves, <b>'}TOW-IN</b> gets a ski to tow you onto a wave, <b>${this.craftWord()}</b> gets you back on.`, 8);
-    else g.showHint(`<b>SURFING:</b> <kbd>W</kbd> paddle, <kbd>A</kbd><kbd>D</kbd> turn, <kbd>Space</kbd> pop up / duck dive / pump, <kbd>S</kbd> sit up. <kbd>Q</kbd><kbd>E</kbd> change board, <kbd>G</kbd> the line-up, <kbd>T</kbd> a tow-in (a ski tows you onto a wave), <kbd>U</kbd> back on your ${this.craftWord().toLowerCase()}.${zone}`, 9);
+    if (g.mobile) g.showHint(`<b>SURFING:</b> GAS paddles, the long button pops up, duck dives and pumps, and going up the wave it is AIR. <b>${inZone ? '' : 'LINE-UP</b> takes you out to the waves, <b>'}TOW-IN</b> gets a ski to tow you onto a wave, <b>${this.craftWord()}</b> gets you back on.`, 8);
+    else g.showHint(`<b>SURFING:</b> <kbd>W</kbd> paddle, <kbd>A</kbd><kbd>D</kbd> turn, <kbd>Space</kbd> pop up / duck dive / pump / air off the top, <kbd>S</kbd> sit up. <kbd>Q</kbd><kbd>E</kbd> change board, <kbd>G</kbd> the line-up, <kbd>T</kbd> a tow-in (a ski tows you onto a wave), <kbd>U</kbd> back on your ${this.craftWord().toLowerCase()}.${zone}`, 9);
   }
 
   craftWord() {
@@ -960,7 +960,11 @@ export class SurfMode {
     const wi = r.wi;
     const upOn = standing || m === 'pop';
     const onWave = !!wi.w && wi.amp > 0.6 && wi.sl > -3 && wi.sl < wi.w.faceW * 2.5;
-    let want = this.camMode === 1 && !look && upOn && onWave ? 1 : 0;
+    // (and lying on a wave that is picking you up: you see it come)
+    const prone = m === 'lie' || m === 'paddle';
+    const fwdS = Math.cos(r.yaw) * S.dx - Math.sin(r.yaw) * S.dz;
+    const picked = prone && !!wi.w && wi.amp > 0.6 && (r.caught || (fwdS > 0.3 && wi.sl > -1 && wi.sl < wi.w.faceW * 1.4));
+    let want = this.camMode === 1 && !look && ((upOn && onWave) || picked) ? 1 : 0;
     // (and through the start of a wipeout, or a kick-out over the top)
     if (this.camMode === 1 && !look && this.shoreK > 0.5 && ((m === 'wipe' && r.wipe.t < 1.3) || (m === 'air'))) want = 1;
     this.shoreK = snap ? want : damp(this.shoreK || 0, want, want ? 0.4 : 0.65, dt);
@@ -1003,9 +1007,6 @@ export class SurfMode {
     // It stays out there however high you climb, so going up the face and
     // flying off the top show as that. In the barrel it comes in behind you,
     // inside the tube, looking out
-    const prone = m === 'lie' || m === 'paddle';
-    const fwdS = Math.cos(r.yaw) * S.dx - Math.sin(r.yaw) * S.dz;
-    const picked = prone && !!wi.w && wi.amp > 0.6 && (r.caught || (fwdS > 0.3 && wi.sl > -1 && wi.sl < wi.w.faceW * 1.4));
     let wantL = this.camMode === 0 && !look && ((upOn && onWave) || picked) ? 1 : 0;
     if (this.camMode === 0 && !look && this.lineK > 0.5 && ((m === 'wipe' && r.wipe.t < 1) || m === 'air')) wantL = 1;
     this.lineK = snap ? wantL : damp(this.lineK || 0, wantL, wantL ? 0.45 : 0.6, dt);
@@ -1276,7 +1277,9 @@ export class SurfMode {
     const g = this.g;
     const m = r.mode;
     this.landT = Math.max(0, (this.landT || 0) - dt);
-    const on = (m === 'air' && r.air.t > 0.05 && (r.air.pop > 0 || r.air.top > 0.3)) || (m !== 'air' && m !== 'wipe' && this.landT > 0);
+    // (not on a phone held upright: no room beside the rider there, and the
+    // card says the height)
+    const on = window.innerWidth >= 560 && ((m === 'air' && r.air.t > 0.05 && (r.air.pop > 0 || r.air.top > 0.3)) || (m !== 'air' && m !== 'wipe' && this.landT > 0));
     let el = this.airEl;
     if (!el) {
       if (!on) return;
@@ -1369,7 +1372,7 @@ export class SurfMode {
         btn = atLip ? 'AIR' : 'PUMP';
         break;
       case 'air':
-        state = 'AIR ' + Math.max(0, r.air.top).toFixed(1) + ' m';
+        state = 'AIR ' + Math.max(0, r.air.top).toFixed(1) + ' m' + (window.innerWidth < 560 && r.air.pop >= 0.7 ? (r.air.pop >= 1 ? ' · PERFECT POP' : ' · GOOD POP') : '');
         prompt = keys ? '<kbd>A</kbd><kbd>D</kbd> spin · ' + (r.board.flip ? '<kbd>S</kbd> backflip · <kbd>W</kbd> front flip · ' : '') + 'hold <kbd>Space</kbd> grab' : 'steer to spin · ' + (r.board.flip ? 'BRAKE backflip · GAS front flip · ' : '') + 'hold GRAB';
         btn = 'GRAB';
         break;
