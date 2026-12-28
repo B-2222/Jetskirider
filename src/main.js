@@ -332,7 +332,7 @@ class Game {
     }
     if (MAP.gorge) {
       this.ocean.mesh.visible = false;
-      this.breakers.mesh.visible = false;
+      this.breakers.hide();
       this.gorge = new GorgeScene({ gorge: MAP.gorge, terrain: this.terrain, scene: this.scene, sky: this.sky, normalTex: this.normalTex, noiseTex: this.noiseTex, foam: this.foam, spray: this.spray });
     }
     // TURQUOISE COAST: the land in fine detail, the tracks, rocks and heath,
@@ -6833,10 +6833,7 @@ class Game {
       this.breakers.update(dt, time, this.surf.on ? this.surf.proxy : p, this.effects.density);
       if (this.surf.on) this.surf.lip(this.breakers);
       else if (this.breakers.lipHit > 0.06 && this.state === 'ride' && !this.wipe.on) this.lipHit(dt);
-    } else {
-      this.breakers.mesh.visible = false;
-      this.breakers.roar = 0;
-    }
+    } else this.breakers.hide();
     this.audio.surfLevel = this.breakers.roar;
     if (this.beachScene) this.beachScene.update(dt, time);
     if (this.harbourScene) this.harbourScene.update(dt, time, this.camera.position);
