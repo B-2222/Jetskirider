@@ -633,9 +633,13 @@ export class SkiPhysics {
     // (an outboard barely moving with its prop near the surface sucks air
     // down and spins in froth: it throws water but hardly pushes. Under way
     // the flow keeps it biting, which is why a trimmed-out prop still drives)
+    // (trimmed anywhere in its running range the prop is still well under
+    // and drives the boat off, bow high; it is tilted up past that, with the
+    // prop at the surface, that it only throws water. A tinny's short leg
+    // froths sooner.)
     if (prop && sp.drive === 'outboard') {
       const flow = smoothstep(4, 13, Math.hypot(this.vx, this.vz));
-      load = Math.min(load, flow + (1 - flow) * smoothstep(0.16, 0.42, pd));
+      load = Math.min(load, flow + (1 - flow) * (sp.bash ? smoothstep(0.16, 0.42, pd) : smoothstep(0.0, 0.17, pd)));
     }
     if (S.ground > S.water - 0.06) load = 0;
     this.pumpLoad = damp(this.pumpLoad, load, load > this.pumpLoad ? 0.03 : 0.09, dt);
@@ -674,7 +678,10 @@ export class SkiPhysics {
     } else {
       const tb = this.fun.turbo;
       const top = sp.top * Math.sqrt(tb);
-      const fall = clamp(1 - 0.78 * Math.pow(Math.max(ucm, 0) / (this.vFree * Math.sqrt(tb)), 2), 0.1, 1) * smoothstep(top * 1.07, top * 0.97, ucm);
+      // (a prop trimmed so far out that it sucks air slips: the revs go up
+      // and the boat gives away some of its top speed for the rooster tail)
+      const slipTop = prop && !sp.bash ? top * (1 - (sp.ventLoss ?? 0.12) * smoothstep(0.85, 0.3, this.pumpLoad)) : top;
+      const fall = clamp(1 - 0.78 * Math.pow(Math.max(ucm, 0) / (this.vFree * Math.sqrt(tb)), 2), 0.1, 1) * smoothstep(slipTop * 1.07, slipTop * 0.97, ucm);
       // Net forward thrust falls away with boat speed, but the sideways and
       // vertical components come from deflecting the whole jet (gross
       // momentum flux), so steering and trim stay powerful at speed.
@@ -875,7 +882,11 @@ export class SkiPhysics {
       const wetK = Math.min(1, wet * 3) * upright;
       tp = m * G * (sp.cgAft ?? 0.17) * wetK;
       const flat = bs && bs.st !== 'flat' ? 0 : 1; // (bashing: the hull no longer has the say)
-      const plane = flat * smoothstep(sp.top * 0.28, sp.top * 0.5, spdB) * wetK;
+      // (a hull is up on the plane by a speed that goes with its length,
+      // however fast it can go flat out: a 300 km/h boat does not ride bow
+      // high to 150. The tinnies keep their own.)
+      const pv = sp.bash ? 1e9 : Math.sqrt(G * sp.L);
+      const plane = flat * smoothstep(Math.min(sp.top * 0.28, pv), Math.min(sp.top * 0.5, pv * 1.7), spdB) * wetK;
       const run = Math.max(0, Math.min(this.trim, 0.7)) / 0.7; // the running trim range
       const target = 0.035 + (sp.trimLift ?? 0.09) * run + 0.03 * Math.max(0, this.trim - 0.7) / 0.3 - 0.05 * Math.max(-this.trim, 0);
       tp += this.Iz * ((sp.pitchK ?? 60) * (target - pitchNow) - 11 * wPitch) * plane;
@@ -885,10 +896,17 @@ export class SkiPhysics {
       tp += this.Iz * 7 * over * Math.sin(this.porp);
       T.porpoise = over;
       // the hole shot: the bow climbs over its own bow wave until the hull planes (trim in keeps it lower)
-      const hole = smoothstep(1, 4, spdB) * (1 - smoothstep(sp.top * 0.3, sp.top * 0.55, spdB)) * wetK;
+      const hole = smoothstep(1, 4, spdB) * (1 - smoothstep(Math.min(sp.top * 0.3, pv * 1.05), Math.min(sp.top * 0.55, pv * 1.85), spdB)) * wetK;
       tp += this.Iz * (sp.holeLift ?? 8) * power * this.pumpLoad * (1 + 0.6 * this.trim) * hole;
       // never so far it goes over backwards
-      if (pitchNow > 0.3 && flat) tp -= this.Iz * 30 * (pitchNow - 0.3) * wetK;
+      // (a big hull's stern sinks into its own hole and holds the bow: it
+      // climbs to ten degrees or so, a few more trimmed out, not to forty)
+      if (sp.bash) {
+        if (pitchNow > 0.3 && flat) tp -= this.Iz * 30 * (pitchNow - 0.3) * wetK;
+      } else {
+        const lim = (sp.bowMax ?? 0.15) + 0.09 * clamp(this.trim, 0, 1);
+        if (pitchNow > lim) tp -= this.Iz * (70 * (pitchNow - lim) + 9 * Math.max(wPitch, 0)) * wetK;
+      }
       if (bs && bs.st === 'up') {
         tp += this.Iz * this.bashKick(bs, th, wPitch) * Math.min(1, wet * 4 + this.pumpLoad * 0.5);
       } else if (bs && bs.st === 'flat' && bs.since < 0.5) {
@@ -897,6 +915,13 @@ export class SkiPhysics {
       }
       // trimmed out a little less hull drags, trimmed in more
       this.dragK = 1 - 0.1 * run + 0.14 * Math.max(-this.trim, 0);
+      // getting up on the plane the hull is pushing uphill, over its own bow
+      // wave: the higher the bow, the more of the boat's weight the motor is
+      // lifting instead of driving (why you trim in for the hole shot)
+      if (!sp.bash && pitchNow > 0.02 && spdB > 0.5) {
+        const d = m * G * Math.tan(Math.min(pitchNow, 0.45)) * (1 - plane) * wetK * flat * smoothstep(0.5, 3, spdB);
+        Fx -= fhx * d * Math.sign(ucm); Fz -= fhz * d * Math.sign(ucm);
+      }
     }
     if (bs) {
       // off the gas a light flat-bottomed boat drops off the plane and stops

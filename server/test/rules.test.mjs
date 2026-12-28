@@ -6,10 +6,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 const { Career } = await import('../../src/career.js');
-const { judge, read, notesFor, BURST } = await import('../src/save-rules.js');
+const { judge, read, notesFor, BURST, RATE } = await import('../src/save-rules.js');
 const { SKIS } = await import('../../src/specs.js');
 const { BOOK, CHALLENGES } = await import('../../src/progress.js');
-const { MISSIONS } = await import('../../src/missions.js');
+const { MISSIONS, TRICK_SCHOOL } = await import('../../src/missions.js');
 
 const raw = (c) => JSON.parse(Career.pack(c.data));
 const T0 = Date.now();
@@ -95,8 +95,8 @@ test('cash and earnings made up together are held to what the time allows', () =
   const c = rich(), { P, M } = start(raw(c));
   c.earn(5e7, 't');
   const r = judge(P, M, raw(c), T0 + 60000);
-  assert.ok(r.d.earned - P.earned <= BURST + 40001);
-  assert.ok(r.d.cash <= P.cash + BURST + 40001);
+  assert.ok(r.d.earned - P.earned <= BURST + RATE + 1);
+  assert.ok(r.d.cash <= P.cash + BURST + RATE + 1);
 });
 
 test('made-up money called "old" is held to the same limit', () => {
@@ -104,7 +104,7 @@ test('made-up money called "old" is held to the same limit', () => {
   assert.equal(P.src.old, undefined);
   c.earn(5e7, 'old');
   const r = judge(P, M, raw(c), T0 + 60000);
-  assert.ok(r.d.cash <= P.cash + BURST + 40001, String(r.d.cash));
+  assert.ok(r.d.cash <= P.cash + BURST + RATE + 1, String(r.d.cash));
   assert.equal(r.flags[0][0], 'earned');
 });
 
@@ -128,7 +128,7 @@ test('made-up money spent on craft: the craft goes back', () => {
   c.buy(ski('cruise'));
   const r = judge(P, M, raw(c), T0 + 5000);
   assert.ok(!r.d.owned.includes('cruise'));
-  assert.ok(r.d.cash <= P.cash + BURST + 4000, String(r.d.cash));
+  assert.ok(r.d.cash <= P.cash + BURST + RATE / 10, String(r.d.cash));
 });
 
 test('one-offs pay once, and cannot be taken off to pay again', () => {
@@ -138,6 +138,25 @@ test('one-offs pay once, and cannot be taken off to pay again', () => {
   const { P, M } = start(raw(c));
   c.data.missions = {};
   assert.ok(judge(P, M, raw(c), T0 + 5000).d.missions.hire5);
+});
+
+test('Trick School pays each lesson once, and none of it is riding money', () => {
+  const c = new Career(), { P, M } = start(raw(c));
+  for (const l of TRICK_SCHOOL) {
+    assert.ok(c.complete(l.id));
+    c.earn(l.pay, 'm');
+  }
+  const r = judge(P, M, raw(c), T0 + 60000);
+  assert.equal(r.flags.length, 0);
+  assert.equal(r.d.cash, c.data.cash);
+  assert.equal(r.notes.bank, BURST); // (exact money: the riding bank is as full as it was)
+  // a second go at a lesson is not a new one-off...
+  assert.equal(c.complete(TRICK_SCHOOL[0].id), false);
+  // ...and the same money again without one comes out of the riding bank
+  const again = start(raw(c));
+  const all = TRICK_SCHOOL.reduce((a, l) => a + l.pay, 0);
+  c.earn(all, 'm');
+  assert.equal(judge(again.P, again.M, raw(c), T0 + 65000).notes.bank, BURST - all);
 });
 
 test('999 crates out of nowhere are cut', () => {

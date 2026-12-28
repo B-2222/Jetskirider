@@ -43,6 +43,16 @@ export const MISSIONS = [
   { id: 'hire5', text: 'Max out a ski hire shack', pay: 25000, ev: 'hire', n: 5 },
 ];
 
+// TRICK SCHOOL (firstride.js): the starter tutorial's three lessons. Each
+// pays once, the way a mission does (the save keeps them with the missions),
+// so the money cannot be earned twice. Together with what the three tricks
+// pay as missions, a new rider who passes all three can buy a first ski.
+export const TRICK_SCHOOL = [
+  { id: 'tut-ski-180', pay: 1000 },
+  { id: 'tut-ski-wave', pay: 1000 },
+  { id: 'tut-ski-flip', pay: 2000 },
+];
+
 // ev: what happened; v: its value (a trick label, a speed in km/h, a count...)
 export function checkMissions(career, ev, v) {
   const done = [];
