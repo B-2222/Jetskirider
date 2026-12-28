@@ -15,9 +15,10 @@
 // a fifth more on top. Come off and the jump is worth nothing (and the
 // combo's gone, as for any crash).
 //
-// On the ground a WHEELIE or a STOPPIE pays by the second. They hold a
-// combo up between jumps (its clock starts again) but don't build it: only
-// what you do in the air does that.
+// On the ground a WHEELIE, a STOPPIE or a POWERSLIDE (the back hung out on
+// the gas) pays by the second. They hold a combo up between jumps (its clock
+// starts again) but don't build it: only what you do in the air does that.
+// A jump popped off the lip is worth a little more for it.
 
 const TAU = Math.PI * 2;
 
@@ -28,7 +29,10 @@ export class BikeTricks {
   }
 
   reset() {
-    this.air = { on: false, time: 0, maxH: 0, y0: 0, sm: 0, nh: 0, rs: 0, wh: 0, whPeak: 0, rot: 0, sg: 0, lz: 0, nc: 0 };
+    this.air = { on: false, time: 0, maxH: 0, y0: 0, sm: 0, nh: 0, rs: 0, wh: 0, whPeak: 0, rot: 0, sg: 0, lz: 0, nc: 0, pop: 0 };
+    this.sl = { on: false, time: 0, pts: 0, grace: 0 };
+    this.popQ = 0; // a pop off a lip just now, and how good (for the jump it starts)
+    this.popT = 0;
     this.pend = null; // a jump that's landed, waiting to see it stays up
     this.wh = { on: false, time: 0, grace: 0 };
     this.st = { on: false, time: 0, grace: 0 };
@@ -38,7 +42,7 @@ export class BikeTricks {
   // as the rider finishes it on the way down; still flying, only once it is)
   tally(a, landed) {
     const parts = [];
-    let pts = a.time * 180 + Math.min(Math.max(a.maxH, 0), 10) * 40;
+    let pts = a.time * 180 + Math.min(Math.max(a.maxH, 0), 10) * 40 + 150 * (a.pop || 0);
     const flips = Math.floor(Math.abs(a.rot) / TAU + (landed ? 0.2 : 0.03));
     if (a.rs > 0.25) {
       parts.push('ROCK SOLID');
@@ -140,6 +144,39 @@ export class BikeTricks {
       tr.livePts = 200 + s.time * 300;
     }
 
+    // --- a slide held on the gas ---------------------------------------------
+    const d = this.sl;
+    const slipDeg = Math.abs(T.slip || 0) * 57.3;
+    if (!T.airborne && (T.slideK || 0) > 0.5 && slipDeg > 12 && T.speed > 5) {
+      if (!d.on) {
+        d.on = true;
+        d.time = 0;
+        d.pts = 0;
+      }
+      d.grace = 0.3;
+      // (five seconds of it is as much as one slide pays for)
+      if (d.time < 5) d.pts += dt * (20 + T.speed * 3) * (0.5 + Math.min(slipDeg, 60) / 60);
+      d.time += dt;
+      // (and while it lasts, a combo doesn't run out under it)
+      if (tr.combo > 1) tr.comboTimer = Math.max(tr.comboTimer, 0.6);
+    } else if (d.on && (d.grace -= dt) <= 0) {
+      d.on = false;
+      if (d.time >= 0.8) this.hold(d.time >= 3 ? 'LONG POWERSLIDE' : 'POWERSLIDE', d.pts + (d.time >= 3 ? 150 : 0), { land: true, slide: true });
+    }
+    if (d.on && d.time > 0.5) {
+      tr.live = d.time >= 3 ? 'LONG POWERSLIDE' : 'POWERSLIDE';
+      tr.livePts = d.pts;
+    }
+
+    // --- a pop off a lip: counted into the jump it starts --------------------
+    if ((T.pops || 0) !== this.popsSeen) {
+      if (this.popsSeen !== undefined) {
+        this.popQ = (T.pop || 0) > 0.25 ? T.pop : 0;
+        this.popT = 0.6;
+      }
+      this.popsSeen = T.pops || 0;
+    } else if (this.popT > 0) this.popT -= dt;
+
     // --- the air ---------------------------------------------------------------
     const a = this.air;
     if (T.airborne) {
@@ -151,6 +188,8 @@ export class BikeTricks {
         a.maxH = 0;
         a.y0 = phys.py;
         a.sm = a.nh = a.rs = a.wh = a.whPeak = a.rot = a.sg = a.lz = a.nc = 0;
+        a.pop = this.popT > 0 ? this.popQ : 0;
+        this.popT = 0;
       }
       a.time += dt;
       a.maxH = Math.max(a.maxH, phys.py - a.y0);

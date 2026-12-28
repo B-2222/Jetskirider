@@ -302,6 +302,11 @@ export class Earn {
     const land = g.state === 'ride' ? g.isCar : !!g.spec.car;
     head('QUICK CASH · ' + MAP.name);
     if (land) {
+      // (on a dirt bike: the jump park, where its tricks pay double)
+      const bike = g.state === 'ride' ? g.isBike : !!(g.spec.car && g.spec.car.bike);
+      const ji = (MAP.carSpots || []).findIndex((s) => s.name === 'Jump park');
+      if (bike && ji >= 0) way('JUMP PARK TRICKS', '$300 to $1,500+ a jump', 'Flips, whips, Supermans and more off the four big jumps of the Dustbowl Jump Park. Air tricks on a dirt bike pay 2x on this coast, and slides and wheelies keep your combo going between jumps.', () => g.goJumpPark(ji)).classList.add('best');
+      else if (ji >= 0) line('Dirt bike air tricks pay 2x at the Jump park: bring a bike from the garage.', '');
       way('RACES AND JOBS', 'Pays every time', 'The MX race, 4WD taxi fares and more: the full list for the coast', () => g.openRaces());
       line('Buoy races, jumps and tricks pay on the water: pick a ski or boat in the garage.', '');
     } else {

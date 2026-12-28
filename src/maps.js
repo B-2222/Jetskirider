@@ -238,7 +238,7 @@ export const MAPS = [
     name: 'TURQUOISE COAST',
     blurb: 'A stretch of the WA coast: white sand tracks through the heath, a limestone rock garden, axle twisters, a mud bog and a creek, orange clay hill climbs, big dunes, and a calm sheltered bay for the skis and boats.',
     waves: 'Calm and sheltered: glassy most days',
-    bonus: { id: 'land', text: '4WDs welcome: bring the Musterer' },
+    bonus: { id: 'land', text: 'Dirt bike air tricks pay 2x' },
     load: 'Letting the tyres down…',
     land: 'coast', // its own land, tracks and bay (see coastland.js)
     noZone: true,

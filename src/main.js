@@ -1843,7 +1843,7 @@ class Game {
     if (kind === 'note' || !(pts > 0)) return null;
     const b = MAP.bonus.id;
     let mult = 1;
-    if ((b === 'ramp' && info.ramp) || (b === 'wave' && info.wave) || (b === 'flat' && (info.water || info.flat)) || (b === 'drop' && info.air) || (b === 'wake' && info.wake)) mult = 2;
+    if ((b === 'ramp' && info.ramp) || (b === 'wave' && info.wave) || (b === 'flat' && (info.water || info.flat)) || (b === 'drop' && info.air) || (b === 'wake' && info.wake) || (b === 'land' && info.bike && info.air)) mult = 2;
     else if (b === 'all') mult = 1.5;
     const cash = this.career.earn(pts * CASH_PER_POINT * mult * this.starMult() + (info.spray ? SPRAY_PAY * this.mapMult() : 0), 't');
     this.gainXp(trickXp(pts));
