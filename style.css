@@ -1620,6 +1620,8 @@ body:has(#hud .tut:not([hidden])) #touch:not(.surfing) .t-mid { visibility: hidd
 }
 .surf-call { position: absolute; left: 50%; top: 66%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; white-space: nowrap; font-family: var(--display); font-weight: 800; font-size: 26px; letter-spacing: 0.04em; color: #1d0500; background: #ff8a5c; border-radius: 10px; padding: 8px 18px 6px; box-shadow: 0 8px 26px rgba(0, 0, 0, 0.4); text-shadow: none; pointer-events: none; animation: sf-pulse 0.4s ease-in-out infinite alternate; }
 .surf-call[hidden] { display: none; }
+/* (the wave's score in one line: "WAVE 7.83 · VERY GOOD" is a long one) */
+#hud:has(.surf-hud:not([hidden])) .banner { width: max-content; max-width: 94vw; text-align: center; font-size: clamp(26px, 6vw, 72px); }
 /* the barrel meter: under the middle of the screen while you are in the tube */
 .surf-tube { position: absolute; left: 50%; top: 76%; transform: translateX(-50%); display: grid; grid-template-columns: auto auto; align-items: baseline; gap: 2px 10px; width: min(300px, 62vw); padding: 7px 12px 6px; background: var(--panel); border: 1px solid #3fd2ff; border-radius: 10px; pointer-events: none; }
 .surf-tube[hidden] { display: none; }
