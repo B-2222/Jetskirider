@@ -637,6 +637,26 @@ export class SurfModel {
   }
 
   // the head, in world space (for the camera)
+  // first person: nothing of your own above this height is drawn (your arms
+  // would be across the view), so what you see of yourself is your legs,
+  // your feet and the board. y: the height (world); null: all of you again
+  fpCut(y) {
+    const r = this.rider;
+    if (!this._cut) {
+      this._cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6);
+      this._cutMats = [r.skin && r.skin.material, r._mHand].filter(Boolean);
+    }
+    const on = y != null;
+    if (on !== !!this._cutOn) {
+      this._cutOn = on;
+      for (const m of this._cutMats) {
+        m.clippingPlanes = on ? [this._cut] : null;
+        m.needsUpdate = true;
+      }
+    }
+    if (on) this._cut.constant = y;
+  }
+
   head(out) {
     this.rider.group.updateMatrixWorld(true);
     return out.copy(this.rider.head.position).applyMatrix4(this.rider.group.matrixWorld);

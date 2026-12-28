@@ -959,6 +959,8 @@ export class SurfMode {
     if (this._fp !== fp) {
       this._fp = fp;
       this.model.rider.setFirstPerson(fp);
+      if (!fp) this.model.fpCut(null);
+      this.fpNew = true;
     }
     if (fp) return this.headCam(dt, snap, look);
     // (follow the way you're going once you're moving; the board if not)
@@ -1181,25 +1183,56 @@ export class SurfMode {
     }
   }
 
-  // first person: your own eyes, looking where you're going
+  // First person: your own eyes. You look where the board is pointing (a
+  // little into the turn), at the water you are about to ride over: down the
+  // line you see the face beside you and the lip over it, going up it the lip
+  // you are about to hit, coming down the drop under you. In the air you
+  // look at where you are coming down; in the tube, out of its mouth. The
+  // eyes are steady over the board (they do not bob with every pump), the
+  // horizon stays nearly level, and nothing of your own is in the way but
+  // your legs and the board under you.
   headCam(dt, snap, look) {
-    const g = this.g, r = this.rider, c = g.cam, cam = g.camera;
+    const g = this.g, r = this.rider, c = g.cam, cam = g.camera, S = this.env.surf;
     const m = r.mode;
+    snap = snap || this.fpNew;
+    this.fpNew = false;
     const h = this.model.head(this._hv);
     const prone = m === 'sit' || m === 'lie' || m === 'paddle' || m === 'duck' || (m === 'tow' && r.towUp < 0.6);
-    let hv = r.speed > 2 && !prone ? Math.atan2(-r.vz, r.vx) : r.yaw;
-    // (in the tube: eyes down the line, on the way out)
-    this.fpB = snap ? 0 : damp(this.fpB || 0, r.barrel, 0.25, dt);
-    if (this.fpB > 0.02 && r.wi.w) {
-      const S = this.env.surf, sd = r.wi.side || 1;
+    const flying = m === 'air';
+    // (where the eyes are over the board: the head's place, eased)
+    const eo = this.fpEye || (this.fpEye = new THREE.Vector3()), ev = this.fpEyeV || (this.fpEyeV = new THREE.Vector3());
+    if (snap) {
+      eo.set(h.x - r.x, h.y - r.yD, h.z - r.z);
+      ev.set(0, 0, 0);
+    } else spring3(eo, ev, h.x - r.x, h.y - r.yD, h.z - r.z, m === 'pop' ? 9 : 13, dt);
+    // which way: the board's (into the turn); in the air, the way you are
+    // going over the wave; in the tube, down the line and out
+    let hv = r.drawYaw;
+    if (flying) {
+      const cx = S.dx * SURF.c * r.carry, cz = S.dz * SURF.c * r.carry;
+      const ux = r.vx - cx, uz = r.vz - cz;
+      if (Math.hypot(ux, uz) > 1.5) hv = Math.atan2(-uz, ux);
+    } else if (!prone) hv += clamp((r.turnS || 0) * 0.1, -0.3, 0.3);
+    this.fpB = snap ? r.barrel : damp(this.fpB || 0, r.barrel, 0.25, dt);
+    const tb = smooth(0.05, 0.4, this.fpB);
+    if (tb > 0 && r.wi.w) {
+      const sd = r.wi.side || 1;
       const down = Math.atan2(-(S.nz * sd + S.dz * 0.12), S.nx * sd + S.dx * 0.12);
-      hv += wrap(down - hv) * smooth(0.05, 0.4, this.fpB);
+      hv += wrap(down - hv) * tb;
     }
-    this.fpYaw = snap || this.fpYaw == null ? hv : this.fpYaw + wrap(hv - this.fpYaw) * (1 - Math.exp(-dt * 7));
+    if (snap || this.fpYaw == null) {
+      this.fpYaw = hv;
+      this.fpYawV = 0;
+    } else {
+      // (the head comes round after the board: a snap off the top is a quick
+      // look round, not a whip)
+      this._fa = wrap(this.fpYaw - hv);
+      springTo(this, '_fa', 'fpYawV', 0, flying ? 6 : 9, dt);
+      this.fpYaw = hv + this._fa;
+    }
     const yaw = this.fpYaw + c.userYaw + (look ? Math.PI : 0);
-    const pitch = (prone ? 0.02 : -0.34 + (0.24 + 0.24 * smooth(3, 8, r.wi.amp)) * smooth(0.05, 0.4, this.fpB)) + c.userPitch * 0.9 + (m === 'air' ? clamp(r.vy * 0.05, -0.35, 0.2) : 0);
     const fx = Math.cos(yaw), fz = -Math.sin(yaw);
-    c.pos.set(h.x + fx * 0.1, h.y + 0.05, h.z + fz * 0.1);
+    c.pos.set(r.x + eo.x + fx * 0.12, r.yD + eo.y + 0.05, r.z + eo.z + fz * 0.12);
     // (in a tight tube: your eyes stay under the roof of it)
     // (never so low you're looking through your own knees: a tube that
     // small is shutting anyway; and out past your arms as you tuck)
@@ -1210,20 +1243,43 @@ export class SurfMode {
     c.pos.x += fx * out;
     c.pos.z += fz * out;
     // (never below the water but in a duck dive)
-    const wy = g.waves.sample(c.pos.x, c.pos.z, g.phys.time, this._ws).h + (m === 'duck' ? -0.5 : 0.12);
+    const t = g.phys.time;
+    const wy = g.waves.sample(c.pos.x, c.pos.z, t, this._ws).h + (m === 'duck' ? -0.5 : 0.12);
     if (c.pos.y < wy) c.pos.y = wy;
     cam.position.copy(c.pos);
+    // how far up or down you look: at the water ahead
+    let pt = 0.02;
+    if (flying) {
+      // (where you are coming down)
+      const tl = clamp(r.air.tLeft ?? 0.5, 0.3, 0.9);
+      const d = Math.max(4.5, r.speed * 0.45 * tl + 3.5);
+      const hy = g.waves.sample(c.pos.x + fx * d, c.pos.z + fz * d, t, this._ws).h;
+      pt = clamp(Math.atan2(hy + 0.4 - c.pos.y, d), -0.8, 0.15);
+    } else if (!prone) {
+      // (the nearer of the two if it is higher: the lip you are going up at)
+      const h1 = g.waves.sample(c.pos.x + fx * 3.5, c.pos.z + fz * 3.5, t, this._ws).h;
+      const h2 = g.waves.sample(c.pos.x + fx * 8, c.pos.z + fz * 8, t, this._ws).h;
+      pt = clamp(Math.max(Math.atan2(h1 + 0.5 - c.pos.y, 3.5), Math.atan2(h2 + 0.9 - c.pos.y, 8)), -0.5, 0.42);
+      // (in the tube: level, out of the mouth of it)
+      pt += (-0.03 + 0.05 * smooth(3, 8, r.wi.amp) - pt) * tb;
+    }
+    this.fpPitch = snap || this.fpPitch == null ? pt : this.fpPitch;
+    if (snap) this.fpPitchV = 0;
+    else springTo(this, 'fpPitch', 'fpPitchV', pt, flying ? 6 : 7, dt);
+    const pitch = this.fpPitch + c.userPitch * 0.9;
     const cp = Math.cos(pitch);
     c.look.set(c.pos.x + fx * cp * 10, c.pos.y + Math.sin(pitch) * 10, c.pos.z + fz * cp * 10);
     cam.up.set(0, 1, 0);
     cam.lookAt(c.look);
-    // (a little of the board's lean in the horizon)
-    cam.rotateZ(clamp(-r.roll * 0.3, -0.25, 0.25));
+    // (a little of your own lean in the horizon: not the wave's slope)
+    cam.rotateZ(clamp(-r.leanD * 0.2, -0.2, 0.2));
+    // (your arms are not across the view: see fpCut)
+    this.model.fpCut(prone || m === 'pop' ? 1e6 : c.pos.y - 0.42);
     if (cam.near !== 0.05) {
       cam.near = 0.05;
       cam.updateProjectionMatrix();
     }
-    c.fov = damp(c.fov || 70, 74 + 6 * smooth(6, 13, r.speed) + 8 * smooth(0.05, 0.4, this.fpB), 0.4, dt);
+    c.fov = damp(c.fov || 76, 80 + 5 * smooth(6, 13, r.speed) + 6 * tb, 0.4, dt);
     if (Math.abs(cam.fov - c.fov) > 0.02) {
       cam.fov = c.fov;
       cam.updateProjectionMatrix();
