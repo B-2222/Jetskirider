@@ -551,7 +551,7 @@ export class SurfRider {
     const rising = on && down < -0.15 && this.vy > 0.5 && wi.amp > 0.7 && clear;
     // (going up it with the speed for an air: Space sets one up, and it goes
     // when you get to the top)
-    this.lipNear = rising && wi.frac > 0.3 && U > 5 && !this.easy;
+    this.lipNear = rising && wi.frac > 0.3 && U > 5 && !this.easy && !!this.runUp;
     let armed = false;
     if (inp.actHit && this.lipNear && this.rideT > 0.4) {
       this.airArm = 0.9;
@@ -598,13 +598,22 @@ export class SurfRider {
     const topV = (b.top || 13) * (0.8 + 0.2 * smooth(1, 3.5, wi.amp));
     let trim = this.carry < 0.15 ? 0 : lerp(3.2, topV, steep) * (1 + 0.08 * fwd) * (1 - 0.6 * back);
     // in the barrel the wind through it carries you along, not as fast as the
-    // tube is running: hands off you slip deeper (shut in, in nine seconds or
+    // tube is running: hands off you slip deeper, slowly near the mouth and
+    // quicker the further back you are (shut in, in a quarter of a minute or
     // so), weight forward and you come out, stall and you go deep in a hurry.
     // Right at the back the foam ball has hold of the tail, and weight forward
     // is not enough any more: you have to pump your way out
-    if (tubed) trim = SURF.vPeel * (0.74 + 0.5 * fwd - 0.34 * back) - 2.2 * smooth(0.95, 1.25, wi.q);
+    if (tubed) trim = SURF.vPeel * (0.9 - 0.14 * smooth(0.5, 0.9, wi.q) + 0.5 * fwd - 0.34 * back) - 2.2 * smooth(0.95, 1.25, wi.q);
+    // in trim: pointing along the wave, or nearly, the rail holds the line it
+    // is on (you do not slide down the face for being a few degrees out; turn
+    // down it properly and down you go). Only up on the face: at the bottom
+    // the board runs out in front as it points
+    const railK = hold ? 0 : (1 - smooth(0.1, 0.42, Math.abs(down))) * smooth(0.1, 0.22, wi.frac) * steep;
+    // (the slope the board is really going up or down: none of it while it is
+    // held at the top or under the roof, less of it while the rail holds)
+    const sg = hold && s < 0 ? 0 : s * (1 - railK);
     // (it gets to that speed quickly, and keeps what it has over it for a while)
-    let dU = G * s * ca + (trim - U) / (U < trim ? 0.9 : 2.4) - back * (1.2 + 0.15 * U) - 0.05 * Math.abs(turn) * U;
+    let dU = G * sg * ca + (trim - U) / (U < trim ? 0.9 : 2.4) - back * (1.2 + 0.15 * U) - 0.05 * Math.abs(turn) * U;
     // a pump: a push off the face
     if (inp.actHit && !armed && this.pumpCool <= 0 && this.rideT > 0.3) {
       U += 0.9 * (1 - smooth(topV * 0.85, topV * 1.08, U)) * (0.35 + 0.65 * steep);
@@ -619,6 +628,11 @@ export class SurfRider {
     this.yaw = wrap(this.yaw + turn * dt);
     this.turnRate = turn;
     let hx = Math.cos(this.yaw) * U * ca, hz = -Math.sin(this.yaw) * U * ca;
+    if (railK > 0) {
+      const ac = hx * Dx + hz * Dz;
+      hx -= Dx * ac * railK;
+      hz -= Dz * ac * railK;
+    }
     if (hold) {
       const up = hx * Dx + hz * Dz;
       if (up < 0) {
@@ -1262,7 +1276,7 @@ export class SurfJudge {
       } else if (R.barrel > 0 && rider.barrel < 0.05) {
         if (R.barrel > 0.6) {
           const s = R.barrel, deep = R.depth / s;
-          this.move((s > 2.5 && deep > 0.5 ? 'DEEP BARREL ' : 'BARREL ') + s.toFixed(1) + ' s', 1.2 + 0.7 * Math.min(s, 6) + 1.2 * deep, rider, 'BARREL');
+          this.move((s > 2.5 && deep > 0.5 ? 'DEEP BARREL ' : 'BARREL ') + s.toFixed(1) + ' s', 1.0 + 0.5 * Math.min(s, 6) + 2.5 * deep * smooth(1, 4, s), rider, 'BARREL');
           // (the spit went off behind you and blew you out of it)
           if (R.spatT > 0) this.move('SPAT OUT', 0.9, rider, 'SPIT');
           R.bestBarrel = Math.max(R.bestBarrel, s);

@@ -44,7 +44,7 @@ const WHY = {
   'OVER THE FALLS': "The lip threw you over. Pop up sooner, before it breaks.",
   'CLOSED OUT ON': 'That one broke all at once. Happens to everyone. Go again.',
   'THE LIP LANDED ON YOU': 'The lip came down on your head. Keep moving along the wave.',
-  'THE BARREL CLOSED': 'So close! It shut on you. Go again.',
+  'THE BARREL CLOSED': 'So close! It shut on you. Let go of the brake once the lip is over you. Go again.',
   'CAUGHT INSIDE': 'The white water got you. Stay put until you see PADDLE.',
   PEARLED: 'The nose of your board dug in. Pop up sooner, before it gets steep.',
   'TOO EARLY': "Too early. Wait until the wave's carrying you, then pop up.",
@@ -200,6 +200,9 @@ export class SurfSchool {
     const aside = (w) => (this.side > 0 ? 'RIGHT' : 'LEFT') + (w || '');
     // along the wave, a (radians) down the face from dead along it
     const along = (a) => (t) => (t.r.standing ? t.lineYaw(a) : t.aimShore());
+    // along the wave holding a height on its face (h: 0 the bottom, 1 the top):
+    // a little down it when you are above that, a little up it when below
+    const trim = (h) => (t) => (t.r.standing ? t.lineYaw(Math.max(-0.5, Math.min(0.6, (t.r.wi.frac - h) * 2.2))) : t.aimShore());
     const up = (t) => t.r.mode === 'ride' || t.r.mode === 'air';
     // up and down the face: the way to go right now (up: how steeply back up
     // it. Just along it is enough: the wave's coming up under you)
@@ -278,7 +281,7 @@ export class SurfSchool {
             title: 'Stay on it',
             text: () => `Same again. Once you're up, steer <b>${aside()}</b> and follow the arrow along the wave. Short taps, not long ones. Stay up for 5 seconds.`,
             wave: easy,
-            arrow: along(0.85),
+            arrow: trim(0.4),
             check: (t) => {
               if (up(t)) t.status(`${Math.min(5, t.d.up).toFixed(1)} / 5 s`, t.d.up / 5);
               return t.d.up >= 5;
@@ -294,7 +297,7 @@ export class SurfSchool {
             title: 'Pump for speed',
             text: () => `Catch one and follow the arrow. While you ride, ${tap} ${K('pump')} to push off the wave and speed up. Do it 3 times.`,
             wave: easy,
-            arrow: along(0.85),
+            arrow: trim(0.4),
             start: (t) => (t.n.pump = 0),
             check: (t) => {
               if (up(t)) t.status(`${Math.min(3, t.n.pump)} / 3 PUMPS`, t.n.pump / 3);
@@ -316,15 +319,15 @@ export class SurfSchool {
           },
           {
             title: 'Top turn',
-            text: () => `From the bottom, follow the arrow and the wave lifts you. Near the top, turn back down before you go over the back. Down, up, down: that's surfing.`,
+            text: () => `From the bottom, follow the arrow back up the wave. Near the top, turn back down before you go over the back. Down, up, down: that's surfing.`,
             wave: easy,
-            arrow: updown(0.25),
+            arrow: updown(-0.6),
             check: (t) => up(t) && t.d.high && t.rise() < -0.25,
             coach: (t) => {
               if (!up(t)) return null;
               if (t.d.ph === 'up' && t.rise() > 0.3) t.d.climb = true;
               if (t.d.climb && t.r.wi.frac > 0.5) t.d.high = true;
-              if (t.d.ph === 'up') return t.d.climb ? 'Up you go…' : 'Steer along the wave and let it lift you';
+              if (t.d.ph === 'up') return t.d.climb ? 'Up you go…' : 'Steer up the wave';
               return t.d.climb ? t.call('<b>NOW!</b> Turn back down') : 'Down to the bottom first…';
             },
           },
@@ -379,15 +382,20 @@ export class SurfSchool {
         steps: [
           {
             title: 'Ride the barrel',
-            text: () => `You start right where the wave breaks first. Catch it, pop up fast, then steer <b>${aside()}</b> along the arrow with short taps. Hold that line and the wave throws over you.`,
+            text: () => `You start right where the wave breaks first. Catch it, pop up, and steer <b>${aside()}</b> along the arrow. Then hold ${K('sit')} to slow down: the breaking part catches you up and throws over your head. Let go once you're in.`,
             wave: { ds: -10, dl: 5 },
-            arrow: along(0.85),
+            arrow: trim(0.3),
             check: (t) => {
               const b = t.r.mode === 'ride' ? t.r.barrelT || 0 : 0;
               if (b > 0.05) t.status(`IN THE BARREL ${b.toFixed(1)} s`, b / 0.8);
               return b >= 0.8;
             },
-            coach: (t) => (t.r.mode === 'ride' && t.r.barrel > 0.2 ? "You're in it! Hold your line!" : null),
+            coach: (t) => {
+              if (t.r.mode !== 'ride') return null;
+              if (t.r.barrel > 0.2) return "You're in it! Let go and hold your line!";
+              // (slow down until the lip is nearly on you, then let it come)
+              return t.r.rideT > 0.8 && t.r.wi.dc > 1 ? t.call(`Hold ${K('sit')} to slow down`) : 'Here it comes…';
+            },
           },
         ],
       },
@@ -776,6 +784,7 @@ export class SurfSchool {
     if (this.d.had && !this.d.up && (o.type !== 'wipe' || o.why === 'CAUGHT INSIDE' || o.why === 'PEARLED')) return this.slowPop();
     if (o.type === 'wipe') return own[o.why] || WHY[o.why] || 'Wiped out. Go again.';
     if (o.type === 'kick') return 'You went over the back of the wave. Turn down it a bit sooner.';
+    if (o.why === 'soup') return 'The white water caught you up. Follow the arrow along the wave, away from where it breaks.';
     return 'You ran out of speed. Point down the wave to get going.';
   }
 
