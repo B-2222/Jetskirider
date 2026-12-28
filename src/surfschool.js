@@ -14,6 +14,7 @@ import { SURF } from './surf.js';
 
 export const SURF_SCHOOL_ID = 'tut-surf'; // the career's record that it's done (it pays once)
 export const SURF_SCHOOL_MAP = 'beach';
+const AIR_V = 7; // m/s: fast enough to go up the face for an air (the airs lesson)
 const PAY = 1500;
 const XP = 300;
 const SAVE = 'sfs-lesson'; // the lesson to pick up at next time
@@ -203,8 +204,9 @@ export class SurfSchool {
     // along the wave, a (radians) down the face from dead along it
     const along = (a) => (t) => (t.r.standing ? t.lineYaw(a) : t.aimShore());
     // along the wave holding a height on its face (h: 0 the bottom, 1 the top):
-    // a little down it when you are above that, a little up it when below
-    const trim = (h) => (t) => (t.r.standing ? t.lineYaw(Math.max(-0.5, Math.min(0.6, (t.r.wi.frac - h) * 2.2))) : t.aimShore());
+    // the line that holds it (a little toward the beach: the wave is coming
+    // up under you), more down it when you are above that, less when below
+    const trim = (h) => (t) => (t.r.standing ? t.lineYaw(Math.max(-0.4, Math.min(1.2, t.r.lineFor(h) + (t.r.wi.frac - h) * 1.8))) : t.aimShore());
     const up = (t) => t.r.mode === 'ride' || t.r.mode === 'air';
     // up and down the face: the way to go right now (up: how steeply back up
     // it. Just along it is enough: the wave's coming up under you)
@@ -217,13 +219,16 @@ export class SurfSchool {
       return t.lineYaw(t.d.ph === 'up' ? upA : 1.2);
     };
     const easy = { ds: -16, dl: 12 }; // (just outside the peak, off on the open side)
-    // down to the bottom for speed, then straight up the face and off the top
+    // along the wave, low on its face, until you have the speed, then up the
+    // face and off the top (and round again if it didn't come off)
     const upOver = (t) => {
       const r = t.r;
       if (!r.standing) return t.aimShore();
       if (r.mode === 'air') return null;
-      if (t.d.ph !== 'up' && r.wi.frac < 0.3) t.d.ph = 'up';
-      return t.lineYaw(t.d.ph === 'up' ? -0.95 : 1.1);
+      if (t.d.ph === 'up') {
+        if (r.U < 4.6 || (r.wi.frac > 0.8 && !r.lipNear && !(r.airArm > 0) && r.vy < 0.3)) t.d.ph = '';
+      } else if (r.U > AIR_V && r.wi.frac < 0.5 && r.rideT > 0.8) t.d.ph = 'up';
+      return t.d.ph === 'up' ? t.lineYaw(-0.6) : trim(0.3)(t);
     };
     // (what the coach says on the way to an air; said: what to say in the air)
     const airCoach = (said) => (t) => {
@@ -232,7 +237,7 @@ export class SurfSchool {
       if (r.mode === 'air') return said(t, r);
       if (r.airArm > 0) return 'Loaded! Hold your line to the top…';
       if (r.lipNear && r.wi.frac > 0.5) return t.call(`<b>POP!</b> ${Tap} ${K('air')}`);
-      return t.d.ph === 'up' ? 'Straight up the wave…' : 'Down to the bottom for speed…';
+      return t.d.ph === 'up' ? 'Now up the wave…' : 'Along the wave for speed…';
     };
     return [
       {
@@ -425,7 +430,7 @@ export class SurfSchool {
         steps: [
           {
             title: 'Pop off the top',
-            text: () => `Catch one and ride down to the bottom for speed. Then follow the arrow <b>straight up</b> the wave, and ${tap} ${K('air')} on the way up. You fly off the top. Let the board come down by itself.`,
+            text: () => `Catch one and follow the arrow along the wave to get some speed. When the arrow swings <b>up the wave</b>, turn up it and ${tap} ${K('air')} on the way up. You fly off the top. Let the board come down by itself.`,
             wave: easy,
             arrow: upOver,
             check: (t) => !!t.d.landed && t.d.landed.pop > 0 && t.d.landed.h >= 0.4,

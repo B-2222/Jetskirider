@@ -415,7 +415,15 @@ export class SurfMode {
     for (const e of r.events) this.event(e);
     r.events.length = 0;
     if (this.rider !== r) return;
+    // (up and riding a wave that nobody is judging, such as one you got to by
+    // letting go of the rope before you were on it: it counts from here)
+    if (r.mode === 'ride' && !this.judge.ride && r.carry > 0.6 && r.wi.w && r.wi.amp > 0.6 && r.rideT > 0.3) this.judge.start(r, false);
     this.judge.update(dt, r);
+    // (after a fall: why you fell first, then what the wave scored)
+    if (this.scoreAt > 0 && (this.scoreAt -= dt) <= 0 && this.scoreText) {
+      g.banner(this.scoreText, 2.4);
+      this.scoreText = null;
+    }
     this.model.update(dt, r);
     this.focus.set(r.x, r.y, r.z);
     this.proxy.px = r.x;
@@ -697,8 +705,9 @@ export class SurfMode {
         break;
       }
       case 'wipe': {
-        // a ride ending in a fall still gets its score
-        if (e.from === 'ride' || e.from === 'air' || e.from === 'pop') this.finish(true);
+        // a ride ending in a fall still gets its score (shown after why you
+        // fell, not under it)
+        const res = e.from === 'ride' || e.from === 'air' || e.from === 'pop' ? this.finish(true) : null;
         // (never got to your feet: one more wave that got away)
         if (e.from !== 'ride' && e.from !== 'air' && e.from !== 'tow') this.fails = (this.fails || 0) + 1;
         const s = clamp(0.25 + e.amp / 3.5, 0.2, 1);
@@ -708,7 +717,11 @@ export class SurfMode {
         this.lastWhy = e.why;
         g.cam.shake = Math.max(g.cam.shake || 0, 0.25 + 0.6 * e.big);
         g.input.rumble(0.4 + 0.5 * s, 0.6, 200 + 300 * e.big);
-        g.banner(e.why, 1.8);
+        g.banner(e.why, res ? 1.4 : 1.8);
+        if (res) {
+          this.scoreText = `WAVE ${res.score.toFixed(2)} · ${res.band}`;
+          this.scoreAt = 1.3;
+        }
         break;
       }
       case 'twoWave':
@@ -766,9 +779,11 @@ export class SurfMode {
   finish(wiped, why) {
     const g = this.g;
     const res = this.judge.finish(this.rider, wiped);
+    this.scoreAt = 0;
+    this.scoreText = null;
     if (!res) {
       if (why === 'beach') g.showHint('Ran out of water.', 1.6);
-      return;
+      return null;
     }
     this.last = res;
     const heat = this.judge.heat();
@@ -793,6 +808,7 @@ export class SurfMode {
     if (wk && wk.barrel) g.toast('LONGEST BARREL THIS WEEK', res.barrel.toFixed(1) + ' s in the tube' + (g.boards.ok() ? ': it is on the leaderboard' : ''), 0);
     else if (wk && wk.wave && res.score >= 4) g.toast('BEST WAVE THIS WEEK', res.score.toFixed(2) + ' out of 10' + (g.boards.ok() ? ': it is on the leaderboard' : ''), 0);
     else if (res.score > 0 && heat.n > 1 && res.score >= heat.a) this.tip('Your best wave yet.', 2);
+    return res;
   }
 
   // what the wave paid, popping up where the moves do (in the cash colour)
@@ -1212,8 +1228,10 @@ export class SurfMode {
     // going over the wave; in the tube, down the line and out
     let hv = r.drawYaw;
     if (flying) {
-      const cx = S.dx * SURF.c * r.carry, cz = S.dz * SURF.c * r.carry;
-      const ux = r.vx - cx, uz = r.vz - cz;
+      // (over the water under you, which is moving too: the way the board
+      // comes round to, to land)
+      const bw = SURF.c * r.drawIn(r.wi) * r.carry;
+      const ux = r.vx - S.dx * bw, uz = r.vz - S.dz * bw;
       if (Math.hypot(ux, uz) > 1.5) hv = Math.atan2(-uz, ux);
     } else if (!prone) hv += clamp((r.turnS || 0) * 0.1, -0.3, 0.3);
     this.fpB = snap ? r.barrel : damp(this.fpB || 0, r.barrel, 0.25, dt);
