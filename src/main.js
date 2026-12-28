@@ -4894,13 +4894,14 @@ class Game {
     set('tRecover', this.recoverT > 0, 'RECOVER', false);
     // (a dirt bike in the air with room for a trick: its buttons say what
     // they'll do up there)
-    const up = on && !!this.isBike && T.airborne && T.airTime > 0.2 && (T.tLand || 0) > 0.55 ? 1 : 0;
+    // (2: whipped over, where the lever's a Nac-Nac)
+    const up = on && !!this.isBike && T.airborne && T.airTime > 0.2 && (T.tLand || 0) > 0.55 ? ((Math.abs(T.whip || 0) > 0.45 && (T.sman || 0) < 0.1) || Math.abs(T.nac || 0) > 0.1 ? 2 : 1) : 0;
     if (this.isBike && was.air !== up) {
       was.air = up;
       const tb = (n) => document.querySelector('#touch [data-btn="' + n + '"]');
       tb('fwd').textContent = up ? 'FRONT FLIP' : 'LEAN FWD';
       tb('back').textContent = up ? 'BACKFLIP' : 'LEAN BACK';
-      tb('brake').textContent = up ? 'SUPERMAN' : 'BRAKE';
+      tb('brake').textContent = up === 2 ? 'NAC-NAC' : up ? 'SUPERMAN' : 'BRAKE';
       $('tRbrake').textContent = up ? 'NO HANDS' : 'REAR BRAKE';
       $('touch').classList.toggle('air', !!up);
     }

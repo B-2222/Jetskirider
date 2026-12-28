@@ -352,6 +352,14 @@ export class Rider {
     // (the bike's pitch, for holding the body up against it: not while it's going right round)
     const bp = (T.pitch || 0) * (1 - tk);
     const over = (T.flip || 0) < 0 || (!T.flip && rIn > 0.2); // (going over forwards)
+    // the load through the bike: pressed into the face of a jump or the
+    // bottom of a dip, the knees and elbows give with the suspension; thrown
+    // up off the lip they come up tall for a moment
+    let sq = 0;
+    if (ws && ws[0] && ws[1] && model.restF != null && ws[0].d != null) sq = clamp((model.restF - ws[0].d + (model.restR - ws[1].d)) / 0.26, 0, 1);
+    this.squat = damp(this.squat || 0, air ? 0 : sq, sq > (this.squat || 0) ? 0.05 : 0.14, dt);
+    if (!this._bAir && air) this.popK = clamp((this.squat || 0) * 1.6 + 0.3, 0, 1);
+    this.popK = damp(this.popK || 0, 0, 0.28, dt);
     // down off a jump: they soak it up, knees and elbows folding with the
     // hit and pushing back up (the harder it lands, the deeper)
     if (this._bAir && !air) this.landK = Math.max(this.landK || 0, clamp(((T.landV || 0) - 2.5) / 7, 0, 1));
@@ -370,7 +378,7 @@ export class Rider {
     const upX = peg.x - 0.03 - lb * 0.18 + lf * 0.1;
     const upY = peg.y + 0.7 - this.bRough * 0.1 - (air ? 0.05 : 0);
     // (tucked up for a flip: down off straight legs, in tight to the bike)
-    hip.set(sitX + (upX - sitX) * st, sitY + (upY - sitY) * st * (1 - 0.45 * tk) * (1 - 0.5 * lk) * (1 - 0.3 * wind), -sk * 0.04 + lo * side * 0.03 - whp * 0.05);
+    hip.set(sitX + (upX - sitX) * st, sitY + (upY - sitY) * st * (1 - 0.45 * tk) * (1 - 0.5 * lk) * (1 - 0.3 * wind) * (1 - 0.3 * this.squat) + 0.05 * this.popK * st, -sk * 0.04 + lo * side * 0.03 - whp * 0.05);
     // (a Nac-Nac: stood on one peg, the hips over it)
     if (nc > 0.001) hip.lerp(_b.set(upX - 0.06, upY + 0.02, ncN * 0.1), Math.min(1, nc));
     // (a Lazy Boy: sat right forward on the seat, to lie back along it)
@@ -396,7 +404,7 @@ export class Rider {
     // backwards)
     tl += (0.04 - tl) * nh * (1 - sm);
     tl += (1.38 - tl) * sm;
-    tl += tk * (1 - sm) * (over ? 0.2 : -0.1) + lk * 0.22 + wind * 0.3;
+    tl += tk * (1 - sm) * (over ? 0.2 : -0.1) + lk * 0.22 + wind * 0.3 + this.squat * 0.16 - this.popK * 0.1;
     // (lying back along the seat; stood tall and turned for a Nac-Nac)
     tl += (-1.22 - tl) * Math.min(1, lz) * (1 - Math.min(1, sm));
     tl += (0.3 - tl) * Math.min(1, nc) * 0.7;
