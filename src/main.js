@@ -7405,9 +7405,14 @@ class Game {
       const l = Math.hypot(f.x, f.z) || 1;
       slot(id, sp, r.pos.x, r.pos.z, f.x / l, f.z / l, Math.hypot(r.vel.x, r.vel.z), false);
     }
-    // (the police boats on a police job)
+    // (the police boats on a police job: the nearest that is under way, two on
+    // Ultra, none on the light graphics. Every wake costs every wave sample, so
+    // not the parked roadblock or the far ones. Their white water shows anyway.)
+    let copWakes = this.quality.lite ? 0 : this.quality.ultra ? 2 : 1;
     this.cops.boats.forEach((b, i) => {
-      if (b.on) slot('cop' + i, COP_WAKE, b.x, b.z, b.dx, b.dz, b.v, false);
+      if (!b.on || b.v < 3 || copWakes <= 0 || Math.hypot(b.x - p.px, b.z - p.pz) > 320) return;
+      copWakes--;
+      slot('cop' + i, COP_WAKE, b.x, b.z, b.dx, b.dz, b.v, false);
     });
     // forget boats that have gone (or a different boat of yours)
     for (const [k, c] of cache) if (now - c.seen > 5) cache.delete(k);
