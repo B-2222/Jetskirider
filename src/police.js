@@ -72,7 +72,7 @@ const CREW = [
   { skis: 3, boats: 1, blocks: 30, heli: true },
   { skis: 3, boats: 2, blocks: 22, heli: true },
 ];
-const SKI_K = [0, 0.84, 0.92, 0.98, 1.03, 1.07]; // their top speed, as a share of yours
+const SKI_K = [0, 0.84, 0.9, 0.98, 1.03, 1.07]; // their top speed, as a share of yours
 const BOAT_K = [0, 0.7, 0.74, 0.8, 0.86, 0.9];
 const EVADE_S = [0, 7, 8, 10, 12, 14]; // out of sight this long: they give up
 const BUST_K = [0, 0.8, 0.85, 0.95, 1.05, 1.15];
@@ -179,7 +179,8 @@ export class Police {
   // can this one see you at (x, z)?
   sees(u, x, z) {
     const d = Math.hypot(u.x - x, u.z - z);
-    if (d > SEE[this.heat || 1] + (u.type === 'ski' ? 0 : 30)) return false;
+    // (once they have lost you they have to get closer to pick you up again)
+    if (d > (SEE[this.heat || 1] + (u.type === 'ski' ? 0 : 30)) * (this.mode === 'search' ? 0.7 : 1)) return false;
     if (u.soakT > 0) return d < 30;
     return d < 40 || !this.blocked(u.x, u.z, x, z);
   }
@@ -312,6 +313,7 @@ export class Police {
     u.place(s.x, s.z, s.yaw, v ?? this.vmax(u, spec, R) * 0.8);
     u.lookT = 0;
     u.soakN = 0;
+    u.sx = undefined; // (nowhere to search yet)
     return u;
   }
 
@@ -322,7 +324,10 @@ export class Police {
     const k = (ski ? SKI_K : BOAT_K)[this.heat] || (ski ? 0.86 : 0.7);
     // (SOAK THE SQUAD: they have to come to you, so they are a touch quicker than you)
     if (ski && this.job && this.job.id === 'soak') return clamp((spec.top || 20) * 1.05, 11, 78);
-    const catchUp = this.mode !== 'chase' || this.heat < 2 ? 1 : d0 > 130 ? 1.1 : d0 > 45 && this.heat > 2 ? 1.07 : 1;
+    // (three stars and up: a long way back they find a little more, so a chase
+    // stays a chase. Under that, flat out in a straight line does get you away
+    // in the end: some maps have no islands to hide behind.)
+    const catchUp = this.mode !== 'chase' || this.heat < 3 ? 1 : d0 > 130 ? 1.1 : d0 > 45 ? 1.07 : 1;
     return clamp((spec.top || 20) * k * catchUp, ski ? 11 : 10, ski ? 78 : 66);
   }
 
@@ -507,7 +512,7 @@ export class Police {
             g.cam.shake = Math.max(g.cam.shake, 0.35);
             g.banner('FLASH! ' + this.step + ' OF ' + CAMS, 1.3);
             this.say('Camera ' + this.step + ': ' + Math.round(sp * 3.6) + ' km/h. All units, that\'s our ' + this.name + '.');
-            this.setHeat(this.step >= CAMS ? 3 : this.step >= 3 ? 2 : 1);
+            this.setHeat(this.step >= 3 ? 2 : 1);
             if (this.step >= CAMS) {
               this.lost = 0;
               g.showHint('<b>All five!</b> Now lose the police: out of their sight until the green bar fills.', 4);
@@ -683,6 +688,8 @@ export class Police {
       const ski = u.type === 'ski';
       const vm = this.vmax(u, spec, d0);
       if (this.mode === 'search') {
+        // (one that turned up after they lost you: it joins the search)
+        if (u.sx === undefined) this.searchSpot(u, false);
         u.huntT -= dt;
         const d = u.drive(dt, u.sx, u.sz, vm * 0.75, this.nav, list, undefined, grip);
         if (d < 25 || u.huntT <= 0) this.searchSpot(u, false);
@@ -934,6 +941,10 @@ export class Police {
       this.hz = -Math.sin(p.yaw);
     }
     if (this.radioT > 0) this.radioT -= dt;
+    // (belt and braces: a police craft that has lost its place is taken off the
+    // water, so that running into it can never put you nowhere)
+    for (const s of this.skis) if (s.on && !(Number.isFinite(s.x) && Number.isFinite(s.z) && Number.isFinite(s.v))) s.off();
+    for (const b of this.boats) if (b.on && !(Number.isFinite(b.x) && Number.isFinite(b.z) && Number.isFinite(b.v))) b.off();
     if (this.state === 'run') {
       this.t += dt;
       if (!this.script(dt, p, spec, riding, sp)) {
