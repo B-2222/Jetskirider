@@ -59,7 +59,7 @@ const GATES = 6; // ROADBLOCK RUN: this many checkpoints
 const DROP_R = 22;
 const GAP_R = 6.2; // half the width of a roadblock's gap that counts
 const BLOCK_STEP = 24; // metres between the boats of a roadblock
-const SEE_SKI = 260, SEE_BOAT = 300; // how far they can see you
+const SEE = [0, 150, 180, 215, 250, 280]; // how far a police ski can see you, by the heat (a boat: 30 m more)
 const BUST_SKI = 7.5, BUST_BOAT = 12.5; // this close: the red bar fills
 const MAX_L = 40; // longer than this (the cruise ship) can't run from anyone
 const EDGE = 1700;
@@ -72,7 +72,7 @@ const CREW = [
   { skis: 3, boats: 1, blocks: 30, heli: true },
   { skis: 3, boats: 2, blocks: 22, heli: true },
 ];
-const SKI_K = [0, 0.86, 0.93, 0.98, 1.03, 1.07]; // their top speed, as a share of yours
+const SKI_K = [0, 0.84, 0.92, 0.98, 1.03, 1.07]; // their top speed, as a share of yours
 const BOAT_K = [0, 0.7, 0.74, 0.8, 0.86, 0.9];
 const EVADE_S = [0, 7, 8, 10, 12, 14]; // out of sight this long: they give up
 const BUST_K = [0, 0.8, 0.85, 0.95, 1.05, 1.15];
@@ -179,7 +179,7 @@ export class Police {
   // can this one see you at (x, z)?
   sees(u, x, z) {
     const d = Math.hypot(u.x - x, u.z - z);
-    if (d > (u.type === 'ski' ? SEE_SKI : SEE_BOAT)) return false;
+    if (d > SEE[this.heat || 1] + (u.type === 'ski' ? 0 : 30)) return false;
     if (u.soakT > 0) return d < 30;
     return d < 40 || !this.blocked(u.x, u.z, x, z);
   }
@@ -295,6 +295,7 @@ export class Police {
   crew() {
     const C = CREW[this.heat];
     if (this.job.id === 'soak') return (this._soakC = this._soakC || { skis: 3, boats: 0 });
+    if (this.job.id === 'delivery' && this.step >= 2) return (this._lastC = this._lastC || { skis: 2, boats: 1 });
     if (this.job.id === 'blockade') return (this._blockC = this._blockC || {}), Object.assign(this._blockC, C, { blocks: 0 });
     return C;
   }
@@ -316,7 +317,9 @@ export class Police {
   vmax(u, spec, d0) {
     const ski = u.type === 'ski';
     const k = (ski ? SKI_K : BOAT_K)[this.heat] || (ski ? 0.86 : 0.7);
-    const catchUp = this.mode === 'chase' && d0 > 130 && this.heat > 1 ? 1.1 : 1;
+    // (SOAK THE SQUAD: they have to come to you, so they are a touch quicker than you)
+    if (ski && this.job && this.job.id === 'soak') return clamp((spec.top || 20) * 1.05, 11, 78);
+    const catchUp = this.mode !== 'chase' || this.heat < 2 ? 1 : d0 > 130 ? 1.1 : d0 > 45 && this.heat > 2 ? 1.07 : 1;
     return clamp((spec.top || 20) * k * catchUp, ski ? 11 : 10, ski ? 78 : 66);
   }
 
@@ -479,7 +482,7 @@ export class Police {
         g.audio.chime('step');
         if (this.step >= DROPS) return this.finish('won'), true;
         this.nextDrop(p, spec);
-        this.setHeat(this.step + 1);
+        this.setHeat(2);
         g.banner('DROP ' + this.step + ' OF ' + DROPS, 1.4);
         this.say('Dispatch: the suspect has made a drop. Heading ' + this.heading() + '.');
       }
@@ -555,7 +558,7 @@ export class Police {
       for (const b of this.chasers) if (b.on) nB++;
       if (nS < (C.skis || 0)) {
         // a ski: from behind you, a little to one side
-        const u = this.send(this.skis, p, fwd + Math.PI + (nS % 2 ? 1 : -1) * (0.35 + Math.random() * 0.5), 170 + Math.random() * 50, spec);
+        const u = this.send(this.skis, p, fwd + Math.PI + (nS % 2 ? 1 : -1) * (0.35 + Math.random() * 0.5), Math.min(170 + Math.random() * 50, SEE[this.heat || 1] - 25), spec);
         this.spawnT = u ? 2.5 : 1;
         if (u && this.t > 4) this.say(pick(['Unit ' + (u.i + 1) + ' joining the pursuit.', 'Unit ' + (u.i + 1) + ': I have eyes on the ' + this.name + '.', 'Dispatch: unit ' + (u.i + 1) + ' is on the way.']));
       } else if (nB < (C.boats || 0)) {
@@ -608,6 +611,15 @@ export class Police {
       any = any || u.seen;
     }
     if (this.heli.on && this.heli.over) any = true;
+    // (out past the edge of the map nobody can follow, so nobody loses you there)
+    if (n && (Math.abs(p.px) > EDGE + 60 || Math.abs(p.pz) > EDGE + 60)) {
+      any = true;
+      if (!this.toldEdge) {
+        this.toldEdge = true;
+        this.g.showHint('<b>Too far out to sea.</b> The coastguard radar has you out here: you can only lose the police inside the map.', 4);
+        this.say('Coastguard radar has the suspect out to sea. Hold at the edge.');
+      }
+    }
     const was = this.mode;
     if (!n && !any) {
       this.mode = 'clear';
@@ -675,18 +687,23 @@ export class Police {
         const lead = clamp(d0 / Math.max(10, u.v + 4), 0, 2.2);
         let tx = p.px + p.vx * lead, tz = p.pz + p.vz * lead;
         if (ski) {
+          // (which side of you it is on, and how far behind your stern)
+          const own = (u.x - p.px) * -hz + (u.z - p.pz) * hx > 0 ? 1 : -1;
+          const astern = -((u.x - p.px) * hx + (u.z - p.pz) * hz);
           if (d0 > 34) {
-            // the first comes straight for you, the others out to each side
-            // (and one ahead), so turning away from one runs you into another
-            const side = k === 1 ? 16 : k === 2 ? -16 : 0;
+            // the first comes up one side of your wake (never straight up
+            // your rooster tail), the others wider out to each side (and one
+            // ahead), so turning away from one runs you into another
+            const side = k === 1 ? 16 : k === 2 ? -16 : d0 < 110 ? own * 9 : 0;
             const ahead = k === 2 ? 30 : 0;
             tx += -hz * side + hx * ahead;
             tz += hx * side + hz * ahead;
           } else {
-            // close in: up alongside you, on whichever side it's on
-            const s = (u.x - p.px) * -hz + (u.z - p.pz) * hx > 0 ? 1 : -1;
-            tx = p.px + -hz * s * 4.6 + hx * 3;
-            tz = p.pz + hx * s * 4.6 + hz * 3;
+            // close in: up alongside you, on whichever side it's on (wide of
+            // your spray until it is level with you)
+            const off = astern > 5 ? 8.5 : 4.6;
+            tx = p.px + -hz * own * off + hx * 3;
+            tz = p.pz + hx * own * off + hz * 3;
           }
           u.drive(dt, tx, tz, vm, this.nav, list, sp, grip);
         } else {
@@ -841,7 +858,7 @@ export class Police {
     }
     if (n) {
       const sf = clamp(sp / Math.max(8, spec.top * 0.6), 0, 1);
-      this.bust += (riding ? 0.85 - 0.65 * sf : 0.9) * (1 + 0.35 * (n - 1)) * BUST_K[this.heat || 1] * dt;
+      this.bust += (riding ? 0.85 - 0.72 * sf : 0.9) * (1 + 0.3 * (n - 1)) * BUST_K[this.heat || 1] * dt;
       this.rumT = (this.rumT || 0) - dt;
       if (this.rumT <= 0) {
         this.rumT = 0.45;
@@ -919,7 +936,7 @@ export class Police {
         this.chatT -= dt;
         if (this.chatT <= 0 && this.radioT <= 0 && this.state === 'run') {
           this.chatT = 9 + Math.random() * 6;
-          if (this.mode === 'chase') this.say(pick(['Suspect heading ' + this.heading() + ' at ' + Math.round(sp * 3.6) + ' km/h.', 'Stay on it. Do not lose that ' + this.name + '.', 'Dispatch: ' + '★'.repeat(this.heat) + ' pursuit, heading ' + this.heading() + '.', 'Get alongside and box it in.']));
+          if (this.mode === 'chase') this.say(pick([sp < 3 ? 'The suspect has stopped. Move in.' : 'Suspect heading ' + this.heading() + ' at ' + Math.round(sp * 3.6) + ' km/h.', 'Stay on it. Do not lose that ' + this.name + '.', 'Dispatch: ' + '★'.repeat(this.heat) + ' pursuit, heading ' + this.heading() + '.', 'Get alongside and box it in.']));
         }
       }
     } else {
