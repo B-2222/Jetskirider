@@ -87,6 +87,8 @@ import { Install } from './install.js';
 import { FullScreen } from './fullscreen.js';
 import { Earn } from './earn.js';
 import { FirstRide, SCHOOL_MAP } from './firstride.js';
+import { KeyGuide } from './keyguide.js';
+import { BikeSchool, savedBikeLesson, bikeSchoolDone, bikeSchoolOwes } from './bikeschool.js';
 import { CG } from './crazy.js';
 import { arrive, welcome } from './arrive.js';
 import { MAKER } from './brand.js';
@@ -106,6 +108,7 @@ import { Input, PAD } from './input.js';
 import { Multiplayer, LOBBIES, lobbyMax } from './multiplayer.js';
 import { Audio } from './audio.js';
 import { Tricks } from './tricks.js';
+import { BikeTricks } from './biketricks.js';
 import { EffectComposer } from '../vendor/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from '../vendor/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from '../vendor/addons/postprocessing/UnrealBloomPass.js';
@@ -423,6 +426,7 @@ class Game {
       const paid = this.earnTrick(pts, kind, info);
       this.popTrick(label, pts, kind, paid);
       if (this.firstRide) this.firstRide.onTrick(label, pts, kind, info, paid);
+      if (this.bikeSchool) this.bikeSchool.onTrick(label, pts, kind, info);
       if (kind !== 'note') this.progressTrick(label, pts, combo, info || {});
       if (kind !== 'note' && this.mp) this.mp.noteTrick(label, pts);
       this.missionEvent('trick', label);
@@ -432,6 +436,8 @@ class Game {
         if (info && info.air) this.missionEvent('air', info.air);
       }
     });
+    // (a dirt bike's: flips, whips, Supermans and wheelies, through the same book)
+    this.bikeTricks = new BikeTricks(this.tricks);
     this.wetLens = new WetLens(document.body);
     this.mp = new Multiplayer(this);
     this.photo = new PhotoMode(this);
@@ -625,6 +631,14 @@ class Game {
     // what you're saving for and every way to earn it; and a new player's first minute
     this.earn = new Earn(this);
     this.firstRide = new FirstRide(this);
+    // a dirt bike's keys, and what each does right now
+    this.keyGuide = new KeyGuide(this);
+    // Bike School: the dirt bike tutorial, at the jump park
+    // (?bikeschool=1, or sent here from another map by the garage: play it)
+    this.bikeSchool = new BikeSchool(this);
+    const bsGo = !!store.get('bs-go', '') && this.bikeSchool.here;
+    store.set('bs-go', '');
+    if (params.get('bikeschool') || bsGo) this.bikeSchool.force = true;
     // (?firstride=1, or sent here from another map by Controls: play it)
     const tsGo = !!store.get('ts-go', '') && this.firstRide.here;
     store.set('ts-go', '');
@@ -719,6 +733,7 @@ class Game {
     }
     this.isCar = wantCar;
     this.isBike = wantCar && bike;
+    if (this.bikeTricks) this.bikeTricks.reset(); // (a jump half counted on the last bike isn't this one's)
     if (this.input) this.input.bike = this.isBike;
     this.carPreview = !!spec.car && !MAP.coast;
     if (bike) {
@@ -1635,17 +1650,21 @@ class Game {
     const b = $('btnSchool');
     if (!b) return;
     const s = SKIS[this.skiIndex];
-    const show = !isBike(s) && this.career.owns(s.id);
+    const bike = isBike(s);
+    const show = this.career.owns(s.id);
     if (b.hidden === show) b.hidden = !show;
     if (!show) return;
     // (on the range the 4WDs' school is Track School)
-    const surf = !s.car, trk = !surf && !!(MAP.coast && MAP.coast.range), name = surf ? 'SURF SCHOOL' : trk ? 'TRACK SCHOOL' : '4WD SCHOOL';
-    const li = surf ? savedSurfLesson(this) : trk ? savedTrackLesson(this) : savedLesson(this);
-    const done = this.career.done(surf ? SURF_SCHOOL_ID : trk ? TRACK_SCHOOL_ID : SCHOOL_ID);
-    const txt = name + (li > 0 ? ' · LESSON ' + (li + 1) : done ? ' ✓' : '');
+    const surf = !s.car, trk = !surf && !bike && !!(MAP.coast && MAP.coast.range);
+    const name = bike ? 'BIKE SCHOOL' : surf ? 'SURF SCHOOL' : trk ? 'TRACK SCHOOL' : '4WD SCHOOL';
+    const li = bike ? (store.get('bs-at', '') ? savedBikeLesson(this) : 0) : surf ? savedSurfLesson(this) : trk ? savedTrackLesson(this) : savedLesson(this);
+    const done = bike ? bikeSchoolDone(this) : this.career.done(surf ? SURF_SCHOOL_ID : trk ? TRACK_SCHOOL_ID : SCHOOL_ID);
+    // (Bike School finished with lessons skipped: it still has its pay to give)
+    const owes = bike ? bikeSchoolOwes(this) : 0;
+    const txt = name + (li > 0 ? ' · LESSON ' + (li + 1) : done ? (owes ? ' · ' + money(owes) : ' ✓') : '');
     if (b.textContent !== txt) b.textContent = txt;
     b.classList.toggle('surf', surf);
-    b.title = surf ? 'Surf School: 5 short lessons, from paddling out to getting barrelled' : trk ? 'Track School: 4 short lessons on low range, lockers, track runs, rock and soft sand' : '4WD School: 9 short lessons on the garage, trailers and driving a 4WD off road';
+    b.title = bike ? 'Bike School: 7 short lessons at the jump park, from the brakes to a backflip' + (owes ? '. Pass all seven and it pays ' + money(owes) + ', once' : '') : surf ? 'Surf School: 5 short lessons, from paddling out to getting barrelled' : trk ? 'Track School: 4 short lessons on low range, lockers, track runs, rock and soft sand' : '4WD School: 9 short lessons on the garage, trailers and driving a 4WD off road';
     b.classList.toggle('new', !done && li === 0);
   }
 
@@ -1707,6 +1726,35 @@ class Game {
       this.syncSkiHud();
       this.refreshHudProg();
     }
+  }
+
+  // start (or pick up) Bike School: at the jump park on the coast, on a dirt
+  // bike of your own. again (Controls): from its first lesson
+  openBikeSchool(again) {
+    const B = this.bikeSchool;
+    $('help').hidden = true;
+    // (on something else, or looking at a bike you don't own: your first bike)
+    let s = SKIS[this.skiIndex];
+    if (!isBike(s) || !this.career.owns(s.id)) {
+      const i = SKIS.findIndex((x) => isBike(x) && this.career.owns(x.id));
+      if (i < 0) return this.state === 'ride' ? this.showHint('Bike School needs a dirt bike. They are in the garage, under 4WDs and bikes.', 5) : this.toast('BIKE SCHOOL', 'It needs a dirt bike of your own: the cheapest is in the garage.');
+      if (this.state === 'ride' && B.here && !this.isBike) return this.showHint('Bike School is ridden on a dirt bike: pick yours in the garage, then press BIKE SCHOOL.', 6);
+      if (this.state === 'menu') this.selectSki(i);
+      s = SKIS[i];
+    }
+    B.again = !!again;
+    if (!B.here || this.carPreview) {
+      store.set('ski-id', s.id);
+      store.set('bs-go', '1');
+      return this.switchMap('coast');
+    }
+    if (this.state === 'ride') {
+      B.pause();
+      B.force = true;
+      return B.onRide();
+    }
+    B.force = true;
+    this.rideClick();
   }
 
   // start (or pick up) Surf School: at Breaker Beach, off your ski or boat
@@ -1808,7 +1856,7 @@ class Game {
   // A school that owns the ride (4WD School, or Trick School and its lent
   // craft): races, jobs and teleports wait until it is over.
   get schooling() {
-    return !!(this.school && this.school.on) || !!(this.firstRide && this.firstRide.on);
+    return !!(this.school && this.school.on) || !!(this.firstRide && this.firstRide.on) || !!(this.bikeSchool && this.bikeSchool.on);
   }
 
   // step through the garage in price order
@@ -1860,7 +1908,7 @@ class Game {
     if (kind === 'note' || !(pts > 0)) return null;
     const b = MAP.bonus.id;
     let mult = 1;
-    if ((b === 'ramp' && info.ramp) || (b === 'wave' && info.wave) || (b === 'flat' && (info.water || info.flat)) || (b === 'drop' && info.air) || (b === 'wake' && info.wake)) mult = 2;
+    if ((b === 'ramp' && info.ramp) || (b === 'wave' && info.wave) || (b === 'flat' && (info.water || info.flat)) || (b === 'drop' && info.air) || (b === 'wake' && info.wake) || (b === 'land' && info.bike && info.air && !MAP.coast.range)) mult = 2; // (bike air pays double on the Turquoise Coast, where the jump park is; the range's bonus is its tracks)
     else if (b === 'all') mult = 1.5;
     const cash = this.career.earn(pts * CASH_PER_POINT * mult * this.starMult() + (info.spray ? SPRAY_PAY * this.mapMult() : 0), 't');
     this.gainXp(trickXp(pts));
@@ -3282,8 +3330,9 @@ class Game {
       el._get = get;
     };
     this.spotIndex = 0;
-    // (two more buttons for the 4WD spots: the rock crawl and Red Gully)
-    seg($('segSpot'), [...(MAP.spots || ['Lagoon', 'Wave zone', 'Race circle']), '', ''].map((name) => ({ name })), () => this.spotIndex, (i) => {
+    // (more buttons for the land spots: the rock crawl, Red Gully, the MX
+    // track and the jump park)
+    seg($('segSpot'), [...(MAP.spots || ['Lagoon', 'Wave zone', 'Race circle']), '', '', '', ''].map((name) => ({ name })), () => this.spotIndex, (i) => {
       this.spotIndex = i;
       if (this.isCar && MAP.carSpots && MAP.carSpots[i]) this.teleport(i);
       else this.teleport(['lagoon', 'zone', 'circle', 'drag'][i]);
@@ -3305,7 +3354,8 @@ class Game {
     $('circleDir').addEventListener('click', () => this.openRaces());
     $('jobDir').addEventListener('click', () => this.openRaces());
     $('raceGoClose').addEventListener('click', () => this.closeRaces());
-    $('btnSchool').addEventListener('click', () => (SKIS[this.skiIndex].car ? this.openSchool() : this.openSurfSchool()));
+    $('btnSchool').addEventListener('click', () => (isBike(SKIS[this.skiIndex]) ? this.openBikeSchool() : SKIS[this.skiIndex].car ? this.openSchool() : this.openSurfSchool()));
+    $('helpBike').addEventListener('click', () => this.openBikeSchool(true));
     $('helpSurf').addEventListener('click', () => this.openSurfSchool());
     $('helpFirst').addEventListener('click', () => this.replayFirstRide());
     $('specStop').addEventListener('click', () => this.stopSpectate());
@@ -4199,6 +4249,7 @@ class Game {
     if (!back) return;
     this.afterRide = null;
     if (this.firstRide) this.firstRide.force = false;
+    if (this.bikeSchool) this.bikeSchool.force = false;
     this.surfSchool.want = false;
     this.schoolPending = false;
   }
@@ -4478,7 +4529,8 @@ class Game {
     this.refreshHudProg();
     if (this.school) this.school.onRide();
     // (a brand-new player's first ride has its own card: no other hints over it)
-    const first = this.firstRide.onRide();
+    // (and Bike School, the first few rides on a dirt bike)
+    const first = this.firstRide.onRide() || this.bikeSchool.onRide();
     if (first) this.shownHint = true;
     if (!first && !store.get('mst-hint', '') && masteryWrapOf(SKIS[this.skiIndex].id) && this.career.owns(SKIS[this.skiIndex].id)) {
       store.set('mst-hint', '1');
@@ -4713,6 +4765,7 @@ class Game {
       show('setFps', this.showFps ? '1' : '0');
       show('setSnd', this.audio.muted ? '0' : '1');
       show('setBuzz', this.input.haptics ? '1' : '0');
+      show('setKeys', this.keyGuide.off ? '0' : '1');
     };
     const on = (id, fn) =>
       $(id).addEventListener('click', (e) => {
@@ -4724,6 +4777,7 @@ class Game {
     on('setGfx', (v) => this.quality.set(v));
     on('setFps', (v) => this.setFps(v === '1'));
     on('setSnd', (v) => this.audio.muted === (v === '1') && this.toggleMute());
+    on('setKeys', (v) => this.keyGuide.set(v === '1'));
     on('setBuzz', (v) => {
       this.input.haptics = v === '1';
       store.set('buzz', v);
@@ -4781,6 +4835,7 @@ class Game {
     this.lastTryHint = now;
     this.tryHints = (this.tryHints || 0) + 1;
     const pad = this.input.usingGamepad;
+    if (this.isBike) return this.showHint('Not enough air left for a trick: hit a bigger jump, and go for it as you leave the lip', 3);
     if (this.spec.standup) {
       const pull = pad ? 'hold ' + pb('B') : this.mobile ? 'hold PULL BACK' : 'hold <kbd>Space</kbd>';
       this.showHint('Not enough air left to flip: hit a bigger wave flat out and ' + pull + ' as you leave the lip', 3);
@@ -4788,6 +4843,53 @@ class Game {
       const x = pad ? pb('X') : this.mobile ? 'TRICK' : '<kbd>X</kbd>';
       this.showHint('Not enough air for a Superman: hit a bigger jump and press ' + x + ' right after take-off', 3);
     }
+  }
+
+  // a dirt bike's first few big jumps: what you can do up there
+  bikeAirHint(dt) {
+    const T = this.phys.tele;
+    if (!T.airborne || T.airTime < 0.5 || (T.tLand || 0) < 0.7 || this.hintTimer > 0) return;
+    const n = parseInt(store.get('bike-air', '0'), 10) || 0;
+    if (n >= 4 || performance.now() - (this.lastAirHint || -1e9) < 25000) return;
+    this.lastAirHint = performance.now();
+    store.set('bike-air', String(n + 1));
+    this.showHint(this.bikeTrickTip(), 8);
+  }
+
+  // a dirt bike's moments: a pop off a lip, and how it came down
+  bikeMoments(T, p) {
+    let w = this._bkEv;
+    if (!w || w.p !== p) w = this._bkEv = { p, pops: T.pops || 0, lands: T.lands || 0 };
+    if ((T.pops || 0) !== w.pops) {
+      w.pops = T.pops || 0;
+      const q = T.pop || 0;
+      if (q > 0.25) {
+        this.carFx.kick(p, this.world, q);
+        this.cam.kick = Math.max(this.cam.kick || 0, q);
+        this.input.rumble(0.2 + 0.3 * q, 0.5, 90);
+        this.popTrick(q > 0.9 ? 'BIG POP' : 'POP', 0, 'note', null);
+      }
+    }
+    if ((T.lands || 0) !== w.lands) {
+      w.lands = T.lands || 0;
+      const hv = T.landHv || 0, bad = Math.max(T.landCk || 0, T.landNs || 0);
+      if (hv > 0.1 || bad > 0.2) {
+        const s = Math.max(hv, bad * 0.6);
+        this.cam.shake = Math.max(this.cam.shake, 0.45 + 0.55 * s);
+        this.cam.dip = Math.max(this.cam.dip || 0, 0.2 + 0.35 * hv);
+        this.input.rumble(0.5 + 0.5 * s, 0.6, 180 + 200 * s);
+      }
+      if ((T.landAir || 0) > 0.5 && !(p.down > 0)) {
+        if (hv > 0.3) this.popTrick('HEAVY LANDING', 0, 'note', null);
+        else if (bad > 0.4) this.popTrick('SKETCHY LANDING', 0, 'note', null);
+      }
+    }
+  }
+
+  bikeTrickTip() {
+    if (this.input.usingGamepad) return 'In the air: hold ' + pb('A') + ' off the lip to <b>backflip</b> (stick up for a front flip) · steer to <b>whip</b> · ' + pb('LT') + ' <b>Superman</b> · ' + pb('B') + ' <b>no-hander</b> · both for a <b>Rock Solid</b>';
+    if (this.mobile) return 'In the air: hold <b>LEAN BACK</b> off the lip to backflip (<b>LEAN FWD</b> front flips) · steer to whip · <b>BRAKE</b> is a Superman · <b>REAR BRAKE</b> a no-hander';
+    return 'In the air: hold <kbd>Shift</kbd> off the lip to <b>backflip</b> (<kbd>X</kbd> front flips) · <kbd>A</kbd><kbd>D</kbd> <b>whip</b> · <kbd>S</kbd> <b>Superman</b> · <kbd>Space</kbd> <b>no-hander</b> · both for a <b>Rock Solid</b>';
   }
 
   showStandupHint() {
@@ -4835,6 +4937,12 @@ class Game {
     tb('trimUp').textContent = four ? 'GEAR +' : 'TRIM +';
     tb('trimDown').hidden = tb('trimUp').hidden = bk || four || !!this.spec.standup || !this.spec.trimUp;
     $('tRbrake').hidden = !bk;
+    $('tRbrake').textContent = 'REAR BRAKE';
+    tb('brake').textContent = 'BRAKE';
+    $('touch').classList.remove('air');
+    tb('back').classList.remove('hot');
+    $('tRbrake').classList.remove('hot');
+    $('hud').classList.toggle('bike', bk); // (its tricks and the lap clock share a spot: see the styles)
     this.input.bike = bk;
     this.input.bash = !!this.spec.bash;
     this.input.four = four;
@@ -4886,6 +4994,39 @@ class Game {
     if (on && this.stuckT > (this.isCar ? 2.5 : 1.2) && !T.lcArmed && this.drag.state === 'idle') this.recoverT = 4;
     else this.recoverT = on ? Math.max(0, (this.recoverT || 0) - dt) : 0;
     set('tRecover', this.recoverT > 0, 'RECOVER', false);
+    // (a dirt bike's buttons say what they'll do right now: tricks in the
+    // air, a pop going up a face, a slide in a turn)
+    const { up, pp, sl } = this.bikeNow();
+    const key = up + (pp ? 10 : 0) + (sl ? 20 : 0);
+    if (this.isBike && was.air !== key) {
+      was.air = key;
+      const tb = (n) => document.querySelector('#touch [data-btn="' + n + '"]');
+      tb('fwd').textContent = up ? 'FRONT FLIP' : 'LEAN FWD';
+      tb('back').textContent = up ? 'BACKFLIP' : pp ? 'POP' : 'LEAN BACK';
+      tb('brake').textContent = up === 2 ? 'NAC-NAC' : up ? 'SUPERMAN' : 'BRAKE';
+      $('tRbrake').textContent = up ? 'NO HANDS' : sl ? 'SLIDE' : 'REAR BRAKE';
+      $('touch').classList.toggle('air', !!up);
+      // (the two that have turned into something on the ground glow)
+      tb('back').classList.toggle('hot', pp);
+      $('tRbrake').classList.toggle('hot', sl);
+    }
+  }
+
+  // What a dirt bike's controls would do right now (the phone's buttons and
+  // the key guide both say it). up: in the air with room for a trick (2:
+  // whipped over, where the lever's a Nac-Nac). pp: going up the face of a
+  // jump, where lean back is a pop. sl: turning at speed, where the back
+  // brake is a slide.
+  bikeNow() {
+    const n = this._bikeNow || (this._bikeNow = { on: false, up: 0, pp: false, sl: false });
+    const T = this.phys.tele;
+    n.on = this.state === 'ride' && !!this.isBike && !this.walker && !this.surf.on && !this.wipe.on;
+    n.up = n.on && T.airborne && T.airTime > 0.2 && (T.tLand || 0) > 0.55 ? ((Math.abs(T.whip || 0) > 0.45 && (T.sman || 0) < 0.1) || Math.abs(T.nac || 0) > 0.1 ? 2 : 1) : 0;
+    const gnd = n.on && !T.airborne && !n.up;
+    n.sl = gnd && T.speed > 6 && (Math.abs(this.phys.ctrl.steer || 0) > 0.3 || (T.slideK || 0) > 0.3);
+    // (upright up a face: not banked round a berm)
+    n.pp = gnd && !n.sl && T.speed > 8 && (T.pitch || 0) > 0.15 && Math.abs(T.roll || 0) < 0.2 && !(T.wheelie > 0.2);
+    return n;
   }
 
   // what the keys in a tip are called on a phone's buttons
@@ -4909,6 +5050,7 @@ class Game {
     this.closeChat();
     // (Trick School waits, and its lent craft goes back: the garage is yours)
     if (this.firstRide) this.firstRide.pause();
+    if (this.bikeSchool) this.bikeSchool.pause();
     if (this.photo && this.photo.on) this.photo.exit();
     if (this.walker) this.endWalk();
     if (this.surf.on) this.surf.stop(true);
@@ -5483,8 +5625,12 @@ class Game {
     const p = this.phys;
     w.on = true;
     w.t = 0;
+    w.why = reason;
+    // (off a bike in the middle of a trick, or as it lands: that jump's worth nothing)
+    const lost = this.isBike ? this.bikeTricks.fail() : 0;
     this.tricks.fail();
     this.banner(reason, 1.8);
+    if (lost > 0) this.popTrick('TRICK LOST · ' + money(Math.round(lost * CASH_PER_POINT * this.starMult())) + ' GONE', 0, 'note', null);
     // throw the rider clear
     const rg = this.rider.group;
     this.rider.ragdoll = true;
@@ -5927,6 +6073,12 @@ class Game {
       const back = vx * p.fhx + vz * p.fhz;
       let k = 0.62 * smoothstep(2.5, 9, spd);
       if (back < 0) k = Math.max(k, smoothstep(0.1, -0.5, back));
+      // (a bike in the air: behind the way it's flying, not the way it's
+      // pointing, so a whip is seen side on and a flip doesn't spin the view)
+      if (this.isBike && T.airborne) k = Math.max(k, smoothstep(0.08, 0.3, T.airTime || 0));
+      // (and in a slide: behind the way it's going, so the bike's seen
+      // crossed up with its back wheel hung out, not the world swinging round)
+      if (this.isBike && (T.slideK || 0) > 0.02) k = Math.max(k, 0.62 + 0.3 * T.slideK);
       dx = lerp(p.fhx, vx, k);
       dz = lerp(p.fhz, vz, k);
     }
@@ -6084,8 +6236,16 @@ class Game {
       const tw = this.isCar && this.trailer && this.trailer.hitched && !m.side ? this.trailer.D.Lt * 0.8 + 1.5 : 0;
       // (a 4WD pulls away as it accelerates, the view opens into a corner)
       const cc = four ? carChase(c, T, dt, snap) : NO_CAR_CAM;
-      const dist = m.dist + spd * 0.055 + c.userPitch * 2 + rk * 3.5 + tw + cc.pull;
-      const h = m.h + c.userPitch * 5 + Math.max(0, T.pitch) * 1.2 + rk * 0.6 + tw * 0.3 + cc.lift;
+      // (a dirt bike off a jump: back and up a little, to see what the rider
+      // does up there and where it's coming down; and going right round in
+      // a flip the camera stays where it was, it doesn't climb with the nose)
+      const bk = !!this.isBike && !this.wipe.on;
+      c.air = damp(c.air || 0, bk && T.airborne && T.airTime > 0.25 && (T.tLand || 0) > 0.25 ? 1 : 0, 0.45, dt);
+      const cp = bk ? clamp(T.pitch, -0.6, 0.9) * (1 - (T.tuck || 0)) : T.pitch;
+      // (in a slide: in closer and lower, down where the dirt's flying)
+      c.slide = damp(c.slide || 0, bk && !T.airborne ? T.slideK || 0 : 0, 0.35, dt);
+      const dist = m.dist + spd * 0.055 * (1 - 0.5 * c.air) * (1 - 0.45 * c.slide) + c.userPitch * 2 + rk * 3.5 + tw + c.air * 0.3 + cc.pull;
+      const h = m.h + c.userPitch * 5 + Math.max(0, cp) * 1.2 + rk * 0.6 + tw * 0.3 + c.air * 0.45 - (m.dist > 0 ? c.slide * 0.22 : 0) + cc.lift;
       const des = new THREE.Vector3(target.x - fx * dist, target.y + h, target.z - fz * dist);
       if (snap) c.pos.copy(des);
       else {
@@ -6096,6 +6256,9 @@ class Game {
       const wh = Math.max(this.world.waterHeight(c.pos.x, c.pos.z, p.time), this.world.groundAt(c.pos.x, c.pos.z)) + 0.45;
       if (c.pos.y < wh) c.pos.y = wh;
       cam.position.copy(c.pos);
+      // (a bike landing off a jump: the camera sinks with the hit and comes back up)
+      c.dip = damp(c.dip || 0, 0, 0.22, dt);
+      cam.position.y -= c.dip;
       c.shake = Math.max(0, c.shake - dt * 2.2);
       const sh = c.shake * 0.12 + smoothstep(18, 32, spd) * 0.012 + cc.rough;
       if (sh > 0) {
@@ -6108,13 +6271,19 @@ class Game {
       else c.look.lerp(la, 1 - Math.exp(-dt * 14));
       cam.up.set(-T.roll * 0.12 * fz * 0, 1, 0);
       cam.lookAt(c.look);
-      cam.rotateZ(-T.roll * 0.1);
+      // (a bike laid over in a whip: the horizon stays where it is)
+      // (and the bars shaking after a bad landing: the view rocks with them)
+      cam.rotateZ(-T.roll * 0.1 * (1 - (c.air || 0)) + (bk ? (T.wobble || 0) * 0.04 : 0));
     }
     // (first person: a natural view, a little wider with speed)
-    const fovT = fp ? (this.isCar && !this.isBike ? 60 : this.spec.boat ? 66 : 72) + smoothstep(8, 32, spd) * (this.isCar ? 5 : 8) : m.fov + (four ? smoothstep(5, 28, spd) * 15 : smoothstep(8, 32, spd) * 14);
+    const fovT = fp ? (this.isCar && !this.isBike ? 60 : this.spec.boat ? 66 : 72) + smoothstep(8, 32, spd) * (this.isCar ? 5 : 8) : m.fov + (four ? smoothstep(5, 28, spd) * 15 : smoothstep(8, 32, spd) * 14) - (m.dist > 0 ? (c.air || 0) * 9 : 0);
+    // (up off a jump on a bike the view closes in on the rider: the hang at the top)
     c.fov = damp(c.fov, fovT, 0.4, dt);
-    if (Math.abs(cam.fov - c.fov) > 0.02) {
-      cam.fov = c.fov;
+    // (a pop off a lip: the view jumps wide for a moment as it's flung up)
+    c.kick = damp(c.kick || 0, 0, 0.2, dt);
+    const fovNow = c.fov + (fp ? 0 : c.kick * 7);
+    if (Math.abs(cam.fov - fovNow) > 0.02) {
+      cam.fov = fovNow;
       cam.updateProjectionMatrix();
     }
   }
@@ -6217,8 +6386,23 @@ class Game {
       this.uiCache.boostHot = !!T.boosting;
       u.boostVal.classList.toggle('hot', !!T.boosting);
     }
-    u.live.hidden = true;
-    u.combo.hidden = true;
+    if (this.isBike) {
+      // (a bike does tricks: the score, what it's doing now and the combo)
+      set('score', u.score, this.tricks.score.toLocaleString());
+      set('best', u.best, this.tricks.best.toLocaleString());
+      const live = this.tricks.live;
+      if (live) {
+        u.live.hidden = false;
+        set('liveName', u.liveName, live);
+        set('livePts', u.livePts, String(Math.round(this.tricks.livePts)));
+      } else u.live.hidden = true;
+      const combo = this.tricks.combo;
+      u.combo.hidden = combo < 2;
+      if (combo >= 2) set('combo', u.combo, 'x' + combo);
+    } else {
+      u.live.hidden = true;
+      u.combo.hidden = true;
+    }
     if (this.hintTimer > 0) {
       this.hintTimer -= dt;
       if (this.hintTimer <= 0) u.hint.classList.remove('show');
@@ -6362,7 +6546,7 @@ class Game {
       else if (inp.padWas(PAD.RS) || inp.padPressed.has(PAD.RIGHT)) this.setCam(this.camMode === 4 ? 0 : 4);
       if (inp.padPressed.has(PAD.LEFT)) this.toggleLookBack();
       if (inp.padPressed.has(PAD.DOWN) && !this.wipe.on) this.respawn(true);
-      if (inp.padPressed.has(PAD.UP) && !this.wipe.on) this.school && this.school.on ? this.school.padAct() : this.firstRide.on ? this.firstRide.padAct() : this.jumpSpot();
+      if (inp.padPressed.has(PAD.UP) && !this.wipe.on) this.school && this.school.on ? this.school.padAct() : this.firstRide.on ? this.firstRide.padAct() : this.bikeSchool.on || this.bikeSchool.offering ? this.bikeSchool.padAct() : this.jumpSpot();
       if (!this.isCar && inp.padWas(PAD.LS)) this.surf.toggle();
       if (this.isCar) {
         if (inp.padWas(PAD.LB)) this.carShift(-1);
@@ -6443,8 +6627,8 @@ class Game {
 
   ctlHint() {
     if (this.isBike) {
-      if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LT') + ' front brake · ' + pb('B') + ' back brake · ' + pb('LS') + ' steer, push up to lean forward, down to lean back · ' + pb('A') + ' lean back · ' + pb('RB') + pb('LB') + ' gears · ' + pb('DOWN') + ' recover';
-      return this.mobile ? 'GAS to go, BRAKE for the front brake, REAR BRAKE to slide the back. LEAN BACK for wheelies and jumps, LEAN FWD in a turn to turn tighter.' : '<kbd>W</kbd> gas · <kbd>S</kbd> front brake · <kbd>Space</kbd> back brake · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>Shift</kbd> lean back (wheelies) · <kbd>X</kbd> lean forward (tighter turns) · <kbd>E</kbd><kbd>Q</kbd> gears · <kbd>R</kbd> recover';
+      if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LT') + ' front brake · ' + pb('B') + ' back brake (in a turn: slide it, gas to hold it) · ' + pb('LS') + ' steer, push up to lean forward, down to lean back · ' + pb('A') + ' lean back (tap it at a lip to pop) · ' + pb('RB') + pb('LB') + ' gears · ' + pb('DOWN') + ' recover · in the air: ' + pb('A') + ' backflip, steer to whip, ' + pb('LT') + ' Superman, ' + pb('B') + ' no-hander';
+      return this.mobile ? 'GAS to go, BRAKE for the front brake. REAR BRAKE in a turn slides the back out, and GAS holds it there. LEAN BACK for wheelies; tap it at the lip of a jump to pop higher. LEAN FWD in a turn to turn tighter. In the air: hold LEAN BACK to backflip, steer to whip, BRAKE for a Superman, REAR BRAKE for a no-hander.' : '<kbd>W</kbd> gas · <kbd>S</kbd> front brake · <kbd>Space</kbd> back brake (in a turn: slide it, gas to hold it) · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>Shift</kbd> lean back (wheelies; tap it at a lip to pop) · <kbd>X</kbd> lean forward (tighter turns) · <kbd>E</kbd><kbd>Q</kbd> gears · <kbd>R</kbd> recover · in the air: <kbd>Shift</kbd> backflip, <kbd>A</kbd><kbd>D</kbd> whip, <kbd>S</kbd> Superman, <kbd>Space</kbd> no-hander';
     }
     if (this.isCar) {
       if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LT') + ' brake (hold when stopped to reverse) · ' + pb('LS') + ' steer · ' + pb('RB') + pb('LB') + ' gears · ' + pb('A') + ' boost · ' + pb('B') + ' handbrake · ' + pb('X') + ' diff locks · ' + pb('VIEW') + ' low range · ' + pb('DOWN') + ' recover';
@@ -6722,7 +6906,8 @@ class Game {
       // boats have no rider to throw about: no leaning, no tricks (and a
       // 4WD's Q and E are low range and the diff locks, not trim)
       // (a dirt bike's rider leans: back for wheelies, forward to keep the
-      // front down; no tricks yet)
+      // front down; its tricks are the lean, the steering and the brakes
+      // once it's in the air, not the trick button)
       // (except a tinny: the driver's weight is what stands it on its stern)
       if ((this.spec.boat && !this.spec.bash) || (this.isCar && !this.isBike)) p.ctrl.lean = 0;
       if (this.spec.boat || (this.isCar && !this.isBike)) p.ctrl.trick = 0;
@@ -6781,7 +6966,9 @@ class Game {
     if (this.courses) this.courses.update(dt);
     if (this.crawlHud) this.crawlHud.update(dt);
     this.firstRide.update(dt);
+    this.bikeSchool.update(dt);
     this.surfSchool.update(dt);
+    this.keyGuide.update();
     if (this.riderShown(this.spec) && !(this.isBike && this.wipe.on)) this.rider.update(dt, this.model, this.skiGroup, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: T.superman || 0 });
 
     // --- effects -----------------------------------------------------------
@@ -6791,7 +6978,9 @@ class Game {
       // a 4WD: dust, mud and splashes (and a thump when it lands hard)
       const fx = this.carFx;
       fx.impactFlag = 0;
+      fx.budget = this.quality.lite ? (this.quality.plain ? 0.35 : 0.6) : 1; // (a bike's roost: less of it on the light graphics)
       fx.update(dt, p, this.world, this.sky.time.ambient);
+      if (this.isBike) this.bikeMoments(T, p);
       const e = this.effects;
       e.sprayLevel = fx.sprayLevel;
       e.rooster = e.jetOut = e.washAmt = 0;
@@ -6799,6 +6988,7 @@ class Game {
         const s = clamp((fx.impactFlag - 3) / 7, 0.1, 1);
         this.audio.slap(0.4 + 0.6 * s);
         this.cam.shake = Math.max(this.cam.shake, s * 0.8);
+        if (this.isBike) this.cam.dip = Math.max(this.cam.dip || 0, 0.12 + 0.3 * s);
         this.input.rumble(0.3 + 0.6 * s, 0.5 * s + 0.2, 100 + 220 * s);
       }
     } else {
@@ -6952,6 +7142,9 @@ class Game {
           // (the combo still runs out)
           const tr = this.tricks;
           if (tr.comboTimer > 0 && (tr.comboTimer -= dt) <= 0) tr.combo = 1;
+        } else if (this.isBike) {
+          this.bikeTricks.update(dt, p);
+          this.bikeAirHint(dt);
         } else if (!this.isCar) this.tricks.update(dt, p);
         this.progressTick(dt);
         if (!this.surf.on) this.checkWipeout(dt);
@@ -7378,6 +7571,7 @@ class Game {
   openRaces() {
     if (this.state !== 'ride') return;
     if (this.firstRide && this.firstRide.on) return this.firstRide.note('Races and jobs wait until Trick School is over. ✕ skips the school.');
+    if (this.bikeSchool && this.bikeSchool.on && this.bikeSchool.phase !== 'end') return this.bikeSchool.note('Races and jobs wait until Bike School is over. ✕ leaves the school.');
     if (this.school && this.school.on) return this.showHint('Teleports are off during ' + this.school.cfg.nice + '. ✕ on the card leaves it.', 2.4);
     const car = this.isCar;
     if (car && !MAP.coast) return this.showHint('Races are on the water: <kbd>Tab</kbd> back to your ski or boat first.', 2.6);
@@ -7415,6 +7609,11 @@ class Game {
       // the MX race box (Turquoise Coast): bikes and 4WDs race together
       const lb = this.mxLaps && this.mxLaps.best(this.spec.id);
       big('MX RACE', MX_LAPS + ' laps of the MX track against whoever stops in the orange box with you · ' + (lb ? 'best lap ' + lapClock(lb.t) + ' on this one' : 'no lap on this one yet'), () => this.goMxRace(), !!this.walker).classList.add('best');
+      // the jump park (Turquoise Coast): the dirt bikes' big jumps
+      {
+        const ji = (MAP.carSpots || []).findIndex((s) => s.name === 'Jump park');
+        if (ji >= 0) big('JUMP PARK', this.isBike ? 'Four big jumps for big tricks, up to three seconds in the air: hold the gas and they send you' : 'Four big jumps built for the dirt bikes: bring one', () => this.goJumpPark(ji), !this.isBike || !!this.walker).classList.add('best');
+      }
       big('BUOY RACE', 'Races are on the water: Tab back to your ski or boat first', () => {}, true);
     } else if (this.raceTooTall()) big('BUOY RACE', MAP.race.name + ' goes under a bridge only ' + MAP.race.clear + ' m high: bring a ski or a low boat', () => {}, true);
     else big('BUOY RACE', MAP.race.name + (r ? ' · best ' + clock(r.best) + (medal ? ' · ' + medal : '') : ' · no time yet'), () => this.goRace('circle')).classList.add('best');
@@ -7496,6 +7695,14 @@ class Game {
     if (this.state === 'menu') this.refreshMenu();
   }
 
+  // the races list: to the jump park's first straight
+  goJumpPark(i) {
+    this.closeRaces();
+    this.spotIndex = i;
+    this.teleport(i);
+    if (this.state === 'menu') this.refreshMenu();
+  }
+
   // to a race on this map: 'circle' (the buoy race) or 'drag'
   goRace(kind) {
     if (kind === 'drag' && !this.drag.on) kind = 'circle';
@@ -7555,6 +7762,7 @@ class Game {
   // G / pad up: hop between the first two spots
   jumpSpot() {
     if (this.firstRide && this.firstRide.on) return;
+    if (this.bikeSchool && this.bikeSchool.on) return;
     if (this.school && this.school.on) return this.showHint('Teleports are off during ' + this.school.cfg.nice + '. ✕ on the card leaves it.', 2.4);
     const names = this.spotNames();
     if (this.isCar) {

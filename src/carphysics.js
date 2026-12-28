@@ -234,6 +234,9 @@ export class CarPhysics {
     this.Iw = c.Iw || 3.2;
     this.top = spec.top;
     this.psi = c.psi || 32;
+    // (swapped in the garage while rolling, out of a car with more gears than
+    // this one: its top gear, not one it hasn't got)
+    if (this.gear > c.gears.length) this.gear = c.gears.length;
     if (this.spec !== this._specWas) {
       // a new car: its own drive (a part-time 4WD starts in 2H) and locks
       if (!this._specWas || this._specWas.id !== this.spec.id) {

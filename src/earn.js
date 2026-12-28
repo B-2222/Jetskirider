@@ -16,7 +16,7 @@ const STEP_UP = 1.05;
 
 import { SKIS } from './specs.js';
 import { money, RACE_PAY, HIRE } from './career.js';
-import { MISSIONS, TRICK_SCHOOL } from './missions.js';
+import { MISSIONS, TRICK_SCHOOL, BIKE_SCHOOL } from './missions.js';
 import { dayNow, progText, SWEEP_PAY, streakPay } from './daily.js';
 import { DRAG_PAY } from './drag.js';
 import { COP_JOBS } from './police.js';
@@ -198,6 +198,7 @@ export class Earn {
     if (g.school && g.school.on) return g.showHint('Finish or leave ' + g.school.cfg.nice + ' first (✕ on the card).', 2.4);
     if (g.surfSchool && g.surfSchool.on) return;
     if (g.firstRide && g.firstRide.on) return; // (Trick School: its last card opens this)
+    if (g.bikeSchool && g.bikeSchool.on) return g.showHint('Finish or leave Bike School first (✕ on the card).', 2.4);
     if (g.photo && g.photo.on) return;
     g.closeChat?.();
     g.closeRaces?.();
@@ -302,6 +303,14 @@ export class Earn {
     const land = g.state === 'ride' ? g.isCar : !!g.spec.car;
     head('QUICK CASH · ' + MAP.name);
     if (land) {
+      // (on a dirt bike: the jump park, where its tricks pay double)
+      const bike = g.state === 'ride' ? g.isBike : !!(g.spec.car && g.spec.car.bike);
+      const ji = (MAP.carSpots || []).findIndex((s) => s.name === 'Jump park');
+      // Bike School, until it has paid (on a bike of your own)
+      const bs = bike && ji >= 0 && !C.done(BIKE_SCHOOL.id) && (g.state === 'ride' || C.owns(g.spec.id));
+      if (bs) way('BIKE SCHOOL', money(BIKE_SCHOOL.pay) + ' · paid once', 'Seven short lessons at the jump park, from the brakes to a backflip. It pays when you have passed all seven.', () => g.openBikeSchool()).classList.add('best');
+      if (bike && ji >= 0) way('JUMP PARK TRICKS', '$300 to $1,500+ a jump', 'Flips, whips, Supermans and more off the four big jumps of the Dustbowl Jump Park. Air tricks on a dirt bike pay 2x on this coast, and slides and wheelies keep your combo going between jumps.', () => g.goJumpPark(ji)).classList.toggle('best', !bs);
+      else if (ji >= 0) line('Dirt bike air tricks pay 2x at the Jump park: bring a bike from the garage.', '');
       way('RACES AND JOBS', 'Pays every time', 'The MX race, 4WD taxi fares and more: the full list for the coast', () => g.openRaces());
       line('Buoy races, jumps and tricks pay on the water: pick a ski or boat in the garage.', '');
     } else {

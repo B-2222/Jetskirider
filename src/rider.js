@@ -296,7 +296,10 @@ export class Rider {
   // on a dirt bike: sat down through the corners (the inside leg out when
   // it's tight and slow), up on the pegs on the straights, through the rough
   // and over the jumps, weight back for a wheelie and forward over the bars,
-  // a boot down on the ground when it's stopped
+  // a boot down on the ground when it's stopped. In the air: tucked up
+  // through a flip, stretched out flat behind the bars in a Superman, sat
+  // up with both arms in the air in a no-hander (both at once: a Rock
+  // Solid, let go of everything), looking where they're going in a whip.
   updateBike(dt, model, skiGroup, s) {
     const T = s.tele;
     const A = model.anchors;
@@ -311,17 +314,72 @@ export class Rider {
     const fast = smoothstep(7, 12, u);
     const corner = smoothstep(0.16, 0.38, Math.abs(lean));
     const moving = u > 1.5 || air ? 1 : 0;
-    const standT = moving * clamp((air ? 1 : 0) + this.bRough * 1.3 + fast * (1 - corner) * 0.9 + (rIn > 0.2 ? 0.5 : 0) - (rIn < -0.2 ? 0.9 : 0), 0, 1);
+    // (a slide they asked for: sat down and forward, the inside boot out)
+    const sld = air ? 0 : clamp(T.slideK || 0, 0, 1);
+    const standT = moving * clamp((air ? 1 : 0) + this.bRough * 1.3 + fast * (1 - corner) * 0.9 + (rIn > 0.2 ? 0.5 : 0) - (rIn < -0.2 ? 0.9 : 0) - sld * 1.5, 0, 1);
     this.stand = damp(this.stand, standT, standT > this.stand ? 0.1 : 0.28, dt);
     this.leanBack = damp(this.leanBack, rIn < 0 ? -rIn : 0, 0.12, dt);
     this.leanFwd = damp(this.leanFwd, rIn > 0 ? rIn : 0, 0.12, dt);
     const stopT = !air && Math.abs(u) < 0.6 && T.speed < 0.8 ? 1 : 0;
     this.stopK = damp(this.stopK || 0, stopT, 0.1, dt);
     // the inside leg out: sat down, leaned over, not too fast
-    if (Math.abs(lean) > 0.12) this.legSide = lean > 0 ? 1 : -1;
-    const outT = air ? 0 : corner * smoothstep(1.5, 3.5, u) * (1 - smoothstep(13, 19, u)) * (1 - this.stand);
+    if (sld > 0.3) this.legSide = (T.slideDir || 1) > 0 ? 1 : -1;
+    else if (Math.abs(lean) > 0.12) this.legSide = lean > 0 ? 1 : -1;
+    const outT = air ? 0 : Math.max(corner * smoothstep(1.5, 3.5, u) * (1 - smoothstep(13, 19, u)) * (1 - this.stand), sld);
     this.legOutK = damp(this.legOutK || 0, outT, outT > (this.legOutK || 0) ? 0.12 : 0.2, dt);
-    this.headYaw = damp(this.headYaw, clamp(-s.steer * 0.35 - (T.slip || 0) * 0.4, -0.8, 0.8), 0.15, dt);
+    // the tricks (0..1 each; a whip -1 left .. 1 right). What the bike
+    // says they're doing is thrown at, not eased to: each has a little
+    // spring in it, so they snap out past the full stretch and settle, and
+    // gather themselves for a moment first (the wind-up).
+    const tk = clamp(T.tuck || 0, 0, 1), whp = clamp(T.whip || 0, -1, 1), wb = clamp(T.whipBig || 0, 0, 1);
+    const P = this._tp || (this._tp = { sm: [0, 0], nh: [0, 0], sg: [0, 0], lz: [0, 0], nc: [0, 0], was: 0 });
+    const spring = (o, to, w, z) => {
+      const h = Math.min(dt, 0.05);
+      o[1] += (w * w * (to - o[0]) - 2 * z * w * o[1]) * h;
+      o[0] += o[1] * h;
+      return o[0];
+    };
+    const smIn = clamp(T.sman || 0, 0, 1), nhIn = clamp(T.nohand || 0, 0, 1);
+    const sm = clamp(spring(P.sm, smIn, 17, 0.52), 0, 1.12), nh = clamp(spring(P.nh, nhIn, 17, 0.55), 0, 1.1);
+    const sg = clamp(spring(P.sg, clamp(T.sgrab || 0, 0, 1), 15, 0.6), 0, 1.06), lz = clamp(spring(P.lz, clamp(T.lazy || 0, 0, 1), 14, 0.6), 0, 1.06);
+    const ncS = spring(P.nc, clamp(T.nac || 0, -1, 1), 16, 0.55), nc = clamp(Math.abs(ncS), 0, 1.1), ncN = ncS >= 0 ? 1 : -1;
+    // (the wind-up: pulled in tight for the first moment of going for one)
+    const going = smIn + nhIn + Math.abs(T.nac || 0);
+    const wu = clamp(((going - P.was) / Math.max(dt, 1e-3)) * 0.085, 0, 1) * clamp(1 - (sm + nh + nc) * 2.2, 0, 1);
+    P.was = going;
+    this.windUp = damp(this.windUp || 0, wu, wu > (this.windUp || 0) ? 0.025 : 0.07, dt);
+    const wind = this.windUp;
+    // (whipped sideways they look back down the way they're going; a Nac-Nac
+    // looks right back over the leg that's come off)
+    this.headYaw = damp(this.headYaw, clamp(-s.steer * 0.35 * (1 - Math.abs(whp)) - (T.slip || 0) * 0.4 + whp * (0.7 + 0.2 * wb) + ncN * nc * 0.75, -1.25, 1.25), 0.15, dt);
+    // (the bike's pitch, for holding the body up against it: not while it's going right round)
+    const bp = (T.pitch || 0) * (1 - tk);
+    const over = (T.flip || 0) < 0 || (!T.flip && rIn > 0.2); // (going over forwards)
+    // the load through the bike: pressed into the face of a jump or the
+    // bottom of a dip, the knees and elbows give with the suspension; thrown
+    // up off the lip they come up tall for a moment
+    let sq = 0;
+    if (ws && ws[0] && ws[1] && model.restF != null && ws[0].d != null) sq = clamp((model.restF - ws[0].d + (model.restR - ws[1].d)) / 0.26, 0, 1);
+    // (pulling back as it gets to a lip: down into it, ready to spring)
+    if (!air && rIn < -0.5 && u > 6 && !(T.wheelie > 0.25)) sq = Math.max(sq, 0.8);
+    this.squat = damp(this.squat || 0, air ? 0 : sq, sq > (this.squat || 0) ? 0.05 : 0.14, dt);
+    // (and a pop: right up off the pegs as it leaves)
+    if (!this._bAir && air) this.popK = clamp((this.squat || 0) * 1.6 + 0.3 + 0.8 * (T.pop || 0), 0, 1.5);
+    this.popK = damp(this.popK || 0, 0, 0.28, dt);
+    // down off a jump: they soak it up, knees and elbows folding with the
+    // hit and pushing back up (the harder it lands, the deeper)
+    if (this._bAir && !air) {
+      this.landK = Math.max(this.landK || 0, clamp(((T.landV || 0) - 2.5) / 7, 0, 1));
+      // (a heavy one folds them right down over the bars, and it's a
+      // moment before they're back up)
+      this.hitK = Math.max(this.hitK || 0, T.landHv || 0);
+    }
+    this._bAir = air;
+    this.landK = damp(this.landK || 0, 0, 0.2, dt);
+    this.hitK = damp(this.hitK || 0, 0, 0.42, dt);
+    // (the bars shaking in their hands: their whole body goes with it)
+    const wob = T.wobble || 0;
+    const lk = this.landK;
     const st = this.stand, lb = this.leanBack, lf = this.leanFwd, lo = this.legOutK, sk = this.stopK;
     const side = this.legSide || 1;
 
@@ -333,30 +391,62 @@ export class Rider {
     const sitY = seat.y + 0.09;
     const upX = peg.x - 0.03 - lb * 0.18 + lf * 0.1;
     const upY = peg.y + 0.7 - this.bRough * 0.1 - (air ? 0.05 : 0);
-    hip.set(sitX + (upX - sitX) * st, sitY + (upY - sitY) * st, -sk * 0.04 + lo * side * 0.03);
-    // the body: forward over the bars (more when stood up), back for a
-    // wheelie, nearer upright than the bike in a corner
-    let tl = 0.48 + st * 0.26 + lf * 0.32 - lb * 0.35 + clamp(T.pitch || 0, -0.4, 0.9) * 0.55;
-    tl = clamp(tl, -0.1, 1.2);
-    const rollIn = clamp(-lean * 0.3, -0.3, 0.3);
-    const chest = this.chest;
-    _c.set(Math.sin(tl), Math.cos(tl) * Math.cos(rollIn), Math.cos(tl) * Math.sin(rollIn));
-    chest.copy(hip).addScaledVector(_c, DIM.torso);
-
-    // hands on the grips (model space)
+    // (tucked up for a flip: down off straight legs, in tight to the bike)
+    hip.set(sitX + (upX - sitX) * st, sitY + (upY - sitY) * st * (1 - 0.45 * tk) * (1 - 0.5 * lk) * (1 - 0.3 * wind) * (1 - 0.3 * this.squat) * (1 - 0.3 * this.hitK) + 0.07 * this.popK * st, -sk * 0.04 + lo * side * 0.03 - whp * 0.05 + wob * 0.07);
+    // (a Nac-Nac: stood on one peg, the hips over it)
+    if (nc > 0.001) hip.lerp(_b.set(upX - 0.06, upY + 0.02, ncN * 0.1), Math.min(1, nc));
+    // (a Lazy Boy: sat right forward on the seat, to lie back along it)
+    if (lz > 0.001) hip.lerp(_b.set(seat.x + 0.16, seat.y + 0.1, 0), Math.min(1, lz));
+    // the grips (model space)
     const hl = this._hl, hr = this._hr;
     model.gripL.getWorldPosition(hl);
     model.gripR.getWorldPosition(hr);
     skiGroup.worldToLocal(hl);
     skiGroup.worldToLocal(hr);
+    // (a Superman: the hips out behind the bike, level with the bars)
+    if (sm > 0.001) hip.lerp(_b.set((hl.x + hr.x) / 2 - 1.0, (hl.y + hr.y) / 2 + 0.03, 0), sm);
+    // (let go for the back of the seat: the whole of them out behind the bike)
+    const sgH = this._sgH || (this._sgH = new THREE.Vector3());
+    sgH.set(seat.x - 0.5, seat.y + 0.03, 0);
+    if (sg > 0.001) hip.lerp(_b.set(sgH.x - 1.0, sgH.y + 0.16, 0), sg);
+    // the body: forward over the bars (more when stood up), back for a
+    // wheelie, nearer upright than the bike in a corner
+    let tl = 0.48 + st * 0.26 + lf * 0.32 - lb * 0.35 + clamp(bp, -0.4, 0.9) * 0.55;
+    tl = clamp(tl, -0.1, 1.2);
+    // (hands off: sat right up; flat out behind the bars for a Superman;
+    // tucked: pulled in against the tank, or back off the bars going over
+    // backwards)
+    tl += (0.04 - tl) * nh * (1 - sm);
+    tl += (1.38 - tl) * sm;
+    tl += tk * (1 - sm) * (over ? 0.2 : -0.1) + lk * 0.22 + wind * 0.3 + this.squat * 0.16 - this.popK * 0.13 + this.hitK * 0.3 - sld * 0.12;
+    // (lying back along the seat; stood tall and turned for a Nac-Nac)
+    tl += (-1.22 - tl) * Math.min(1, lz) * (1 - Math.min(1, sm));
+    tl += (0.3 - tl) * Math.min(1, nc) * 0.7;
+    // (whipped flat, they stay nearer upright than the bike does)
+    // (and in a slide the bike's pushed down under them: they sit up on top of it)
+    const rollIn = clamp(-lean * (0.3 + 0.3 * sld), -0.45, 0.45) - whp * (0.14 + 0.12 * wb) - wob * 0.12;
+    const chest = this.chest;
+    _c.set(Math.sin(tl), Math.cos(tl) * Math.cos(rollIn), Math.cos(tl) * Math.sin(rollIn));
+    chest.copy(hip).addScaledVector(_c, DIM.torso);
+
+    // hands on the grips
     // (the wrists sit behind and above the bar; the body leans to suit)
     model.gripR.parent.getWorldQuaternion(this._barQ);
     this._skiQi.copy(skiGroup.quaternion).invert();
     this._barQ.premultiply(this._skiQi);
     const wr = this._wr || (this._wr = [new THREE.Vector3(), new THREE.Vector3()]);
     for (let i = 0; i < 2; i++) wr[i].set(-0.07, 0.035, 0).applyQuaternion(this._barQ).add(i ? hr : hl);
-    const tw = -s.steer * 0.26;
-    this.reachFor(hip, chest, wr, tw, 0.36);
+    const tw = -s.steer * 0.26 * (1 - Math.min(1, nc)) - ncN * nc * 0.5;
+    // (with their hands off there's nothing to reach for)
+    const free = Math.min(1, Math.max(nh, sg));
+    if (free > 0.001) {
+      const c0 = this._c0 || (this._c0 = new THREE.Vector3());
+      c0.copy(chest);
+      this.reachFor(hip, chest, wr, tw, 0.36);
+      chest.lerp(c0, free);
+      _c.subVectors(chest, hip).normalize();
+      chest.copy(hip).addScaledVector(_c, DIM.torso);
+    } else this.reachFor(hip, chest, wr, tw, 0.36);
     const up = _c.subVectors(chest, hip).normalize();
     const right = new THREE.Vector3(Math.sin(tw), 0, Math.cos(tw));
     right.addScaledVector(up, -right.dot(up)).normalize();
@@ -367,7 +457,9 @@ export class Rider {
     // head: up, eyes on where it's going
     this.head.position.copy(chest).addScaledVector(up, DIM.neck + 0.03).addScaledVector(fwd, 0.02);
     {
-      const headPitch = clamp(tl * 0.6 - clamp(T.pitch || 0, -0.4, 1.0) * 0.5, -0.3, 0.7);
+      // (flat out in a Superman they look up, ahead; going over backwards
+      // they throw their head back to spot the landing)
+      const headPitch = clamp(tl * 0.6 - clamp(bp, -0.4, 1.0) * 0.5, -0.3, 0.7) * (1 - sm) + 0.85 * sm + tk * (1 - sm) * (over ? -0.2 : 0.35);
       const hq = this.head.quaternion;
       hq.setFromRotationMatrix(_m);
       _q.setFromAxisAngle(UP, this.headYaw);
@@ -384,15 +476,51 @@ export class Rider {
       const arm = this.arm[i];
       const sh = new THREE.Vector3().copy(chest).addScaledVector(right, sgn * DIM.shoulder).addScaledVector(up, -0.045);
       const grip = i === 0 ? hl : hr;
-      const hand = wr[i];
+      const hand = new THREE.Vector3().copy(wr[i]);
       const pole = new THREE.Vector3(-0.35, 0.05, sgn * 0.9);
+      if (nh > 0.001) {
+        // hands off: both arms up and out wide (out to the sides, flat out
+        // behind the bars)
+        _b.copy(sh)
+          .addScaledVector(right, sgn * (0.4 + 0.12 * sm))
+          .addScaledVector(up, 0.38 - 0.26 * sm)
+          .addScaledVector(fwd, 0.06 - 0.1 * sm);
+        hand.lerp(_b, Math.min(1, nh));
+        pole.lerp(_b.set(0, 0, 0).addScaledVector(up, -0.5).addScaledVector(right, sgn * 0.6).addScaledVector(fwd, -0.3), Math.min(1, nh));
+      }
+      if (lz > 0.001) {
+        // a Lazy Boy: arms thrown straight back past the head
+        _b.copy(sh).addScaledVector(up, 0.6).addScaledVector(right, sgn * 0.14).addScaledVector(fwd, 0.04);
+        hand.lerp(_b, Math.min(1, lz));
+        pole.lerp(_b.set(0, 0, 0).addScaledVector(fwd, 0.6).addScaledVector(right, sgn * 0.5), Math.min(1, lz));
+      }
+      if (sg > 0.001) {
+        // a seat grab: both hands on the back of the seat
+        hand.lerp(_b.set(sgH.x, sgH.y, sgn * 0.085), Math.min(1, sg));
+        pole.lerp(_b.set(0.2, 0.3, sgn * 0.9), Math.min(1, sg));
+      }
       const el = new THREE.Vector3();
       this.ik(sh, hand, DIM.upper, DIM.fore, pole, el);
-      _a.subVectors(hand, el).normalize();
-      const wrist = new THREE.Vector3().copy(el).addScaledVector(_a, DIM.fore);
+      const dir = _a.subVectors(hand, el).normalize();
+      const wrist = new THREE.Vector3().copy(el).addScaledVector(dir, DIM.fore);
       this.setArm(i, sh, el, wrist);
       arm.glove.position.copy(grip);
       arm.glove.quaternion.copy(this._barQ);
+      const off = Math.min(1, Math.max(nh, sg));
+      if (off > 0.001) {
+        // (an open glove on the end of the arm, not round the grip)
+        const gz = new THREE.Vector3().copy(fwd).multiplyScalar(-sgn);
+        gz.addScaledVector(dir, -gz.dot(dir));
+        if (gz.lengthSq() < 1e-4) gz.copy(right);
+        gz.normalize();
+        const gy = new THREE.Vector3().crossVectors(gz, dir).normalize();
+        gz.crossVectors(dir, gy);
+        const fm = this._fm || (this._fm = new THREE.Matrix4());
+        fm.makeBasis(dir, gy, gz);
+        _q.setFromRotationMatrix(fm);
+        arm.glove.quaternion.slerp(_q, off);
+        arm.glove.position.lerp(_b.copy(wrist).addScaledVector(dir, 0.07), off);
+      }
     }
     // legs: boots on the pegs (on the balls of the feet stood up); the
     // inside one out in a corner; stopped, the left one down
@@ -413,14 +541,33 @@ export class Rider {
         foot.lerp(A.footDown, sk);
         pole.lerp(new THREE.Vector3(0.6, 0.3, -0.9), sk);
       }
+      if (sm > 0.001) {
+        // (a Superman: off the pegs and straight out behind, a little apart,
+        // kicked up past level as they throw it)
+        foot.lerp(_b.set(hj.x - 0.84, hj.y + 0.12 + 0.03 * sgn + 0.5 * Math.max(0, sm - 1), sgn * (0.19 + 0.08 * sg)), Math.min(1, sm));
+        pole.lerp(_b.set(0, -1, sgn * 0.2), Math.min(1, sm));
+      }
+      if (lz > 0.001) {
+        // (a Lazy Boy: off the pegs, legs out straight ahead under the bars)
+        foot.lerp(_b.set((hl.x + hr.x) / 2 + 0.02, (hl.y + hr.y) / 2 - 0.2, sgn * 0.3), Math.min(1, lz));
+        pole.lerp(_b.set(0.2, 1, sgn * 0.3), Math.min(1, lz));
+      }
+      if (nc > 0.001 && sgn === -ncN) {
+        // (a Nac-Nac: this leg off its peg, swung back and over the back
+        // of the bike to the other side)
+        foot.lerp(_b.set(seat.x - 0.66, seat.y + 0.26, ncN * 0.36), Math.min(1, nc));
+        pole.lerp(_b.set(-0.35, 1, -ncN * 0.25), Math.min(1, nc));
+      }
       const ankle = new THREE.Vector3(foot.x - 0.05, foot.y + 0.07, foot.z);
       const kn = new THREE.Vector3();
       this.ik(hj, ankle, DIM.thigh, DIM.shin, pole, kn);
       _a.subVectors(ankle, kn).normalize();
       const an = new THREE.Vector3().copy(kn).addScaledVector(_a, DIM.shin);
       this.setLeg(i, hj, kn, an);
-      leg.foot.position.set(an.x + 0.06, an.y - 0.045, an.z);
-      leg.foot.rotation.set(0, 0, 0);
+      const smF = Math.min(1, sm);
+      leg.foot.position.set(an.x + 0.06 - 0.09 * smF, an.y - 0.045 - 0.03 * smF, an.z);
+      // (trailing out behind, the toes hang down)
+      leg.foot.rotation.set(0, 0, -1.3 * smF - (sgn === -ncN ? 0.9 * Math.min(1, nc) : 0) + 0.5 * Math.min(1, lz));
     }
   }
 
