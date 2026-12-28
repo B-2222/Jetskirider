@@ -284,6 +284,8 @@ export class Ocean {
       uZone: { value: waves.uZone },
       uSurfA: { value: waves.surf.uA },
       uSurfB: { value: waves.surf.uB },
+      uSurfD: { value: waves.surf.uD },
+      uSurfE: { value: waves.surf.uE },
       uSurfC: { value: waves.surf.uC },
       uTime: { value: 0 },
       uCenter: { value: new THREE.Vector2() },
@@ -304,6 +306,23 @@ export class Ocean {
       uSkiDim: { value: new THREE.Vector2(1.7, 0.75) },
       uFogDist: { value: 6500 },
       uShoreW: { value: 1.4 }, // how far out the shore wash reaches (in depth)
+      // ULTRA (ultra.js): the picture of what is under the water and how far off
+      // each bit of it is, that picture's size, the camera's near and far, its
+      // lens, and how clear the water is (1: as FULL draws it)
+      uUnderMap: { value: null },
+      uUnderDepth: { value: null },
+      uScreen: { value: new THREE.Vector2(1, 1) },
+      uNearFar: { value: new THREE.Vector2(0.15, 20000) },
+      uProj: { value: new THREE.Vector2(1, 1) },
+      uClear: { value: 0.75 },
+      // ... and the picture of what stands over the water, upside down, for the
+      // sea to mirror: whether there is one this frame, and which way its
+      // camera faced
+      uMirrorMap: { value: null },
+      uMirror: { value: 0 },
+      uMirrorRot: { value: new THREE.Matrix3() },
+      // 1 while the breaking waves have their own meshes on (breakers.js)
+      uSurfCut: { value: 0 },
     };
     Object.assign(u, (waves.wakes || (waves.wakes = new Wakes())).uniforms(THREE));
     Sky.link(u, sky.uniforms);
@@ -363,14 +382,45 @@ export class Ocean {
         #ifdef PLAIN
         varying float vWake;
         #endif
+        // a breaking wave has a mesh of its own (breakers.js), drawn with this
+        // same shader (WAVEMESH); the sea leaves that patch out
+        uniform float uSurfCut;
+        #ifdef WAVEMESH
+        varying vec3 vNrm;
+        varying vec4 vWv; // at the mesh's edge, on the lip, on its underside, how thin
+        varying vec4 vWf; // metres along the crest, metres the way the water runs, white water, under the lip
+        varying vec3 vWg; // how far up the wave, how far back in the tube, how near the lip's falling edge
+        #endif
+        #ifdef ULTRA
+        uniform sampler2D uUnderMap, uUnderDepth;
+        uniform vec2 uScreen, uNearFar, uProj;
+        uniform float uClear;
+        uniform sampler2D uMirrorMap;
+        uniform float uMirror;
+        uniform mat3 uMirrorRot;
+        // how far in front of the camera a depth from the picture is (m)
+        float viewZ(float d) { return uNearFar.x * uNearFar.y / (uNearFar.y - d * (uNearFar.y - uNearFar.x)); }
+        #endif
 
         void main() {
+          #ifndef WAVEMESH
+          if (uSurfCut > 0.5 && surfCut(vWorld.xz)) discard;
+          #else
+          // the lip's falling edge: fingers of water with gaps between them
+          if (vWg.z > 0.02) {
+            float rg = texture2D(uNoise, vec2(vWf.x * 0.15, 0.31)).b * 0.5 + texture2D(uNoise, vec2(vWf.x * 0.53, 0.77)).a * 0.5;
+            if (vWg.z > 0.2 + 0.8 * rg) discard;
+          }
+          #endif
           vec3 toCam = cameraPosition - vWorld;
           float dist = length(toCam);
           vec3 V = toCam / dist;
 
           // --- normal: analytic swell + scrolling ripple detail ---------------
           vec4 gn = gerstnerNormal(vBase, vAtt);
+          #ifdef WAVEMESH
+          vec2 gs = gn.xz;
+          #endif
           // breaking surf: slope by finite differences, plus its whitewater
           float sFoam = 0.0, sTmp;
           float sH = surfField(vWorld.xz, sFoam);
@@ -416,22 +466,41 @@ export class Ocean {
           #endif
           float sSteep = clamp(length(gn.xz) * 1.4, 0.0, 1.0);
           vec3 N = normalize(gn.xyz);
+          #ifdef WAVEMESH
+          // the wave's own shape (it overhangs: no height at each point can say
+          // it), tilted by the swell it stands on. At the edge of its mesh it is
+          // the sea's own again, so the two join without a line
+          vec3 nm = normalize(vNrm);
+          N = normalize(mix(normalize(nm + vec3(gs.x, 0.0, gs.y) * max(nm.y, 0.0)), N, vWv.x));
+          sSteep = mix(clamp((1.0 - nm.y) * 1.6, 0.0, 1.0), sSteep, vWv.x);
+          float wLip = vWv.y * (1.0 - vWv.x);
+          float wTube = vWf.w * (1.0 - vWv.x);
+          // (how near to standing on end the water is here)
+          float wWall = smoothstep(0.06, 0.6, 1.0 - N.y) * (1.0 - vWv.x);
+          #endif
           // (a slope that faces away from you but still shows, at the sharp
           // back edge of a wake: no mirror there, or it's a shard of sky)
           float away = (1.0 - smoothstep(-0.16, 0.0, dot(N, V))) * (1.0 - smoothstep(60.0, 200.0, dist));
           vec2 xz = vWorld.xz;
           float t = uTime;
-          vec2 d1 = texture2D(uNormalMap, xz * 0.021 + t * vec2(0.006, 0.009)).xy * 2.0 - 1.0;
+          // (where the ripples and the lace of the foam are looked up: on a
+          // thrown lip they run with the water, along it and over)
+          #ifdef WAVEMESH
+          vec2 rxz = mix(xz, vec2(vWf.x * 5.0, vWf.y * 0.45 - t * 1.2), wLip);
+          #else
+          #define rxz xz
+          #endif
+          vec2 d1 = texture2D(uNormalMap, rxz * 0.021 + t * vec2(0.006, 0.009)).xy * 2.0 - 1.0;
           #ifdef LITE
           vec2 d2 = vec2(0.0);
           #else
-          vec2 d2 = texture2D(uNormalMap, xz * 0.083 + t * vec2(-0.021, 0.014)).xy * 2.0 - 1.0;
+          vec2 d2 = texture2D(uNormalMap, rxz * 0.083 + t * vec2(-0.021, 0.014)).xy * 2.0 - 1.0;
           #endif
-          vec2 d3 = texture2D(uNormalMap, xz * 0.31 + t * vec2(0.035, -0.05)).xy * 2.0 - 1.0;
+          vec2 d3 = texture2D(uNormalMap, rxz * 0.31 + t * vec2(0.035, -0.05)).xy * 2.0 - 1.0;
           #ifdef PLAIN
           vec2 d4 = vec2(0.0);
           #else
-          vec2 d4 = texture2D(uNormalMap, xz * 1.13 + t * vec2(-0.08, -0.06)).xy * 2.0 - 1.0;
+          vec2 d4 = texture2D(uNormalMap, rxz * 1.13 + t * vec2(-0.08, -0.06)).xy * 2.0 - 1.0;
           #endif
           float nearK = 1.0 / (1.0 + dist * 0.02);
           vec2 dn = d1 * 0.5 + d2 * 0.55 + d3 * 0.42 + d4 * 0.3 * nearK;
@@ -441,8 +510,17 @@ export class Ocean {
           vec2 fuv = (xz - uFoamCenter) / uFoamSize + 0.5;
           vec2 fin = step(vec2(0.0), fuv) * step(fuv, vec2(1.0));
           vec4 wake = texture2D(uFoamMap, fuv) * fin.x * fin.y;
+          #ifdef WAVEMESH
+          // (the foam map is of the sea under the lip, not of the lip, nor of
+          // the wall of the tube: it is a picture from above, and up a wall it
+          // would be one smear that stops in a line where the lip begins. And
+          // on the lip the ripples are ribs, running the way the water is thrown)
+          wake *= (1.0 - wLip) * (1.0 - wTube * smoothstep(0.1, 0.4, vWg.x));
+          N = normalize(N + mix(vec3(dn.x, 0.0, dn.y), vec3(-uSurfC.y, 0.0, uSurfC.x) * dn.x * 1.7, wLip) * (rip + min(wake.g, 1.0) * 0.35));
+          #else
           // churned water is rougher
           N = normalize(N + vec3(dn.x, 0.0, dn.y) * (rip + min(wake.g, 1.0) * 0.35));
+          #endif
 
           // --- sea floor & depth ----------------------------------------------
           float floorH = texture2D(uHeightMap, xz / uWorldSize + 0.5).r;
@@ -455,6 +533,9 @@ export class Ocean {
           // stretch the blob along the sun direction for low sun
           float sh = 1.0 - smoothstep(0.55, 1.15, length(ql / uSkiDim));
           sh *= 0.62 * (1.0 - smoothstep(0.5, 6.0, uSkiPos.y - vWorld.y));
+          #ifdef WAVEMESH
+          sh *= 1.0 - wLip;
+          #endif
 
           // --- reflection -------------------------------------------------------
           float NdV = max(dot(N, V), 0.0);
@@ -468,9 +549,57 @@ export class Ocean {
           vec4 cl = skyClouds(R);
           refl = mix(refl, cl.rgb, cl.a * 0.9);
           #endif
+          #ifdef ULTRA
+          // the land, the boats and whatever else stands over the water, mirrored
+          // in it (ultra.js draws them upside down first). A flat sea would show
+          // that picture as it is; the slope of the waves shifts each bit of it
+          // by as much as the slope turns the mirrored ray, and a steep face
+          // shows only sky
+          if (uMirror > 0.5) {
+            // How much water one pixel takes in along the line of sight (m).
+            // Ripples bigger than that shift the picture, each where it is; the
+            // ones too small to tell apart (the finest would pepper it) smear
+            // it up and down the screen instead, as they do on a real sea.
+            float foot = dist / max(V.y, 0.02) * 2.0 / (uProj.y * uScreen.y);
+            float w1 = 1.0 - smoothstep(4.0, 14.0, foot);
+            float w2 = 1.0 - smoothstep(1.0, 3.5, foot);
+            float w3 = 1.0 - smoothstep(0.25, 0.9, foot);
+            vec2 dm = d1 * (0.5 * w1) + d2 * (0.55 * w2) + d3 * (0.2 * w3);
+            float lost = 1.0 - (0.5 * w1 + 0.55 * w2 + 0.2 * w3) / 1.25;
+            vec3 Nm = normalize(normalize(gn.xyz) + vec3(dm.x, 0.0, dm.y) * rip);
+            vec3 Rm = reflect(-V, Nm);
+            Rm.y = abs(Rm.y) + 0.015;
+            vec3 rv = uMirrorRot * normalize(Rm);
+            vec3 r0 = uMirrorRot * reflect(-V, vec3(0.0, 1.0, 0.0));
+            if (rv.z < -0.03 && r0.z < -0.03) {
+              vec2 bend = (rv.xy / -rv.z - r0.xy / -r0.z) * uProj * 0.5;
+              float turn = length(bend);
+              bend *= min(1.0, 0.09 / max(turn, 0.0001));
+              // (that picture is the screen's, left and right swapped)
+              vec2 muv = vec2(1.0, 0.0) + vec2(-1.0, 1.0) * (gl_FragCoord.xy / uScreen) + bend;
+              // (and a softer copy of the picture, the further off the water is)
+              float lod = 0.4 + 0.8 * smoothstep(8.0, 160.0, dist) + 0.8 * lost;
+              vec2 smear = vec2(0.0, 0.05 * lost * clamp(rip * 3.0, 0.2, 1.0));
+              vec4 mir = 0.25 * (textureLod(uMirrorMap, muv + smear * 0.75, lod) + textureLod(uMirrorMap, muv + smear * 0.25, lod)
+                + textureLod(uMirrorMap, muv - smear * 0.25, lod) + textureLod(uMirrorMap, muv - smear * 0.75, lod));
+              vec2 edge = smoothstep(vec2(0.0), vec2(0.03), muv) * smoothstep(vec2(0.0), vec2(0.03), 1.0 - muv);
+              float mk = mir.a * edge.x * edge.y * (1.0 - smoothstep(0.10, 0.30, turn));
+              refl = mix(refl, mir.rgb / max(mir.a, 0.001), mk);
+            }
+          }
+          #endif
           vec3 H = normalize(V + uSunDir);
           float NdH = max(dot(N, H), 0.0);
           float spec = pow(NdH, 900.0) * 34.0 + pow(NdH, 120.0) * 1.1 + pow(NdH, 18.0) * 0.05;
+          #ifdef WAVEMESH
+          // in the tube and under the lip there is no sky to mirror: only the
+          // water all round, green with the daylight that comes through the lip
+          vec3 tubeCol = (uShallow * 1.2 + vec3(0.02, 0.08, 0.06)) * uAmbient * (0.5 + 0.5 * clamp(uSunDir.y * 2.2, 0.0, 1.0));
+          // (darker the further back in the tube)
+          tubeCol *= mix(1.0, 0.42, smoothstep(0.25, 1.2, vWg.y));
+          refl = mix(refl, tubeCol, wTube * 0.94);
+          spec *= 1.0 - wTube;
+          #endif
           refl += uSunColor * spec * (1.0 - sh);
 
           // --- water body -------------------------------------------------------
@@ -488,6 +617,70 @@ export class Ocean {
           vec3 scat = mix(uShallow, uDeep, 1.0 - exp(-depth * 0.16));
           float sunK = 0.35 + 0.65 * clamp(uSunDir.y * 2.2, 0.0, 1.0);
           vec3 body = sand * trans * (0.5 + 0.5 * sunK) * uAmbient + scat * (1.0 - exp(-depth * 0.5)) * uAmbient;
+          #ifdef ULTRA
+          {
+          // see-through water. The light bends going in: follow it down to the
+          // sea floor (a few steps along the height map), so the floor sits
+          // where it should under the waves
+          vec3 Rf = refract(-V, N, 0.75);
+          Rf.y = min(Rf.y, -0.5);
+          Rf = normalize(Rf);
+          float slant = 1.0 / -Rf.y;
+          float fd = depth;
+          vec2 fxz = xz;
+          // (each step only part of the way: it settles on a steep floor too)
+          for (int i = 0; i < 4; i++) {
+            fxz = xz + Rf.xz * slant * min(fd, 30.0);
+            fd = mix(fd, max(vWorld.y - texture2D(uHeightMap, fxz / uWorldSize + 0.5).r, 0.0), 0.6);
+          }
+          // (how much water the light crossed: down to it, and back up the
+          // slanted way to your eye)
+          float od = fd * (0.5 + 0.5 * slant) * uClear;
+          // the sun's ripples of light on the floor: bright thin lines
+          // (a web: where two drifting ripple fields are level with each other)
+          float cA = texture2D(uNormalMap, fxz * 0.14 + t * vec2(0.021, 0.013)).b;
+          float cB = texture2D(uNormalMap, mat2(0.8, 0.6, -0.6, 0.8) * fxz * 0.19 - t * vec2(0.017, 0.024)).b;
+          float cweb = pow(clamp(1.0 - abs(cA - cB) * 3.4, 0.0, 1.0), 5.0);
+          float caustU = 0.07 + cweb * (0.55 + 0.7 * cA);
+          vec3 extU = vec3(0.55, 0.14, 0.1);
+          // (sharp in the shallows, gone by eight metres down, and too fine to
+          // make out far off)
+          caustU = mix(0.22, caustU, smoothstep(8.0, 0.3, fd) * (1.0 - smoothstep(30.0, 110.0, dist)));
+          vec3 sandU = uSand * (0.62 + caustU * 1.5);
+          vec3 seen = sandU * exp(-od * extU) * (0.5 + 0.5 * sunK) * uAmbient;
+          float cover = 1.0 - exp(-od * 0.5);
+          vec3 scatU = mix(uShallow, uDeep, 1.0 - exp(-od * 0.16));
+          // what is in the water (ultra.js draws it first): looked up where the
+          // waves bend the light, and tinted by the water in front of it
+          vec2 suv = gl_FragCoord.xy / uScreen;
+          float zs = viewZ(gl_FragCoord.z);
+          float z0 = viewZ(texture2D(uUnderDepth, suv).r);
+          // (bent by the swell and the broad ripples only: the fine ones tear the
+          // edges of what is under into shreds)
+          vec3 Nr = normalize(normalize(gn.xyz) + vec3(d1.x * 0.5 + d2.x * 0.55 + d3.x * 0.14, 0.0, d1.y * 0.5 + d2.y * 0.55 + d3.y * 0.14) * rip);
+          vec3 dN = mat3(viewMatrix) * (Nr - vec3(0.0, 1.0, 0.0));
+          // (bent more the deeper the thing is, so it joins up with itself at
+          // the waterline; a little where nothing is straight behind)
+          float t0 = z0 - zs;
+          vec2 ruv = suv - dN.xy * uProj * (0.16 * (t0 < 60.0 ? clamp(t0, 0.0, 1.6) : 0.25) / zs);
+          float z1 = viewZ(texture2D(uUnderDepth, ruv).r);
+          // (bent onto something that is in front of the water: straight through)
+          if (z1 < zs) { ruv = suv; z1 = z0; }
+          float thru = max(z1 - zs, 0.0) * dist / zs;
+          // (it is there, and this side of the sea floor)
+          float isObj = step(z1, uNearFar.y * 0.4) * step(thru, fd * slant * 1.15 + 0.35);
+          if (isObj > 0.5) {
+            float odo = thru * (0.5 + 0.5 * max(V.y, 0.08)) * uClear;
+            vec3 oc = texture2D(uUnderMap, ruv).rgb;
+            // (the web of light only on what is properly under: not on the wet
+            // floor of an open boat)
+            seen = oc * exp(-odo * extU) * (0.84 + caustU * 0.9 * smoothstep(0.08, 0.6, thru) * smoothstep(6.0, 0.6, thru));
+            cover = 1.0 - exp(-odo * 0.5);
+            scatU = mix(uShallow, uDeep, 1.0 - exp(-odo * 0.16));
+          }
+          body = seen + scatU * cover * uAmbient;
+          }
+          #endif
           // light scattering through wave crests when looking toward the sun
           float crest = clamp(gn.w * 2.2 + 0.25, 0.0, 1.0);
           float toSun = pow(max(dot(normalize(V.xz + 1e-4), -normalize(uSunDir.xz + 1e-4)), 0.0), 2.0);
@@ -495,6 +688,24 @@ export class Ocean {
           // light glowing through the thin top of a standing wave face
           float glow = clamp(sH / 2.4, 0.0, 1.0) * sSteep;
           body += (uShallow * 1.2 + vec3(0.05, 0.12, 0.1)) * glow * (0.35 + 0.65 * toSun) * uAmbient;
+          #ifdef WAVEMESH
+          // a standing wall of water: you look a long way into it, so it is as
+          // dark as deep water, with the daylight coming through near the top
+          // where it thins
+          vec3 wallCol = (uDeep * 1.5 + uShallow * 0.17) * uAmbient * sunK;
+          // (streaks drawn up the face, leaning the way the wave peels)
+          float strk = texture2D(uNoise, vec2(vWf.x * 0.4 + vWg.x * 1.6, vWg.x * 0.3 - t * 0.05)).b;
+          wallCol *= 0.8 + 0.45 * strk;
+          float topK = smoothstep(0.6, 1.0, vWg.x);
+          wallCol += (uShallow * 1.1 + vec3(0.03, 0.1, 0.08)) * uAmbient * sunK * (0.2 + 0.6 * toSun) * topK * topK;
+          body = mix(body, wallCol, wWall * 0.92);
+          // the thrown lip is a sheet of water with the daylight coming through
+          // it: turquoise, brightest where it is thinnest and toward the sun
+          float wThin = vWv.w * (1.0 - vWv.x);
+          body = mix(body, (uShallow * 1.75 + vec3(0.05, 0.17, 0.14)) * uAmbient * sunK * (0.75 + 0.55 * toSun), wThin * 0.88);
+          // (its white water is its own, not the sea's under it)
+          sFoam = max(sFoam * (1.0 - wLip), vWf.z * (1.0 - vWv.x));
+          #endif
           // aerated water left behind by the jet wash: milky turquoise
           float aer = clamp(wake.g + sFoam * 0.8, 0.0, 1.0);
           body = mix(body, (uShallow * 1.5 + vec3(0.2, 0.3, 0.3)) * uAmbient * sunK, aer * 0.55);
@@ -505,13 +716,13 @@ export class Ocean {
           // --- foam -------------------------------------------------------------
           #ifdef PLAIN
           // (one look at the noise for the lace and the bubbles, not three)
-          vec4 ln = texture2D(uNoise, xz * 0.11 + t * vec2(0.004, -0.003));
+          vec4 ln = texture2D(uNoise, rxz * 0.11 + t * vec2(0.004, -0.003));
           float lace = ln.b;
           #else
-          float lace = texture2D(uNoise, xz * 0.11 + t * vec2(0.004, -0.003)).b * 0.65
-                     + texture2D(uNoise, xz * 0.37 - t * vec2(0.006, 0.002)).b * 0.35;
+          float lace = texture2D(uNoise, rxz * 0.11 + t * vec2(0.004, -0.003)).b * 0.65
+                     + texture2D(uNoise, rxz * 0.37 - t * vec2(0.006, 0.002)).b * 0.35;
           #endif
-          float fine = texture2D(uNoise, xz * 1.9).a;
+          float fine = texture2D(uNoise, rxz * 1.9).a;
           // the white water a craft leaves: thick and churned where it's fresh,
           // then it opens up into a web of foam with the sea showing through
           // the holes, thinning to strands and gone. How much of the surface is
@@ -520,7 +731,7 @@ export class Ocean {
           float f = wake.r;
           float cov = 1.0 - exp(-f * 0.55);
           // (the bubbles: turned and at their own scale, so no pattern repeats)
-          vec2 xr = mat2(0.8, 0.6, -0.6, 0.8) * xz;
+          vec2 xr = mat2(0.8, 0.6, -0.6, 0.8) * rxz;
           #ifdef PLAIN
           float bub = ln.a;
           #else
@@ -582,6 +793,16 @@ export class Ocean {
     if (!mesh) return;
     this.mesh.geometry.dispose();
     this.mesh.geometry = lv ? makeOceanGeometry(128, 1.056) : makeOceanGeometry();
+  }
+
+  // ULTRA (ultra.js): a finer mesh, and the see-through water in the shader
+  setUltra(on) {
+    if (!!this.ultra === on) return;
+    this.ultra = on;
+    this.material.defines = on ? { ULTRA: 1 } : {};
+    this.material.needsUpdate = true;
+    this.mesh.geometry.dispose();
+    this.mesh.geometry = on ? makeOceanGeometry(288, 1.03) : makeOceanGeometry();
   }
 
   setTime(tod) {

@@ -177,7 +177,7 @@
         <button class="icon-btn" id="btnFoot" title="Get out and walk about, or get back in (O) · beta" hidden>OUT</button>
         <button class="icon-btn" id="btnSurf" title="Grab a surfboard, or get back on (U)" hidden>SURF</button>
         <button class="icon-btn" id="btnLineup" title="Paddle straight out to the line-up at the break (G)" hidden>LINE-UP</button>
-        <button class="icon-btn" id="btnTowIn" title="Call the tow buddy for a tow-in, or send it home (T)" hidden>TOW</button>
+        <button class="icon-btn" id="btnTowIn" title="Tow-in: a tow buddy on a ski comes over, tows you out and slings you onto a wave. Again sends it home (T)" hidden>TOW-IN</button>
         <button class="icon-btn" id="btnSwap" title="Launch, load, or jump between your 4WD and your ski or boat (Tab)" hidden>TO 4WD</button>
         <!-- (on a phone these drop down from the ••• button) -->
         <div class="hud-more" id="hudMore">
@@ -210,7 +210,7 @@
     <div class="cops-hud" id="cops" hidden></div>
     <div class="cops-hud job-hud" id="job" hidden></div>
     <!-- surfing: the board, what you're doing, the last wave's score and the heat -->
-    <div class="surf-hud" id="surfHud" hidden><div class="sf-top"><span id="surfBoard">6'0" SHORTBOARD</span><b id="surfState">SITTING</b></div><div class="sf-prompt" id="surfPrompt"></div><div class="sf-moves" id="surfMoves"></div><div class="sf-score"><span id="surfScore">NO WAVES YET</span><span id="surfHeat"></span></div></div>
+    <div class="surf-hud" id="surfHud" hidden><div class="sf-top"><span id="surfBoard">6'0" SHORTBOARD</span><b id="surfState">SITTING</b></div><div class="sf-prompt" id="surfPrompt"></div><div class="sf-moves" id="surfMoves"></div><div class="sf-score"><span id="surfScore">NO WAVES YET</span><span id="surfHeat"></span><span id="surfCash"></span></div></div>
     <div class="surf-under" id="surfUnder" hidden><b id="surfWhy"></b><div class="sf-breath"><i id="surfBreath"></i></div><span class="sf-swim" id="surfSwim"></span></div>
 
     <div class="chat" id="chat"><div class="chat-log" id="chatLog"></div><div class="chat-row"><input id="chatInput" maxlength="90" autocomplete="off" spellcheck="false" enterkeyhint="send" placeholder="Say something (Enter sends, Esc closes)" hidden><button type="button" id="chatSend">SEND</button><button type="button" id="chatX" aria-label="Close chat">✕</button></div></div>
@@ -497,7 +497,8 @@
           <div class="tag-edit"><span class="tag-lv" id="tagLv">LV 1</span><input id="mpName" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Your name"><svg class="tag-crown" id="tagCrown" viewBox="0 0 24 18" aria-hidden="true" hidden><path d="M2 16 L4 5 L9 10 L12 2 L15 10 L20 5 L22 16 Z" stroke="#04121a" stroke-width="1.2"/></svg></div>
         </div>
         <section class="boards" aria-label="Leaderboards">
-          <div class="row"><span class="lbl" id="boardLbl">WEEKLY</span><div class="seg" id="boardTabs"><button data-b="tricks" title="The biggest single trick">Trick</button><button data-b="race">Race</button><button data-b="mx" title="The fastest lap of the MX track (Turquoise Coast)">MX lap</button></div></div>
+          <div class="row"><span class="lbl" id="boardLbl">WEEKLY</span><div class="seg" id="boardTabs"><button data-b="tricks" title="The biggest single trick">Trick</button><button data-b="race">Race</button><button data-b="mx" title="The fastest lap of the MX track (Turquoise Coast)">MX lap</button><button data-b="surf" title="Surfing: the best wave and the longest barrel">Surf</button></div></div>
+          <div class="row board-mx" id="boardSurfRow" hidden><div class="seg" id="boardSurfCls"><button data-c="surf-wave" title="Your best single wave, scored out of 10">Best wave</button><button data-c="surf-barrel" title="The longest barrel you came out of">Longest barrel</button></div></div>
           <div class="row board-mx" id="boardMxRow" hidden><div class="seg" id="boardMxCls"><button data-c="mx-bike">Bikes</button><button data-c="mx-4wd">4WD</button></div><div class="seg" id="boardSpan"><button data-s="week">This week</button><button data-s="all">All time</button></div></div>
           <ol class="board-list" id="boardList"></ol>
           <p class="mp-status" id="boardNote"></p>
@@ -595,7 +596,7 @@
   <div id="settings" hidden>
     <div class="pick-panel" role="dialog" aria-labelledby="setTitle">
       <h2 id="setTitle">SETTINGS</h2>
-      <div class="set-row"><span class="lbl">GRAPHICS</span><div class="seg" id="setGfx"><button data-g="auto">Auto</button><button data-g="mobile">Light</button><button data-g="full">Full</button></div></div>
+      <div class="set-row"><span class="lbl">GRAPHICS</span><div class="seg" id="setGfx"><button data-g="auto">Auto</button><button data-g="mobile">Light</button><button data-g="full">Full</button><button data-g="ultra">Ultra</button></div></div>
       <p class="set-note" id="setGfxNote"></p>
       <div class="set-row"><span class="lbl">FPS COUNTER</span><div class="seg" id="setFps"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
       <div class="set-row"><span class="lbl">SOUND</span><div class="seg" id="setSnd"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
@@ -643,15 +644,16 @@
       <div class="help-grid">
         <div><kbd>U</kbd></div><div>Stopped on a ski or boat in deep water: grab a surfboard and jump in. <kbd>U</kbd> again and your craft comes back to you. Phone: the SURF button. Controller: click <span class="pb pb-LS">LS</span></div>
         <div><kbd>G</kbd></div><div>Straight out to the line-up at the break (phone: LINE-UP)</div>
-        <div><kbd>W</kbd> · <kbd>S</kbd></div><div>Lie down and paddle · sit up. On a wave: weight forward to go (and walk to the nose on a longboard) · back on the tail to turn hard</div>
+        <div><kbd>W</kbd> · <kbd>S</kbd></div><div>Lie down and paddle · sit up. On a wave: weight forward to go faster (and walk to the nose on a longboard) · back on the tail to slow down and turn hard. In the air: front flip · backflip (not on a longboard)</div>
         <div><kbd>A</kbd> <kbd>D</kbd></div><div>Turn (sitting, paddling), carve on the rail (riding), spin (in the air)</div>
-        <div><kbd>Space</kbd></div><div>Pop up once a wave has you · duck dive under whitewater (a longboard turtle rolls) · pump for speed · going up the face fast, hit the lip for an air (hold it to grab) · held under, swim for the surface</div>
+        <div><kbd>Space</kbd></div><div>Pop up once a wave has you · duck dive under whitewater (a longboard turtle rolls) · pump for speed · going up the face, tap it as you reach the top for an air off the lip (the later the tap, the higher: EARLY, GOOD or PERFECT POP), then in the air steer to spin, <kbd>S</kbd> backflips, <kbd>W</kbd> front flips and holding <kbd>Space</kbd> grabs the board · held under, swim for the surface</div>
         <div><kbd>Q</kbd> / <kbd>E</kbd></div><div>Change board, sitting or paddling: shortboard, fish, step-up, longboard</div>
-        <div><kbd>C</kbd> · <kbd>F</kbd></div><div>Camera: the shore view (up on a wave you're filmed from in front of it, looking back at the face), the chase cam, first person · first person on and off. Phone: CAM</div>
+        <div><kbd>C</kbd> · <kbd>F</kbd></div><div>Camera: follow (behind you, looking down the line, and out of the barrel when you're in one), the shore view (up on a wave you're filmed from in front of it, looking back at the face), first person · first person on and off. Phone: CAM</div>
+        <div>Waves</div><div>Five kinds, and the game names the next one and which way to go: <b>A-FRAME</b> (a peak, go left or right), <b>POINT BREAK</b> (a long fast wall one way), <b>SLAB</b> (short, fast, a heavy barrel), <b>WEDGE</b> (a steep peak for airs) and <b>ROLLER</b> (soft and easy, no barrel). Every map has its own mix</div>
         <div>Barrels</div><div>Let the curl catch you: slow up on the tail (<kbd>S</kbd>) just ahead of where it's pitching, stay tight to the face under the lip, then go. Come out the end and the tube spits after you</div>
-        <div>Tow-ins</div><div>Paddle up behind a mate's ski or boat (stopped or slow) and <kbd>Space</kbd> grabs their rope. They tow you out, then run you in ahead of a set; <kbd>Space</kbd> lets go once you're on the face. No mate about? <kbd>T</kbd> (phone: TOW) calls the tow buddy, who does the driving. Controller: D-pad right</div>
-        <div>Surf School</div><div>New to surfing? 5 short lessons at Breaker Beach: paddling out, catching a wave, turning, a tow-in and getting barrelled. It's in the garage too, under the RIDE button, with a ski or boat picked. <button class="link help-go" id="helpSurf" type="button">Start Surf School</button></div>
-        <div>Scores</div><div>Each wave is judged out of 10 like a surf contest: bottom turns, cutbacks, snaps, re-entries, barrels, airs, floaters and nose rides, how big the wave is, speed and flow. Poor, fair, good, very good, excellent. The heat is your best two</div>
+        <div>Tow-ins</div><div>Can't paddle into one? <kbd>T</kbd> (phone: TOW-IN) calls the tow buddy on a ski. It hands you the rope, tows you out the back and runs you in ahead of a wave. <kbd>Space</kbd> lets go when it says LET GO (a moment late and it lets you off itself), and it comes back for you after the ride. <kbd>T</kbd> again sends it home. A mate can tow you too: paddle up behind their ski or boat (stopped or slow) and <kbd>Space</kbd> grabs their rope. Controller: D-pad right</div>
+        <div>Surf School</div><div>New to surfing? 6 short lessons at Breaker Beach: paddling out, catching a wave, turning, a tow-in, getting barrelled and getting air. It's in the garage too, under the RIDE button, with a ski or boat picked. <button class="link help-go" id="helpSurf" type="button">Start Surf School</button></div>
+        <div>Scores</div><div>Each wave is judged out of 10 like a surf contest: bottom turns, cutbacks, snaps, re-entries, barrels, airs, floaters and nose rides, how big the wave is, speed and flow. Poor, fair, good, very good, excellent. The heat is your best two. Every move pays as you do it, and the wave pays by its score: $6,550 for a 5, $15,750 for a 7, $27,300 for an 8, $45,250 for a 9. Your best wave and longest barrel of the week go on the Surf leaderboards</div>
       </div>
       <h3>4WDS</h3>
       <div class="help-grid">
@@ -758,7 +760,7 @@
     </section>
     <section>
       <div><h2>Go surfing</h2>
-      <p>Stop your ski in deep water, grab a board and paddle in. There are four boards, and a short Surf School if you have never tried it. When you are ready, get towed into eight-metre waves at The Bombie.</p>
+      <p>Stop your ski in deep water, grab a board and paddle in. There are four boards, five kinds of wave and a short Surf School if you have never tried it. Find a barrel, fly off the top, and when you are ready, get towed into eight-metre waves at The Bombie.</p>
       <p>Start with the <a href="./surfing.html">surfing guide</a>.</p></div>
       <img src="./shots/tow-in-small.jpg" width="800" height="450" loading="lazy" decoding="async" alt="A surfer being towed onto a giant blue wave by a jet ski">
     </section>

@@ -4,9 +4,10 @@
 // the hull it sits on, and a bay of boats and a lobby of riders is hundreds
 // of them. Nothing is ever left out on the full graphics.
 //
-// A part left out has its layers switched off (nothing else in the game uses
-// layers), so whatever shows and hides things for its own reasons is not
-// fought over.
+// A part left out has its layers switched off, so whatever shows and hides
+// things for its own reasons is not fought over. (The only other thing that
+// uses layers is ULTRA, ultra.js, which adds two of its own to solid things
+// and never runs with the light graphics: quality.js takes it off first.)
 
 const BIG = 12; // metres: anything this size is a landmark, and stays
 const AGAIN = 1.3; // (shown again a little nearer than it was dropped: no flicker)
