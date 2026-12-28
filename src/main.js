@@ -18,6 +18,7 @@ import { carChase, NO_CAR_CAM } from './carcam.js';
 import { CoastScene } from './coastscene.js';
 import { RangeScene } from './rangescene.js';
 import { Courses } from './course.js';
+import { CrawlHud } from './crawlhud.js';
 import { CAR_PARK, TRAILER_BAYS } from './coastland.js';
 import { Trailer, canTrailer } from './trailer.js';
 import { Mooring } from './mooring.js';
@@ -435,6 +436,7 @@ class Game {
     this.school = MAP.coast && !MAP.coast.range ? new CarSchool(this) : null;
     // the range's track runs: gates in order, a payout at the finish
     this.courses = MAP.coast && MAP.coast.range ? new Courses(this, MAP.coast, this.coastScene) : null;
+    this.crawlHud = MAP.coast ? new CrawlHud(this, !!MAP.coast.range) : null;
     if (store.get('tut4-go', '')) {
       store.set('tut4-go', '');
       this.schoolPending = !!this.school;
@@ -6074,7 +6076,7 @@ class Game {
       // (a 4WD pulls away as it accelerates, the view opens into a corner)
       const cc = four ? carChase(c, T, dt, snap) : NO_CAR_CAM;
       const dist = m.dist + spd * 0.055 + c.userPitch * 2 + rk * 3.5 + tw + cc.pull;
-      const h = m.h + c.userPitch * 5 + Math.max(0, T.pitch) * 1.2 + rk * 0.6 + tw * 0.3;
+      const h = m.h + c.userPitch * 5 + Math.max(0, T.pitch) * 1.2 + rk * 0.6 + tw * 0.3 + cc.lift;
       const des = new THREE.Vector3(target.x - fx * dist, target.y + h, target.z - fz * dist);
       if (snap) c.pos.copy(des);
       else {
@@ -6768,6 +6770,7 @@ class Game {
     this.updateCrawlHint();
     if (this.school) this.school.update(dt);
     if (this.courses) this.courses.update(dt);
+    if (this.crawlHud) this.crawlHud.update(dt);
     this.firstRide.update(dt);
     this.surfSchool.update(dt);
     if (this.riderShown(this.spec) && !(this.isBike && this.wipe.on)) this.rider.update(dt, this.model, this.skiGroup, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: T.superman || 0 });

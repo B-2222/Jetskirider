@@ -6,15 +6,19 @@
 // other craft's cameras are untouched.
 import { clamp, damp, smoothstep } from './util.js';
 
-const NONE = { pull: 0, side: 0, rough: 0 };
+const NONE = { pull: 0, side: 0, rough: 0, lift: 0 };
 
 // c: the game's camera state (this.cam); T: the 4WD's telemetry
 export function carChase(c, T, dt, snap) {
-  const s = c.car || (c.car = { v: T.u, acc: 0, pull: 0, side: 0, rough: 0, out: { pull: 0, side: 0, rough: 0 } });
+  const s = c.car || (c.car = { v: T.u, acc: 0, pull: 0, side: 0, rough: 0, crawl: 0, out: { pull: 0, side: 0, rough: 0, lift: 0 } });
   if (snap || !(dt > 0)) {
     s.v = T.u;
     s.acc = s.pull = s.side = s.rough = 0;
+    s.crawl = T.low && T.speed < 4 ? 1 : 0;
   } else {
+    // crawling (low range, walking pace): the camera comes down and in close,
+    // so you see the wheels climb and the axles twist
+    s.crawl = damp(s.crawl, T.low ? 1 - smoothstep(4, 9, T.speed) : 0, 0.9, dt);
     // how hard it is accelerating or braking (smoothed: bumps jolt the speed)
     const a = clamp((T.u - s.v) / dt, -14, 14);
     s.v = T.u;
@@ -29,7 +33,8 @@ export function carChase(c, T, dt, snap) {
     s.rough = damp(s.rough, r / 4, 0.12, dt);
   }
   const o = s.out;
-  o.pull = s.pull;
+  o.pull = s.pull - 1.1 * s.crawl;
+  o.lift = -0.6 * s.crawl;
   o.side = s.side;
   o.rough = clamp(s.rough * 0.035, 0, 0.03) * smoothstep(2, 10, T.speed);
   return o;
