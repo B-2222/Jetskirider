@@ -2250,8 +2250,6 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 .shop-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 4px; }
 .shop-head b { font-family: var(--display); font-style: italic; font-weight: 900; letter-spacing: 0.08em; font-size: 17px; color: var(--pearl); }
 .shop-head small { font-family: var(--display); font-weight: 700; letter-spacing: 0.08em; font-size: 12px; color: var(--pearl-hi); font-variant-numeric: tabular-nums; }
-.shop-test { justify-self: start; background: transparent; border: 1px dashed var(--mist); color: var(--mist); border-radius: 6px; padding: 7px 10px 5px; font-family: var(--display); font-weight: 800; letter-spacing: 0.08em; font-size: 12.5px; cursor: pointer; }
-.shop-test:hover { border-color: var(--pearl-hi); color: var(--pearl-hi); }
 /* ANIMATED NAME TAGS (cosmetics.js, a tag with fx): over your rider for
    everyone, on the pinned tag in the menu and in the shop's preview. Only the
    colour or the glow of a few words moves: nothing here costs a slow computer. */

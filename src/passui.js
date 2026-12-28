@@ -42,11 +42,6 @@ export class Pass {
         if (b) this.itemClick(b.dataset.k, true);
       });
     }
-    $('shopTest').addEventListener('click', () => {
-      if (!this.g.career.testPearls(2000)) return;
-      this.g.toast('TEST PEARLS', '2,000 to try the shop with. Test links only, guests only: they are not real Pearls', 0);
-      this.refresh();
-    });
     // (the countdowns, and the new stock at midnight, while the shop is open)
     setInterval(() => {
       if (this.g.state === 'menu' && this.g.menuTab === 'shop' && !document.hidden) this.refresh();
@@ -275,6 +270,5 @@ export class Pass {
     };
     set('shopFeatLeft', 'New in ' + left(msToFeatured(day)));
     set('shopDayLeft', 'New in ' + left(msToDaily()));
-    $('shopTest').hidden = !C.canTestPearls();
   }
 }

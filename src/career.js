@@ -718,30 +718,6 @@ export class Career {
     return 'ok';
   }
 
-  // TEST LINKS ONLY (a branch's own test page, never the real site, and never
-  // an account): Pearls to try the shop with. They count as earned so the
-  // sums hold on this device. A save that brings them to the server loses
-  // them, and what they bought: it only counts Pearls the pass has paid.
-  static testHost() {
-    const h = typeof location === 'undefined' ? '' : location.hostname;
-    return /^claude-[a-z0-9-]+\.jetskirider\.pages\.dev$/.test(h) || h === 'localhost' || h === '127.0.0.1';
-  }
-
-  // (a guest: no account's save here, and nothing being sent to one. The
-  // test money wallet, testmoney.js, is a guest's save too)
-  canTestPearls() {
-    return Career.testHost() && (this.key === KEY || this.key === KEY + '-testmoney') && !this.sink;
-  }
-
-  testPearls(n) {
-    if (!this.canTestPearls()) return false;
-    const q = this.data.prl;
-    q.n += n;
-    q.e += n;
-    this.save();
-    return true;
-  }
-
   wear(kind, id) {
     if (id && !this.hasCos(kind, id)) return;
     if (id) this.data.eq[kind] = id;
