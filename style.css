@@ -1632,6 +1632,10 @@ body:has(#hud .tut:not([hidden])) #touch:not(.surfing) .t-mid { visibility: hidd
 .surf-tube.hot { border-color: #ff5b3a; }
 .surf-tube.hot small:last-child { color: #ff8a5c; font-weight: 700; }
 @media (max-height: 520px) { .surf-tube { top: auto; bottom: 8px; padding: 4px 10px; width: min(240px, 40vw); } .surf-tube b { font-size: 14px; } .surf-tube .st-t { font-size: 16px; } }
+/* (a touch screen: the meter matters more than a tip while you are in the tube;
+   an upright phone has it over the buttons) */
+@media (pointer: coarse) { #hud:has(.surf-tube:not([hidden])) .hint { opacity: 0; } }
+@media (pointer: coarse) and (min-height: 521px) { .surf-tube { top: auto; bottom: calc(var(--ctl-b) + 192px); } }
 @media (pointer: coarse) and (max-height: 520px) {
   /* (a phone on its side: the buttons the school doesn't need make way for the
      card, and the calls go up over GAS, clear of your thumbs) */

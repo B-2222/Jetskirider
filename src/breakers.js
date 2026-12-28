@@ -522,28 +522,36 @@ export class Breakers {
         st.seen = t;
         const open = w.pd > dLand + 5 && Aw * envAt(lf - side * dLand) > 1.1;
         if (open && (t > st.next || this.spitNow === key)) {
-          st.on = 0.5;
+          st.on = 0.6;
           st.next = t + 3.5 + rnd() * 4;
           if (this.spitNow === key) this.spitNow = null;
           this.onSpit?.(px, pz, Aw);
         }
         if (st.on > 0) {
           st.on -= dt;
-          A[4] += 620 * big * dt * lod;
+          // (a hard blast that tails off. Lots of thin mist, not a few thick
+          // puffs: it has to read as one jet of spray, not as cotton wool)
+          const k = Math.max(0, st.on / 0.6);
+          A[4] += 1500 * big * (0.3 + 0.7 * k) * dt * lod;
           while (A[4] >= 1) {
             A[4] -= 1;
-            const d = dLand * 0.6 + rnd() * 5;
-            const [x, z, l] = at(d, Aw * (0.45 + rnd() * 0.5));
+            // out of the mouth of the tube: under the lip, between the face
+            // and where the lip is landing
+            const d = dLand * (0.35 + 0.5 * rnd());
+            const [x, z, l] = at(d, Aw * (0.35 + rnd() * 0.6));
             const H = Aw * envAt(l);
-            const y = this.surfaceY(x, z, t) + H * (0.15 + rnd() * 0.4);
-            // (a fast fine jet, and a softer cloud of mist carried along in it)
-            const v = SURF.vPeel + 12 + rnd() * 14;
-            if (rnd() < 0.75) {
-              sp.emit(x, y, z, cx * 1.05 + ox * v + rs() * 1.6, 0.2 + rnd() * 2.2, cz * 1.05 + oz * v + rs() * 1.6,
-                0.45 + rnd() * 0.5, 0.1, 0.35 + rnd() * 0.55, 0.25, 1.4, 0.7, 0.1);
+            const y = this.surfaceY(x, z, t) + H * (0.12 + rnd() * 0.45);
+            const v = SURF.vPeel + (10 + rnd() * 26) * (0.45 + 0.55 * k);
+            // (some of it already on its way out: a streak from the first frame)
+            const lead = rnd() * 0.1 * v;
+            if (rnd() < 0.62) {
+              // the jet: fast fine mist
+              sp.emit(x + ox * lead, y, z + oz * lead, cx * 1.05 + ox * v + rs() * 1.2, 0.1 + rnd() * 1.6, cz * 1.05 + oz * v + rs() * 1.2,
+                0.5 + rnd() * 0.6, 0.15, 0.6 + rnd() * 0.9, 0.12, 1.6, 0.2, 0.06);
             } else {
-              sp.emit(x, y, z, cx * 1.05 + ox * v * 0.8 + rs(), 0.3 + rnd() * 1.2, cz * 1.05 + oz * v * 0.8 + rs(),
-                0.7 + rnd() * 0.7, 0.3 * big, (1.1 + rnd() * 0.9) * big, 0.08, 1.8, 0.3, 0.1);
+              // the cloud it leaves: big and soft, slower, hanging in the air
+              sp.emit(x + ox * lead, y, z + oz * lead, cx * 1.05 + ox * v * 0.7 + rs(), 0.3 + rnd() * 1.2, cz * 1.05 + oz * v * 0.7 + rs(),
+                0.9 + rnd() * 0.9, 0.5 * big, (1.8 + rnd() * 1.6) * big, 0.05, 2.0, 0.1, 0.06);
             }
           }
         }
