@@ -479,7 +479,7 @@ export class SurfRider {
         // a board up on a gentler slope, and smaller)
         const soft = wi.w.lip > 0 ? 0 : 1;
         const k = smooth(0.07 - 0.035 * soft, 0.26 - 0.12 * soft, this.slope) * smooth(0.5 - 0.15 * soft, 1.0 - 0.35 * soft, wi.amp) * smooth(0.45, 0.85, along) * inp.fwd;
-        thrust += 5.2 * b.pick * (this.easy ? 1.3 : 1) * k * (1 - smooth(SURF.c * 0.8, SURF.c * 0.98, V));
+        thrust += 5.2 * b.pick * (this.easy ? 1.3 : 1) * (1 + 0.7 * soft) * k * (1 - smooth(SURF.c * 0.8, SURF.c * 0.98, V));
       }
     }
     let dV = af + thrust - (lin + quad * Math.abs(vf)) * vf;
