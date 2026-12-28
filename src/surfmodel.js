@@ -467,7 +467,8 @@ export class SurfModel {
     st.paddle = damp(st.paddle, rs.stroking, 0.12, dt);
     st.crouch = rs.crouch;
     st.weight = rs.weight;
-    st.lean = clamp(rs.lean, -1, 1);
+    const lean = rs.leanD ?? rs.lean;
+    st.lean = clamp(lean, -1, 1);
     st.nose = damp(st.nose, rs.nose, 0.15, dt);
     st.grab = rs.mode === 'air' ? rs.air.grab : damp(st.grab, 0, 0.1, dt);
     if (rs.mode === 'air' && rs.air.gk) st.gk = rs.air.gk;
@@ -479,13 +480,15 @@ export class SurfModel {
     // (leaning down a steep face, the wall already has the board on its
     // rail: the lean adds less to what you see, and the board never rolls past
     // standing on its edge with you hanging under it)
-    const bank = rs.roll - rs.lean;
+    const bank = rs.roll - lean;
     let roll = rs.roll;
     if (m === 'ride') {
-      const same = bank * rs.lean > 0 ? smooth(0.45, 1.15, Math.abs(bank)) : 0;
-      roll = clamp(bank + rs.lean * (1 - 0.65 * same), -1.3, 1.3);
+      const same = bank * lean > 0 ? smooth(0.45, 1.15, Math.abs(bank)) : 0;
+      roll = clamp(bank + lean * (1 - 0.65 * same), -1.3, 1.3);
     }
-    this.e.set(roll, rs.yaw, rs.pitch, 'YZX');
+    // (the heading it is seen at: see the rider's yawOff)
+    const yaw = rs.drawYaw ?? rs.yaw;
+    this.e.set(roll, yaw, rs.pitch, 'YZX');
     this.q.setFromEuler(this.e);
     const bg = this.boardGroup;
     const r = this.rider;
@@ -499,14 +502,14 @@ export class SurfModel {
       r.sprawl(W.t, Math.max(0.15, 1 - W.t / Math.max(W.hold, 0.5)));
       this.tumble.setFromAxisAngle(tmp.set(Math.sin(st.t), 0.3, Math.cos(st.t)).normalize(), W.t * W.spin);
       r.group.quaternion.copy(this.q).multiply(this.tumble);
-      r.group.position.set(rs.x, rs.y + 0.2, rs.z);
+      r.group.position.set(rs.x, (rs.yD ?? rs.y) + 0.2, rs.z);
       this.leashFrom(bg, r);
       return;
     }
     bg.quaternion.copy(this.q);
     // (it floats with a little of it under water: a few cm, more sitting)
     const draft = m === 'sit' ? 0.07 : m === 'paddle' || m === 'lie' ? 0.04 : m === 'duck' ? 0 : 0.015;
-    bg.position.set(rs.x, rs.y - draft, rs.z);
+    bg.position.set(rs.x, (rs.yD ?? rs.y) - draft, rs.z);
     // duck dive: nose first under, then up
     if (m === 'duck') {
       const u = clamp(rs.modeT / (B.duck ? 1.05 : 1.45), 0, 1);
@@ -572,7 +575,7 @@ export class SurfModel {
     // from the wall (the lean of a turn is yours, and stays)
     let ax = 0, az = 0;
     if (m === 'ride' && this.popK > 0.6) {
-      this.e.set(bank, rs.yaw, rs.pitch, 'YZX');
+      this.e.set(bank, yaw, rs.pitch, 'YZX');
       q1.setFromEuler(this.e).invert();
       const u = tmp2.set(0, 1, 0).applyQuaternion(q1);
       ax = clamp(0.6 * Math.atan2(u.z, u.y), -0.6, 0.6);

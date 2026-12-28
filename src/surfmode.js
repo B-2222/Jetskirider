@@ -23,6 +23,29 @@ const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-dt / k));
+// (a critically damped spring, stepped exactly: see surfing.js)
+const springTo = (o, kx, kv, target, wn, dt) => {
+  const e = Math.exp(-wn * dt);
+  const d0 = o[kx] - target;
+  const b = o[kv] + wn * d0;
+  o[kx] = target + (d0 + b * dt) * e;
+  o[kv] = (o[kv] - wn * b * dt) * e;
+};
+// (the same for a point: p eases to (tx, ty, tz), v is how fast it is moving)
+const spring3 = (p, v, tx, ty, tz, wn, dt) => {
+  const e = Math.exp(-wn * dt);
+  let d = p.x - tx, b = v.x + wn * d;
+  p.x = tx + (d + b * dt) * e;
+  v.x = (v.x - wn * b * dt) * e;
+  d = p.y - ty;
+  b = v.y + wn * d;
+  p.y = ty + (d + b * dt) * e;
+  v.y = (v.y - wn * b * dt) * e;
+  d = p.z - tz;
+  b = v.z + wn * d;
+  p.z = tz + (d + b * dt) * e;
+  v.z = (v.z - wn * b * dt) * e;
+};
 const wrap = (a) => {
   while (a > Math.PI) a -= Math.PI * 2;
   while (a < -Math.PI) a += Math.PI * 2;
@@ -301,6 +324,7 @@ export class SurfMode {
     I.fwd = live ? ctl.throttle : 0;
     I.back = live ? ctl.brake : 0;
     I.steer = live ? ctl.steer : 0;
+    I.steerRaw = live ? ctl.steerRaw ?? ctl.steer : 0;
     I.act = act;
     let hit = act && !this.prevAct;
     this.prevAct = act;
@@ -585,7 +609,7 @@ export class SurfMode {
     const f3 = (v) => Math.round(v * 1000) / 1000;
     // (a flip goes out as part of the pitch: everyone's game turns it the short way round)
     const pitch = m === 'air' && r.air.flip ? wrap(r.pitch + r.air.flip) : r.pitch;
-    return [f2(r.x), f2(r.y), f2(r.z), f3(r.yaw), f3(pitch), f3(r.roll), MODES.indexOf(m), Math.max(0, BOARDS.indexOf(r.board)), f2(r.lean), f2(r.crouch), f2(k), f2(r.nose), m === 'air' ? (Math.round(r.air.grab * 100) * 10 + (r.air.gk || 0)) / 1000 : 0];
+    return [f2(r.x), f2(r.yD), f2(r.z), f3(wrap(r.drawYaw)), f3(pitch), f3(r.roll), MODES.indexOf(m), Math.max(0, BOARDS.indexOf(r.board)), f2(r.leanD), f2(r.crouch), f2(k), f2(r.nose), m === 'air' ? (Math.round(r.air.grab * 100) * 10 + (r.air.gk || 0)) / 1000 : 0];
   }
 
   // whose rope you're on (a mate's peer id, or 'bot' for your tow buddy's), for
@@ -797,8 +821,8 @@ export class SurfMode {
     const g = this.g;
     const m = r.mode;
     const sp = r.speed;
-    const fx = Math.cos(r.yaw), fz = -Math.sin(r.yaw);
-    const rx = Math.sin(r.yaw), rz = Math.cos(r.yaw);
+    const fx = Math.cos(r.drawYaw), fz = -Math.sin(r.drawYaw);
+    const rx = Math.sin(r.drawYaw), rz = Math.cos(r.drawYaw);
     const L = r.board.L;
     const dens = g.effects.density || 1;
     const rnd = Math.random;
@@ -950,7 +974,7 @@ export class SurfMode {
     // doesn't hide you), low in the tube
     const distC = (4.3 + 1.5 * st) * (1 - 0.3 * this.bK) + c.userPitch * 2.2;
     const hC = (1.25 + 0.75 * st) * (1 - 0.35 * this.bK) + 0.45 * this.aK * (1 - this.bK) + c.userPitch * 3.2;
-    let ty = m === 'wipe' ? Math.max(r.y, (r.surfY || r.y) - 0.3) : r.y;
+    let ty = m === 'wipe' ? Math.max(r.y, (r.surfY || r.y) - 0.3) : r.yD;
     ty += 0.4 + 0.6 * st;
     c.sty = snap || c.sty == null ? ty : damp(c.sty, ty, 0.08, dt);
     const S = this.env.surf;
@@ -1010,7 +1034,8 @@ export class SurfMode {
     // inside the tube, looking out
     let wantL = this.camMode === 0 && !look && ((upOn && onWave) || picked) ? 1 : 0;
     if (this.camMode === 0 && !look && this.lineK > 0.5 && ((m === 'wipe' && r.wipe.t < 1) || m === 'air')) wantL = 1;
-    this.lineK = snap ? wantL : damp(this.lineK || 0, wantL, wantL ? 0.45 : 0.6, dt);
+    // (off the wave it goes back behind you slowly: you are still turning)
+    this.lineK = snap ? wantL : damp(this.lineK || 0, wantL, wantL ? 0.45 : 1.0, dt);
     const lk = smooth(0, 1, this.lineK);
     const air = m === 'air' ? clamp(0.35 + (r.y - r.surfY) / 2.4, 0.35, 1.5) : 0;
     this.airK = snap ? air : damp(this.airK || 0, air, air ? 0.22 : 0.4, dt);
@@ -1043,9 +1068,20 @@ export class SurfMode {
       const offS = mix(Math.max(slR + 3.4 + 0.25 * amp, 0.5 * fw + 1) - slR, 0.9 - 0.5 * tb, ik);
       const cc = this._cc || (this._cc = {});
       let px = 0, pz = 0, py = 0;
-      // (where the lip has already come down on that spot, closer to you)
-      for (let i = 0; i < 4; i++) {
-        const Bi = B * (1 - 0.27 * i);
+      // (where the lip has already come down on that spot, closer to you: it
+      // closes up on you, and drops back again, a little at a time)
+      let fit = 1;
+      for (let i = 0; i < 6; i++) {
+        fit = 1 - 0.11 * i;
+        const Bi = B * fit;
+        px = r.x - lx * Bi + S.dx * offS;
+        pz = r.z - lz * Bi + S.dz * offS;
+        const cn = S.canopy(px, pz, t, cc);
+        if (cn.roof === Infinity || cn.roof - cn.e.h - 0.3 >= 0.7) break;
+      }
+      this.fitK = snap || this.fitK == null || lk < 0.05 ? fit : damp(this.fitK, fit, fit < this.fitK ? 0.14 : 0.5, dt);
+      {
+        const Bi = B * this.fitK;
         px = r.x - lx * Bi + S.dx * offS;
         pz = r.z - lz * Bi + S.dz * offS;
         const wl = g.waves.sample(px, pz, t, this._ws).h;
@@ -1056,38 +1092,65 @@ export class SurfMode {
         // (in the air it stays low and close: you against the sky, the lip under you)
         const yOpen = mix(wl + 1.15 + 0.22 * amp, r.y + 1.1, 0.42 - 0.08 * Math.min(ak, 1));
         py = mix(yOpen, c.sty + 0.35 * (1 - tb), ik) + c.userPitch * 3;
-        if (top >= wl + 0.7 || i === 3) {
-          py = Math.max(Math.min(py, top), wl + 0.45);
-          break;
-        }
+        py = Math.max(Math.min(py, top), wl + 0.45);
       }
       dx += (px - dx) * lk;
       dy += (py - dy) * lk;
       dz += (pz - dz) * lk;
       const lead = mix(2.4 - 1.4 * Math.min(ak, 1), 4.5, ik);
-      lookX = S.nx * sdT * lead * lk;
-      lookZ = S.nz * sdT * lead * lk;
+      lookX = S.nx * this.sdK * lead * lk;
+      lookZ = S.nz * this.sdK * lead * lk;
       lookY = (0.1 - 0.2 * ik) * lk;
     }
-    if (snap || !Number.isFinite(c.pos.x + c.pos.y + c.pos.z)) c.pos.set(dx, dy, dz);
-    else {
-      // (the follow cam rides the wave with you: only its place beside you is eased)
-      c.pos.x += r.vx * dt * lk;
-      c.pos.z += r.vz * dt * lk;
-      c.look.x += r.vx * dt * lk;
-      c.look.z += r.vz * dt * lk;
-      const kk = 1 - Math.exp(-dt * (8 + 4 * k));
-      c.pos.x += (dx - c.pos.x) * kk;
-      c.pos.y += (dy - c.pos.y) * kk;
-      c.pos.z += (dz - c.pos.z) * kk;
+    // The camera gets to where it should be the way a weight on a spring
+    // does: it starts moving gently and stops gently, wherever that place
+    // jumps to. It is never moved there in one step.
+    const pv = this.camV || (this.camV = new THREE.Vector3());
+    const fresh = snap || !Number.isFinite(c.pos.x + c.pos.y + c.pos.z);
+    // (it goes under the lip, where there is one overhead: where the camera
+    // is now, and where the lip will be over it in a third of a second, so it
+    // is down there before the lip is)
+    if (lk > 0.5 && !fresh) {
+      const cc = this._cc || (this._cc = {});
+      const w0 = g.waves.sample(c.pos.x, c.pos.z, g.phys.time, this._ws).h;
+      for (let i = 0; i < 2; i++) {
+        const ta = 0.35 * i, da = SURF.c * ta;
+        const cn = S.canopy(c.pos.x + S.dx * da, c.pos.z + S.dz * da, g.phys.time + ta, cc);
+        if (cn.roof !== Infinity) dy = Math.min(dy, Math.max(w0 + 0.35, w0 - cn.e.h + cn.roof - 0.25));
+      }
     }
+    if (fresh) {
+      c.pos.set(dx, dy, dz);
+      pv.set(0, 0, 0);
+    } else {
+      // (the follow cam rides the wave with you: it moves as far as you
+      // moved, and only its place beside you is eased)
+      let mx = r.x - this.camRX, mz = r.z - this.camRZ;
+      if (!(Math.hypot(mx, mz) < 3)) mx = mz = 0;
+      c.pos.x += mx * lk;
+      c.pos.z += mz * lk;
+      c.look.x += mx * lk;
+      c.look.z += mz * lk;
+      spring3(c.pos, pv, dx, dy, dz, 16 + 8 * k, dt);
+    }
+    this.camRX = r.x;
+    this.camRZ = r.z;
     // (always above the water)
     const wy = g.waves.sample(c.pos.x, c.pos.z, g.phys.time, this._ws).h + 0.35;
-    if (c.pos.y < wy) c.pos.y = wy;
-    // (and under the lip, where it is overhead)
+    if (c.pos.y < wy) {
+      c.pos.y = wy;
+      if (pv.y < 0) pv.y = 0;
+    }
+    // (and never up through a lip that is over it now)
     if (lk > 0.5) {
       const cn = S.canopy(c.pos.x, c.pos.z, g.phys.time, this._cc || (this._cc = {}));
-      if (cn.roof !== Infinity) c.pos.y = Math.max(wy, Math.min(c.pos.y, wy - 0.35 - cn.e.h + cn.roof - 0.25));
+      if (cn.roof !== Infinity) {
+        const top = Math.max(wy, wy - 0.35 - cn.e.h + cn.roof - 0.1);
+        if (c.pos.y > top) {
+          c.pos.y = top;
+          if (pv.y > 0) pv.y = 0;
+        }
+      }
     }
     cam.position.copy(c.pos);
     c.shake = (c.shake || 0) * Math.exp(-dt * 4);
@@ -1099,8 +1162,11 @@ export class SurfMode {
     }
     // looking at you (in the shore view, a bit above you: the face and the lip)
     const tgt = this._cv.set(tx + lookX, c.sty + (r.y + 0.75 + 0.22 * amp * (1 - this.bK) - c.sty) * k + lookY, tz + lookZ);
-    if (snap) c.look.copy(tgt);
-    else c.look.lerp(tgt, 1 - Math.exp(-dt * 12));
+    const lv = this.lookV || (this.lookV = new THREE.Vector3());
+    if (snap) {
+      c.look.copy(tgt);
+      lv.set(0, 0, 0);
+    } else spring3(c.look, lv, tgt.x, tgt.y, tgt.z, 22, dt);
     cam.up.set(0, 1, 0);
     cam.lookAt(c.look);
     if (cam.near !== 0.12) {
@@ -1264,7 +1330,8 @@ export class SurfMode {
     const k = clamp(A / 6, 0.3, 1) * (1 - smooth(25, 90, d));
     g.audio.spit(k);
     if (r.mode === 'ride' && r.barrel > 0.2 && d < 30) {
-      r.U += 2.6;
+      // (a shove that comes on over a tenth of a second)
+      r.kick += 2.6;
       this.judge.spat();
       if (g.wetLens && this.camMode === 2) g.wetLens.splash(0.5 * k);
       g.cam.shake = Math.max(g.cam.shake || 0, 0.15 + 0.25 * k);

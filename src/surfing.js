@@ -43,6 +43,16 @@ const wrap = (a) => {
   while (a < -Math.PI) a += Math.PI * 2;
   return a;
 };
+// A critically damped spring, stepped exactly: o[kx] eases to the target with
+// no kink at either end and no overshoot, carrying on from the speed it has
+// (o[kv]). wn: how quick (it is nine tenths of the way there after 3.9 / wn s)
+const springTo = (o, kx, kv, target, wn, dt) => {
+  const e = Math.exp(-wn * dt);
+  const d0 = o[kx] - target;
+  const b = o[kv] + wn * d0;
+  o[kx] = target + (d0 + b * dt) * e;
+  o[kv] = (o[kv] - wn * b * dt) * e;
+};
 
 // The boards. L, W, T: length, width, thickness (m); vol: litres. paddle:
 // a flat-out paddle (m/s; sprints measured on surfers are 1.8 to 1.9).
@@ -122,7 +132,7 @@ export class SurfRider {
     this.nose = 0; // a longboard: how far up the board you've walked (0..1)
     // (pop: how well the take-off was timed, 0..1; sec: how steep the section
     // was; gk: which grab, 1 indy, 2 stalefish, 3 double)
-    this.air = { t: 0, spin: 0, flip: 0, h0: 0, top: 0, grab: 0, grabT: 0, lock: 0, pop: 0, sec: 0, gk: 0 };
+    this.air = { t: 0, spin: 0, flip: 0, h0: 0, top: 0, grab: 0, grabT: 0, lock: 0, pop: 0, sec: 0, gk: 0, tk: 0, tLeft: 1, ox: 0, oy: 0, oz: 0, ovx: 0, ovy: 0, ovz: 0 };
     this.wob = 0; // a sketchy landing: the board wobbles under you (s left)
     this.airArm = 0; // an air asked for on the way up the face (s left)
     this.lipNear = false;
@@ -139,6 +149,31 @@ export class SurfRider {
     this.slope = 0; // down the slope along the board (+ = nose down)
     this.pitch = 0; // board pitch and roll for drawing
     this.roll = 0;
+    // (how fast each is changing, so that they ease: the lean, the pitch, the
+    // tilt the water gives the board (bankS), and how much of the lean shows)
+    this.leanV = 0;
+    this.pitchV = 0;
+    this.bankS = 0;
+    this.bankV = 0;
+    // the lean as it is seen, where it was let go of in one step (lying down
+    // at the end of a ride): leanD
+    this.leanOff = 0;
+    this.leanOffV = 0;
+    this.holdK = 0; // held at the top of the wave (0..1, eased)
+    // coming down from an air the board sinks in a little and comes up again
+    // (it does not stop dead): how far under it is seen, and how fast (yD)
+    this.dip = 0;
+    this.dipV = 0;
+    this.steerR = 0; // riding: the steering, ramped (-1..1)
+    this.bvx = this.bvz = 0; // the speed you had as you got up, easing into the ride's
+    this.turnS = 0; // how fast the board is coming round (rad/s), eased
+    // the board seen swinging round to the way it is going, after it was put
+    // there in one step (touching down from an air, getting to your feet)
+    this.yawOff = 0;
+    this.yawOffV = 0;
+    this.yawOffW = 12;
+    this.kick = 0; // speed a pump has still to give (m/s)
+    this.landC = 0; // knees taking a landing (0..1, eases off)
     this.vS = 0; // speed in the direction the waves travel
     this.U = 0; // riding: speed over the wave's face, the way the board points
     this.carry = 0; // riding: how much of the wave's own speed you have (0..1)
@@ -161,6 +196,8 @@ export class SurfRider {
     this.z = z;
     this.yaw = yaw;
     this.vx = this.vz = this.vy = this.slip = this.lean = 0;
+    this.leanV = this.pitchV = this.bankV = this.turnS = this.yawOff = this.yawOffV = this.kick = this.landC = 0;
+    this.leanOff = this.leanOffV = this.holdK = this.bvx = this.bvz = this.dip = this.dipV = 0;
     const w = this.env.sample(x, z, t, this._w);
     this.y = w.h;
     this.setMode('sit');
@@ -326,22 +363,70 @@ export class SurfRider {
         this.held(dt, t, inp, w, wi);
         break;
     }
-    // (the board's attitude, for drawing)
+    // (the board seen swinging round to where a landing or a pop-up put it)
+    if (this.yawOff || this.yawOffV) {
+      springTo(this, 'yawOff', 'yawOffV', 0, this.yawOffW, dt);
+      if (Math.abs(this.yawOff) < 1e-3 && Math.abs(this.yawOffV) < 1e-2) this.yawOff = this.yawOffV = 0;
+    }
+    // The board's attitude, for drawing. It lies on the water under it, with
+    // a little give, and it keeps the turning speed it has through a change of
+    // mode: leaving the lip and touching down again do not kink it.
     const sp = this.speed;
-    const nf = -(gx * fx + gz * fz); // nose-down slope along the board
-    const nr = -(gx * rx + gz * rz);
+    const yd = this.yaw + this.yawOff;
+    const fxd = Math.cos(yd), fzd = -Math.sin(yd);
+    const nf = -(gx * fxd + gz * fzd); // nose-down slope along the board
+    const nr = -(gx * fzd * -1 + gz * fxd);
     let pitch = Math.atan(-nf);
-    let roll = Math.atan(nr);
+    let bank = Math.atan(nr);
+    let wn = 26;
     if (m === 'sit') pitch += 0.2; // (your weight on the tail lifts the nose)
     else if (m === 'paddle' || m === 'lie') pitch += 0.05 * smooth(2, 0, sp);
     else if (m === 'ride' || m === 'pop' || m === 'tow') pitch += -0.06 * this.weight + 0.04 * (1 - smooth(3, 6, sp));
-    if (m === 'air') {
-      // (nose up off the lip, level over the top, nose down to meet the water)
-      pitch = this.pitch + (clamp(Math.atan2(this.vy, Math.max(4, sp)) * 0.7, -0.6, 0.6) - this.pitch) * Math.min(1, dt * 6);
-      roll = this.roll + (this.lean * 0.6 - this.roll) * Math.min(1, dt * 5);
-    } else roll += this.lean;
-    this.pitch = m === 'air' ? pitch : this.pitch + (pitch - this.pitch) * Math.min(1, dt * 14);
-    this.roll = m === 'air' ? roll : this.roll + (roll - this.roll) * Math.min(1, dt * 14);
+    const flying = this.mode === 'air';
+    if (flying) {
+      // (nose up off the lip, level over the top, nose down to meet the water:
+      // and through the last of the fall it comes round to lie on the water
+      // it is about to meet, so it does not snap onto it as it lands)
+      const k = smooth(0.12, 0.3, this.air.t) * smooth(0.34, 0.06, this.air.tLeft ?? 1);
+      pitch = lerp(clamp(Math.atan2(this.vy, Math.max(4, sp)) * 0.7, -0.6, 0.6), pitch, k);
+      bank *= k;
+      wn = 4 + 3 * smooth(0, 0.25, this.air.t) + 12 * k;
+    } else if (this.mode === 'ride' && t - (this.landAt || -9) < 0.3) wn = 15;
+    springTo(this, 'pitch', 'pitchV', pitch, wn, dt);
+    springTo(this, 'bankS', 'bankV', bank, wn, dt);
+    if (this.dip || this.dipV) {
+      springTo(this, 'dip', 'dipV', 0, 9, dt);
+      if (Math.abs(this.dip) < 1e-3 && Math.abs(this.dipV) < 1e-2) this.dip = this.dipV = 0;
+    }
+    if (this.leanOff || this.leanOffV) {
+      springTo(this, 'leanOff', 'leanOffV', 0, 11, dt);
+      if (Math.abs(this.leanOff) < 1e-3 && Math.abs(this.leanOffV) < 1e-2) this.leanOff = this.leanOffV = 0;
+    }
+    this.roll = this.bankS + this.leanD;
+  }
+
+  // the way the board is seen to point (see yawOff)
+  get drawYaw() {
+    return this.yaw + this.yawOff;
+  }
+
+  // how high the board is seen (see dip)
+  get yD() {
+    return this.y + this.dip;
+  }
+
+  // the lean as it is seen (see leanOff)
+  get leanD() {
+    return this.lean + this.leanOff;
+  }
+
+  // off the rail in one step: the board is seen to roll level over the next
+  // few tenths of a second
+  leanDrop() {
+    this.leanOff += this.lean;
+    this.leanOffV += this.leanV;
+    this.lean = 0;
+    this.leanV = 0;
   }
 
   // lying, sitting, paddling, popping up: low and slow, until a wave takes you
@@ -491,13 +576,23 @@ export class SurfRider {
       const ux = this.vx - Dx * SURF.c * this.carry, uz = this.vz - Dz * SURF.c * this.carry;
       const u = Math.hypot(ux, uz);
       if (u > 2.5) {
+        // (it is seen to swing round to that, not jump: yawOff)
+        const y0 = this.yaw;
         this.yaw = Math.atan2(-uz, ux);
+        this.yawOff = wrap(this.yawOff + y0 - this.yaw);
         fx = Math.cos(this.yaw);
         fz = -Math.sin(this.yaw);
       }
       this.U = Math.max(u, 2);
       this.soupT = 0;
       this.topT = 0;
+      this.turnS = 0;
+      this.kick = 0;
+      this.holdK = 0;
+      this.steerR = clamp(this.lean / b.lean, -1, 1);
+      this._v0 = true;
+      this.bvx = this.vx;
+      this.bvz = this.vz;
     }
     this.rideT = (this.rideT || 0) + dt;
     this.carry = clamp(this.carry + (on ? 5 : -0.7) * dt, 0, 1);
@@ -541,15 +636,16 @@ export class SurfRider {
     // --- the rail and the turn ------------------------------------------------
     // lean it over (it takes a moment to roll a board from rail to rail), and
     // it comes round: quicker when it is going slower, or with weight on the tail
-    const target = inp.steer * b.lean * (0.5 + 0.5 * smooth(2, 6, U));
-    const rate = (b.lean / b.rail) * (1 + 0.5 * back);
-    this.lean += clamp(target - this.lean, -rate * dt, rate * dt);
-    let turn = -(this.lean / b.lean) * (long ? 1.9 : 3.3) * (1 - 0.3 * smooth(7, 13, U)) * (1 + 0.5 * back * b.pivot) * (1 - 0.35 * this.nose);
-    // (just down from a sketchy landing: it wobbles under you, and you fight it)
-    if (this.wob > 0) {
-      this.wob -= dt;
-      turn += Math.sin(this.rideT * 21) * 1.9 * clamp(this.wob / 0.7, 0, 1);
-    }
+    // (it eases onto its rail and off it again: no jolt at either end)
+    // (from the key itself, not the game's ramped steering: it is ramped
+    // here, as quickly as this board rolls, and the lean follows that on a
+    // spring. A key pressed or let go starts and stops the roll gently, and
+    // the board is on its rail about as soon as it ever was)
+    const rr = 1.6 / b.rail;
+    this.steerR += clamp((inp.steerRaw ?? inp.steer) - this.steerR, -rr * dt, rr * dt);
+    let leanT = this.steerR * b.lean * (0.5 + 0.5 * smooth(2, 6, U));
+    let leanW = (4.4 / b.rail) * (1 + 0.5 * back);
+    let turnF = null; // the board coming round by itself off the top (rad/s)
 
     // --- the top of the wave --------------------------------------------------
     this.airArm = Math.max(0, (this.airArm || 0) - dt);
@@ -593,14 +689,30 @@ export class SurfRider {
         // (how fast you were climbing the face itself: your speed over the
         // wave and how straight up it you were pointing, not the wave lifting you)
         const up = Math.max(0, -s * ca * U);
-        this.vy = clamp(0.3 * up + 0.4 + 0.8 * sec + pop * (0.42 * up + 1.2 * sec + 0.6) + 0.12 * Math.min(wi.amp, 5), 2.2, 8.4);
+        const vyL = clamp(0.3 * up + 0.4 + 0.8 * sec + pop * (0.42 * up + 1.2 * sec + 0.6) + 0.12 * Math.min(wi.amp, 5), 2.2, 8.4);
         const out = SURF.c * this.carry + 0.6 + 0.9 * pop;
+        // (the way you go through the air is set here, in one go. What is seen
+        // is that path plus a small offset (ox, oy, oz) that starts out moving
+        // the way you were going up the face, still rising as fast as the face
+        // was lifting you, and is back to nothing three tenths of a second on:
+        // nothing jumps as you leave the water, and you come down exactly
+        // where the path says. You keep moving through this step, too)
+        const A = this.air;
+        this.yaw = wrap(this.yaw + this.turnS * dt);
+        const v0x = this.vx, v0z = this.vz, v0y = clamp(this.vy, 0, 12);
+        this.x += v0x * dt;
+        this.z += v0z * dt;
+        const h2 = this.env.sample(this.x, this.z, t, this._w).h;
+        this.y = Math.max(this.y + v0y * dt, h2 + 0.02);
         this.vx = S.nx * al + Dx * out;
         this.vz = S.nz * al + Dz * out;
-        // (from where the water is now: the wave has come on since the last step)
-        this.y = w.h + 0.05;
+        this.vy = vyL;
+        A.ox = A.oy = A.oz = 0;
+        A.ovx = v0x - this.vx;
+        A.ovy = v0y - vyL;
+        A.ovz = v0z - this.vz;
         this.airArm = 0;
-        this.takeOff(this.y, true, pop, sec);
+        this.takeOff(this.y, true, pop, sec, true);
         return;
       }
       if (inp.back < 0.5 || !clear) {
@@ -609,17 +721,32 @@ export class SurfRider {
         let d = wrap(Math.atan2(-Dz, Dx) - this.yaw);
         // (pointing straight up it: round toward the open face)
         if (Math.abs(d) > 2.8) d = Math.abs(d) * (wrap(Math.atan2(-S.nz * wi.side, S.nx * wi.side) - this.yaw) >= 0 ? 1 : -1);
-        turn = clamp(d * 8, -1, 1) * (long ? 4.2 : 7);
-        this.lean += (-Math.sign(turn) * b.lean - this.lean) * Math.min(1, dt * 12);
+        turnF = clamp(d * 8, -1, 1) * (long ? 3.6 : 5.4);
+        leanT = -Math.sign(turnF) * b.lean;
+        leanW = 11;
         if (this.topT <= 0) this.emit('top', { v: U });
         this.topT = 0.35;
       }
-    } else if (roofed && room < 1 && down < 0) {
+    }
+    springTo(this, 'lean', 'leanV', leanT, leanW, dt);
+    let turn = -(this.lean / b.lean) * (long ? 1.9 : 3.3) * (1 - 0.3 * smooth(7, 13, U)) * (1 + 0.5 * back * b.pivot) * (1 - 0.35 * this.nose);
+    // (just down from a sketchy landing: it wobbles under you, and you fight it)
+    if (this.wob > 0) {
+      this.wob -= dt;
+      turn += Math.sin(this.rideT * 21) * 1.9 * clamp(this.wob / 0.7, 0, 1);
+    }
+    if (turnF != null) turn = turnF;
+    else if (roofed && room < 1 && down < 0) {
       // under the lip: the roof stops you going up, and the board runs along the tube
       hold = true;
       const d = wrap(Math.atan2(-S.nz * wi.side, S.nx * wi.side) - this.yaw);
       turn += clamp(d * 5, -3, 3) * (1 - smooth(0.4, 1, room));
     }
+    // (the board has some weight to it: how fast it is coming round cannot
+    // jump, so off the top it swings round, it does not flick)
+    const tacc = turnF != null ? 36 : 60;
+    this.turnS += clamp(turn - this.turnS, -tacc * dt, tacc * dt);
+    turn = this.turnS;
 
     // --- speed ----------------------------------------------------------------
     // what the board runs at here: slow on the flat, its top speed on a steep
@@ -645,10 +772,16 @@ export class SurfRider {
     let dU = G * sg * ca + (trim - U) / (U < trim ? 0.9 : 2.4) - back * (1.2 + 0.15 * U) - 0.05 * Math.abs(turn) * U;
     // a pump: a push off the face
     if (inp.actHit && !armed && this.pumpCool <= 0 && this.rideT > 0.3) {
-      U += 0.9 * (1 - smooth(topV * 0.85, topV * 1.08, U)) * (0.35 + 0.65 * steep);
+      this.kick += 0.9 * (1 - smooth(topV * 0.85, topV * 1.08, U)) * (0.35 + 0.65 * steep);
       this.pumpCool = 0.45;
       this.pumpT = 0.35;
       this.emit('pump');
+    }
+    // (a pump comes on over a tenth of a second, not all in one step)
+    if (this.kick > 0.001) {
+      const gk = this.kick * (1 - Math.exp(-dt / 0.05));
+      U += gk;
+      this.kick -= gk;
     }
     U = clamp(U + dU * dt, 0, topV * 1.45);
     this.U = U;
@@ -662,11 +795,14 @@ export class SurfRider {
       hx -= Dx * ac * railK;
       hz -= Dz * ac * railK;
     }
-    if (hold) {
+    // (held at the top, it stops climbing over a tenth of a second: not dead)
+    this.holdK = clamp(this.holdK + (hold ? dt : -dt) / 0.11, 0, 1);
+    if (this.holdK > 0) {
       const up = hx * Dx + hz * Dz;
       if (up < 0) {
-        hx -= Dx * up;
-        hz -= Dz * up;
+        const hk = smooth(0, 1, this.holdK);
+        hx -= Dx * up * hk;
+        hz -= Dz * up * hk;
       }
     }
     // out on the flat in front, the wave comes up behind you
@@ -674,14 +810,35 @@ export class SurfRider {
     const frame = SURF.c * this.carry * (1 - 0.5 * flat);
     this.vx = hx + Dx * frame;
     this.vz = hz + Dz * frame;
+    // (just up, or just down from an air: you go from the speed you had to
+    // this over a couple of tenths of a second, not in one step)
+    if (this._v0) {
+      this._v0 = false;
+      this.bvx -= this.vx;
+      this.bvz -= this.vz;
+      const bl = Math.hypot(this.bvx, this.bvz);
+      if (bl > 5) {
+        this.bvx *= 5 / bl;
+        this.bvz *= 5 / bl;
+      }
+    }
+    if (this.bvx || this.bvz) {
+      const e = Math.exp(-dt / 0.14);
+      this.bvx *= e;
+      this.bvz *= e;
+      if (Math.abs(this.bvx) + Math.abs(this.bvz) < 0.02) this.bvx = this.bvz = 0;
+      this.vx += this.bvx;
+      this.vz += this.bvz;
+    }
     this.slip = 0;
     // spray off the rail: carves, a hit off the top, the tail dug in
     this.spray = clamp((Math.abs(turn) * U) / 16 + (hold && !roofed ? 0.9 : 0) + back * 0.35, 0, 1.5) * smooth(3, 6, U);
     // crouch: in the tube (right down under a low roof), pumping, a hard turn
     const tuck = tubed ? clamp((1.72 - room) / 0.4, 0, 1.6) : 0;
     // (and down over the board, loading up for the pop off the lip)
-    const want = Math.max(this.barrel * 0.9, tuck, this.pumpT > 0 ? 0.5 : 0, smooth(1.2, 3, Math.abs(turn)) * 0.55, back * 0.3, this.airArm > 0 ? 0.95 : 0);
-    this.crouch += (want - this.crouch) * Math.min(1, dt * 6);
+    const want = Math.max(this.barrel * 0.9, tuck, this.pumpT > 0 ? 0.5 : 0, smooth(1.2, 3, Math.abs(turn)) * 0.55, back * 0.3, this.airArm > 0 ? 0.95 : 0, this.landC);
+    this.crouch += (want - this.crouch) * Math.min(1, dt * (this.landC > 0.25 ? 18 : 6));
+    this.landC = Math.max(0, this.landC - dt * 2.4);
     if (this.move(dt, t, w)) return;
 
     // --- the end of the ride ------------------------------------------------
@@ -689,7 +846,7 @@ export class SurfRider {
     if (W && wi.sl < (inp.back > 0.5 ? -1.2 : -3) && wi.frac > 0.2 && down < 0.2 && this.rideT > 0.6) {
       this.emit('kick');
       this.setMode('paddle');
-      this.lean = 0;
+      this.leanDrop();
       return;
     }
     // the white water has you: it is over
@@ -698,7 +855,7 @@ export class SurfRider {
     if (this.soupT > 1.1) {
       this.emit('end', { why: 'soup' });
       this.setMode('paddle');
-      this.lean = 0;
+      this.leanDrop();
       return;
     }
     // out of wave and out of speed: lie down and paddle (stalled on a wave
@@ -706,7 +863,7 @@ export class SurfRider {
     if (U < 1.7 && this.rideT > 0.8 && this.carry < 0.5) {
       this.emit('end', { why: 'flat' });
       this.setMode('paddle');
-      this.lean = 0;
+      this.leanDrop();
     }
   }
   // standing up behind a tow rope: the board planing over the sea as it lies,
@@ -841,20 +998,22 @@ export class SurfRider {
     if (wi.w && wi.sl < -1.2 && this.vS < SURF.c * 0.85 && wi.frac > 0.25) {
       this.emit('kick');
       this.setMode('paddle');
-      this.lean = 0;
+      this.leanDrop();
       return;
     }
     // out of wave and out of speed: lie down and paddle
     if (V < 1.7 && this.rideT > 0.8) {
       this.emit('end', { why: wi.amp > 0.4 ? 'stall' : 'flat' });
       this.setMode('paddle');
-      this.lean = 0;
+      this.leanDrop();
     }
   }
 
   // leaving the water: off the lip (Space), or flung off the top of one
-  takeOff(h0, lip, pop = 0, sec = 0) {
+  takeOff(h0, lip, pop = 0, sec = 0, ease = false) {
     const A = this.air;
+    A.tk = ease ? 1 : 0; // (coming round to the way you fly: 1 down to 0)
+    A.tLeft = 1;
     A.t = 0;
     A.spin = 0;
     A.flip = 0;
@@ -868,7 +1027,8 @@ export class SurfRider {
     // (a key you were already holding as you left the water, to trim or to
     // stall, doesn't flip you: let it go and press it in the air)
     A.lock = (this._fwd > 0.3 ? 1 : 0) | (this._back > 0.3 ? 2 : 0);
-    this.spinRate = 0;
+    // (the board keeps coming round as it was, for a moment)
+    this.spinRate = ease ? clamp(this.turnS || 0, -5, 5) : 0;
     this.flipRate = 0;
     this.airArm = 0;
     this.emit('launch', { vy: this.vy, lip: !!lip, pop, sec });
@@ -882,6 +1042,18 @@ export class SurfRider {
     const b = this.board;
     A.t += dt;
     this.vy -= G * dt;
+    if (A.tk > 0) {
+      // (off the lip: the offset from the path, easing away. See the launch)
+      const ox = A.ox, oy = A.oy, oz = A.oz;
+      springTo(A, 'ox', 'ovx', 0, 10, dt);
+      springTo(A, 'oy', 'ovy', 0, 10, dt);
+      springTo(A, 'oz', 'ovz', 0, 10, dt);
+      A.tk -= dt / 0.6;
+      if (A.tk <= 0) A.ox = A.oy = A.oz = 0;
+      this.x += A.ox - ox;
+      this.y += A.oy - oy;
+      this.z += A.oz - oz;
+    }
     const sp = this.speed;
     const dr = 1 - 0.006 * sp * dt;
     this.vx *= dr;
@@ -897,6 +1069,7 @@ export class SurfRider {
     // (how long until you're down)
     const fall = Math.max(0, this.y - w.h);
     const tLeft = (this.vy + Math.sqrt(this.vy * this.vy + 2 * G * fall)) / G;
+    A.tLeft = tLeft;
     // spin with the steering. Hands off, you bring the board round under you
     // to the way you're going, as anyone would. Still holding it, you go
     // round as far as there's the air for: lined up to land, nose or tail
@@ -930,12 +1103,13 @@ export class SurfRider {
     // the top, legs reaching for the water as it comes up)
     const tuck = Math.abs(this.flipRate) > 1 ? 1.1 : A.t < 0.13 ? 0.08 : tLeft < 0.2 ? 0.3 : 0.78 + 0.3 * A.grab;
     this.crouch += (tuck - this.crouch) * Math.min(1, dt * 10);
-    this.lean += (inp.steer * 0.25 - this.lean) * Math.min(1, dt * 3);
+    springTo(this, 'lean', 'leanV', inp.steer * 0.15, 4, dt);
     this.x += this.vx * dt;
     this.z += this.vz * dt;
     this.y += this.vy * dt;
-    A.top = Math.max(A.top, this.y - A.h0);
     const ws = this.env.sample(this.x, this.z, t, this._w);
+    // (how high: the path's height, not the offset's)
+    A.top = Math.max(A.top, this.y - (A.tk > 0 ? A.oy : 0) - A.h0);
     // (coming down on the lip itself, thrown out under you: it takes you over
     // with it)
     if (this.vy < 0 && A.t > 0.25) {
@@ -984,22 +1158,27 @@ export class SurfRider {
     const thump = hit * (0.45 + 0.55 * flat);
     const sketchy = offA > 0.5 || tilt > 0.6 || thump > 6.4;
     const clean = !sketchy && offA < 0.28 && tilt < 0.35;
-    // (the board comes round to the way you are going, and the drop is speed)
+    // (the board comes round to the way you are going, and the drop is speed.
+    // Seen from outside it swings round to that over the next few tenths of
+    // a second, carrying on from however fast it was spinning: yawOff)
+    this.yawOff = wrap(this.yawOff + this.yaw - vel);
+    this.yawOffV = this.spinRate || 0;
+    this.yawOffW = Math.abs(this.yawOff) > 1.2 ? 5 : 9;
+    this.dipV = -clamp(0.45 * Math.max(0, -this.vy), 0, 4.5);
     this.yaw = wrap(vel);
     // (a heavy landing costs some of it: down the face it's nearly free, on
     // the flat it isn't)
     const U = Math.max(sketchy ? 3.6 : 4.5, (sp * (rev ? 0.85 : 1) + 0.22 * hit - 0.33 * thump) * (sketchy ? 0.72 : 1));
     this.landAt = this.t;
     this.wob = sketchy ? 0.7 : 0;
-    // (knees take it)
-    this.crouch = clamp(0.35 + thump / 12, 0.45, 0.8);
+    // (knees take it: down over the next few steps, then up again)
+    this.landC = clamp(0.35 + thump / 12, 0.45, 0.8);
     this.vx = cx + Math.cos(this.yaw) * U;
     this.vz = cz - Math.sin(this.yaw) * U;
     this.vy = 0;
     this.spinRate = 0;
     this.flipRate = 0;
     A.flip = 0;
-    this.lean = 0;
     this.emit('land', { spin: spinDeg, h: A.top, t: A.t, grab: A.grabT, gk: A.gk, pop: A.pop, rev, hit, thump, flips, tilt, clean, sketchy });
     this.setMode('ride');
     // (just down: no air straight off it)
@@ -1023,7 +1202,7 @@ export class SurfRider {
     this.vy = 0;
     this.lean = this.board.duck ? 0 : Math.PI * Math.sin(Math.PI * clamp(u, 0, 1)) * 0.98;
     if (u >= 1) {
-      this.lean = 0;
+      this.leanDrop();
       this.setMode('paddle');
     }
   }
@@ -1052,9 +1231,15 @@ export class SurfRider {
     if (W.t > W.hold + 0.25) {
       // back on the board, facing back out to sea
       const S = this.surf;
-      if (Math.hypot(this.x - S.cx, this.z - S.cz) < 520) this.yaw = Math.atan2(S.dz, -S.dx);
+      if (Math.hypot(this.x - S.cx, this.z - S.cz) < 520) {
+        // (the board is seen to come round to that: yawOff)
+        const y0 = this.yaw;
+        this.yaw = Math.atan2(S.dz, -S.dx);
+        this.yawOff = wrap(this.yawOff + y0 - this.yaw);
+        this.yawOffW = 5;
+      }
       this.vx = this.vz = 0;
-      this.lean = 0;
+      this.leanDrop();
       this.crouch = 0;
       this.nose = 0;
       this.setMode('paddle');
@@ -1090,7 +1275,7 @@ export class SurfRider {
       this.emit('release', { why, wave: !!(wi && wi.w && wi.amp > 0.7 && wi.sl > -1 && wi.sl < wi.w.faceW * 1.8) });
     } else {
       this.setMode('paddle');
-      this.lean = 0;
+      this.leanDrop();
       this.emit('release', { why, wave: false });
     }
   }
