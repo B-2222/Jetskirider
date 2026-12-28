@@ -1,5 +1,5 @@
-// Surf School: five short lessons at Breaker Beach, from paddling out to
-// getting barrelled.
+// Surf School: six short lessons at Breaker Beach, from paddling out to
+// getting barrelled and getting air.
 //
 // It watches what the surfer's really doing (surfing.js), so you learn by
 // doing it, and it knows every wave that's coming (surf.js), so each try puts
@@ -138,7 +138,7 @@ export class SurfSchool {
     // the offer, the first time you grab a board
     const o = el('section', 'tut-offer surf');
     o.hidden = true;
-    o.innerHTML = `<b>NEW TO SURFING?</b><p>Surf School gets you from paddling out to riding a barrel in 5 short lessons${this.here ? '' : ', over at Breaker Beach'}. It pays <b>$${PAY.toLocaleString()}</b> the first time.</p><div><button class="tut-go" type="button">START SURF SCHOOL</button><button class="tut-later" type="button">Not now</button></div>`;
+    o.innerHTML = `<b>NEW TO SURFING?</b><p>Surf School gets you from paddling out to riding a barrel and flying off the top in 6 short lessons${this.here ? '' : ', over at Breaker Beach'}. It pays <b>$${PAY.toLocaleString()}</b> the first time.</p><div><button class="tut-go" type="button">START SURF SCHOOL</button><button class="tut-later" type="button">Not now</button></div>`;
     hud.appendChild(o);
     o.querySelector('.tut-go').addEventListener('click', () => this.accept());
     o.querySelector('.tut-later').addEventListener('click', () => this.decline());
