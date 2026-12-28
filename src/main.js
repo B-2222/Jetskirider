@@ -208,6 +208,8 @@ const RIG_LIMIT = 120;
 // a phone held upright: how far up the screen the picture is moved, as a part
 // of its height (more on a tall screen, where the gap over the buttons is higher up)
 const LIFT = (h) => Math.min(0.12, Math.max(0.05, 0.07 + ((h - 664) / 180) * 0.04));
+// notes of when the browser took the 3D picture away (pictureLost)
+const LOST_KEY = 'jr-gl-lost';
 // the garage's kinds of craft
 const SKI_CATS = [['ski', 'JET SKIS'], ['standup', 'STAND-UPS'], ['boat', 'BOATS'], ['car', '4WDS'], ['bike', 'DIRT BIKES']];
 const skiCat = (s) => (isBike(s) ? 'bike' : s.car ? 'car' : s.boat ? 'boat' : s.standup ? 'standup' : 'ski');
@@ -215,6 +217,65 @@ const skiCat = (s) => (isBike(s) ? 'bike' : s.car ? 'car' : s.boat ? 'boat' : s.
 const mapTitle = () => MAP.name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ');
 
 class Game {
+  // The browser has taken the game's 3D picture away (its graphics restarted,
+  // the computer woke up, or they were overloaded). Mostly it hands the picture
+  // straight back and the game carries on. But a browser stops 3D on a site
+  // that loses its picture twice in a couple of minutes, and then nothing
+  // draws until the page is loaded again: so if the picture is not back in a
+  // few seconds the game loads again, where the start page (#nogo in
+  // index.html) waits for the browser to let it in. By itself the first time,
+  // with a button after that, so a computer that keeps losing it is not sent
+  // round in circles. A note of each time is kept for that page to show: it
+  // says what the game was doing, to find what a computer is struggling with.
+  pictureLost() {
+    const q = this.quality;
+    const note = {
+      t: Date.now(),
+      up: Math.round(performance.now() / 1000),
+      vis: document.visibilityState === 'visible' ? 1 : 0,
+      g: q ? (q.wantsUltra ? 'ultra' : q.lite ? 'light ' + q.tier : 'full') : 'starting',
+      m: MAP.id,
+      w: this.surf && this.surf.on ? 'surfing' : $('menu') && !$('menu').hidden ? 'menu' : 'riding',
+    };
+    try {
+      const all = JSON.parse(localStorage.getItem(LOST_KEY) || '[]');
+      all.push(note);
+      localStorage.setItem(LOST_KEY, JSON.stringify(all.slice(-6)));
+    } catch {
+      /* no storage: no note */
+    }
+    clearTimeout(this.lostWait);
+    this.lostWait = setTimeout(() => this.pictureGone(), 6000);
+  }
+
+  // (the browser gave it back: the game draws again by itself)
+  pictureBack() {
+    clearTimeout(this.lostWait);
+    this.lostWait = 0;
+    try {
+      const all = JSON.parse(localStorage.getItem(LOST_KEY) || '[]');
+      if (all.length) {
+        all[all.length - 1].back = 1;
+        localStorage.setItem(LOST_KEY, JSON.stringify(all));
+      }
+    } catch {
+      /* no storage */
+    }
+  }
+
+  // (it did not)
+  pictureGone() {
+    let auto = false;
+    try {
+      auto = Date.now() - (+sessionStorage.getItem(LOST_KEY) || 0) > 180000;
+      if (auto) sessionStorage.setItem(LOST_KEY, String(Date.now()));
+    } catch {
+      /* no storage: the button */
+    }
+    if (auto) location.reload();
+    else if (window.jrNoGo) window.jrNoGo('lost');
+  }
+
   constructor() {
     this.canvas = $('gl');
     const coarse = matchMedia('(pointer: coarse)').matches;
@@ -226,6 +287,10 @@ class Game {
     // the same either way.)
     const gs = gfxStart(coarse);
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: !coarse && !gs.noAA, powerPreference: 'high-performance' });
+    // (the browser can take the 3D picture away, and may not give it back:
+    // then come back by loading again, instead of a frozen screen)
+    this.canvas.addEventListener('webglcontextlost', () => this.pictureLost());
+    this.canvas.addEventListener('webglcontextrestored', () => this.pictureBack());
     this.maxPR = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2);
     if (params.get('pr')) this.maxPR = parseFloat(params.get('pr'));
     this.pr = this.maxPR;
