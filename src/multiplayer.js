@@ -792,6 +792,9 @@ export class Remote {
       lazy: Array.isArray(s.tv) ? clamp(+s.tv[1] || 0, 0, 1) : 0,
       nac: Array.isArray(s.tv) ? clamp(+s.tv[2] || 0, -1, 1) : 0,
       whipBig: Array.isArray(s.tv) ? clamp(+s.tv[3] || 0, 0, 1) : 0,
+      // (a slide they asked for: the inside boot out; + turning right)
+      slideK: Array.isArray(s.tv) ? Math.abs(clamp(+s.tv[4] || 0, -1, 1)) : 0,
+      slideDir: Array.isArray(s.tv) && +s.tv[4] < 0 ? -1 : 1,
     };
     this.model.update(tele, dt);
     if (this.rider.group.visible && (dist < 90 || this.frame % 4 === 0)) {
@@ -2015,7 +2018,8 @@ export class Multiplayer {
       st.fl = T.flip || 0;
       st.ro = r2(g.carFx ? g.carFx.roostAmt : 0);
       // (0 when there's none of them: it clears the last one sent)
-      st.tv = (T.sgrab || 0) > 0.02 || (T.lazy || 0) > 0.02 || Math.abs(T.nac || 0) > 0.02 || (T.whipBig || 0) > 0.02 ? [r2(T.sgrab || 0), r2(T.lazy || 0), r2(T.nac || 0), r2(T.whipBig || 0)] : 0;
+      const sl = (T.slideK || 0) > 0.05 ? r2((T.slideK || 0) * (T.slideDir || 1)) : 0;
+      st.tv = (T.sgrab || 0) > 0.02 || (T.lazy || 0) > 0.02 || Math.abs(T.nac || 0) > 0.02 || (T.whipBig || 0) > 0.02 || sl ? [r2(T.sgrab || 0), r2(T.lazy || 0), r2(T.nac || 0), r2(T.whipBig || 0), sl] : 0;
     }
     // a ski: its rooster tail exactly as I see it (presence merges: null
     // clears it when the jet stops)

@@ -78,6 +78,13 @@ function torqueAt(curve, rpm) {
 }
 
 const TAU = Math.PI * 2;
+// how far out the back's held in a slide the rider asked for (rad: 24°)
+const SLIDE_AIM = 0.42;
+// a pop off a lip: pulled back this long before it leaves, in full or
+// not at all (s); how much of the climb it adds, and the most (m/s)
+// (and how much of that it gives back in speed along the ground, so it
+// lands where the jump was built to be landed)
+const POP_T0 = 0.3, POP_T1 = 0.6, POP_K = 0.12, POP_MOST = 1.9, POP_HOLD = 0.85;
 
 // what the rider's up to in the air
 const airState = () => ({
@@ -117,6 +124,12 @@ export class BikePhysics extends CarPhysics {
       this.backT = 0;
       this.popT = 0; // a clutch pop: the front coming up
       this.leanWas = 0;
+      this.sl = { on: 0, dir: 1, k: 0, t: 0 }; // a slide asked for with the back brake
+      this.pullT = 9; // how long since they pulled back (for a pop off a lip)
+      this.popped = false;
+      this.stun = 0; // knocked about by a heavy landing: off the gas for a moment
+      this.wob = 0; // a landing that wasn't straight: the bars shaking in their hands
+      this.wobT = 0;
       this.yTrim = 0; // the bars going in a touch further, for the tyres' slip
       this.carve = 0; // weight forward in a turn
       this.landFirst = -1;
@@ -253,6 +266,10 @@ export class BikePhysics extends CarPhysics {
     this.shiftT = 0;
     this.popT = 0;
     this.leanWas = 0;
+    this.sl.on = this.sl.k = this.sl.t = 0;
+    this.pullT = 9;
+    this.popped = false;
+    this.stun = this.wob = this.wobT = 0;
     this.yTrim = 0;
     this.carve = 0;
     this.drowned = false;
@@ -394,6 +411,12 @@ export class BikePhysics extends CarPhysics {
 
     // --- the rider's hands and feet ------------------------------------------
     let gas = down || this.drowned ? 0 : clamp(c.throttle, 0, 1);
+    // (knocked about by a heavy landing: it's a moment before they've got
+    // hold of it again)
+    if (this.stun > 0) {
+      this.stun -= dt;
+      gas *= 0.15;
+    }
     let fb = down ? 0.15 : clamp(c.brake, 0, 1); // front brake (the lever)
     let rb = down ? 0.3 : clamp(c.handbrake || 0, 0, 1); // back brake (the pedal)
     const leanIn = down ? 0 : clamp(c.lean || 0, -1, 1); // the rider's weight: + forward, - back
@@ -408,7 +431,10 @@ export class BikePhysics extends CarPhysics {
         A.pT = 0;
         A.thU = A.th0 = A.pWas = pitch;
         A.flip = A.n = A.hold = A.out = 0;
-        A.pre = Math.abs(leanIn) > 0.5; // (already hauling on it as it left the lip)
+        // (already hauling on it as it left the lip; not if that pull was the
+        // pop: then it's a flip only if they keep hold of it)
+        A.pre = Math.abs(leanIn) > 0.5 && !this.popped;
+        this.popped = false;
       }
       A.thU += wrapAngle(pitch - A.pWas);
       A.pWas = pitch;
@@ -468,10 +494,36 @@ export class BikePhysics extends CarPhysics {
     const pAhead = pitch + clamp(pRate, -3, 3) * 0.3;
     const bal = leanIn < -0.2 ? 0.36 + 0.14 * -leanIn : leanIn > 0.2 ? -0.02 : 0.14;
     const lofted = !wf.contact && wr.contact && grounded && !down;
+    // --- a slide, asked for ------------------------------------------------------
+    // Stamp the back brake with the bars turned and the back steps out;
+    // get on the gas and keep the bars turned and it stays out there, the
+    // back tyre spinning and throwing dirt, the rider steering it on the
+    // throttle. Straighten up (or roll off for a moment) and it hooks up
+    // and drives out. Without that stamp the rider keeps it tidy, as before.
+    const SL = this.sl;
+    {
+      const sIn = down ? 0 : clamp(c.steer, -1, 1);
+      const stamp = !down && (c.handbrake || 0) > 0.5;
+      if (!SL.on && stamp && grounded && speed > 6 && Math.abs(sIn) > 0.3) {
+        SL.on = SL.dir = Math.sign(sIn);
+        SL.t = 0;
+      }
+      if (SL.on) {
+        SL.t = stamp || gas > 0.3 ? 0 : SL.t + dt;
+        if (down || speed < 3.5 || Math.abs(sIn) < 0.2 || Math.sign(sIn) !== SL.on || SL.t > 0.35 || this.airWas > 0.3) SL.on = 0;
+      }
+      SL.k = damp(SL.k, SL.on ? 1 : 0, SL.on ? 0.1 : 0.2, dt);
+    }
+    const slK = SL.k;
+    // (how far out they hold it: more with the brake still on, backing it in)
+    const slAim = SL.on ? SLIDE_AIM + 0.12 * rb : 0;
     // the back stepping out: they steer it with the gas, easing off as it
     // comes round so a slide doesn't become a spin
     const slideA = speed > 3 ? Math.abs(Math.atan2(vLat, Math.max(1, Math.abs(vFwd)))) : 0;
-    if (wr.sliding && slideA > 0.18) gas *= 1 - 0.85 * clamp((slideA - 0.18) / 0.3, 0, 1);
+    {
+      const a0 = 0.18 + (SLIDE_AIM + 0.02 - 0.18) * slK;
+      if (wr.sliding && slideA > a0) gas *= 1 - 0.85 * clamp((slideA - a0) / (0.3 - 0.12 * slK), 0, 1);
+    }
     // leaned over, only as much gas as the tyres have grip to spare for.
     // The back tyre is holding its share of the corner already, and every
     // bit of drive takes load off the front (which is holding the rest):
@@ -491,7 +543,8 @@ export class BikePhysics extends CarPhysics {
         const rpmNow = Math.max(C.idle, Math.max(0, wr.om) * C.gears[this.gear - 1] * RPM);
         const full = (torqueAt(C.torque, rpmNow) * C.gears[this.gear - 1] * C.eff) / wr.R;
         const gMax = full > 1 ? Math.pow(clamp(Math.min(flR, flF) / full, 0, 1), 1 / 0.85) : 1;
-        gas = gas * (1 - lk) + Math.min(gas, gMax) * lk;
+        // (in a slide they asked for, it's the spinning that holds it out)
+        gas = gas * (1 - lk) + Math.min(gas, gMax + (1 - gMax) * 0.9 * slK) * lk;
       }
     }
     // in the air the rider keeps the back wheel from screaming (or it
@@ -527,6 +580,9 @@ export class BikePhysics extends CarPhysics {
         }
       }
     }
+    // (pulling back as it gets to a lip: see the pop, where it leaves the ground)
+    if (grounded && !down && leanIn < -0.5 && this.leanWas >= -0.5) this.pullT = 0;
+    else this.pullT += dt;
     this.leanWas = leanIn;
     if (this.popT > 0) this.popT = backNow && grounded ? this.popT - dt : 0;
     const holdGear = leanIn < -0.2 && gas > 0.5 && !wf.contact && wr.contact;
@@ -595,7 +651,8 @@ export class BikePhysics extends CarPhysics {
     // and drive out; and with the back stepping out a long way they stand
     // it up some more, so the tyres catch again instead of letting go)
     const gasIn = down ? 0 : clamp(c.throttle, 0, 1);
-    const slideK = grounded && (wr.sliding || wf.sliding) ? clamp((slideA - 0.12) / 0.35, 0, 1) : 0;
+    // (not in a slide they asked for: there they keep it laid in)
+    const slideK = grounded && (wr.sliding || wf.sliding) ? clamp((slideA - 0.12 - 0.42 * slK) / 0.35, 0, 1) : 0;
     // (a berm, the ground banked up into the turn, holds the bike up: they
     // lean harder on it and carry the speed round; off-camber, less)
     let tB = 0;
@@ -632,14 +689,18 @@ export class BikePhysics extends CarPhysics {
     // for (a bike in a steady corner is balanced: its lean and its turn
     // agree); slow, you turn the bars
     const dLean = -Math.atan((C.wb * G * Math.tan(lean)) / Math.max(v * v, 4));
-    let dWant = dDirect + (dLean - dDirect) * kHi;
+    // (not in a slide they asked for: there it's the back that turns it)
+    let dWant = (dDirect + (dLean - dDirect) * kHi) * (1 - 0.6 * slK * kHi);
     // countersteer into a slide (the back steps out: the bars turn into it)
     const beta = speed > 3 ? Math.atan2(vLat, Math.max(1, Math.abs(vFwd))) : 0;
     // (only with the back wheel down: it's the back that's stepping out;
     // and leaned into a corner, only past the few degrees both tyres slip in
     // any hard turn, which isn't a slide)
-    const bSl = Math.sign(beta) * Math.max(0, Math.abs(beta) - 0.07 * clamp((Math.abs(lean) - 0.08) / 0.2, 0, 1));
-    if (wr.contact) dWant += clamp(-bSl, -0.45, 0.45) * 0.75 * kHi;
+    const bSl = Math.sign(beta) * Math.max(0, Math.abs(beta) - 0.07 * (1 - 0.6 * slK) * clamp((Math.abs(lean) - 0.08) / 0.2, 0, 1));
+    // (in a slide they asked for the front wheel is pointed right down the
+    // way the bike's going: it rolls, it doesn't push, and it's the back
+    // that does the sliding)
+    if (wr.contact) dWant += clamp(-bSl, -0.45 - 0.15 * slK, 0.45 + 0.15 * slK) * (0.75 + 0.25 * slK) * kHi;
     // and they steer the turn the lean asks for: with the tyres slipping a
     // little, the bars go in a touch further than the geometry says, until
     // the bike's turning as fast as its lean balances (then the tyres hold
@@ -703,7 +764,9 @@ export class BikePhysics extends CarPhysics {
         Kp *= 2.2;
         Kd *= 1.4;
       }
-      const wash = wf.sliding && wf.contact ? clamp((wf.slideV || 0) / 2.5, 0, 0.85) : 0;
+      // (in a slide they asked for, the inside foot's out and skimming the
+      // dirt: that's what holds it up if the front lets go as well)
+      const wash = (wf.sliding && wf.contact ? clamp((wf.slideV || 0) / 2.5, 0, 0.85) : 0) * (1 - 0.9 * slK);
       Kp *= 1 - wash;
       Kd *= 1 - wash * 0.6;
       // (the rider can only push it over as hard as the tyres push back: over
@@ -740,13 +803,38 @@ export class BikePhysics extends CarPhysics {
     // a slide held on the gas and the bars: the rider keeps the bike's
     // turning to what its lean says, so the back steps out and comes back
     // instead of coming all the way round
-    if (!down && grounded && v > 4 && (wr.sliding || wf.sliding)) {
+    if (!down && grounded && v > 4 && (wr.sliding || wf.sliding || slK > 0.02)) {
       const yr = this.wx * ux + this.wy * uy + this.wz * uz;
-      const yEq = -(G * Math.tan(clamp(lean, -1.1, 1.1))) / v;
-      const ty = clamp(-(yr - yEq) * 900, -900, 900);
+      const lMost = 1.1 - 0.44 * slK;
+      let yEq = -(G * Math.tan(clamp(lean, -lMost, lMost))) / v;
+      // (asked for: they swing the back out to where they want it, hold it
+      // there, and bring it back in line when they're done with it)
+      const out = -SL.dir * beta;
+      if (slK > 0.02) yEq -= SL.dir * 3.4 * (slAim - out) * slK * clamp((v - 4) / 3, 0, 1);
+      const cap = 900 + 900 * slK;
+      const ty = clamp(-(yr - yEq) * (900 + 500 * slK), -cap, cap);
       Tx += ux * ty;
       Ty += uy * ty;
       Tz += uz * ty;
+    }
+    // a landing that wasn't straight, or on the nose: the bars shake in the
+    // rider's hands and the bike weaves under them until they've got it back
+    T.wobble = 0;
+    if (this.wob > 0.02) {
+      this.wobT += dt;
+      const env = this.wob * Math.exp(-this.wobT / 0.34);
+      if (env < 0.02 || down) this.wob = 0;
+      else {
+        const s = Math.sin(this.wobT * 21) * env;
+        T.wobble = s;
+        if (grounded && !down) {
+          const k = clamp(v / 10, 0.3, 1);
+          const ty = s * 620 * k, tr = Math.cos(this.wobT * 21) * env * 0.42 * mgh * k;
+          Tx += ux * ty + fx * tr;
+          Ty += uy * ty + fy * tr;
+          Tz += uz * ty + fz * tr;
+        }
+      }
     }
     // the rider's weight: back lifts the front (and the nose in the air),
     // forward holds it down. On the ground it shifts the load between the
@@ -1116,7 +1204,8 @@ export class BikePhysics extends CarPhysics {
           brF = cap;
         }
       }
-      if (rb > 0 && wr.contact && wr.N > 0 && lkT > 0) {
+      // (stamped on to slide it, it locks: that's the point)
+      if (rb > 0 && wr.contact && wr.N > 0 && lkT > 0 && !SL.on) {
         const limR = (wr.mu || 1) * wr.N;
         const needR = Math.min(limR * 0.95, (m * ay * C.a) / C.wb);
         brR = Math.min(brR, Math.sqrt(limR * limR - needR * needR) * wr.R * (1 + 2.5 * (1 - lkT)));
@@ -1352,6 +1441,27 @@ export class BikePhysics extends CarPhysics {
     if (!air) this.wheelie = !wf.contact && wr.contact ? this.wheelie + dt : 0;
     // (stood on its nose on the front brake)
     this.stoppie = !air && !down && wf.contact && !wr.contact && fb > 0.2 && speed > 2 && pitch < -0.1 ? this.stoppie + dt : 0;
+    // leaving the ground: a pop. Pull back just as the bike gets to the lip
+    // and the rider springs up off the pegs with the suspension coming
+    // back: it leaves higher than it would have, the steeper the lip the
+    // more. (Too early is a wheelie up the face and no pop at all; and
+    // still pulling once it's up is a backflip.)
+    if (!down && contacts === 0 && this.contactsWas > 0) {
+      T.pop = 0;
+      if (this.pullT < POP_T1 && this.vy > 2.5 && speed > 6) {
+        const q = 1 - smoothstep(POP_T0, POP_T1, this.pullT);
+        // (up, not along: it goes higher and hangs longer, and comes down
+        // about where it would have, on the landing that was built for it)
+        const vy1 = this.vy + Math.min(POP_MOST, this.vy * POP_K) * q;
+        const kx = 1 - POP_HOLD * (1 - this.vy / vy1);
+        this.vx *= kx;
+        this.vz *= kx;
+        this.vy = vy1;
+        T.pop = q;
+        T.pops = (T.pops || 0) + 1;
+        this.popped = true;
+      }
+    }
     if (!down) {
       // landing: how square it came down to the slope
       if (contacts > 0 && this.contactsWas === 0 && this.airWas > 0.25) {
@@ -1371,6 +1481,29 @@ export class BikePhysics extends CarPhysics {
         else if (Math.abs(lean) > 0.62 && vIn > 3) this.crash('CRASHED');
         else if (rel < -0.62 && wf.contact && !wr.contact) this.crash('OVER THE BARS');
         else if (rel > 0.95) this.crash('LOOPED OUT');
+        // and short of a crash, how it came down still counts: flat and
+        // heavy out of the sky and the bike stops dead under them for a
+        // moment; not pointing the way it's going, or front wheel first, and
+        // the bars shake; wheels together down the slope and it just flows
+        T.landHv = T.landCk = T.landNs = T.landGood = 0;
+        if (!this.down) {
+          const hv = clamp((vIn - 8.6) / 3.6, 0, 1);
+          const ck = clamp((slideA - 0.2) / 0.45, 0, 1);
+          const ns = clamp((-rel - 0.3) / 0.3, 0, 1);
+          const lose = 0.2 * hv + 0.1 * ck + 0.08 * ns;
+          this.vx *= 1 - lose;
+          this.vz *= 1 - lose;
+          if (hv > 0.12) this.stun = Math.max(this.stun, 0.12 + 0.4 * hv);
+          const wb = Math.max(ck, ns * 0.75, hv * 0.45);
+          if (wb > 0.1 && wb > this.wob * Math.exp(-this.wobT / 0.34)) {
+            this.wob = wb;
+            this.wobT = 0;
+          }
+          T.landHv = hv;
+          T.landCk = ck;
+          T.landNs = ns;
+          T.landGood = vIn < 5.6 && slideA < 0.14 && Math.abs(rel) < 0.26 && Math.abs(lean) < 0.2 && slope < -0.1 && this.airWas > 0.8 ? 1 : 0;
+        }
       }
       if (!this.down) {
         if (contacts > 0 && Math.abs(lean) > 1.15) this.crash('LOWSIDE');
@@ -1449,6 +1582,8 @@ export class BikePhysics extends CarPhysics {
     T.whipBig = whBig;
     T.tLand = air ? A.tLand : 0;
     T.trickTry = A.try;
+    T.slideK = slK; // a slide held on purpose, and which way the bars are turned
+    T.slideDir = SL.dir;
     T.down = this.down;
     T.lean = lean;
     T.leanIn = 0;

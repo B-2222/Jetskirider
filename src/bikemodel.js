@@ -486,17 +486,65 @@ export class BikeModel {
     L.metal.push(pipe([[head.x - 0.01, Y(0.9), 0], [0.37, Y(0.66), 0], [0.33, Y(0.47), 0]], 0.026, frameC, 10, 16));
     L.metal.push(rod([-0.64, Y(0.865), -0.072], [-0.64, Y(0.865), 0.072], 0.012, silver, 8));
 
-    // --- engine: cases, a covered clutch and ignition, the cylinder and head
+    // --- engine: the cases with their bolts, a clutch cover on the right
+    // and the ignition's on the left, the water pump and its hose, the
+    // cylinder and head, what feeds it and what starts it
     {
       const cases = [[-0.075, Y(0.275)], [0.2, Y(0.275)], [0.265, Y(0.33)], [0.268, Y(0.44)], [0.2, Y(0.515)], [0.04, Y(0.535)], [-0.08, Y(0.48)], [-0.1, Y(0.36)]];
       L.dark.push(slab(cases, 0.19, 0, caseC, 0.02));
-      L.dark.push(disc(0.088, 0.03, 0.035, Y(0.4), 0.105, two ? 0x9aa0a6 : 0x4a4e53, 24));
+      const coverC = two ? 0x9aa0a6 : 0x5b5f64, boltC = 0xc6cbd0, alu = 0x8d9399;
+      // a ring of hex bolt heads round a cover
+      const bolts = (n, r, x, y, z, a0 = 0, rb = 0.0065) => {
+        for (let k = 0; k < n; k++) {
+          const an = a0 + (k / n) * Math.PI * 2;
+          L.metal.push(disc(rb, 0.008, x + Math.cos(an) * r, y + Math.sin(an) * r, z, boltC, 6));
+        }
+      };
+      // right: the clutch cover, a machined cap in its middle, the oil filler
+      L.dark.push(disc(0.088, 0.03, 0.035, Y(0.4), 0.105, coverC, 24));
       L.dark.push(disc(0.06, 0.012, 0.035, Y(0.4), 0.124, 0x2a2d31, 18));
-      L.dark.push(disc(0.07, 0.03, 0.11, Y(0.43), -0.1, two ? 0x9aa0a6 : 0x4a4e53, 20));
-      L.dark.push(disc(0.033, 0.03, -0.035, Y(0.405), -0.072, 0x2a2d31, 12)); // (the front sprocket's cover)
+      L.metal.push(disc(0.03, 0.006, 0.035, Y(0.4), 0.132, alu, 14));
+      bolts(6, 0.075, 0.035, Y(0.4), 0.122, 0.35);
+      L.dark.push(disc(0.016, 0.03, -0.045, Y(0.468), 0.102, 0x111213, 10));
+      L.dark.push(box(0.03, 0.007, 0.006, -0.045, Y(0.468), 0.119, 0x2a2c2f));
+      if (two) {
+        // (the kick starter: its boss, the lever folded up along the side)
+        L.metal.push(disc(0.017, 0.03, -0.07, Y(0.44), 0.1, alu, 10));
+        L.metal.push(pipe([[-0.07, Y(0.44), 0.118], [-0.082, Y(0.55), 0.128], [-0.11, Y(0.66), 0.124]], 0.0075, silver, 6, 10));
+        L.dark.push(box(0.02, 0.06, 0.016, -0.114, Y(0.69), 0.124, 0x26282b));
+      } else {
+        // (the oil filter's cover, a line up to the head, the starter motor
+        // across the back of the cylinder)
+        L.metal.push(disc(0.03, 0.03, 0.185, Y(0.365), 0.1, alu, 12));
+        bolts(3, 0.021, 0.185, Y(0.365), 0.117, 0.5, 0.0055);
+        L.metal.push(pipe([[0.2, Y(0.5), 0.07], [0.202, Y(0.6), 0.084], [0.17, Y(0.7), 0.08]], 0.006, silver, 6, 10));
+        L.dark.push(rod([-0.02, Y(0.546), -0.07], [-0.02, Y(0.546), 0.045], 0.032, 0x2b2e32, 12));
+        L.metal.push(disc(0.027, 0.012, -0.02, Y(0.546), -0.076, alu, 12));
+      }
+      // left: the ignition cover and the lead out of it, the front
+      // sprocket's guard, the water pump low at the front and its hose up
+      // to the radiator
+      L.dark.push(disc(0.07, 0.03, 0.11, Y(0.43), -0.1, coverC, 20));
+      L.metal.push(disc(0.026, 0.006, 0.11, Y(0.43), -0.117, alu, 12));
+      bolts(5, 0.058, 0.11, Y(0.43), -0.117, 0.6);
+      L.rubber.push(pipe([[0.06, Y(0.475), -0.108], [0.02, Y(0.535), -0.1], [0.0, Y(0.6), -0.07]], 0.005, 0x141516, 5, 8));
+      L.dark.push(disc(0.045, 0.022, -0.035, Y(0.405), -0.103, 0x2a2d31, 12));
+      bolts(2, 0.033, -0.035, Y(0.405), -0.115, 0.9, 0.0055);
+      L.metal.push(disc(0.033, 0.03, 0.205, Y(0.35), -0.098, alu, 12));
+      bolts(3, 0.024, 0.205, Y(0.35), -0.115, 0.2, 0.0055);
+      L.rubber.push(pipe([[0.222, Y(0.372), -0.11], [0.268, Y(0.44), -0.122], [0.292, Y(0.55), -0.112]], 0.0115, 0x141516, 6, 10));
+      // the bolts that hold the two halves of the cases together
+      for (const [x, h] of [[-0.06, 0.305], [0.06, 0.297], [0.14, 0.297], [0.235, 0.345], [0.243, 0.45], [0.18, 0.497], [0.08, 0.51]]) L.metal.push(disc(0.006, 0.016, x, Y(h), 0.092, boltC, 6));
+      for (const [x, h] of [[-0.06, 0.305], [0.05, 0.297], [0.13, 0.297], [0.243, 0.45], [0.18, 0.497], [0.03, 0.512], [-0.065, 0.46]]) L.metal.push(disc(0.006, 0.016, x, Y(h), -0.092, boltC, 6));
+      // (and the plates that hang the engine in the frame: off the down
+      // tube at the front, off the spars at the head)
+      for (const s of [-1, 1]) {
+        L.metal.push(slab([[0.335, Y(0.5)], [0.335, Y(0.43)], [0.25, Y(0.405)], [0.25, Y(0.47)]], 0.006, s * 0.052, alu, 0.001));
+        L.metal.push(rod([0.1, Y(0.775), s * 0.06], [0.15, Y(0.8), s * 0.12], 0.008, alu, 6));
+      }
       // the cylinder, leaning forward a little
-      const cy = (y0, y1, w, d, c) => {
-        const gg = new THREE.BoxGeometry(w, y1 - y0, d).translate(0, (y0 + y1) / 2, 0);
+      const cy = (y0, y1, w, d, c, dx = 0, dz = 0) => {
+        const gg = new THREE.BoxGeometry(w, y1 - y0, d).translate(dx, (y0 + y1) / 2, dz);
         gg.rotateZ(-0.2);
         gg.translate(0.08, 0, 0);
         return tint(gg, c);
@@ -506,13 +554,28 @@ export class BikeModel {
         L.dark.push(cy(Y(0.69), Y(0.745), 0.145, 0.15, 0x9aa0a6));
         for (let i = 0; i < 4; i++) L.dark.push(cy(Y(0.53 + i * 0.04), Y(0.545 + i * 0.04), 0.15, 0.152, 0x2c2f33));
         L.dark.push(cy(Y(0.745), Y(0.77), 0.03, 0.03, 0x111213)); // (the plug cap)
+        // (the power valve's cover on the right of the barrel; the plug's lead)
+        L.metal.push(cy(Y(0.6), Y(0.665), 0.07, 0.024, alu, -0.02, 0.076));
+        L.rubber.push(pipe([[0.125, Y(0.772), 0], [0.1, Y(0.83), 0.02], [0.02, Y(0.85), 0.03]], 0.006, lum(cw.accent) > 0.2 ? cw.accent : 0xd8372c, 5, 8));
+        // (the stub the pipe hangs off)
+        L.metal.push(rod([0.15, Y(0.64), 0.01], [0.226, Y(0.64), 0.02], 0.027, alu, 10, 0.024));
       } else {
         L.dark.push(cy(Y(0.5), Y(0.67), 0.125, 0.12, 0x2f3236));
         L.dark.push(cy(Y(0.67), Y(0.76), 0.16, 0.15, 0x3c4045));
         L.dark.push(cy(Y(0.76), Y(0.805), 0.15, 0.13, lum(cw.accent) > 0.2 ? cw.accent : 0xff6a13)); // (the cam cover)
+        // (ribs round the cylinder, the cam chain's tunnel up its left side)
+        for (let i = 0; i < 3; i++) L.dark.push(cy(Y(0.535 + i * 0.042), Y(0.547 + i * 0.042), 0.136, 0.131, 0x44484d));
+        L.dark.push(cy(Y(0.5), Y(0.76), 0.055, 0.022, 0x35383c, 0, -0.07));
+        L.metal.push(rod([0.168, Y(0.745), 0.024], [0.216, Y(0.75), 0.03], 0.028, alu, 10, 0.024));
       }
-      // the intake behind the cylinder, into the airbox
+      // the intake behind the cylinder, into the airbox: a carburettor with
+      // its float bowl on a two-stroke, a throttle body on a four-stroke
       L.dark.push(rod([0.04, Y(0.66), 0], [-0.12, Y(0.72), 0], 0.03, 0x1d1f22, 10));
+      L.metal.push(tint(new THREE.BoxGeometry(0.06, 0.074, 0.068).rotateZ(-0.36).translate(-0.035, Y(0.688), 0), two ? alu : 0x565a5f));
+      if (two) {
+        L.metal.push(tint(new THREE.CylinderGeometry(0.027, 0.024, 0.042, 10).translate(-0.045, Y(0.632), 0), 0x7b8187));
+        L.dark.push(tint(new THREE.CylinderGeometry(0.019, 0.021, 0.036, 10).translate(-0.022, Y(0.742), 0), 0x202225));
+      } else L.dark.push(box(0.022, 0.034, 0.022, -0.012, Y(0.738), 0.018, 0x1a1b1d));
       // radiator hoses
       for (const s of [-1, 1]) L.rubber.push(pipe([[0.16, Y(0.72), s * 0.05], [0.2, Y(0.74), s * 0.09], [0.24, Y(0.7), s * 0.115]], 0.012, 0x141516, 6, 10));
     }
@@ -895,7 +958,8 @@ export class BikeModel {
     // the forks: they slide along their own axis
     const dF = wf && wf.d != null ? wf.d : this.restF;
     this.slider.position.y = clamp((this.restF - dF) / Math.cos(th), -0.16, 0.3);
-    this.steer.rotation.y = (T.steerAngle || 0) / Math.cos(th);
+    // (and the bars shaking after a landing that wasn't straight)
+    this.steer.rotation.y = ((T.steerAngle || 0) + (T.wobble || 0) * 0.32) / Math.cos(th);
     this.fSpin.rotation.z = wf ? -(wf.ang || 0) : 0;
     // the swingarm swings to put the back hub where the physics has it
     const dR = wr && wr.d != null ? wr.d : this.restR;

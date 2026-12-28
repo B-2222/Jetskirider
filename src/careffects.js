@@ -458,6 +458,34 @@ export class CarEffects {
     }
   }
 
+  // a bike popped off the lip of a jump: the back tyre's last dig at the
+  // dirt as it leaves, flung up and back off the top of the lip
+  kick(car, world, q) {
+    const w = car.wheels[1];
+    if (!w) return;
+    const g = world.carGround(w.cx, w.cz, this._g || (this._g = {}));
+    const tint = TINT[g.kind] || TINT.dirt;
+    if ((LIFT[g.kind] ?? 0.5) <= 0 || g.kind === 'mud') return;
+    const R = this.dirt, rnd = Math.random;
+    R.colours(tint);
+    const B = this.budget * (this.density < 1 ? 0.75 : 1);
+    const fx = car.fhx ?? 1, fz = car.fhz ?? 0;
+    const n = Math.round((16 + 26 * q) * B);
+    for (let k = 0; k < n; k++) {
+      const s = 2.5 + rnd() * 5.5, sd = (rnd() - 0.5) * 3.2;
+      R.clod(w.cx - fx * 0.2 + (rnd() - 0.5) * 0.2, g.h + 0.08, w.cz - fz * 0.2 + (rnd() - 0.5) * 0.2,
+        car.vx * 0.45 - fx * s - fz * sd, Math.max(0, car.vy) * 0.5 + 1.5 + rnd() * 4.5, car.vz * 0.45 - fz * s + fx * sd,
+        0.014 + rnd() * rnd() * 0.034, 1.5 + rnd(), g.h, 0, 0);
+    }
+    const h = Math.round((4 + 6 * q) * B);
+    for (let k = 0; k < h; k++) {
+      const s = 2 + rnd() * 4;
+      R.handful(w.cx - fx * 0.25, g.h + 0.2, w.cz - fz * 0.25, car.vx * 0.4 - fx * s + (rnd() - 0.5) * 2, Math.max(0, car.vy) * 0.45 + 1.5 + rnd() * 3, car.vz * 0.4 - fz * s + (rnd() - 0.5) * 2, 0.28 + rnd() * 0.25, 0.5 + rnd() * 0.35, g.h - 0.4);
+    }
+    const d = Math.round(5 * this.density);
+    for (let k = 0; k < d; k++) this.cloud.emit(w.cx + (rnd() - 0.5) * 0.6, g.h + 0.3, w.cz + (rnd() - 0.5) * 0.6, car.vx * 0.2 - fx * (1 + rnd() * 2), 0.8 + rnd() * 1.5, car.vz * 0.2 - fz * (1 + rnd() * 2), 1.4 + rnd() * 1.4, 2.5 + rnd() * 2, tint);
+  }
+
   // someone else's 4WD: dust behind it from how fast it's going
   remote(dt, key, x, y, z, vx, vz, kind, budget = 1) {
     const v = Math.hypot(vx, vz);

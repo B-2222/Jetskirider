@@ -314,15 +314,18 @@ export class Rider {
     const fast = smoothstep(7, 12, u);
     const corner = smoothstep(0.16, 0.38, Math.abs(lean));
     const moving = u > 1.5 || air ? 1 : 0;
-    const standT = moving * clamp((air ? 1 : 0) + this.bRough * 1.3 + fast * (1 - corner) * 0.9 + (rIn > 0.2 ? 0.5 : 0) - (rIn < -0.2 ? 0.9 : 0), 0, 1);
+    // (a slide they asked for: sat down and forward, the inside boot out)
+    const sld = air ? 0 : clamp(T.slideK || 0, 0, 1);
+    const standT = moving * clamp((air ? 1 : 0) + this.bRough * 1.3 + fast * (1 - corner) * 0.9 + (rIn > 0.2 ? 0.5 : 0) - (rIn < -0.2 ? 0.9 : 0) - sld * 1.5, 0, 1);
     this.stand = damp(this.stand, standT, standT > this.stand ? 0.1 : 0.28, dt);
     this.leanBack = damp(this.leanBack, rIn < 0 ? -rIn : 0, 0.12, dt);
     this.leanFwd = damp(this.leanFwd, rIn > 0 ? rIn : 0, 0.12, dt);
     const stopT = !air && Math.abs(u) < 0.6 && T.speed < 0.8 ? 1 : 0;
     this.stopK = damp(this.stopK || 0, stopT, 0.1, dt);
     // the inside leg out: sat down, leaned over, not too fast
-    if (Math.abs(lean) > 0.12) this.legSide = lean > 0 ? 1 : -1;
-    const outT = air ? 0 : corner * smoothstep(1.5, 3.5, u) * (1 - smoothstep(13, 19, u)) * (1 - this.stand);
+    if (sld > 0.3) this.legSide = (T.slideDir || 1) > 0 ? 1 : -1;
+    else if (Math.abs(lean) > 0.12) this.legSide = lean > 0 ? 1 : -1;
+    const outT = air ? 0 : Math.max(corner * smoothstep(1.5, 3.5, u) * (1 - smoothstep(13, 19, u)) * (1 - this.stand), sld);
     this.legOutK = damp(this.legOutK || 0, outT, outT > (this.legOutK || 0) ? 0.12 : 0.2, dt);
     // the tricks (0..1 each; a whip -1 left .. 1 right). What the bike
     // says they're doing is thrown at, not eased to: each has a little
@@ -357,14 +360,25 @@ export class Rider {
     // up off the lip they come up tall for a moment
     let sq = 0;
     if (ws && ws[0] && ws[1] && model.restF != null && ws[0].d != null) sq = clamp((model.restF - ws[0].d + (model.restR - ws[1].d)) / 0.26, 0, 1);
+    // (pulling back as it gets to a lip: down into it, ready to spring)
+    if (!air && rIn < -0.5 && u > 6 && !(T.wheelie > 0.25)) sq = Math.max(sq, 0.8);
     this.squat = damp(this.squat || 0, air ? 0 : sq, sq > (this.squat || 0) ? 0.05 : 0.14, dt);
-    if (!this._bAir && air) this.popK = clamp((this.squat || 0) * 1.6 + 0.3, 0, 1);
+    // (and a pop: right up off the pegs as it leaves)
+    if (!this._bAir && air) this.popK = clamp((this.squat || 0) * 1.6 + 0.3 + 0.8 * (T.pop || 0), 0, 1.5);
     this.popK = damp(this.popK || 0, 0, 0.28, dt);
     // down off a jump: they soak it up, knees and elbows folding with the
     // hit and pushing back up (the harder it lands, the deeper)
-    if (this._bAir && !air) this.landK = Math.max(this.landK || 0, clamp(((T.landV || 0) - 2.5) / 7, 0, 1));
+    if (this._bAir && !air) {
+      this.landK = Math.max(this.landK || 0, clamp(((T.landV || 0) - 2.5) / 7, 0, 1));
+      // (a heavy one folds them right down over the bars, and it's a
+      // moment before they're back up)
+      this.hitK = Math.max(this.hitK || 0, T.landHv || 0);
+    }
     this._bAir = air;
     this.landK = damp(this.landK || 0, 0, 0.2, dt);
+    this.hitK = damp(this.hitK || 0, 0, 0.42, dt);
+    // (the bars shaking in their hands: their whole body goes with it)
+    const wob = T.wobble || 0;
     const lk = this.landK;
     const st = this.stand, lb = this.leanBack, lf = this.leanFwd, lo = this.legOutK, sk = this.stopK;
     const side = this.legSide || 1;
@@ -378,7 +392,7 @@ export class Rider {
     const upX = peg.x - 0.03 - lb * 0.18 + lf * 0.1;
     const upY = peg.y + 0.7 - this.bRough * 0.1 - (air ? 0.05 : 0);
     // (tucked up for a flip: down off straight legs, in tight to the bike)
-    hip.set(sitX + (upX - sitX) * st, sitY + (upY - sitY) * st * (1 - 0.45 * tk) * (1 - 0.5 * lk) * (1 - 0.3 * wind) * (1 - 0.3 * this.squat) + 0.05 * this.popK * st, -sk * 0.04 + lo * side * 0.03 - whp * 0.05);
+    hip.set(sitX + (upX - sitX) * st, sitY + (upY - sitY) * st * (1 - 0.45 * tk) * (1 - 0.5 * lk) * (1 - 0.3 * wind) * (1 - 0.3 * this.squat) * (1 - 0.3 * this.hitK) + 0.07 * this.popK * st, -sk * 0.04 + lo * side * 0.03 - whp * 0.05 + wob * 0.07);
     // (a Nac-Nac: stood on one peg, the hips over it)
     if (nc > 0.001) hip.lerp(_b.set(upX - 0.06, upY + 0.02, ncN * 0.1), Math.min(1, nc));
     // (a Lazy Boy: sat right forward on the seat, to lie back along it)
@@ -404,12 +418,13 @@ export class Rider {
     // backwards)
     tl += (0.04 - tl) * nh * (1 - sm);
     tl += (1.38 - tl) * sm;
-    tl += tk * (1 - sm) * (over ? 0.2 : -0.1) + lk * 0.22 + wind * 0.3 + this.squat * 0.16 - this.popK * 0.1;
+    tl += tk * (1 - sm) * (over ? 0.2 : -0.1) + lk * 0.22 + wind * 0.3 + this.squat * 0.16 - this.popK * 0.13 + this.hitK * 0.3 - sld * 0.12;
     // (lying back along the seat; stood tall and turned for a Nac-Nac)
     tl += (-1.22 - tl) * Math.min(1, lz) * (1 - Math.min(1, sm));
     tl += (0.3 - tl) * Math.min(1, nc) * 0.7;
     // (whipped flat, they stay nearer upright than the bike does)
-    const rollIn = clamp(-lean * 0.3, -0.3, 0.3) - whp * (0.14 + 0.12 * wb);
+    // (and in a slide the bike's pushed down under them: they sit up on top of it)
+    const rollIn = clamp(-lean * (0.3 + 0.3 * sld), -0.45, 0.45) - whp * (0.14 + 0.12 * wb) - wob * 0.12;
     const chest = this.chest;
     _c.set(Math.sin(tl), Math.cos(tl) * Math.cos(rollIn), Math.cos(tl) * Math.sin(rollIn));
     chest.copy(hip).addScaledVector(_c, DIM.torso);
