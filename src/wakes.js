@@ -239,10 +239,29 @@ export class Wakes {
         uWakeB: { value: Array.from({ length: WAKE_MAX }, () => new THREE.Vector4(1, 1, 0, 1)) },
         uWakeC: { value: Array.from({ length: WAKE_MAX }, () => new THREE.Vector4(0.3, 0, 0, 0)) },
         uWakeT: { value: Array.from({ length: WAKE_MAX * TRAIL }, () => new THREE.Vector3(0, 0, 0)) },
+        // (the light graphics only: where the two arms of the V are at each
+        // point of the path, worked out here once instead of at every pixel)
+        uWakeArm: { value: Array.from({ length: WAKE_MAX * TRAIL }, () => new THREE.Vector4(0, 0, 0, 0)) },
         uWakeN: this.uN,
       };
     }
     return this._v;
+  }
+
+  // the arms of slot s's V for the shader (see wakeArm in WAKE_GLSL): the
+  // path's point pushed out sideways, left in xy and right in zw; x is huge
+  // where the path has no direction
+  arms(s, i) {
+    const tr = s.tr, A = this._v.uWakeArm.value, n = _na;
+    for (let k = 0; k < TRAIL; k++) {
+      const v = A[i * TRAIL + k];
+      if (!nrmAt(tr, k, n)) {
+        v.set(1e30, 0, 0, 0);
+        continue;
+      }
+      const y = 0.5 * s.B + Math.max(tr[k * 3 + 2], 0) * s.tanT;
+      v.set(tr[k * 3] + n.x * y, tr[k * 3 + 1] + n.z * y, tr[k * 3] - n.x * y, tr[k * 3 + 1] - n.z * y);
+    }
   }
 
   // set this frame's boats; the shader gets the ones nearest (cx, cz)
@@ -260,6 +279,7 @@ export class Wakes {
       this._v.uWakeB.value[i].set(s.L, s.B, s.A, s.lam);
       this._v.uWakeC.value[i].set(s.tanT, s.len, s.foam ?? 0.8, 0);
       for (let k = 0; k < TRAIL; k++) this._v.uWakeT.value[i * TRAIL + k].set(s.tr[k * 3], s.tr[k * 3 + 1], s.tr[k * 3 + 2]);
+      if (this.lite) this.arms(s, i);
     });
   }
 
@@ -290,8 +310,14 @@ export class Wakes {
   }
 }
 
+// (LITE, the light graphics: the nearest four wakes, and the arms of the V
+// come ready worked out in uWakeArm. The shape is the same.)
 export const WAKE_GLSL = /* glsl */ `
+#ifdef LITE
+#define WAKE_MAX 4
+#else
 #define WAKE_MAX ${WAKE_MAX}
+#endif
 #define WAKE_TRAIL ${TRAIL}
 uniform vec4 uWakeA[WAKE_MAX]; // centre x, z, radius squared (to skip it fast)
 uniform vec4 uWakeB[WAKE_MAX]; // length, beam, crest height, crest spacing
@@ -323,6 +349,40 @@ vec2 wakeMeasure(vec2 p, int i) {
   return q;
 }
 
+#ifdef LITE
+uniform vec4 uWakeArm[WAKE_MAX * WAKE_TRAIL]; // each arm at each point of the path: left x, z, right x, z
+
+// distance outside one arm of the V (x; negative inside) and how far behind
+// the bow (y), for side +1 or -1. z is 0 if there is no arm here.
+vec3 wakeArm(vec2 p, int i, float side) {
+  float best = 1e18, bt = 0.0;
+  int bk = -1;
+  vec2 bq = vec2(0.0);
+  for (int k = 0; k < WAKE_TRAIL - 1; k++) {
+    vec4 qa = uWakeArm[i * WAKE_TRAIL + k];
+    vec4 qb = uWakeArm[i * WAKE_TRAIL + k + 1];
+    if (qa.x > 1e20 || qb.x > 1e20) continue;
+    vec2 a = side > 0.0 ? qa.xy : qa.zw;
+    vec2 e = (side > 0.0 ? qb.xy : qb.zw) - a;
+    float l2 = dot(e, e);
+    if (l2 < 1e-4) continue;
+    float t = clamp(dot(p - a, e) / l2, 0.0, 1.0);
+    vec2 q = a + e * t;
+    float e2 = dot(p - q, p - q);
+    if (e2 < best) {
+      best = e2;
+      bk = k;
+      bt = t;
+      bq = q;
+    }
+  }
+  if (bk < 0) return vec3(0.0);
+  vec3 pa = uWakeT[i * WAKE_TRAIL + bk];
+  vec3 pb = uWakeT[i * WAKE_TRAIL + bk + 1];
+  vec2 c = mix(pa.xy, pb.xy, bt);
+  return vec3((dot(p - bq, bq - c) >= 0.0 ? 1.0 : -1.0) * sqrt(best), mix(pa.z, pb.z, bt), 1.0);
+}
+#else
 // the path's sideways direction at trail point k
 vec2 wakeNrm(int i, int k) {
   vec2 a = uWakeT[i * WAKE_TRAIL + max(k - 1, 0)].xy;
@@ -359,6 +419,7 @@ vec3 wakeArm(vec2 p, int i, float side) {
   r.x *= sqrt(best);
   return r;
 }
+#endif
 
 // the nearer arm of wake i: (distance outside it, behind the bow, found)
 vec3 wakeV(vec2 p, int i) {

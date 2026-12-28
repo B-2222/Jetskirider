@@ -45,6 +45,9 @@ export const SKIS = [
   },
   {
     id: 'spark',
+    // (retired: out of the shop, the goals and the website. Whoever bought one
+    // keeps it: it stays in their garage, their saves and the lobbies.)
+    retired: true,
     price: 1000,
     name: 'TIDDLER 60',
     tagline: '900 cc · 60 hp',
@@ -770,7 +773,7 @@ SKIS.push(
     trimUp: 12 * DEG, trimDown: 5 * DEG, steerMax: 18 * DEG,
     turnR: 18, grip: 90, gMax: 1.7, slide: 0.58, sternBias: 1.05, carve: 0.95, unhook: 0.4,
     leanTorque: 330, yawK: 2.4, bankK: 0.3, bankMax: 0.18, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
-    hullK: 1.3, drive: 'inboard', surface: true, propRise: 0.14, tiltRise: 0.3, propY: -0.36, rooster: 3.4, cgAft: 0.16, trimLift: 0.05, holeLift: 2.0,
+    hullK: 1.3, drive: 'inboard', surface: true, propRise: 0.14, tiltRise: 0.06, propY: -0.36, rooster: 3.4, cgAft: 0.16, trimLift: 0.05, holeLift: 2.0,
     drives: 1, idleRpm: 2000, maxRpm: 9500, cyl: 12, supercharged: false,
     stats: { speed: 1.0, accel: 0.95, grip: 0.45, tricks: 0.05 },
     colorways: [{ name: 'White / Navy / Red', hull: 0xf6f7f9, deck: 0x14264d, accent: 0xd22a1f, seat: 0x15171b, trim: 0xd22a1f }],

@@ -76,9 +76,12 @@ import { Traffic } from './traffic.js';
 import { MiniMap } from './minimap.js';
 import { Wildlife } from './wildlife.js';
 import { kv } from './storage.js';
-import { Quality } from './quality.js';
+import { Quality, gfxStart } from './quality.js';
+import { FarDetail } from './fardetail.js';
 import { Install } from './install.js';
 import { FullScreen } from './fullscreen.js';
+import { Earn } from './earn.js';
+import { FirstRide, SCHOOL_MAP } from './firstride.js';
 import { CG } from './crazy.js';
 import { arrive, welcome } from './arrive.js';
 import { MAKER } from './brand.js';
@@ -207,7 +210,13 @@ class Game {
     this.canvas = $('gl');
     const coarse = matchMedia('(pointer: coarse)').matches;
     this.mobile = coarse;
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: !coarse, powerPreference: 'high-performance' });
+    // what the graphics start on (quality.js). A computer that starts on the
+    // light graphics because it is a slow one draws without anti-aliasing,
+    // like a phone: on a weak graphics chip that is a good part of each frame.
+    // (The full graphics smooth their edges in their own pass, so they look
+    // the same either way.)
+    const gs = gfxStart(coarse);
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: !coarse && !gs.noAA, powerPreference: 'high-performance' });
     this.maxPR = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2);
     if (params.get('pr')) this.maxPR = parseFloat(params.get('pr'));
     this.pr = this.maxPR;
@@ -224,7 +233,10 @@ class Game {
     // bloom on the brightest highlights (sun glints, backlit spray), a light
     // grade and a vignette. Desktop only; it switches itself off if the frame
     // rate struggles (?bloom=0 turns it off).
-    this.setupPost(!coarse && params.get('bloom') !== '0');
+    // (not set up on a device that starts on the light graphics, until the
+    // full ones are picked: quality.js)
+    this.wantPost = !coarse && params.get('bloom') !== '0';
+    this.setupPost(this.wantPost && !gs.lite);
 
     // --- world -------------------------------------------------------------
     this.waves = new Waves();
@@ -401,7 +413,9 @@ class Game {
     this.audio = new Audio();
     this.buildSki();
     this.tricks = new Tricks((label, pts, kind, combo, info) => {
-      this.popTrick(label, pts, kind, this.earnTrick(pts, kind, info));
+      const paid = this.earnTrick(pts, kind, info);
+      this.popTrick(label, pts, kind, paid);
+      if (this.firstRide) this.firstRide.onTrick(label, pts, kind, info, paid);
       if (kind !== 'note') this.progressTrick(label, pts, combo, info || {});
       if (kind !== 'note' && this.mp) this.mp.noteTrick(label, pts);
       this.missionEvent('trick', label);
@@ -509,7 +523,7 @@ class Game {
     // the admin reset my save (for cheating)
     this.mp.onWipe = () => {
       this.career.wipe();
-      if (!this.career.owns(this.spec.id)) this.selectSki(SKIS.findIndex((x) => x.id === START_SKI));
+      if (!this.career.owns(this.spec.id) && this.spec.id !== this.lentId) this.selectSki(SKIS.findIndex((x) => x.id === START_SKI));
       this.refreshCareerUi();
       this.toast('THE ADMIN RESET YOUR SAVE', 'Cheating is not allowed. You are starting again.', 0);
       this.refreshMp();
@@ -571,7 +585,7 @@ class Game {
       }
     }
 
-    this.quality = new Quality(this);
+    this.quality = new Quality(this, gs);
     // (plainer riders on phones, and where the graphics are light)
     if (this.mobile || this.quality.wantsLite) {
       setRiderDetail(0.72);
@@ -582,8 +596,28 @@ class Game {
       if (this.state === 'ride') this.showHint('<b>LIGHTER GRAPHICS ON</b> to keep it smooth on this computer. Change it in Settings.', 5);
       this.refreshSettings?.();
     };
+    // The light graphics (quality.js), each time they go on, off or a step up
+    // or down: the small parts of far-off things are left out (bigger ones on
+    // the plainest steps), and the sea and the sky are drawn after the things
+    // in front of them, so a slow graphics chip only works out the part of
+    // each that shows. The picture is the same either way round; the full
+    // graphics keep the order they have always had.
+    this.far = new FarDetail(this.scene);
+    this.onQuality = () => {
+      const q = this.quality, lite = !!q.lite;
+      this.far.set(lite ? (q.plain ? 4 : 2.5) : 0);
+      this.sky.setBehind(lite);
+      this.ocean.mesh.renderOrder = lite ? 900 : -10;
+    };
     this.install = new Install(this);
     this.full = new FullScreen(this);
+    // what you're saving for and every way to earn it; and a new player's first minute
+    this.earn = new Earn(this);
+    this.firstRide = new FirstRide(this);
+    // (?firstride=1, or sent here from another map by Controls: play it)
+    const tsGo = !!store.get('ts-go', '') && this.firstRide.here;
+    store.set('ts-go', '');
+    if (params.get('firstride') || tsGo) this.firstRide.force = true;
     this.quality.apply();
 
     this.last = performance.now();
@@ -593,7 +627,7 @@ class Game {
     this.setupCrazy();
     this.renderer.setAnimationLoop((t) => this.frame(t));
     if (params.get('autostart')) this.ride();
-    else if (this.jumpHint !== undefined || this.surfSchool.want) this.rideClick();
+    else if (this.jumpHint !== undefined || this.surfSchool.want || tsGo) this.rideClick();
   }
 
   makeBuoyList() {
@@ -1612,6 +1646,51 @@ class Game {
     this.rideClick();
   }
 
+  // Trick School again (Controls): from its first lesson, at Palm Bay
+  replayFirstRide() {
+    $('help').hidden = true;
+    const F = this.firstRide;
+    if (!F.here) {
+      store.set('ts-go', '1');
+      return this.switchMap(SCHOOL_MAP);
+    }
+    if (this.state === 'ride' && !this.isCar) {
+      F.pause();
+      F.force = true;
+      return F.onRide();
+    }
+    if (this.spec.car || !this.career.owns(this.spec.id)) this.selectSki(Math.max(0, this.skiIndexOf(START_SKI)));
+    if (this.carPreview || this.spec.car) return;
+    F.force = true;
+    this.rideClick();
+  }
+
+  // A craft lent for a while (Trick School): yours to ride, not to keep. It
+  // is never saved as your ski, earns no mastery, and goes back with unlend().
+  lend(id) {
+    const i = this.skiIndexOf(id);
+    if (i < 0) return;
+    if (!this.lentId) this.ownIndex = this.skiIndex;
+    this.lentId = id;
+    this.selectSki(i);
+    if (this.state === 'ride') {
+      this.syncSkiHud();
+      this.refreshHudProg();
+    }
+  }
+
+  unlend() {
+    if (!this.lentId) return;
+    this.lentId = null;
+    const i = this.ownIndex;
+    const mine = i >= 0 && SKIS[i] && this.career.owns(SKIS[i].id) ? i : this.skiIndexOf(START_SKI);
+    this.selectSki(mine);
+    if (this.state === 'ride') {
+      this.syncSkiHud();
+      this.refreshHudProg();
+    }
+  }
+
   // start (or pick up) Surf School: at Breaker Beach, off your ski or boat
   openSurfSchool() {
     const s = this.surfSchool;
@@ -1702,9 +1781,21 @@ class Game {
     this.refreshMenu();
   }
 
+  // is this craft in your garage list? (the admin's own need the code, and a
+  // retired craft is only there for whoever already has one)
+  inGarage(s) {
+    return (!s.admin || this.career.isAdmin) && (!s.retired || this.career.owns(s.id));
+  }
+
+  // A school that owns the ride (4WD School, or Trick School and its lent
+  // craft): races, jobs and teleports wait until it is over.
+  get schooling() {
+    return !!(this.school && this.school.on) || !!(this.firstRide && this.firstRide.on);
+  }
+
   // step through the garage in price order
   stepSki(d) {
-    const order = this.order.filter((i) => !SKIS[i].admin || this.career.isAdmin);
+    const order = this.order.filter((i) => this.inGarage(SKIS[i]));
     const k = Math.max(0, order.indexOf(this.skiIndex));
     this.selectSki(order[(k + d + order.length) % order.length]);
   }
@@ -2158,6 +2249,7 @@ class Game {
     const c = money(this.career.cash);
     $('wallet').textContent = c;
     if (this.ui) this.ui.cash.textContent = c;
+    if (this.earn) this.earn.refresh();
     if (this.state === 'menu') this.refreshMenu();
   }
 
@@ -2171,7 +2263,8 @@ class Game {
     const r = this.race;
     const p = this.phys;
     const now = this.mp.worldClock();
-    const free = this.state === 'ride' && !this.wipe.on && (r.state === 'idle' || r.state === 'done') && !this.cops.active && !this.taxi.carrying;
+    // (not in Trick School: its first lesson is right beside the start circle)
+    const free = this.state === 'ride' && !this.wipe.on && (r.state === 'idle' || r.state === 'done') && !this.cops.active && !this.taxi.carrying && !(this.firstRide && this.firstRide.on);
     const tall = this.raceTooTall();
     const inside = free && !tall && r.inCircle(p.px, p.pz);
     // (too tall for a bridge on the course: say so, rather than trap it there)
@@ -2304,7 +2397,7 @@ class Game {
   // free to line up on the drag strip: on the water (not in a 4WD), not in
   // the buoy race or 4WD School
   dragOk() {
-    return !this.isCar && !this.carPreview && !this.spec.car && this.race.state === 'idle' && !this.raceQ && !(this.school && this.school.on) && !(this.photo && this.photo.on) && !this.watching && !this.showcaseOn && !this.cops.active && !this.taxi.carrying;
+    return !this.isCar && !this.carPreview && !this.spec.car && this.race.state === 'idle' && !this.raceQ && !this.schooling && !(this.photo && this.photo.on) && !this.watching && !this.showcaseOn && !this.cops.active && !this.taxi.carrying;
   }
 
   // start a police job where you are
@@ -2436,7 +2529,7 @@ class Game {
   // to the waiting taxi passenger or the lost cargo
   goJob(kind) {
     this.closeRaces();
-    if (this.school && this.school.on) return;
+    if (this.schooling) return;
     const s = kind === 'taxi' ? this.taxi.goSpot() : this.salvage.goSpot();
     if (!s) return this.showHint('Nothing to go to just now.', 2);
     this.teleport(s);
@@ -2650,7 +2743,7 @@ class Game {
     const el = this.ui.jobDir;
     const r = this.race;
     let tg = null, lbl = '', dmin = Infinity;
-    const free = this.state === 'ride' && !this.wipe.on && !this.taxi.carrying && !this.cops.active && this.drag.state === 'idle' && r.state !== 'grid' && r.state !== 'run' && !this.raceQ && !(this.school && this.school.on) && !(this.mxRace && this.mxRace.hush);
+    const free = this.state === 'ride' && !this.wipe.on && !this.taxi.carrying && !this.cops.active && this.drag.state === 'idle' && r.state !== 'grid' && r.state !== 'run' && !this.raceQ && !this.schooling && !(this.mxRace && this.mxRace.hush);
     if (free) {
       const tx = this.isBike ? null : this.taxi.mark(); // (no room on a bike)
       if (tx) {
@@ -2753,10 +2846,12 @@ class Game {
     this.scene.fog.color.setRGB(tod.horizon[0], tod.horizon[1], tod.horizon[2]);
     const now = performance.now();
     const moved = Math.abs(tod.phase - (this.envPhase ?? -1));
-    if (force || !this.envTex || (now - (this.envT || 0) > 2500 && Math.min(moved, 1 - moved) > 0.002)) {
+    // (on the light graphics a re-bake is a stutter a slow computer can feel,
+    // so there it waits four times as long: the light moves too slowly to tell)
+    const step = this.quality && this.quality.lite ? 0.008 : 0.002;
+    if (force || !this.envTex || (now - (this.envT || 0) > 2500 && Math.min(moved, 1 - moved) > step)) {
       this.envT = now;
       this.envPhase = tod.phase;
-      if (this.envTex) this.envTex.dispose();
       this.envTex = this.sky.makeEnvironment(this.renderer);
       this.scene.environment = this.envTex;
       this.applyEnv();
@@ -3194,6 +3289,7 @@ class Game {
     $('raceGoClose').addEventListener('click', () => this.closeRaces());
     $('btnSchool').addEventListener('click', () => (SKIS[this.skiIndex].car ? this.openSchool() : this.openSurfSchool()));
     $('helpSurf').addEventListener('click', () => this.openSurfSchool());
+    $('helpFirst').addEventListener('click', () => this.replayFirstRide());
     $('specStop').addEventListener('click', () => this.stopSpectate());
     $('specPrev').addEventListener('click', () => this.stepSpectate(-1));
     $('specNext').addEventListener('click', () => this.stepSpectate(1));
@@ -3385,6 +3481,9 @@ class Game {
         crateAll++;
         if (C.hasCos(cat.kind, it.id)) crateHave++;
       } else if (it.mastery && !it.admin) {
+        // (a retired craft's wrap counts only for whoever can still earn it)
+        const sk = SKIS.find((k) => k.id === it.mastery);
+        if (sk && sk.retired && !C.owns(sk.id) && !C.hasCos(cat.kind, it.id)) continue;
         mastAll++;
         if (C.hasCos(cat.kind, it.id)) mastHave++;
       }
@@ -3738,7 +3837,8 @@ class Game {
       this.trial = null;
       this.buildSki();
       chip.hidden = true;
-      const how = w.mastery ? 'Master the ' + SKIS.find((k) => k.id === w.mastery).name + ' to unlock it' : w.crate ? 'Find it in mystery crates' : w.earn ? 'Win it: ' + this.howEarned(w).toLowerCase() : w.price ? 'Buy it in STYLE' : '';
+      const wSki = w.mastery ? SKIS.find((k) => k.id === w.mastery) : null;
+      const how = wSki ? (wSki.retired && !this.career.owns(wSki.id) ? '' : 'Master the ' + wSki.name + ' to unlock it') : w.crate ? 'Find it in mystery crates' : w.earn ? 'Win it: ' + this.howEarned(w).toLowerCase() : w.price ? 'Buy it in STYLE' : '';
       this.toast('TRIAL OVER', w.name + (how ? ' · ' + how : ''), 0);
       return;
     }
@@ -3984,7 +4084,8 @@ class Game {
     if (this.careerKey !== this.career.key || A.swapped) {
       this.careerKey = this.career.key;
       A.swapped = false;
-      if (!this.career.owns(this.spec.id)) this.selectSki(SKIS.findIndex((s) => s.id === START_SKI));
+      if (this.spec.id === this.lentId) this.buildSki(); // (on a lent craft: it stays lent)
+      else if (!this.career.owns(this.spec.id)) this.selectSki(SKIS.findIndex((s) => s.id === START_SKI));
       else {
         this.spec = this.tuned(SKIS[this.skiIndex]);
         this.buildSki();
@@ -4078,6 +4179,8 @@ class Game {
   closePick(back) {
     $('lobbyPick').hidden = true;
     if (!back) return;
+    this.afterRide = null;
+    if (this.firstRide) this.firstRide.force = false;
     this.surfSchool.want = false;
     this.schoolPending = false;
   }
@@ -4133,7 +4236,7 @@ class Game {
       const i = +b.dataset.i;
       const sk = SKIS[i];
       const own = C.owns(sk.id);
-      b.hidden = (sk.admin && !C.isAdmin) || skiCat(sk) !== this.skiCat;
+      b.hidden = !this.inGarage(sk) || skiCat(sk) !== this.skiCat;
       b.setAttribute('aria-selected', i === this.skiIndex ? 'true' : 'false');
       b.classList.toggle('locked', !own);
       const pr = b.querySelector('.price');
@@ -4183,6 +4286,7 @@ class Game {
       $('towVal').textContent = t ? t.name : 'Nothing';
     }
     $('btnRide').disabled = !own;
+    if (this.earn) this.earn.refresh();
     // (a controller on RIDE stays on the button in its place)
     if (this.padFocusEl && this.padFocusEl.hidden && (this.padFocusEl === $('btnRide') || this.padFocusEl === $('btnBuy'))) this.setPadFocus(own ? $('btnRide') : $('btnBuy'));
     if (this.adm) this.adm.refreshMenu(s);
@@ -4335,7 +4439,7 @@ class Game {
   }
 
   ride() {
-    if (!this.career.owns(this.spec.id)) {
+    if (!this.career.owns(this.spec.id) && this.spec.id !== this.lentId) {
       this.toast('LOCKED', 'That ski is not yours yet. Buy it, or pick one you own.', 0);
       return;
     }
@@ -4355,11 +4459,16 @@ class Game {
     this.syncSkiHud();
     this.refreshHudProg();
     if (this.school) this.school.onRide();
-    if (!store.get('mst-hint', '') && masteryWrapOf(SKIS[this.skiIndex].id) && this.career.owns(SKIS[this.skiIndex].id)) {
+    // (a brand-new player's first ride has its own card: no other hints over it)
+    const first = this.firstRide.onRide();
+    if (first) this.shownHint = true;
+    if (!first && !store.get('mst-hint', '') && masteryWrapOf(SKIS[this.skiIndex].id) && this.career.owns(SKIS[this.skiIndex].id)) {
       store.set('mst-hint', '1');
       setTimeout(() => !this.surf.on && this.showHint('<b>SKI MASTERY</b>: every ski levels up as you ride it (top left). Reach M10 and it unlocks its own animated wrap.', 7), 9500);
     }
-    if (!this.shownHint || (this.spec.bash && !this.shownBash)) {
+    if (first) {
+      // (Trick School says what to press: the other how-tos wait their turn)
+    } else if (!this.shownHint || (this.spec.bash && !this.shownBash)) {
       // (a tinny rides like nothing else: its own how-to the first time)
       if (this.spec.bash) this.shownBash = true;
       this.shownHint = true;
@@ -4383,6 +4492,12 @@ class Game {
     // (just teleported to the race circle from another map: say what it is)
     if (this.jumpHint === 'circle' && !this.isCar) this.circleHint();
     this.jumpHint = undefined;
+    // (GO on the ways to earn list, pressed in the garage)
+    if (this.afterRide) {
+      const f = this.afterRide;
+      this.afterRide = null;
+      f();
+    }
   }
 
   circleHint() {
@@ -4568,7 +4683,9 @@ class Game {
           ? q.lite
             ? this.mobile
               ? 'Light graphics are on, as this is a phone or tablet. They turn themselves down if it gets slow.'
-              : 'Light graphics are on, as this computer was running slow with the full ones. Pick Full to go back to them.'
+              : q.guess
+                ? 'Light graphics are on, as this looks like a Chromebook or a slow computer. They turn themselves down if it gets slow. Pick Full to try the full ones.'
+                : 'Light graphics are on, as this computer was running slow with the full ones. Pick Full to go back to them.'
             : this.mobile
               ? 'Full graphics on this device. Phones and tablets get the light ones.'
               : 'Full graphics on this computer. If it runs slow, light ones turn on by themselves.'
@@ -4772,6 +4889,8 @@ class Game {
 
   openMenu() {
     this.closeChat();
+    // (Trick School waits, and its lent craft goes back: the garage is yours)
+    if (this.firstRide) this.firstRide.pause();
     if (this.photo && this.photo.on) this.photo.exit();
     if (this.walker) this.endWalk();
     if (this.surf.on) this.surf.stop(true);
@@ -6101,6 +6220,7 @@ class Game {
       else if (!$('help').hidden) $('help').hidden = true;
       else if (!$('lobbyPick').hidden) this.closePick(true);
       else if (!$('raceGo').hidden) this.closeRaces();
+      else if (this.earn.isOpen) this.earn.close();
       else if (this.state === 'ride') this.openMenu();
       else if (this.hasRidden) this.ride();
     }
@@ -6222,7 +6342,7 @@ class Game {
       else if (inp.padWas(PAD.RS) || inp.padPressed.has(PAD.RIGHT)) this.setCam(this.camMode === 4 ? 0 : 4);
       if (inp.padPressed.has(PAD.LEFT)) this.toggleLookBack();
       if (inp.padPressed.has(PAD.DOWN) && !this.wipe.on) this.respawn(true);
-      if (inp.padPressed.has(PAD.UP) && !this.wipe.on) this.school && this.school.on ? this.school.padAct() : this.jumpSpot();
+      if (inp.padPressed.has(PAD.UP) && !this.wipe.on) this.school && this.school.on ? this.school.padAct() : this.firstRide.on ? this.firstRide.padAct() : this.jumpSpot();
       if (!this.isCar && inp.padWas(PAD.LS)) this.surf.toggle();
       if (this.isCar) {
         if (inp.padWas(PAD.LB)) this.carShift(-1);
@@ -6239,6 +6359,7 @@ class Game {
     if (inp.padWas(PAD.A) && this.padFocusEl && document.contains(this.padFocusEl)) this.padFocusEl.click();
     if (inp.padWas(PAD.B)) {
       if (helpOpen) $('help').hidden = true;
+      else if (this.earn.isOpen) this.earn.close();
       else if (!$('lobbyPick').hidden) this.closePick(true);
       else if (this.hasRidden) this.ride();
     }
@@ -6252,7 +6373,7 @@ class Game {
   }
 
   padNav(dx, dy) {
-    const root = !$('settings').hidden ? $('settings') : !$('help').hidden ? $('help') : !$('raceGo').hidden ? $('raceGo') : !$('lobbyPick').hidden ? $('lobbyPick') : $('menu');
+    const root = !$('settings').hidden ? $('settings') : !$('help').hidden ? $('help') : this.earn.isOpen ? $('earnBox') : !$('raceGo').hidden ? $('raceGo') : !$('lobbyPick').hidden ? $('lobbyPick') : $('menu');
     const items = [...root.querySelectorAll('button, input')].filter((el) => el.offsetParent !== null && !el.disabled);
     if (!items.length) return;
     let cur = this.padFocusEl;
@@ -6536,6 +6657,7 @@ class Game {
       else {
         // (the picture is not moved up for the buttons here: a photo is framed on the middle)
         if (this.camera.view && this.camera.view.enabled) this.camera.clearViewOffset();
+        this.far.update(dt, this.camera, this.renderer.domElement.height);
         this.photo.frame(dt);
         this.frames = (this.frames || 0) + 1;
         return;
@@ -6636,6 +6758,7 @@ class Game {
     this.updateRig(dt);
     this.updateCrawlHint();
     if (this.school) this.school.update(dt);
+    this.firstRide.update(dt);
     this.surfSchool.update(dt);
     if (this.riderShown(this.spec) && !(this.isBike && this.wipe.on)) this.rider.update(dt, this.model, this.skiGroup, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: T.superman || 0 });
 
@@ -6772,12 +6895,12 @@ class Game {
       const riding = !this.wipe.on && !this.walker;
       if (this.taxi.carrying && (this.walker ? 'walk' : this.spec.id !== this.taxiSpecId ? 'swap' : '')) this.taxi.cancel(this.walker ? 'walk' : 'swap');
       // (no fares on a dirt bike: nowhere for a passenger to sit)
-      const busy = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || !!(this.school && this.school.on) || !!this.isBike || !!(this.mxRace && (this.mxRace.busy() || this.mxRace.q));
+      const busy = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || this.schooling || !!this.isBike || !!(this.mxRace && (this.mxRace.busy() || this.mxRace.q));
       this.taxi.update(dt, time, p, this.spec, riding, this.isCar, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: 0 }, this.model, this.skiGroup, busy);
       this.taxi.tick(time, this.camera.position);
       // (cargo near by isn't worth a word in the middle of a race or a timed lap)
       const racing = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || !!(this.mxRace && (this.mxRace.busy() || this.mxRace.q)) || !!(this.mxLaps && this.mxLaps.state === 'run');
-      this.salvage.update(dt, time, p, this.spec, riding && !(this.school && this.school.on), this.isCar, racing);
+      this.salvage.update(dt, time, p, this.spec, riding && !this.schooling, this.isCar, racing);
       this.career.hireTick(dt);
       if (!this.tillFullSaid && this.career.data.till > 0 && this.career.data.till >= this.career.tillCap()) {
         this.tillFullSaid = true;
@@ -6919,7 +7042,13 @@ class Game {
       }
       this.updateCirclePointer();
       this.updateJobPointer();
-      this.drawMiniMap(dt);
+      // (the light graphics redraw the mini map every other frame, and every
+      // third on the plainest steps)
+      this.mapT = (this.mapT || 0) + dt;
+      if (!this.quality.lite || this.frames % (this.quality.plain ? 3 : 2) === 0) {
+        this.drawMiniMap(this.mapT);
+        this.mapT = 0;
+      }
     } else {
       if (!this.ui.race.hidden) this.ui.race.hidden = true;
       if (!this.ui.drag.hidden) this.ui.drag.hidden = true;
@@ -6942,6 +7071,7 @@ class Game {
       for (const j of this.effects.jets || [this.effects.jet]) j.build(this.camera.position, cd);
       this.effects.wash.build(this.camera.position, cd);
       this.mp.buildJets(this.camera.position, cd);
+      this.far.update(dt, this.camera, this.renderer.domElement.height);
       if (this.bloomOn && this.composer) this.composer.render(dt);
       else this.renderer.render(this.scene, this.camera);
     }
@@ -7225,6 +7355,7 @@ class Game {
   // another map reloads the game into that map, at that race.
   openRaces() {
     if (this.state !== 'ride') return;
+    if (this.firstRide && this.firstRide.on) return this.firstRide.note('Races and jobs wait until Trick School is over. ✕ skips the school.');
     if (this.school && this.school.on) return this.showHint('Teleports are off during 4WD School. ✕ on the card leaves it.', 2.4);
     const car = this.isCar;
     if (car && !MAP.coast) return this.showHint('Races are on the water: <kbd>Tab</kbd> back to your ski or boat first.', 2.6);
@@ -7251,6 +7382,10 @@ class Game {
     };
     const far = (d) => (d > 950 ? (d / 1000).toFixed(1) + ' km' : Math.round(d / 10) * 10 + ' m');
     const p = this.phys;
+    big('WAYS TO EARN', 'Everything that pays, what it pays, and what you are saving for', () => {
+      this.closeRaces();
+      this.earn.open();
+    }).classList.add('rg-job', 'rg-cash');
     head('HERE · ' + MAP.name);
     const r = this.career.race(MAP.id);
     const medal = r ? ['Bronze', 'Silver', 'Gold'][r.medal] : '';
@@ -7396,6 +7531,7 @@ class Game {
 
   // G / pad up: hop between the first two spots
   jumpSpot() {
+    if (this.firstRide && this.firstRide.on) return;
     if (this.school && this.school.on) return this.showHint('Teleports are off during 4WD School. ✕ on the card leaves it.', 2.4);
     const names = this.spotNames();
     if (this.isCar) {
@@ -7432,7 +7568,7 @@ class Game {
     const dz = WAVE_ZONE.z - p.pz;
     const d = Math.hypot(dx, dz) - WAVE_ZONE.rIn;
     // a bigger set on the horizon: say so while there is time to get there
-    const taken = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || this.taxi.carrying || !!(this.school && this.school.on) || !!(this.surfSchool && this.surfSchool.on);
+    const taken = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || this.taxi.carrying || this.schooling || !!(this.surfSchool && this.surfSchool.on);
     if (d < 450 && this.state === 'ride' && !taken) {
       const S = this.waves.surf;
       S.update(p.time);

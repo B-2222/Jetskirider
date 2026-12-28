@@ -55,7 +55,8 @@ export class Input {
 
   // The touch controls. Your left thumb steers from wherever it lands on the
   // left of the screen: the stick comes to it. The pedals and buttons take a
-  // near miss too, your thumb can roll from GAS to BRAKE without lifting, and
+  // near miss too, your thumb can roll from GAS to BRAKE without lifting, or
+  // from GAS up onto SLIDE to hold both (a powerslide with one thumb), and
   // the ones that stand in for a key (LOW, HITCH, RECOVER...) go when you let
   // go, so sliding off one calls it off.
   setupTouch(root) {
@@ -146,7 +147,7 @@ export class Input {
       else if (name === 'jump' && v) this.pressed.add('Space');
     };
     const held = (b, but) => {
-      for (const [id, h] of holds) if (h.b === b && id !== but) return true;
+      for (const [id, h] of holds) if ((h.b === b || h.also === b) && id !== but) return true;
       return false;
     };
     const press = (id, b) => {
@@ -160,6 +161,7 @@ export class Input {
       if (!h) return;
       holds.delete(id);
       if (!held(h.b)) set(h.b, false);
+      if (h.also && !held(h.also)) set(h.also, false);
       if (tap && !h.off && h.b.dataset.key) {
         this.pressed.add(h.b.dataset.key);
         this.buzz(16);
@@ -169,6 +171,28 @@ export class Input {
       const r = b.getBoundingClientRect();
       if (!(r.width > 0)) return 1e9;
       return Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+    };
+    // The gas thumb rolled up onto SLIDE holds both: the gas stays on, and
+    // SLIDE lets go when the thumb comes back off it. Only from the gas, and
+    // only once the thumb is well inside SLIDE, so one that drifts about on
+    // the gas never sets it off. (Not a 4WD's handbrake or a bike's lean,
+    // which share the button.)
+    const slideBtn = root.querySelector('[data-btn="fwd"]');
+    const inside = (b, x, y, pad) => {
+      const r = b.getBoundingClientRect();
+      return r.width > 0 && x >= r.left + pad && x <= r.right - pad && y >= r.top + pad && y <= r.bottom - pad;
+    };
+    const roll = (id, h, x, y) => {
+      if (this.four || this.bike || !slideBtn) return;
+      if (!h.also) {
+        if (!inside(slideBtn, x, y, 8)) return;
+        h.also = slideBtn;
+        if (!held(slideBtn, id)) set(slideBtn, true);
+        this.buzz(12);
+      } else if (gap(slideBtn, x, y) > 10) {
+        h.also = null;
+        if (!held(slideBtn)) set(slideBtn, false);
+      }
     };
     // the button nearest a tap that landed beside them (more room round the
     // pedals than the small ones)
@@ -216,7 +240,7 @@ export class Input {
         if (gap(o, e.clientX, e.clientY) < 1 && gap(h.b, e.clientX, e.clientY) > 1) {
           release(e.pointerId, false);
           press(e.pointerId, o);
-        }
+        } else if (n === 'gas') roll(e.pointerId, h, e.clientX, e.clientY);
       } else if (h.b.dataset.key) {
         const off = gap(h.b, e.clientX, e.clientY) > 18;
         if (off !== h.off) {

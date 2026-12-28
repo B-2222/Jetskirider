@@ -13,23 +13,28 @@
 //
 // When craft, prices or pay change in the game, deploy the server as well
 // (server/README.md): a craft it has never heard of is kept, and noted.
-import { Career, HIRE, START_CASH, START_SKI, REFUND_MAX } from '../../src/career.js';
+import { Career, HIRE, START_CASH, START_SKI, REFUND_MAX, CASH_PER_POINT } from '../../src/career.js';
 import { SKIS, TRIMX, trimxBase } from '../../src/specs.js';
 import { itemOf } from '../../src/cosmetics.js';
-import { MISSIONS } from '../../src/missions.js';
+import { MISSIONS, TRICK_SCHOOL } from '../../src/missions.js';
 import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_EVERY, CRATE_PRICE, ELITE_PRICE, DUPE_PAY, MASTERY_MAX, masteryOf, masteryPay, masteryCrate, pageDone } from '../../src/progress.js';
 import { MAX_LEVEL, PRESTIGE_BONUS, levelPay, xpFor } from '../../src/levels.js';
 import { dayNow, streakPay, MONTHS, STREAK_DAYS, SWEEP_PAY } from '../../src/daily.js';
 
-// riding money: the best players have averaged up to $34,000 a minute
-export const RATE = 40000; // $ a minute of real time (more with prestige stars)
-export const BURST = 400000; // how full the bank gets
-export const DAY_MAX = 8e6; // and at most this in a day
-export const FIRST_MAX = 3e6; // a guest's progress moving into a new account
+// riding money: the best players averaged up to $34,000 a minute when a trick
+// point paid $0.06. Nearly all of that is trick cash, so these ceilings go up
+// and down with what a point pays (LIFT: 1 at $0.06), and stay the same
+// distance above the best real riders.
+const LIFT = Math.max(1, CASH_PER_POINT / 0.06);
+export const RATE = Math.round(40000 * LIFT); // $ a minute of real time (more with prestige stars)
+export const BURST = Math.round(400000 * LIFT); // how full the bank gets
+export const DAY_MAX = Math.round(8e6 * LIFT); // and at most this in a day
+export const FIRST_MAX = Math.round(3e6 * LIFT); // a guest's progress moving into a new account
 export const XP_RATE = 9000, XP_BURST = 150000; // XP a minute
 export const MAST_RATE = 15000, MAST_BURST = 60000; // mastery XP a minute
 const DAILY_MAX = 3 * 4000 + SWEEP_PAY + streakPay(10);
-const SCHOOLS = { 'tut-4wd': 2500, 'tut-surf': 1500 }; // (src/tutorial.js, src/surfschool.js)
+// (src/tutorial.js, src/surfschool.js, and Trick School's three lessons: src/firstride.js)
+const SCHOOLS = { 'tut-4wd': 2500, 'tut-surf': 1500, ...Object.fromEntries(TRICK_SCHOOL.map((l) => [l.id, l.pay])) };
 const DAY_MS = 86400000;
 
 const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);

@@ -933,7 +933,10 @@ export class Remote {
   boatSpray(dt, s, dist, speed, budget, surf) {
     const g = this.mp.game;
     const sp = this.spec;
-    if (!surf || !this.model || dist > 260 || s.w || (s.a && !sp.bash)) {
+    // (in the air: nothing off a jet boat; a propeller boat's goes through,
+    // as on their own screen: their prop is out of the water, so its tail
+    // dies away instead of stopping dead each time the hull skips off a chop)
+    if (!surf || !this.model || dist > 260 || s.w || (s.a && !sp.bash && sp.drive === 'jet')) {
       if (this.fx) this.fx.prevPower = 0;
       return;
     }
@@ -971,10 +974,12 @@ export class Remote {
     T.power = bp ? clamp(bp[0], 0, 1) : pw;
     T.pumpLoad = bp ? clamp(bp[1], 0, 1) : pw > 0.02 ? 1 : 0;
     T.nozzleDepth = bp ? clamp(bp[2], -2, 2) : T.waterAtNozzle - T.nozzle.y;
+    const flying = !!s.a && !sp.bash;
+    if (flying && !bp) T.nozzleDepth = -1;
     if (s.f & 1) T.power = 0;
     T.trimAngle = s.tr || 0;
     T.speed = speed;
-    T.wet = 1;
+    T.wet = flying ? 0 : 1;
     // the way the water leaves: aft, up with trim, swung with the wheel
     const tr = T.trimAngle, de = (s.st || 0) * (sp.steerMax || 0.4);
     const jlx = -Math.cos(tr) * Math.cos(de), jly = Math.sin(tr), jlz = Math.cos(tr) * Math.sin(de);

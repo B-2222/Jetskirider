@@ -321,6 +321,9 @@ export class Ocean {
         varying vec3 vWorld;
         varying vec2 vBase;
         varying float vAtt;
+        #ifdef PLAIN
+        varying float vWake;
+        #endif
         void main() {
           vec2 base = position.xz + uCenter;
           float depth = -texture2D(uHeightMap, base / uWorldSize + 0.5).r;
@@ -329,7 +332,11 @@ export class Ocean {
           vec3 wp = vec3(base.x, 0.0, base.y) + d;
           float sfoam;
           wp.y += surfField(wp.xz, sfoam);
-          wp.y += wakeField(wp.xz);
+          float wk = wakeField(wp.xz);
+          wp.y += wk;
+          #ifdef PLAIN
+          vWake = wk;
+          #endif
           vWorld = wp;
           vBase = base;
           vAtt = att;
@@ -353,6 +360,9 @@ export class Ocean {
         varying vec3 vWorld;
         varying vec2 vBase;
         varying float vAtt;
+        #ifdef PLAIN
+        varying float vWake;
+        #endif
 
         void main() {
           vec3 toCam = cameraPosition - vWorld;
@@ -374,18 +384,36 @@ export class Ocean {
             gn.xz -= vec2(sx - sH, sz - sH) / se;
           }
           // boat wakes: their slope, and the white water they churn up
-          #ifdef LITE
-          const float wakeFar = 260.0, wakeNear = 90.0;
+          // (the slope only up close: far off it is too small to see)
+          #ifdef PLAIN
+          const float wakeNear = 90.0, wakeWhite = 450.0;
+          // (the height comes down from the corners of each triangle, and
+          // the slope is how it changes across the screen: nothing worked
+          // out again at each pixel)
+          if (uWakeN > 0 && abs(vWake) > 0.003 && dist < wakeNear) {
+            vec2 px = dFdx(vWorld.xz), py = dFdy(vWorld.xz);
+            float det = px.x * py.y - px.y * py.x;
+            float hx = dFdx(vWake), hy = dFdy(vWake);
+            if (abs(det) > 1e-9) gn.xz -= clamp(vec2(hx * py.y - hy * px.y, hy * px.x - hx * py.x) / det, -1.2, 1.2);
+          }
           #else
-          const float wakeFar = 900.0, wakeNear = 350.0;
+          #ifdef LITE
+          const float wakeNear = 90.0, wakeWhite = 700.0;
+          #else
+          const float wakeNear = 350.0, wakeWhite = 1200.0;
           #endif
-          float wH = uWakeN > 0 && dist < wakeFar ? wakeField(vWorld.xz) : 0.0;
-          // (its slope only up close: far off it is too small to see)
+          float wH = uWakeN > 0 && dist < wakeNear ? wakeField(vWorld.xz) : 0.0;
           if (abs(wH) > 0.003 && dist < wakeNear) {
             float we = 0.3;
             gn.xz -= vec2(wakeField(vWorld.xz + vec2(we, 0.0)) - wH, wakeField(vWorld.xz + vec2(0.0, we)) - wH) / we;
           }
-          if (uWakeN > 0 && dist < 1200.0) sFoam = max(sFoam, wakeFoam(vWorld.xz));
+          #endif
+          #ifdef LITE
+          // (fading out toward where it stops, so it never ends in a hard line)
+          if (uWakeN > 0 && dist < wakeWhite) sFoam = max(sFoam, wakeFoam(vWorld.xz) * smoothstep(wakeWhite, wakeWhite * 0.7, dist));
+          #else
+          if (uWakeN > 0 && dist < wakeWhite) sFoam = max(sFoam, wakeFoam(vWorld.xz));
+          #endif
           float sSteep = clamp(length(gn.xz) * 1.4, 0.0, 1.0);
           vec3 N = normalize(gn.xyz);
           // (a slope that faces away from you but still shows, at the sharp
@@ -400,7 +428,11 @@ export class Ocean {
           vec2 d2 = texture2D(uNormalMap, xz * 0.083 + t * vec2(-0.021, 0.014)).xy * 2.0 - 1.0;
           #endif
           vec2 d3 = texture2D(uNormalMap, xz * 0.31 + t * vec2(0.035, -0.05)).xy * 2.0 - 1.0;
+          #ifdef PLAIN
+          vec2 d4 = vec2(0.0);
+          #else
           vec2 d4 = texture2D(uNormalMap, xz * 1.13 + t * vec2(-0.08, -0.06)).xy * 2.0 - 1.0;
+          #endif
           float nearK = 1.0 / (1.0 + dist * 0.02);
           vec2 dn = d1 * 0.5 + d2 * 0.55 + d3 * 0.42 + d4 * 0.3 * nearK;
           float rip = uRipple * (0.35 + 0.65 * vAtt);
@@ -443,7 +475,9 @@ export class Ocean {
 
           // --- water body -------------------------------------------------------
           vec2 cuv = xz * 0.11;
-          #ifdef LITE
+          #ifdef PLAIN
+          float caust = 0.25;
+          #elif defined(LITE)
           float caust = 0.25;
           if (depth < 6.0) caust = textureLod(uNormalMap, cuv + t * 0.02, 0.0).b * 0.55;
           #else
@@ -469,8 +503,14 @@ export class Ocean {
           vec3 col = mix(body, refl, F * (1.0 - aer * 0.35));
 
           // --- foam -------------------------------------------------------------
+          #ifdef PLAIN
+          // (one look at the noise for the lace and the bubbles, not three)
+          vec4 ln = texture2D(uNoise, xz * 0.11 + t * vec2(0.004, -0.003));
+          float lace = ln.b;
+          #else
           float lace = texture2D(uNoise, xz * 0.11 + t * vec2(0.004, -0.003)).b * 0.65
                      + texture2D(uNoise, xz * 0.37 - t * vec2(0.006, 0.002)).b * 0.35;
+          #endif
           float fine = texture2D(uNoise, xz * 1.9).a;
           // the white water a craft leaves: thick and churned where it's fresh,
           // then it opens up into a web of foam with the sea showing through
@@ -481,7 +521,11 @@ export class Ocean {
           float cov = 1.0 - exp(-f * 0.55);
           // (the bubbles: turned and at their own scale, so no pattern repeats)
           vec2 xr = mat2(0.8, 0.6, -0.6, 0.8) * xz;
+          #ifdef PLAIN
+          float bub = ln.a;
+          #else
           float bub = texture2D(uNoise, xr * 0.53).a;
+          #endif
           float web = lace * 0.66 + (1.0 - bub) * 0.3 + (1.0 - fine) * 0.12;
           float foam = smoothstep(web - 0.1, web + 0.2, cov * 1.2 + 0.05) * smoothstep(0.04, 0.3, f);
           // (thin foam is see-through)
@@ -525,14 +569,19 @@ export class Ocean {
   }
 
   // the mobile graphics: a coarser mesh, and the finer touches left out of
-  // the shader (LITE)
+  // the shader (LITE). 2 is plainer again (PLAIN), for a device that is
+  // struggling: fewer layers of ripple and foam, and one boat wake less far.
   setLite(on) {
-    if (!!this.lite === on) return;
-    this.lite = on;
-    this.material.defines = on ? { LITE: 1 } : {};
+    const lv = +on || 0;
+    if ((this.lite || 0) === lv) return;
+    const mesh = !this.lite !== !lv;
+    this.lite = lv;
+    this.waves.wakes.lite = lv > 0;
+    this.material.defines = lv > 1 ? { LITE: 1, PLAIN: 1 } : lv ? { LITE: 1 } : {};
     this.material.needsUpdate = true;
+    if (!mesh) return;
     this.mesh.geometry.dispose();
-    this.mesh.geometry = on ? makeOceanGeometry(128, 1.056) : makeOceanGeometry();
+    this.mesh.geometry = lv ? makeOceanGeometry(128, 1.056) : makeOceanGeometry();
   }
 
   setTime(tod) {
