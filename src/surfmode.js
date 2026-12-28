@@ -585,7 +585,7 @@ export class SurfMode {
     const f3 = (v) => Math.round(v * 1000) / 1000;
     // (a flip goes out as part of the pitch: everyone's game turns it the short way round)
     const pitch = m === 'air' && r.air.flip ? wrap(r.pitch + r.air.flip) : r.pitch;
-    return [f2(r.x), f2(r.y), f2(r.z), f3(r.yaw), f3(pitch), f3(r.roll), MODES.indexOf(m), Math.max(0, BOARDS.indexOf(r.board)), f2(r.lean), f2(r.crouch), f2(k), f2(r.nose), f2(m === 'air' ? r.air.grab : 0)];
+    return [f2(r.x), f2(r.y), f2(r.z), f3(r.yaw), f3(pitch), f3(r.roll), MODES.indexOf(m), Math.max(0, BOARDS.indexOf(r.board)), f2(r.lean), f2(r.crouch), f2(k), f2(r.nose), m === 'air' ? (Math.round(r.air.grab * 100) * 10 + (r.air.gk || 0)) / 1000 : 0];
   }
 
   // whose rope you're on (a mate's peer id, or 'bot' for your tow buddy's), for
@@ -636,8 +636,17 @@ export class SurfMode {
         if (e.k === 'duck') this.tip(g.mobile ? 'Paddle (GAS) to get some speed up, then duck dive.' : 'Paddle (<kbd>W</kbd>) to get some speed up, then duck dive.', 1.8);
         break;
       case 'launch':
-        g.audio.slap(0.2);
+        // (the harder the pop, the louder the board leaves the lip)
+        g.audio.slap(0.15 + 0.3 * (e.pop || 0));
+        if (e.lip) {
+          this.splash(r.x, r.y + 0.1, r.z, 0.2 + 0.25 * (e.pop || 0), 10 + 14 * (e.pop || 0));
+          g.cam.shake = Math.max(g.cam.shake || 0, 0.06 + 0.1 * (e.pop || 0));
+        }
         this.airs = (this.airs || 0) + 1;
+        this.landT = 0;
+        break;
+      case 'crash':
+        this.landT = 0;
         break;
       case 'top':
         // (off the top: a hit of spray off the lip)
@@ -646,6 +655,14 @@ export class SurfMode {
         break;
       case 'land': {
         this.judge.landed(r, e);
+        // (how it was landed, said where you're looking)
+        if (e.h > 0.3) {
+          this.landT = 1.1;
+          this.landH = e.h;
+          this.landS = e.sketchy ? 'SKETCHY' : e.clean && e.h > 0.6 ? 'STOMPED' : 'LANDED';
+          this.landC = e.sketchy ? 'bad' : e.clean && e.h > 0.6 ? 'hot' : '';
+        }
+        if (e.thump > 3) g.cam.shake = Math.max(g.cam.shake || 0, clamp(0.04 * (e.thump - 2), 0.05, 0.3) * (e.sketchy ? 1.5 : 1));
         const s = clamp(e.hit / 7, 0.2, 1);
         g.audio.slap(s);
         this.splash(r.x, r.y, r.z, 0.5 * s, 30 * s);
@@ -979,35 +996,76 @@ export class SurfMode {
     const yS = this.wcY + (1.0 + 0.32 * amp) * (1 - 0.35 * this.bK) + (r.y + 0.85 - this.wcY - (1.0 + 0.32 * amp) * (1 - 0.35 * this.bK)) * bb + c.userPitch * 3;
     const yC = c.sty + hC;
     let dy = yC + (yS - yC) * k + Math.sin(Math.PI * k) * 1.6;
-    // the follow cam: up on a wave, the camera rides the wave with you, behind
-    // you on the curl's side and a little out from the face, looking down the
-    // line past you. In the barrel it is in the tube behind you, looking out
-    let wantL = this.camMode === 0 && !look && upOn && onWave ? 1 : 0;
+    // the follow cam: on a wave (riding it, or on your belly as it picks you
+    // up), the camera rides the wave with you. It sits out in front of the
+    // face, on the curl's side of you, and looks past you down the line and
+    // into the wave: the face beside you, the lip over it, the section ahead.
+    // It stays out there however high you climb, so going up the face and
+    // flying off the top show as that. In the barrel it comes in behind you,
+    // inside the tube, looking out
+    const prone = m === 'lie' || m === 'paddle';
+    const fwdS = Math.cos(r.yaw) * S.dx - Math.sin(r.yaw) * S.dz;
+    const picked = prone && !!wi.w && wi.amp > 0.6 && (r.caught || (fwdS > 0.3 && wi.sl > -1 && wi.sl < wi.w.faceW * 1.4));
+    let wantL = this.camMode === 0 && !look && ((upOn && onWave) || picked) ? 1 : 0;
     if (this.camMode === 0 && !look && this.lineK > 0.5 && ((m === 'wipe' && r.wipe.t < 1) || m === 'air')) wantL = 1;
-    this.lineK = snap ? wantL : damp(this.lineK || 0, wantL, wantL ? 0.35 : 0.6, dt);
+    this.lineK = snap ? wantL : damp(this.lineK || 0, wantL, wantL ? 0.45 : 0.6, dt);
     const lk = smooth(0, 1, this.lineK);
+    const air = m === 'air' ? clamp(0.35 + (r.y - r.surfY) / 2.4, 0.35, 1.5) : 0;
+    this.airK = snap ? air : damp(this.airK || 0, air, air ? 0.22 : 0.4, dt);
     let lookX = 0, lookZ = 0, lookY = 0;
     if (lk > 0.001) {
-      if (wi.w && m !== 'wipe') this.lineSd = wi.side || 1;
-      const sdL = this.lineSd || 1;
-      const lx = S.nx * sdL, lz = S.nz * sdL;
-      const tb = this.bK;
+      const t = g.phys.time;
+      const W = wi.w && m !== 'wipe' ? (this.lineW = wi.w) : this.lineW || wi.w;
+      // (which way is down the line: the open face's way. Near the peak it
+      // only changes once you are well onto the other side, and the camera
+      // swings round in front of you)
+      if (wi.w && m !== 'wipe' && (this.lineSd == null || lk < 0.05 || (wi.side !== this.lineSd && Math.abs(wi.l - wi.w.lp) > 3))) this.lineSd = wi.side || 1;
+      const sdT = this.lineSd || 1;
+      this.sdK = snap || this.sdK == null || lk < 0.05 ? sdT : damp(this.sdK, sdT, 0.3, dt);
+      const lx = S.nx * this.sdK, lz = S.nz * this.sdK;
+      const tb = this.bK, ak = this.airK;
+      const mix = (a, b, u) => a + (b - a) * u;
+      // (in behind you, under the lip: from when the curl is just behind you
+      // and you are low enough for it to cover you, so the camera is inside
+      // before the lip comes down, not under it as it lands)
+      const dR = -wi.dc;
+      const inT = m === 'ride' && wi.w ? Math.max(smooth(-4, 1, dR) * (1 - smooth(0.45, 0.7, wi.frac) * (1 - smooth(2, 5, dR))), tb) : m === 'air' || prone ? 0 : this.inK || 0;
+      this.inK = snap || lk < 0.05 ? inT : damp(this.inK || 0, inT, 0.22, dt);
+      const ik = this.inK;
       // (closer in the tube, and closer still right at the back of it, where
-      // the white water is)
-      const L = (5.8 - 2.2 * tb) * (1 - 0.35 * smooth(0.75, 1, r.tube || 0)) + c.userPitch * 2;
-      const outS = 1.7 - 1.3 * tb;
-      const px = r.x - lx * L + S.dx * outS, pz = r.z - lz * L + S.dz * outS;
-      let py = c.sty + 0.75 * (1 - tb) + 0.1 * amp * (1 - tb) + c.userPitch * 3;
-      const wl = g.waves.sample(px, pz, g.phys.time, this._ws).h;
-      const cn = S.canopy(px, pz, g.phys.time, this._cc || (this._cc = {}));
-      if (cn.roof !== Infinity) py = Math.min(py, wl - cn.e.h + cn.roof - 0.3);
-      py = Math.max(py, wl + 0.45);
+      // the white water is; further back for an air)
+      const B = mix(5.4 - 0.5 * Math.min(ak, 1), (4.4 - 0.8 * tb) * (1 - 0.35 * smooth(0.75, 1, r.tube || 0)), ik) + c.userPitch * 2;
+      // (how far in front of you: never further up the face than half way)
+      const fw = W ? W.faceW : 9;
+      const slR = W ? (r.x - S.cx) * S.dx + (r.z - S.cz) * S.dz - W.sc : 0;
+      const offS = mix(Math.max(slR + 3.4 + 0.25 * amp, 0.5 * fw + 1) - slR, 0.9 - 0.5 * tb, ik);
+      const cc = this._cc || (this._cc = {});
+      let px = 0, pz = 0, py = 0;
+      // (where the lip has already come down on that spot, closer to you)
+      for (let i = 0; i < 4; i++) {
+        const Bi = B * (1 - 0.27 * i);
+        px = r.x - lx * Bi + S.dx * offS;
+        pz = r.z - lz * Bi + S.dz * offS;
+        const wl = g.waves.sample(px, pz, t, this._ws).h;
+        const cn = S.canopy(px, pz, t, cc);
+        const top = cn.roof !== Infinity ? wl - cn.e.h + cn.roof - 0.3 : Infinity;
+        // (out on the face: a bit over the water there, and part of the way
+        // up with you. In the tube: at your shoulder)
+        // (in the air it stays low and close: you against the sky, the lip under you)
+        const yOpen = mix(wl + 1.15 + 0.22 * amp, r.y + 1.1, 0.42 - 0.08 * Math.min(ak, 1));
+        py = mix(yOpen, c.sty + 0.35 * (1 - tb), ik) + c.userPitch * 3;
+        if (top >= wl + 0.7 || i === 3) {
+          py = Math.max(Math.min(py, top), wl + 0.45);
+          break;
+        }
+      }
       dx += (px - dx) * lk;
       dy += (py - dy) * lk;
       dz += (pz - dz) * lk;
-      lookX = lx * 4.5 * lk;
-      lookZ = lz * 4.5 * lk;
-      lookY = (0.15 - 0.25 * tb) * lk;
+      const lead = mix(2.4 - 1.4 * Math.min(ak, 1), 4.5, ik);
+      lookX = S.nx * sdT * lead * lk;
+      lookZ = S.nz * sdT * lead * lk;
+      lookY = (0.1 - 0.2 * ik) * lk;
     }
     if (snap || !Number.isFinite(c.pos.x + c.pos.y + c.pos.z)) c.pos.set(dx, dy, dz);
     else {
@@ -1047,7 +1105,7 @@ export class SurfMode {
       cam.near = 0.12;
       cam.updateProjectionMatrix();
     }
-    const fov = ((60 + 8 * smooth(5, 12, sp) * st) * (1 - k) + 56 * k) * (1 - lk) + (70 + 8 * this.bK) * lk;
+    const fov = ((60 + 8 * smooth(5, 12, sp) * st) * (1 - k) + 56 * k) * (1 - lk) + (64 + 5 * smooth(6, 13, sp) + 9 * this.bK - 4 * Math.min(this.airK, 1)) * lk;
     c.fov = damp(c.fov || 60, fov, 0.4, dt);
     if (Math.abs(cam.fov - c.fov) > 0.02) {
       cam.fov = c.fov;
@@ -1212,6 +1270,58 @@ export class SurfMode {
     }
   }
 
+  // in the air: how high you are and how the pop went, over your head; just
+  // down: how you landed it
+  airCall(dt, r) {
+    const g = this.g;
+    const m = r.mode;
+    this.landT = Math.max(0, (this.landT || 0) - dt);
+    const on = (m === 'air' && r.air.t > 0.05 && (r.air.pop > 0 || r.air.top > 0.3)) || (m !== 'air' && m !== 'wipe' && this.landT > 0);
+    let el = this.airEl;
+    if (!el) {
+      if (!on) return;
+      el = this.airEl = document.createElement('div');
+      el.className = 'surf-air';
+      el.hidden = true;
+      el.innerHTML = '<small></small><b></b>';
+      $('hud').appendChild(el);
+      this.airS = el.querySelector('small');
+      this.airB = el.querySelector('b');
+    }
+    if (el.hidden === on) el.hidden = !on;
+    if (!on) return;
+    let top, big, cls;
+    if (m === 'air') {
+      const A = r.air;
+      top = A.pop >= 1 ? 'PERFECT POP' : A.pop >= 0.7 ? 'GOOD POP' : A.pop >= 0.45 ? 'EARLY POP' : 'OFF THE TOP';
+      big = Math.max(0, A.top).toFixed(1) + ' m';
+      cls = A.pop >= 1 ? 'hot' : '';
+    } else {
+      top = this.landH.toFixed(1) + ' m';
+      big = this.landS;
+      cls = this.landC;
+    }
+    if (this._airS !== top) this.airS.textContent = this._airS = top;
+    if (this._airB !== big) this.airB.textContent = this._airB = big;
+    if (this._airC !== cls) el.className = 'surf-air' + ((this._airC = cls) ? ' ' + cls : '');
+    // (beside the rider, on the side with more room, kept on the screen and
+    // clear of the score up top; from your own eyes, off to one side)
+    const W = window.innerWidth, H = window.innerHeight;
+    const gap = Math.min(150, W * 0.2);
+    let x = W / 2 - gap, y = H * 0.45;
+    if (this.camMode !== 2) {
+      const v = this._av || (this._av = new THREE.Vector3());
+      v.set(r.x, r.y + 0.9, r.z).project(g.camera);
+      if (v.z < 1) {
+        const rx = (v.x * 0.5 + 0.5) * W;
+        if (this._airSd == null || (m === 'air' && r.air.t < 0.1)) this._airSd = rx > W * 0.62 ? -1 : 1;
+        x = clamp(rx + this._airSd * gap, 70, W - 70);
+        y = clamp((-v.y * 0.5 + 0.5) * H, H * 0.34, H * 0.6);
+      }
+    }
+    el.style.transform = 'translate(' + x.toFixed(0) + 'px,' + y.toFixed(0) + 'px) translate(-50%, -50%)';
+  }
+
   shout(html) {
     let el = this.callEl;
     if (!el) {
@@ -1254,12 +1364,12 @@ export class SurfMode {
       case 'ride':
         state = (tubed ? 'IN THE BARREL ' : r.nose > 0.7 ? 'HANGING TEN ' : 'SURFING ') + kmh + ' km/h';
         if (tubed) prompt = keys ? '<kbd>W</kbd> race out · <kbd>S</kbd> go deeper · <kbd>Space</kbd> pump' : 'GAS races out · BRAKE goes deeper · PUMP';
-        else if (atLip) prompt = keys ? 'OFF THE TOP! <kbd>Space</kbd> for a bigger air' : 'OFF THE TOP! AIR for a bigger one';
+        else if (atLip) prompt = r.airArm > 0 ? 'LOADED: hold your line up to the lip' : keys ? 'hit <kbd>Space</kbd> right as you reach the lip: the later, the bigger the air' : 'tap AIR right as you reach the lip: the later, the bigger the air';
         else prompt = keys ? '<kbd>A</kbd><kbd>D</kbd> carve · <kbd>S</kbd> stall for the barrel · <kbd>W</kbd> speed' + (r.board.nose10 ? ' / walk the nose' : '') + ' · <kbd>Space</kbd> pump' : 'steer to carve · BRAKE stalls for the barrel · PUMP for speed';
         btn = atLip ? 'AIR' : 'PUMP';
         break;
       case 'air':
-        state = 'AIR';
+        state = 'AIR ' + Math.max(0, r.air.top).toFixed(1) + ' m';
         prompt = keys ? '<kbd>A</kbd><kbd>D</kbd> spin · ' + (r.board.flip ? '<kbd>S</kbd> backflip · <kbd>W</kbd> front flip · ' : '') + 'hold <kbd>Space</kbd> grab' : 'steer to spin · ' + (r.board.flip ? 'BRAKE backflip · GAS front flip · ' : '') + 'hold GRAB';
         btn = 'GRAB';
         break;
@@ -1330,14 +1440,17 @@ export class SurfMode {
     if (!big && m === 'air' && (this.airs || 0) <= 6 && r.air.t > 0.08) {
       big = keys ? '<kbd>A</kbd><kbd>D</kbd> <b>SPIN</b>' + (r.board.flip ? ' <kbd>S</kbd> <b>FLIP</b>' : '') + ' <kbd>Space</kbd> <b>GRAB</b>' : '<b>STEER: SPIN</b>' + (r.board.flip ? ' · <b>BRAKE: FLIP</b>' : '') + ' · <b>GRAB</b>';
     }
+    // (going up the face with the speed for an air: when to hit it)
+    if (!big && !this.inSchool() && m === 'ride' && r.lipNear && r.airArm <= 0 && r.wi.frac > 0.5 && (this.airs || 0) < 14) big = keys ? '<b>POP!</b> <kbd>Space</kbd>' : g.mobile ? '<b>POP!</b> tap AIR' : '<b>POP!</b>';
     this.shout(big);
+    this.airCall(dt, r);
     // in the barrel: how long, how deep, and how close the foam ball is
     this.meter(tubed || (m === 'ride' && this.judge.tubeT > 0.3) ? r : null);
     // your first few waves on your feet: how airs and barrels are done
     if (m === 'ride' && !this.inSchool() && r.rideT > 1.2 && r.rideT < 1.4 && (this.rideTips || 0) < 3 && this.rideTipAt !== this.judge.ride) {
       this.rideTipAt = this.judge.ride;
       this.rideTips = (this.rideTips || 0) + 1;
-      this.tip(keys ? '<b>Airs:</b> steer up the face with speed and you fly off the top. <b>Barrels:</b> hold <kbd>S</kbd> to stall until the lip throws over you.' : '<b>Airs:</b> steer up the face with speed and you fly off the top. <b>Barrels:</b> hold BRAKE to stall until the lip throws over you.', 5);
+      this.tip(keys ? '<b>Airs:</b> steer up the face with speed and hit <kbd>Space</kbd> right at the lip. <b>Barrels:</b> hold <kbd>S</kbd> to stall until the lip throws over you.' : '<b>Airs:</b> steer up the face with speed and tap AIR right at the lip. <b>Barrels:</b> hold BRAKE to stall until the lip throws over you.', 5);
     }
     // the last wave, or the heat
     this.showScore = Math.max(0, (this.showScore || 0) - dt);

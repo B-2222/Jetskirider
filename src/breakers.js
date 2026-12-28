@@ -89,7 +89,8 @@ const VERT = /* glsl */ `
   varying vec3 vNrm;
   varying vec4 vWv;
   varying vec4 vWf;
-  varying vec2 vWg;
+  varying vec3 vWg;
+  float pRag; // (set by profile: how near the lip's falling edge)
 
   const float XP = ${f(SHAPE.xP)}, XE = ${f(SHAPE.xE)}, BA = ${f(SHAPE.bA)}, PSIP = ${f(SHAPE.psiP)};
   const float VF = ${f(SHAPE.vf)}, VU = ${f(SHAPE.vu)}, LAND = ${f(SHAPE.land)}, AJ = ${f(SHAPE.aj)};
@@ -135,6 +136,7 @@ const VERT = /* glsl */ `
     float fall = smoothstep(${f(SHAPE.fall0)}, ${f(SHAPE.fall1)}, q);
     info = vec4(0.0);
     more = vec4(0.0, 0.0, 0.0, q);
+    pRag = 0.0;
     float Hs = max(H, 0.001);
     if (seg < 0.5) {
       // the back, up to the crest
@@ -188,10 +190,10 @@ const VERT = /* glsl */ `
       ref = vec2(XP * Aw, y0);
       info.y = 1.0;
     }
-    p = mix(ref, vec2(p.x * Aw, p.y * Hs), lipK * smoothstep(0.0, 0.12, tip));
+    p = mix(ref, vec2(p.x * Aw, p.y * Hs), lipK * smoothstep(0.0, 0.5, tip));
     // the tube falling in: the lip comes down on the white water under it
     if (fall > 0.0) p.y = mix(p.y, surfWave(iA, iB, p.x, l, fo) + 0.06, fall);
-    float on = lipK * smoothstep(0.0, 0.12, tip);
+    float on = lipK * smoothstep(0.0, 0.5, tip);
     info.x = on;
     info.y *= on;
     // (under the rest of the lip: in the tube)
@@ -202,7 +204,10 @@ const VERT = /* glsl */ `
     // as the tube falls in
     float landed = smoothstep(LAND - 0.25, LAND, tip);
     float edge = smoothstep(tip - mix(0.22, 0.4, landed), tip, a) * smoothstep(0.25, 0.8, tip);
-    more.x = max(max(edge, 0.42 * smoothstep(0.5, 1.3, a)), fall) * smoothstep(SURF_MINA, 2.0 * SURF_MINA, H);
+    more.x = max(max(edge, 0.42 * smoothstep(0.6, 1.4, a)), fall) * smoothstep(SURF_MINA, 2.0 * SURF_MINA, H);
+    // (its falling edge is not a cut sheet: it comes apart into fingers of
+    // water, longer once it has landed. water.js leaves the gaps out)
+    pRag = on * smoothstep(tip - mix(0.3, 0.62, landed), tip, a) * smoothstep(0.7, 1.3, tip);
     more.z = p.y / Hs;
     return p;
   }
@@ -215,6 +220,7 @@ const VERT = /* glsl */ `
     vec4 info, i1;
     vec4 more, m1;
     vec2 p = profile(seg, t, l, info, more);
+    float rag = pRag;
     // which way it faces: from the points next to this one, along the profile
     // and along the crest
     float e = t < 0.5 ? 0.02 : -0.02;
@@ -252,7 +258,7 @@ const VERT = /* glsl */ `
     #endif
     vWv = vec4(edge, info.x, info.y, info.z);
     vWf = vec4(l, info.w, more.x, more.y);
-    vWg = more.zw;
+    vWg = vec3(more.zw, rag);
     gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
   }`;
 

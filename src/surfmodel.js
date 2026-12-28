@@ -302,8 +302,30 @@ function standKey(o, B, st) {
   if (st.lean < -0.2) o.hand[1].lerp(tmp.set(hx - 0.55, hy - 0.2, -0.25), smooth(0.2, 0.9, -st.lean));
   // in the tube: the back hand trails in the face
   if (cr > 0.6 && st.barrel > 0.2) o.hand[1].lerp(tmp.set(hx - 0.3, hy - 0.45, 0.5), st.barrel);
-  // a grab: the front hand down to the toe-side rail
-  if (st.grab > 0) o.hand[0].lerp(tmp.set(hx + 0.05, deckY(B, hx) + 0.02, halfWidth(B, clamp(hx / B.L + 0.5, 0, 1)) * 0.95), st.grab);
+  // in the air: the arms up and out, for balance
+  if (st.air > 0) {
+    o.hand[0].y += 0.24 * st.air;
+    o.hand[0].z += 0.1 * st.air;
+    o.hand[1].y += 0.3 * st.air;
+    o.hand[1].x -= 0.08 * st.air;
+  }
+  // a grab. Indy: the back hand down to the toe-side rail between the feet,
+  // the front arm thrown up. Slob: the front hand on the toe rail ahead of
+  // the front foot, the back arm out behind. Double: a hand on each end
+  if (st.grab > 0) {
+    const rail = (x) => tmp.set(x, deckY(B, x) + 0.02, halfWidth(B, clamp(x / B.L + 0.5, 0, 1)) * 0.95);
+    const gk = st.gk || 1;
+    if (gk === 1) {
+      o.hand[1].lerp(rail(lerp(xb, xf, 0.42)), st.grab);
+      o.hand[0].lerp(tmp.set(hx + 0.42, hy + 0.62, 0.05), st.grab * 0.8);
+    } else if (gk === 2) {
+      o.hand[0].lerp(rail(xf + 0.2), st.grab);
+      o.hand[1].lerp(tmp.set(hx - 0.62, hy + 0.5, -0.12), st.grab * 0.8);
+    } else {
+      o.hand[0].lerp(rail(xf + 0.16), st.grab);
+      o.hand[1].lerp(rail(xb + 0.1), st.grab);
+    }
+  }
   // hanging ten: arms back, chest out
   if (nose > 0) {
     o.hand[0].lerp(tmp.set(hx - 0.15, sy - 0.35, -0.05), nose * 0.8);
@@ -413,7 +435,7 @@ export class SurfModel {
     scene.add(this.leash);
     this.q = new THREE.Quaternion();
     this.e = new THREE.Euler(0, 0, 0, 'YZX');
-    this.st = { t: 0, stroke: 0, paddle: 0, crouch: 0, weight: 0, lean: 0, nose: 0, grab: 0, barrel: 0, turn: 0 };
+    this.st = { t: 0, stroke: 0, paddle: 0, crouch: 0, weight: 0, lean: 0, nose: 0, grab: 0, gk: 1, air: 0, barrel: 0, turn: 0 };
     this.popK = 0;
     this.sitK = 1;
     this.tumble = new THREE.Quaternion();
@@ -445,6 +467,8 @@ export class SurfModel {
     st.lean = clamp(rs.lean, -1, 1);
     st.nose = damp(st.nose, rs.nose, 0.15, dt);
     st.grab = rs.mode === 'air' ? rs.air.grab : damp(st.grab, 0, 0.1, dt);
+    if (rs.mode === 'air' && rs.air.gk) st.gk = rs.air.gk;
+    st.air = damp(st.air, rs.mode === 'air' ? 1 : 0, 0.09, dt);
     st.barrel = rs.barrel;
     st.turn = rs.mode === 'sit' ? (rs._turnIn || 0) : 0;
     const m = rs.mode;

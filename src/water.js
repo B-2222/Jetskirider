@@ -387,7 +387,7 @@ export class Ocean {
         varying vec3 vNrm;
         varying vec4 vWv; // at the mesh's edge, on the lip, on its underside, how thin
         varying vec4 vWf; // metres along the crest, metres the way the water runs, white water, under the lip
-        varying vec2 vWg; // how far up the wave, how far back in the tube
+        varying vec3 vWg; // how far up the wave, how far back in the tube, how near the lip's falling edge
         #endif
         #ifdef ULTRA
         uniform sampler2D uUnderMap, uUnderDepth;
@@ -403,6 +403,12 @@ export class Ocean {
         void main() {
           #ifndef WAVEMESH
           if (uSurfCut > 0.5 && surfCut(vWorld.xz)) discard;
+          #else
+          // the lip's falling edge: fingers of water with gaps between them
+          if (vWg.z > 0.02) {
+            float rg = texture2D(uNoise, vec2(vWf.x * 0.15, 0.31)).b * 0.5 + texture2D(uNoise, vec2(vWf.x * 0.53, 0.77)).a * 0.5;
+            if (vWg.z > 0.2 + 0.8 * rg) discard;
+          }
           #endif
           vec3 toCam = cameraPosition - vWorld;
           float dist = length(toCam);

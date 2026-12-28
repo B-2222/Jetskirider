@@ -120,7 +120,10 @@ export class SurfRider {
     this.barrelT = 0;
     this.turnRate = 0;
     this.nose = 0; // a longboard: how far up the board you've walked (0..1)
-    this.air = { t: 0, spin: 0, flip: 0, h0: 0, top: 0, grab: 0, grabT: 0, lock: 0 };
+    // (pop: how well the take-off was timed, 0..1; sec: how steep the section
+    // was; gk: which grab, 1 indy, 2 stalefish, 3 double)
+    this.air = { t: 0, spin: 0, flip: 0, h0: 0, top: 0, grab: 0, grabT: 0, lock: 0, pop: 0, sec: 0, gk: 0 };
+    this.wob = 0; // a sketchy landing: the board wobbles under you (s left)
     this.airArm = 0; // an air asked for on the way up the face (s left)
     this.lipNear = false;
     this.wipe = { t: 0, hold: 0, why: '', big: 0, spin: 0 };
@@ -333,7 +336,8 @@ export class SurfRider {
     else if (m === 'paddle' || m === 'lie') pitch += 0.05 * smooth(2, 0, sp);
     else if (m === 'ride' || m === 'pop' || m === 'tow') pitch += -0.06 * this.weight + 0.04 * (1 - smooth(3, 6, sp));
     if (m === 'air') {
-      pitch = this.pitch + (clamp(this.vy * 0.06, -0.35, 0.3) - this.pitch) * Math.min(1, dt * 4);
+      // (nose up off the lip, level over the top, nose down to meet the water)
+      pitch = this.pitch + (clamp(Math.atan2(this.vy, Math.max(4, sp)) * 0.7, -0.6, 0.6) - this.pitch) * Math.min(1, dt * 6);
       roll = this.roll + (this.lean * 0.6 - this.roll) * Math.min(1, dt * 5);
     } else roll += this.lean;
     this.pitch = m === 'air' ? pitch : this.pitch + (pitch - this.pitch) * Math.min(1, dt * 14);
@@ -541,13 +545,18 @@ export class SurfRider {
     const rate = (b.lean / b.rail) * (1 + 0.5 * back);
     this.lean += clamp(target - this.lean, -rate * dt, rate * dt);
     let turn = -(this.lean / b.lean) * (long ? 1.9 : 3.3) * (1 - 0.3 * smooth(7, 13, U)) * (1 + 0.5 * back * b.pivot) * (1 - 0.35 * this.nose);
+    // (just down from a sketchy landing: it wobbles under you, and you fight it)
+    if (this.wob > 0) {
+      this.wob -= dt;
+      turn += Math.sin(this.rideT * 21) * 1.9 * clamp(this.wob / 0.7, 0, 1);
+    }
 
     // --- the top of the wave --------------------------------------------------
     this.airArm = Math.max(0, (this.airArm || 0) - dt);
     this.topT = Math.max(0, (this.topT || 0) - dt);
     const clear = room > 3; // nothing overhead
     // (an air needs a run-up: down the face and back up since the last one)
-    if (wi.frac < 0.45) this.runUp = true;
+    if (wi.frac < 0.45 && t - (this.landAt || -9) > 0.55) this.runUp = true;
     const rising = on && down < -0.15 && this.vy > 0.5 && wi.amp > 0.7 && clear;
     // (going up it with the speed for an air: Space sets one up, and it goes
     // when you get to the top)
@@ -555,6 +564,8 @@ export class SurfRider {
     let armed = false;
     if (inp.actHit && this.lipNear && this.rideT > 0.4) {
       this.airArm = 0.9;
+      this.popAt = t;
+      this.popFrac = wi.frac;
       armed = true;
     }
     let hold = false; // at the top, or under the roof: no further up
@@ -562,16 +573,33 @@ export class SurfRider {
       const fast = this.vy > 3 && U > 6.5 && this.runUp;
       if (clear && !this.easy && wi.amp > 0.7 && wi.sl > -0.6 && (this.airArm > 0 || fast)) {
         this.runUp = false;
-        // off the top and into the air. The lip goes in with the wave and takes
-        // you with it, so you come down on the face you left, not out the back
-        const al = U * ca * (fx * S.nx + fz * S.nz);
-        this.vy = clamp(0.55 * this.vy + (this.airArm > 0 ? 2.4 : 1.2) + 0.2 * Math.min(wi.amp, 4), 3.2, 6.8);
-        this.vx = S.nx * al + Dx * (SURF.c * this.carry + 1);
-        this.vz = S.nz * al + Dz * (SURF.c * this.carry + 1);
+        // off the top and into the air. How high depends on how you hit it:
+        // how fast you came up the face, how steep the section is (the pocket
+        // by the curl throws you, the soft shoulder barely does), and the
+        // pop: the action pressed right at the lip is the most of it, pressed
+        // early is less, and not at all is a hop off the top
+        const since = this.airArm > 0 ? t - (this.popAt || 0) : 9;
+        const pf = this.popFrac || 0;
+        const pop = this.airArm > 0 ? (since < 0.24 || pf > 0.6 ? 1 : since < 0.5 || pf > 0.47 ? 0.7 : 0.45) : 0;
+        const sec = smooth(20, 3, wi.dc) * smooth(0.8, 2, wi.amp);
+        // (the lip goes in with the wave and takes you with it, so you come
+        // down on the face you left, not out the back; in the pocket it throws
+        // you on down the line, ahead of the curl that is coming)
+        let al = U * ca * (fx * S.nx + fz * S.nz);
+        if (al * wi.side > 0) al = wi.side * Math.max(Math.abs(al), (SURF.vPeel + 0.5) * smooth(12, 4, wi.dc));
+        // (with no pop the face only tips you off the top; the pop turns the
+        // speed you came up with, and the throw of the section, into height)
+        // (how fast you were climbing the face itself: your speed over the
+        // wave and how straight up it you were pointing, not the wave lifting you)
+        const up = Math.max(0, -s * ca * U);
+        this.vy = clamp(0.3 * up + 0.4 + 0.8 * sec + pop * (0.42 * up + 1.2 * sec + 0.6) + 0.12 * Math.min(wi.amp, 5), 2.2, 8.4);
+        const out = SURF.c * this.carry + 0.6 + 0.9 * pop;
+        this.vx = S.nx * al + Dx * out;
+        this.vz = S.nz * al + Dz * out;
         // (from where the water is now: the wave has come on since the last step)
         this.y = w.h + 0.05;
         this.airArm = 0;
-        this.takeOff(this.y, true);
+        this.takeOff(this.y, true, pop, sec);
         return;
       }
       if (inp.back < 0.5 || !clear) {
@@ -650,7 +678,8 @@ export class SurfRider {
     this.spray = clamp((Math.abs(turn) * U) / 16 + (hold && !roofed ? 0.9 : 0) + back * 0.35, 0, 1.5) * smooth(3, 6, U);
     // crouch: in the tube (right down under a low roof), pumping, a hard turn
     const tuck = tubed ? clamp((1.72 - room) / 0.4, 0, 1.6) : 0;
-    const want = Math.max(this.barrel * 0.9, tuck, this.pumpT > 0 ? 0.5 : 0, smooth(1.2, 3, Math.abs(turn)) * 0.55, back * 0.3);
+    // (and down over the board, loading up for the pop off the lip)
+    const want = Math.max(this.barrel * 0.9, tuck, this.pumpT > 0 ? 0.5 : 0, smooth(1.2, 3, Math.abs(turn)) * 0.55, back * 0.3, this.airArm > 0 ? 0.95 : 0);
     this.crouch += (want - this.crouch) * Math.min(1, dt * 6);
     if (this.move(dt, t, w)) return;
 
@@ -823,7 +852,7 @@ export class SurfRider {
   }
 
   // leaving the water: off the lip (Space), or flung off the top of one
-  takeOff(h0, lip) {
+  takeOff(h0, lip, pop = 0, sec = 0) {
     const A = this.air;
     A.t = 0;
     A.spin = 0;
@@ -831,13 +860,17 @@ export class SurfRider {
     A.h0 = h0;
     A.top = 0;
     A.grab = A.grabT = 0;
+    A.gk = 0;
+    A.pop = pop;
+    A.sec = sec;
+    this.wob = 0;
     // (a key you were already holding as you left the water, to trim or to
     // stall, doesn't flip you: let it go and press it in the air)
     A.lock = (this._fwd > 0.3 ? 1 : 0) | (this._back > 0.3 ? 2 : 0);
     this.spinRate = 0;
     this.flipRate = 0;
     this.airArm = 0;
-    this.emit('launch', { vy: this.vy, lip: !!lip });
+    this.emit('launch', { vy: this.vy, lip: !!lip, pop, sec });
     this.setMode('air');
   }
 
@@ -885,15 +918,35 @@ export class SurfRider {
     const wantF = Math.abs(fl) > 0.3 && again ? fl * b.flip : clamp(-left * 6, -b.flip * 0.85, b.flip * 0.85);
     this.flipRate = (this.flipRate || 0) + clamp(wantF - (this.flipRate || 0), -45 * dt, 45 * dt);
     A.flip += this.flipRate * dt;
-    if (inp.act) A.grabT += dt;
+    if (inp.act) {
+      // (which grab: both rails in a flip, the front hand in a spin, the back
+      // hand on the toe rail going straight)
+      if (A.grab <= 0.001) A.gk = Math.abs(this.flipRate) > 1 ? 3 : steering ? 2 : 1;
+      A.grabT += dt;
+    }
     A.grab = inp.act ? Math.min(1, A.grab + dt * 6) : Math.max(0, A.grab - dt * 5);
-    this.crouch += ((Math.abs(this.flipRate) > 1 ? 1.1 : 0.75) - this.crouch) * Math.min(1, dt * 6);
+    // (the body through it: legs straight as you leave the lip, knees up over
+    // the top, legs reaching for the water as it comes up)
+    const tuck = Math.abs(this.flipRate) > 1 ? 1.1 : A.t < 0.13 ? 0.08 : tLeft < 0.2 ? 0.3 : 0.78 + 0.3 * A.grab;
+    this.crouch += (tuck - this.crouch) * Math.min(1, dt * 10);
     this.lean += (inp.steer * 0.25 - this.lean) * Math.min(1, dt * 3);
     this.x += this.vx * dt;
     this.z += this.vz * dt;
     this.y += this.vy * dt;
     A.top = Math.max(A.top, this.y - A.h0);
     const ws = this.env.sample(this.x, this.z, t, this._w);
+    // (coming down on the lip itself, thrown out under you: it takes you over
+    // with it)
+    if (this.vy < 0 && A.t > 0.25) {
+      const cn = S.canopy(this.x, this.z, t, this._cn || (this._cn = {}));
+      if (cn.roof !== Infinity && cn.open > 0.5) {
+        const base = ws.h - cn.e.h;
+        if (this.y <= base + cn.top && this.y > base + cn.roof) {
+          this.emit('crash', { spin: Math.abs(A.spin) / DEG, h: A.top, flips: 0 });
+          return this.wipeout('LANDED ON THE LIP', Math.max(0.8, wi.amp), 0.8);
+        }
+      }
+    }
     if (this.y <= ws.h) this.land(ws, wi);
   }
 
@@ -921,9 +974,24 @@ export class SurfRider {
     }
     const rev = Math.abs(off) > Math.PI / 2;
     const hit = Math.max(0, -this.vy);
+    // how you came down. Clean: the board pointing the way you are going
+    // (nose or tail first) and level. Sketchy: well off line, still tipped
+    // over from a flip, or dropped from a height onto the flat out in front
+    // of the wave (the face going down takes the drop; the flat doesn't)
+    const offA = Math.min(Math.abs(off), Math.PI - Math.abs(off));
+    const flat = !wi.w || wi.amp < 0.5 ? 1 : smooth(0.22, 0.05, wi.frac);
+    const thump = hit * (0.45 + 0.55 * flat);
+    const sketchy = offA > 0.5 || tilt > 0.6 || thump > 6.4;
+    const clean = !sketchy && offA < 0.28 && tilt < 0.35;
     // (the board comes round to the way you are going, and the drop is speed)
     this.yaw = wrap(vel);
-    const U = Math.max(4.5, sp * (rev ? 0.85 : 1) + 0.22 * hit);
+    // (a heavy landing costs some of it: down the face it's nearly free, on
+    // the flat it isn't)
+    const U = Math.max(sketchy ? 3.6 : 4.5, (sp * (rev ? 0.85 : 1) + 0.22 * hit - 0.33 * thump) * (sketchy ? 0.72 : 1));
+    this.landAt = this.t;
+    this.wob = sketchy ? 0.7 : 0;
+    // (knees take it)
+    this.crouch = clamp(0.35 + thump / 12, 0.45, 0.8);
     this.vx = cx + Math.cos(this.yaw) * U;
     this.vz = cz - Math.sin(this.yaw) * U;
     this.vy = 0;
@@ -931,7 +999,7 @@ export class SurfRider {
     this.flipRate = 0;
     A.flip = 0;
     this.lean = 0;
-    this.emit('land', { spin: spinDeg, h: A.top, t: A.t, grab: A.grabT, rev, hit, flips, tilt });
+    this.emit('land', { spin: spinDeg, h: A.top, t: A.t, grab: A.grabT, gk: A.gk, pop: A.pop, rev, hit, thump, flips, tilt, clean, sketchy });
     this.setMode('ride');
     // (just down: no air straight off it)
     this.rideT = Math.max(this.rideT || 0, 0.7);
@@ -1332,7 +1400,7 @@ export class SurfJudge {
     const h = e.h;
     const spin = e.spin;
     const flips = e.flips || 0;
-    if (h < 0.35 && spin < 120 && !flips) return;
+    if (h < 0.3 && spin < 120 && !flips) return;
     // the spin, the flip, and what the two make together
     let sName = '', sQ = 0;
     if (spin > 660) [sName, sQ] = ['720', 4.2];
@@ -1351,14 +1419,22 @@ export class SurfJudge {
         q += 0.6 * sQ;
       }
     } else if (sName) [name, q] = [sName, sQ];
-    else [name, q] = [h > 1.9 ? 'HUGE AIR' : h > 1.3 ? 'BIG AIR' : 'AIR', 1.2];
-    q += 0.5 * smooth(0.5, 1.6, h) + 0.3 * smooth(1.6, 2.4, h);
+    else [name, q] = h > 2.6 ? ['HUGE AIR', 1.9] : h > 1.5 ? ['BIG AIR', 1.5] : h > 0.6 ? ['AIR', 1.1] : ['CHOP HOP', 0.5];
+    // (height counts on top of whatever you did up there)
+    q += 0.5 * smooth(0.5, 1.6, h) + 0.6 * smooth(1.6, 3.2, h);
+    const gn = ['', 'INDY', 'SLOB', 'DOUBLE GRAB'][e.gk || 1];
     if (e.grab > 0.7) {
-      name += ' LONG GRAB';
-      q += 0.7;
+      name += ' TWEAKED ' + gn;
+      q += 0.8;
     } else if (e.grab > 0.25) {
-      name += ' GRAB';
+      name += ' ' + gn;
       q += 0.4;
+    }
+    // (ridden out clean is worth more; a sketchy one, less)
+    if (e.clean && h > 0.6) q *= 1.12;
+    if (e.sketchy) {
+      q *= 0.7;
+      name = 'SKETCHY ' + name;
     }
     this.move(name, q, rider, flips ? 'FLIP' : 'AIR');
   }
