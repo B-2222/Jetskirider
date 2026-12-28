@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { makeNoise2D, makeRng, smoothstep } from './util.js';
 import { PARK, CAR_PARK, FEATURES, CLIMBS, RIDGE_TOP, RIDGE_H, RAMP, TRAILER_BAYS } from './coastland.js';
 import { buildMx } from './mxscene.js';
+import { buildJumpPark } from './jumpscene.js';
 
 const N = makeNoise2D(5150);
 const sm = smoothstep;
@@ -1093,6 +1094,12 @@ export class CoastScene {
     lookout(scene, land);
     // the MX track's stakes, gate, gantry, tower, flags and paddock
     this.mxRoot = buildMx(scene, land, { sign });
+    // the jump park's flags, boards and arch
+    this.parkRoot = buildJumpPark(scene, land);
+    if (this.parkRoot) {
+      const b = land.mx.park.box;
+      this.parkAt = { x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2 };
+    }
     {
       const b = land.mx.box;
       this.mxAt = { x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2 };
@@ -1123,6 +1130,7 @@ export class CoastScene {
     this.chunks.update(camX, camZ, 3);
     this.plants.update(camX, camZ);
     this.mxRoot.visible = Math.hypot(camX - this.mxAt.x, camZ - this.mxAt.z) < 900;
+    if (this.parkRoot) this.parkRoot.visible = Math.hypot(camX - this.parkAt.x, camZ - this.parkAt.z) < 900;
   }
 
   warm(x, z) {

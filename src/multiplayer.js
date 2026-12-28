@@ -12,7 +12,7 @@ import { mapById } from './maps.js';
 import * as THREE from 'three';
 import { JetskiModel } from './jetski.js';
 import { BoatModel } from './boatmodels.js';
-import { CarModel } from './carmodel.js';
+import { CarModel, CAR_VIEW } from './carmodel.js';
 import { BikeModel } from './bikemodel.js';
 import { isBike, motoKit } from './bikes.js';
 import { Trailer, canTrailer } from './trailer.js';
@@ -632,6 +632,11 @@ export class Remote {
     if (!here || !this.wkOn || !this.riderLk) return this.dropWalker();
     if (!this.walker) {
       this.walker = new Rider(this.riderLk);
+      // (out of a 4WD: dressed as they drove, no life vest)
+      if (this.spec.car && !this.bike) {
+        this.walker.dry = true;
+        this.walker.dress();
+      }
       this.mp.game.scene.add(this.walker.group);
     }
     const g = this.walker.group;
@@ -700,7 +705,8 @@ export class Remote {
     this.frame++;
     if (far) return;
     const wiped = !!s.w;
-    this.rider.group.visible = !wiped && dist < 420 && (!this.spec.car || this.bike) && !this.wkOn && !this.sfOn;
+    // (a 4WD's driver sits behind glass: only worth drawing close up)
+    this.rider.group.visible = !wiped && dist < (this.spec.car && !this.bike ? (CAR_VIEW.lite ? 0 : 70) : 420) && !this.wkOn && !this.sfOn;
     if (this.bike) return this.bikeUpdate(dt, s, dist, budget);
     if (this.spec.car) return this.carUpdate(dt, s, dist, budget);
     // telemetry-shaped state for the model and rider poses
@@ -749,6 +755,14 @@ export class Remote {
       w.ang += (u / C.R) * dt;
     }
     this.model.update({ wheels: this.carW, steerAngle: sa, brakeLight: s.f & 2 ? 1 : 0 }, dt);
+    // their driver, behind the wheel (close up only)
+    if (this.rider.group.visible && (dist < 40 || this.frame % 4 === 0)) {
+      this.group.updateMatrixWorld(true);
+      const tl = this._carT || (this._carT = { u: 0, pitch: 0, slip: 0, gLat: 0, gLong: 0, airborne: false, impact: 0 });
+      tl.u = u;
+      tl.pitch = Math.asin(clamp(fx.y, -1, 1));
+      this.rider.update(dist < 40 ? dt : dt * 4, this.model, this.group, { steer: clamp(-sa / (C.steerMax || 0.5), -1, 1), lean: 0, tele: tl, sea: 0, superman: 0 });
+    }
     const g = this.mp.game;
     if (dist < 260 && g.carFx) g.carFx.remote(dt, this, this.pos.x, this.pos.y, this.pos.z, this.vel.x, this.vel.z, typeof s.sf === 'string' ? s.sf : 'track', budget);
   }
@@ -784,6 +798,20 @@ export class Remote {
       rider: clamp(s.ln || 0, -1, 1),
       airborne: !!s.a,
       slip: 0,
+      // (their tricks: stretched out, hands off, tucked for a flip, whipped)
+      sman: clamp(+s.sm || 0, 0, 1),
+      nohand: clamp(+s.nh || 0, 0, 1),
+      tuck: clamp(+s.tu || 0, 0, 1),
+      whip: clamp(+s.wh || 0, -1, 1),
+      flip: s.fl > 0 ? 1 : s.fl < 0 ? -1 : 0,
+      // (and the steps on: a seat grab, a Lazy Boy, a Nac-Nac, a whip held flat)
+      sgrab: Array.isArray(s.tv) ? clamp(+s.tv[0] || 0, 0, 1) : 0,
+      lazy: Array.isArray(s.tv) ? clamp(+s.tv[1] || 0, 0, 1) : 0,
+      nac: Array.isArray(s.tv) ? clamp(+s.tv[2] || 0, -1, 1) : 0,
+      whipBig: Array.isArray(s.tv) ? clamp(+s.tv[3] || 0, 0, 1) : 0,
+      // (a slide they asked for: the inside boot out; + turning right)
+      slideK: Array.isArray(s.tv) ? Math.abs(clamp(+s.tv[4] || 0, -1, 1)) : 0,
+      slideDir: Array.isArray(s.tv) && +s.tv[4] < 0 ? -1 : 1,
     };
     this.model.update(tele, dt);
     if (this.rider.group.visible && (dist < 90 || this.frame % 4 === 0)) {
@@ -791,7 +819,14 @@ export class Remote {
       this.rider.update(dist < 90 ? dt : dt * 4, this.model, this.group, { steer: s.st || 0, lean: s.ln || 0, tele, sea: 0.5, superman: 0 });
     }
     const g = this.mp.game;
-    if (dist < 260 && g.carFx) g.carFx.remote(dt, this, this.pos.x, this.pos.y, this.pos.z, this.vel.x, this.vel.z, typeof s.sf === 'string' ? s.sf : 'dirt', budget);
+    const kind = typeof s.sf === 'string' ? s.sf : 'dirt';
+    if (dist < 260 && g.carFx) g.carFx.remote(dt, this, this.pos.x, this.pos.y, this.pos.z, this.vel.x, this.vel.z, kind, budget);
+    // (and the roost off their back tyre, as much of it as they're throwing)
+    const ro = clamp(+s.ro || 0, 0, 3);
+    if (ro > 0.05 && dist < 140 && g.carFx && !s.a && !s.w) {
+      const hl = Math.hypot(fx.x, fx.z) || 1;
+      g.carFx.remoteRoost(dt, ro, kind, this.pos.x - (fx.x / hl) * C.b, this.pos.y - C.cgH, this.pos.z - (fx.z / hl) * C.b, fx.x / hl, fx.z / hl, this.vel.x, this.vel.z, budget * (dist < 60 ? 1 : 0.5));
+    }
   }
 
   // a light version of the local spray: their jet / rooster tail, wake foam
@@ -1972,7 +2007,7 @@ export class Multiplayer {
       pw: r2(T.power * T.pumpLoad),
       ln: r2(p.ctrl.lean),
       li: r2(p.leanIn || 0),
-      sm: r2(T.superman || 0),
+      sm: r2(T.superman || T.sman || 0),
       jo: r2(g.effects.jetOut || 0),
       jw: r2(g.effects.washAmt || 0),
       tu: r2(T.tuck || 0),
@@ -1992,6 +2027,17 @@ export class Multiplayer {
     // a boat: engine power, how hard the prop bites and how deep it runs
     // (what everyone else needs to draw its rooster tail and standing blast)
     if (g.spec.boat) st.bp = [r2(T.power || 0), r2(T.pumpLoad || 0), r2(T.nozzleDepth || 0)];
+    // a dirt bike: hands off, a whip, which way it's flipping (the Superman
+    // and the tuck go as a ski's do)
+    if (g.isBike) {
+      st.nh = r2(T.nohand || 0);
+      st.wh = r2(T.whip || 0);
+      st.fl = T.flip || 0;
+      st.ro = r2(g.carFx ? g.carFx.roostAmt : 0);
+      // (0 when there's none of them: it clears the last one sent)
+      const sl = (T.slideK || 0) > 0.05 ? r2((T.slideK || 0) * (T.slideDir || 1)) : 0;
+      st.tv = (T.sgrab || 0) > 0.02 || (T.lazy || 0) > 0.02 || Math.abs(T.nac || 0) > 0.02 || (T.whipBig || 0) > 0.02 || sl ? [r2(T.sgrab || 0), r2(T.lazy || 0), r2(T.nac || 0), r2(T.whipBig || 0), sl] : 0;
+    }
     // a ski: its rooster tail exactly as I see it (presence merges: null
     // clears it when the jet stops)
     const J = g.effects.tailNet;

@@ -1,6 +1,8 @@
 // The dirt bikes, built in code: an aluminium twin-spar frame, upside-down
-// forks with gold sliders, a long flat seat, high front and rear fenders,
-// radiator shrouds, side number plates, a single-cylinder engine (a
+// forks with gold sliders behind wrap-round guards, a long flat seat, moulded
+// plastics (an arched front fender with its duck-bill tip, a kicked-up rear
+// one, radiator shrouds that sweep out round the radiators, hand guards),
+// side number plates, a skid plate, a single-cylinder engine (a
 // two-stroke's fat expansion chamber, or a four-stroke's header and
 // silencer), spoked wheels on knobby tyres, a chain to the back wheel and a
 // rear shock on a swingarm.
@@ -107,6 +109,94 @@ function slab(pts, depth, z, c, bevel = 0.008) {
   g.computeVertexNormals();
   return c == null ? g : tint(g, c);
 }
+// a moulded skin through rows of points (every row the same length), so
+// thick, its edges closed. out: roughly which way its outside faces (the
+// winding is worked out from it). uvf(p) gives a point's place on a texture
+// (left out: along and across).
+function loft(rows, c, thick = 0.006, out = [0, 1, 0], uvf = null) {
+  const n = rows.length, m = rows[0].length;
+  const P = rows.map((r) => r.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+  const N = P.map((r, i) =>
+    r.map((p, j) => {
+      const a = P[Math.min(n - 1, i + 1)][j].clone().sub(P[Math.max(0, i - 1)][j]);
+      const b = P[i][Math.min(m - 1, j + 1)].clone().sub(P[i][Math.max(0, j - 1)]);
+      return a.cross(b).normalize();
+    })
+  );
+  let dot = 0;
+  for (const r of N) for (const v of r) dot += v.x * out[0] + v.y * out[1] + v.z * out[2];
+  const sgn = dot < 0 ? -1 : 1;
+  const pos = [], uv = [], idx = [];
+  const put = (p, i, j) => {
+    pos.push(p.x, p.y, p.z);
+    const t = uvf ? uvf(p) : [i / (n - 1), j / (m - 1)];
+    uv.push(t[0], t[1]);
+  };
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) put(P[i][j], i, j);
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) put(P[i][j].clone().addScaledVector(N[i][j], -sgn * thick), i, j);
+  const O = (i, j) => i * m + j, I = (i, j) => n * m + i * m + j;
+  const quad = (a, b, c2, d, flip) => (flip ? idx.push(a, c2, b, b, c2, d) : idx.push(a, b, c2, b, d, c2));
+  for (let i = 0; i < n - 1; i++) {
+    for (let j = 0; j < m - 1; j++) {
+      quad(O(i, j), O(i + 1, j), O(i, j + 1), O(i + 1, j + 1), sgn < 0);
+      quad(I(i, j), I(i + 1, j), I(i, j + 1), I(i + 1, j + 1), sgn > 0);
+    }
+    // (the long edges)
+    quad(O(i, 0), O(i + 1, 0), I(i, 0), I(i + 1, 0), sgn > 0);
+    quad(O(i, m - 1), O(i + 1, m - 1), I(i, m - 1), I(i + 1, m - 1), sgn < 0);
+  }
+  for (let j = 0; j < m - 1; j++) {
+    // (and the ends)
+    quad(O(0, j), O(0, j + 1), I(0, j), I(0, j + 1), sgn < 0);
+    quad(O(n - 1, j), O(n - 1, j + 1), I(n - 1, j), I(n - 1, j + 1), sgn > 0);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return c == null ? g : tint(g, c);
+}
+// a value read off a few (t, v) points, straight between them
+function ramp(t, pts) {
+  if (t <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    if (t <= pts[i][0]) {
+      const k = (t - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]);
+      return pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * k;
+    }
+  }
+  return pts[pts.length - 1][1];
+}
+const sstep = (a, b, x) => {
+  const k = clamp((x - a) / (b - a), 0, 1);
+  return k * k * (3 - 2 * k);
+};
+// a fender: a skin along a spine in the bike's side view (points [x, y]), so
+// wide at each point along it, arched across, a rib down the middle, its
+// edges turned down (skirt: how far, along it)
+function fender(spinePts, width, skirt, c, arch = 2.0, n = 26, m = 12) {
+  const curve = new THREE.CatmullRomCurve3(spinePts.map(([x, y]) => new THREE.Vector3(x, y, 0)), false, 'centripetal');
+  const rows = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const p = curve.getPoint(t), tg = curve.getTangent(t);
+    // (square to the spine, on its upper side)
+    let nx = -tg.y, ny = tg.x;
+    if (ny < 0) (nx = -nx), (ny = -ny);
+    const w = width(t), sk = skirt(t);
+    const row = [];
+    for (let j = 0; j <= m; j++) {
+      const s = -1 + (2 * j) / m;
+      const z = (s * w) / 2;
+      const drop = arch * z * z + sk * sstep(0.55, 1, Math.abs(s)) - 0.005 * Math.exp(-(z * z) / (0.02 * 0.02));
+      row.push([p.x - nx * drop, p.y - ny * drop, z]);
+    }
+    rows.push(row);
+  }
+  return loft(rows, c, 0.006, [0, 1, 0]);
+}
+
 // (a slab's face picture: its shape's x, y across the texture; the left
 // side's flipped so its writing reads the right way round from that side)
 function fitUv(g, pts, flip) {
@@ -192,10 +282,10 @@ function shroudTex(name, cw) {
     x.globalAlpha = 1;
     // the name, slanted, on the graphic
     x.save();
-    x.translate(w * 0.5, h * 0.74);
+    x.translate(w * 0.65, h * 0.6);
     x.rotate(-0.43);
     x.transform(1, 0, -0.25, 1, 0, 0);
-    x.font = 'italic 900 64px Arial Black, Arial, sans-serif';
+    x.font = 'italic 900 46px Arial Black, Arial, sans-serif';
     x.textAlign = 'center';
     x.textBaseline = 'middle';
     x.fillStyle = lum(cw.accent) > 0.45 ? '#15181b' : '#f4f6f2';
@@ -396,17 +486,65 @@ export class BikeModel {
     L.metal.push(pipe([[head.x - 0.01, Y(0.9), 0], [0.37, Y(0.66), 0], [0.33, Y(0.47), 0]], 0.026, frameC, 10, 16));
     L.metal.push(rod([-0.64, Y(0.865), -0.072], [-0.64, Y(0.865), 0.072], 0.012, silver, 8));
 
-    // --- engine: cases, a covered clutch and ignition, the cylinder and head
+    // --- engine: the cases with their bolts, a clutch cover on the right
+    // and the ignition's on the left, the water pump and its hose, the
+    // cylinder and head, what feeds it and what starts it
     {
       const cases = [[-0.075, Y(0.275)], [0.2, Y(0.275)], [0.265, Y(0.33)], [0.268, Y(0.44)], [0.2, Y(0.515)], [0.04, Y(0.535)], [-0.08, Y(0.48)], [-0.1, Y(0.36)]];
       L.dark.push(slab(cases, 0.19, 0, caseC, 0.02));
-      L.dark.push(disc(0.088, 0.03, 0.035, Y(0.4), 0.105, two ? 0x9aa0a6 : 0x4a4e53, 24));
+      const coverC = two ? 0x9aa0a6 : 0x5b5f64, boltC = 0xc6cbd0, alu = 0x8d9399;
+      // a ring of hex bolt heads round a cover
+      const bolts = (n, r, x, y, z, a0 = 0, rb = 0.0065) => {
+        for (let k = 0; k < n; k++) {
+          const an = a0 + (k / n) * Math.PI * 2;
+          L.metal.push(disc(rb, 0.008, x + Math.cos(an) * r, y + Math.sin(an) * r, z, boltC, 6));
+        }
+      };
+      // right: the clutch cover, a machined cap in its middle, the oil filler
+      L.dark.push(disc(0.088, 0.03, 0.035, Y(0.4), 0.105, coverC, 24));
       L.dark.push(disc(0.06, 0.012, 0.035, Y(0.4), 0.124, 0x2a2d31, 18));
-      L.dark.push(disc(0.07, 0.03, 0.11, Y(0.43), -0.1, two ? 0x9aa0a6 : 0x4a4e53, 20));
-      L.dark.push(disc(0.033, 0.03, -0.035, Y(0.405), -0.072, 0x2a2d31, 12)); // (the front sprocket's cover)
+      L.metal.push(disc(0.03, 0.006, 0.035, Y(0.4), 0.132, alu, 14));
+      bolts(6, 0.075, 0.035, Y(0.4), 0.122, 0.35);
+      L.dark.push(disc(0.016, 0.03, -0.045, Y(0.468), 0.102, 0x111213, 10));
+      L.dark.push(box(0.03, 0.007, 0.006, -0.045, Y(0.468), 0.119, 0x2a2c2f));
+      if (two) {
+        // (the kick starter: its boss, the lever folded up along the side)
+        L.metal.push(disc(0.017, 0.03, -0.07, Y(0.44), 0.1, alu, 10));
+        L.metal.push(pipe([[-0.07, Y(0.44), 0.118], [-0.082, Y(0.55), 0.128], [-0.11, Y(0.66), 0.124]], 0.0075, silver, 6, 10));
+        L.dark.push(box(0.02, 0.06, 0.016, -0.114, Y(0.69), 0.124, 0x26282b));
+      } else {
+        // (the oil filter's cover, a line up to the head, the starter motor
+        // across the back of the cylinder)
+        L.metal.push(disc(0.03, 0.03, 0.185, Y(0.365), 0.1, alu, 12));
+        bolts(3, 0.021, 0.185, Y(0.365), 0.117, 0.5, 0.0055);
+        L.metal.push(pipe([[0.2, Y(0.5), 0.07], [0.202, Y(0.6), 0.084], [0.17, Y(0.7), 0.08]], 0.006, silver, 6, 10));
+        L.dark.push(rod([-0.02, Y(0.546), -0.07], [-0.02, Y(0.546), 0.045], 0.032, 0x2b2e32, 12));
+        L.metal.push(disc(0.027, 0.012, -0.02, Y(0.546), -0.076, alu, 12));
+      }
+      // left: the ignition cover and the lead out of it, the front
+      // sprocket's guard, the water pump low at the front and its hose up
+      // to the radiator
+      L.dark.push(disc(0.07, 0.03, 0.11, Y(0.43), -0.1, coverC, 20));
+      L.metal.push(disc(0.026, 0.006, 0.11, Y(0.43), -0.117, alu, 12));
+      bolts(5, 0.058, 0.11, Y(0.43), -0.117, 0.6);
+      L.rubber.push(pipe([[0.06, Y(0.475), -0.108], [0.02, Y(0.535), -0.1], [0.0, Y(0.6), -0.07]], 0.005, 0x141516, 5, 8));
+      L.dark.push(disc(0.045, 0.022, -0.035, Y(0.405), -0.103, 0x2a2d31, 12));
+      bolts(2, 0.033, -0.035, Y(0.405), -0.115, 0.9, 0.0055);
+      L.metal.push(disc(0.033, 0.03, 0.205, Y(0.35), -0.098, alu, 12));
+      bolts(3, 0.024, 0.205, Y(0.35), -0.115, 0.2, 0.0055);
+      L.rubber.push(pipe([[0.222, Y(0.372), -0.11], [0.268, Y(0.44), -0.122], [0.292, Y(0.55), -0.112]], 0.0115, 0x141516, 6, 10));
+      // the bolts that hold the two halves of the cases together
+      for (const [x, h] of [[-0.06, 0.305], [0.06, 0.297], [0.14, 0.297], [0.235, 0.345], [0.243, 0.45], [0.18, 0.497], [0.08, 0.51]]) L.metal.push(disc(0.006, 0.016, x, Y(h), 0.092, boltC, 6));
+      for (const [x, h] of [[-0.06, 0.305], [0.05, 0.297], [0.13, 0.297], [0.243, 0.45], [0.18, 0.497], [0.03, 0.512], [-0.065, 0.46]]) L.metal.push(disc(0.006, 0.016, x, Y(h), -0.092, boltC, 6));
+      // (and the plates that hang the engine in the frame: off the down
+      // tube at the front, off the spars at the head)
+      for (const s of [-1, 1]) {
+        L.metal.push(slab([[0.335, Y(0.5)], [0.335, Y(0.43)], [0.25, Y(0.405)], [0.25, Y(0.47)]], 0.006, s * 0.052, alu, 0.001));
+        L.metal.push(rod([0.1, Y(0.775), s * 0.06], [0.15, Y(0.8), s * 0.12], 0.008, alu, 6));
+      }
       // the cylinder, leaning forward a little
-      const cy = (y0, y1, w, d, c) => {
-        const gg = new THREE.BoxGeometry(w, y1 - y0, d).translate(0, (y0 + y1) / 2, 0);
+      const cy = (y0, y1, w, d, c, dx = 0, dz = 0) => {
+        const gg = new THREE.BoxGeometry(w, y1 - y0, d).translate(dx, (y0 + y1) / 2, dz);
         gg.rotateZ(-0.2);
         gg.translate(0.08, 0, 0);
         return tint(gg, c);
@@ -416,25 +554,45 @@ export class BikeModel {
         L.dark.push(cy(Y(0.69), Y(0.745), 0.145, 0.15, 0x9aa0a6));
         for (let i = 0; i < 4; i++) L.dark.push(cy(Y(0.53 + i * 0.04), Y(0.545 + i * 0.04), 0.15, 0.152, 0x2c2f33));
         L.dark.push(cy(Y(0.745), Y(0.77), 0.03, 0.03, 0x111213)); // (the plug cap)
+        // (the power valve's cover on the right of the barrel; the plug's lead)
+        L.metal.push(cy(Y(0.6), Y(0.665), 0.07, 0.024, alu, -0.02, 0.076));
+        L.rubber.push(pipe([[0.125, Y(0.772), 0], [0.1, Y(0.83), 0.02], [0.02, Y(0.85), 0.03]], 0.006, lum(cw.accent) > 0.2 ? cw.accent : 0xd8372c, 5, 8));
+        // (the stub the pipe hangs off)
+        L.metal.push(rod([0.15, Y(0.64), 0.01], [0.226, Y(0.64), 0.02], 0.027, alu, 10, 0.024));
       } else {
         L.dark.push(cy(Y(0.5), Y(0.67), 0.125, 0.12, 0x2f3236));
         L.dark.push(cy(Y(0.67), Y(0.76), 0.16, 0.15, 0x3c4045));
         L.dark.push(cy(Y(0.76), Y(0.805), 0.15, 0.13, lum(cw.accent) > 0.2 ? cw.accent : 0xff6a13)); // (the cam cover)
+        // (ribs round the cylinder, the cam chain's tunnel up its left side)
+        for (let i = 0; i < 3; i++) L.dark.push(cy(Y(0.535 + i * 0.042), Y(0.547 + i * 0.042), 0.136, 0.131, 0x44484d));
+        L.dark.push(cy(Y(0.5), Y(0.76), 0.055, 0.022, 0x35383c, 0, -0.07));
+        L.metal.push(rod([0.168, Y(0.745), 0.024], [0.216, Y(0.75), 0.03], 0.028, alu, 10, 0.024));
       }
-      // the intake behind the cylinder, into the airbox
+      // the intake behind the cylinder, into the airbox: a carburettor with
+      // its float bowl on a two-stroke, a throttle body on a four-stroke
       L.dark.push(rod([0.04, Y(0.66), 0], [-0.12, Y(0.72), 0], 0.03, 0x1d1f22, 10));
+      L.metal.push(tint(new THREE.BoxGeometry(0.06, 0.074, 0.068).rotateZ(-0.36).translate(-0.035, Y(0.688), 0), two ? alu : 0x565a5f));
+      if (two) {
+        L.metal.push(tint(new THREE.CylinderGeometry(0.027, 0.024, 0.042, 10).translate(-0.045, Y(0.632), 0), 0x7b8187));
+        L.dark.push(tint(new THREE.CylinderGeometry(0.019, 0.021, 0.036, 10).translate(-0.022, Y(0.742), 0), 0x202225));
+      } else L.dark.push(box(0.022, 0.034, 0.022, -0.012, Y(0.738), 0.018, 0x1a1b1d));
       // radiator hoses
       for (const s of [-1, 1]) L.rubber.push(pipe([[0.16, Y(0.72), s * 0.05], [0.2, Y(0.74), s * 0.09], [0.24, Y(0.7), s * 0.115]], 0.012, 0x141516, 6, 10));
     }
 
     // --- radiators (behind the shrouds), the tank, the seat, the airbox
     for (const s of [-1, 1]) {
-      const rg = new THREE.BoxGeometry(0.17, 0.32, 0.05);
-      rg.rotateZ(0.12);
-      rg.rotateY(-s * 0.12);
-      rg.translate(0.29, Y(0.69), s * 0.118);
-      L.dark.push(tint(rg, 0x2a2d31));
+      // (a radiator each side of the frame, broad face to the wind, its
+      // louvres across the front)
+      const place = (gg) => gg.rotateZ(0.12).rotateY(-s * 0.1).translate(0.3, Y(0.7), s * 0.108);
+      L.dark.push(tint(place(new THREE.BoxGeometry(0.045, 0.31, 0.115)), 0x202326));
+      for (let i = 0; i < 9; i++) L.metal.push(tint(place(new THREE.BoxGeometry(0.014, 0.005, 0.118).rotateZ(0.5).translate(0.024, -0.13 + i * 0.0325, 0)), 0x6d7379));
+      L.dark.push(tint(place(new THREE.BoxGeometry(0.05, 0.016, 0.12).translate(0, 0.162, 0)), 0x2f3338));
     }
+    // (the filler cap on top of the tank)
+    L.dark.push(tint(new THREE.CylinderGeometry(0.03, 0.033, 0.022, 16).translate(0.3, Y(0.973), 0), 0x1a1b1d));
+    // the skid plate under the cradle
+    L.metal.push(slab([[0.33, Y(0.36)], [0.245, Y(0.238)], [0.0, Y(0.236)], [-0.09, Y(0.275)], [-0.092, Y(0.262)], [-0.005, Y(0.222)], [0.252, Y(0.224)], [0.345, Y(0.355)]], 0.17, 0, silver, 0.004));
     {
       const tk = new THREE.CapsuleGeometry(0.085, 0.24, 6, 16).rotateZ(Math.PI / 2);
       tk.scale(1, 0.72, 1.12);
@@ -450,8 +608,8 @@ export class BikeModel {
         const x = pa.getX(i);
         const k = x > -0.12 ? 1 - 0.45 * clamp((x + 0.12) / 0.42, 0, 1) : x < -0.6 ? 1 - 0.25 * clamp((-0.6 - x) / 0.2, 0, 1) : 1;
         pa.setZ(i, pa.getZ(i) * k);
-        // (a little crown across the top)
-        pa.setY(i, pa.getY(i) - 1.2 * (pa.getZ(i) * pa.getZ(i)));
+        // (crowned across the top)
+        pa.setY(i, pa.getY(i) - 2.6 * (pa.getZ(i) * pa.getZ(i)));
       }
       sg.computeVertexNormals();
       add(sg, mSeat);
@@ -461,15 +619,38 @@ export class BikeModel {
     // --- plastics: the shrouds and side panels (painted), the rear fender
     const name = (spec.name || '').split(' ')[0] || 'MX';
     const shroudT = tex(shroudTex(name, cw));
-    const shroudPts = [[0.405, Y(0.94)], [0.405, Y(0.8)], [0.365, Y(0.62)], [0.27, Y(0.515)], [0.17, Y(0.525)], [0.105, Y(0.66)], [0.06, Y(0.86)], [0.075, Y(0.975)], [0.24, Y(0.995)], [0.37, Y(0.975)]];
     // (a painted slab: its faces carry the picture, its edges are plain)
     const painted = (map, edge) => [P({ map, roughness: 0.34, clearcoat: 0.6, clearcoatRoughness: 0.2 }), P({ color: edge, roughness: 0.4, clearcoat: 0.4 })];
     const mShroud = painted(shroudT, cw.hull);
-    for (const s of [-1, 1]) {
-      const sg = fitUv(slab(shroudPts, 0.016, 0, null, 0.005), shroudPts, s < 0);
-      swing(sg, 0.24, 0, 0, -s * 0.14);
-      sg.translate(0, 0, s * 0.155);
-      add(sg, mShroud);
+    {
+      // (moulded: from the seat's nose forward along the tank, out round
+      // the radiator, down to a point; fuller in the middle than at its
+      // edges. The picture goes on by its side view, as it did flat.)
+      const top = new THREE.CatmullRomCurve3([[-0.12, 0.905], [0.06, 0.965], [0.22, 0.998], [0.36, 0.985], [0.435, 0.925]].map(([x, y]) => new THREE.Vector3(x, Y(y), 0)), false, 'centripetal');
+      const bot = new THREE.CatmullRomCurve3([[-0.12, 0.85], [0.03, 0.8], [0.11, 0.65], [0.2, 0.515], [0.31, 0.5], [0.395, 0.6]].map(([x, y]) => new THREE.Vector3(x, Y(y), 0)), false, 'centripetal');
+      const x0 = -0.12, x1 = 0.435, y0 = Y(0.5), y1 = Y(0.998);
+      for (const s of [-1, 1]) {
+        const rows = [];
+        const n = 22, m = 10;
+        for (let i = 0; i <= n; i++) {
+          const u = i / n;
+          const a = top.getPoint(u), b2 = bot.getPoint(u);
+          const zb = ramp(u, [[0, 0.118], [0.3, 0.132], [0.62, 0.172], [0.85, 0.18], [1, 0.166]]);
+          const row = [];
+          for (let j = 0; j <= m; j++) {
+            const v = j / m;
+            // (tucked in along the top, where it meets the tank)
+            const z = zb + 0.024 * Math.sin(Math.PI * v) * (0.4 + 0.6 * Math.sin(Math.PI * Math.min(1, u * 1.15))) - 0.03 * (1 - sstep(0, 0.3, v)) * (1 - 0.6 * u) - 0.012 * sstep(0.75, 1, v);
+            row.push([a.x + (b2.x - a.x) * v, a.y + (b2.y - a.y) * v, s * z]);
+          }
+          rows.push(row);
+        }
+        const sg = loft(rows, null, 0.007, [0, 0, s], (p) => {
+          const uu = clamp((p.x - x0) / (x1 - x0), 0, 1);
+          return [s < 0 ? 1 - uu : uu, clamp((p.y - y0) / (y1 - y0), 0, 1)];
+        });
+        add(sg, mShroud[0]);
+      }
     }
     const sideT = tex(plateTex(spec.plate || '1', cw.deck, cw.deck, 352, 112));
     const sidePts = [[-0.15, Y(0.895)], [-0.64, Y(0.905)], [-0.69, Y(0.87)], [-0.63, Y(0.8)], [-0.33, Y(0.745)], [-0.15, Y(0.745)], [-0.125, Y(0.8)]];
@@ -482,17 +663,17 @@ export class BikeModel {
     }
     {
       const sh = C.seatH;
-      const pts = [[-0.4, Y(sh - 0.05)], [-0.7, Y(sh - 0.035)], [-0.98, Y(sh + 0.03)], [-1.16, Y(sh + 0.09)], [-1.175, Y(sh + 0.065)], [-0.98, Y(sh - 0.005)], [-0.7, Y(sh - 0.07)], [-0.4, Y(sh - 0.085)]];
-      const fg = slab(pts, 0.23, 0, plasticC, 0.01);
-      const pa = fg.getAttribute('position');
-      for (let i = 0; i < pa.count; i++) {
-        const x = pa.getX(i);
-        const k = x < -0.75 ? 1 - 0.45 * clamp((-0.75 - x) / 0.42, 0, 1) : 1;
-        pa.setZ(i, pa.getZ(i) * k);
-        pa.setY(i, pa.getY(i) - 1.6 * (pa.getZ(i) * pa.getZ(i)));
-      }
-      fg.computeVertexNormals();
-      L.plastic.push(fg);
+      // (moulded: out from under the seat, kicked up to its tail, its
+      // sides turned down where it meets the number plates)
+      L.plastic.push(
+        fender(
+          [[-0.36, Y(sh - 0.058)], [-0.6, Y(sh - 0.046)], [-0.84, Y(sh - 0.008)], [-1.04, Y(sh + 0.06)], [-1.2, Y(sh + 0.125)]],
+          (t) => ramp(t, [[0, 0.2], [0.3, 0.215], [0.7, 0.175], [0.92, 0.115], [1, 0.06]]),
+          (t) => 0.042 * (1 - sstep(0.25, 0.8, t)) + 0.008,
+          plasticC,
+          1.6
+        )
+      );
     }
 
     // --- the exhaust: a two-stroke's expansion chamber, or a four-stroke's
@@ -563,16 +744,15 @@ export class BikeModel {
       // the front fender (high on the bottom clamp) and the number plate
       const lc = new THREE.Vector3(head.x + sinT * 0.092, head.y - cosT * 0.092, 0);
       const ly = lc.y + 0.03;
-      const fpts = [[lc.x - 0.08, ly - 0.012], [lc.x + 0.1, ly + 0.006], [lc.x + 0.32, ly - 0.02], [lc.x + 0.52, ly - 0.08], [lc.x + 0.65, ly - 0.145], [lc.x + 0.64, ly - 0.16], [lc.x + 0.52, ly - 0.103], [lc.x + 0.32, ly - 0.046], [lc.x + 0.1, ly - 0.022], [lc.x - 0.08, ly - 0.03]];
-      const fg = slab(fpts, 0.15, 0, plasticC, 0.008);
-      const pa = fg.getAttribute('position');
-      for (let i = 0; i < pa.count; i++) {
-        const x = pa.getX(i);
-        const k = x > lc.x + 0.3 ? 1 - 0.35 * clamp((x - lc.x - 0.3) / 0.35, 0, 1) : 1;
-        pa.setZ(i, pa.getZ(i) * k);
-        pa.setY(i, pa.getY(i) - 2.2 * pa.getZ(i) * pa.getZ(i));
-      }
-      fg.computeVertexNormals();
+      // (moulded: a tail behind the forks, arched over the wheel, drooping
+      // to a duck-bill tip)
+      const fg = fender(
+        [[lc.x - 0.23, ly - 0.1], [lc.x - 0.1, ly - 0.026], [lc.x + 0.08, ly + 0.012], [lc.x + 0.3, ly - 0.006], [lc.x + 0.51, ly - 0.066], [lc.x + 0.7, ly - 0.16]],
+        (t) => ramp(t, [[0, 0.1], [0.22, 0.15], [0.55, 0.19], [0.86, 0.14], [1, 0.06]]),
+        (t) => 0.02 + 0.014 * Math.sin(Math.PI * t),
+        plasticC,
+        2.2
+      );
       F.plastic.push(toSteer(fg));
       add(merge(F.plastic), mPlastic, steer);
       // the plate: leaning back with the forks, in front of the bars
@@ -616,6 +796,21 @@ export class BikeModel {
         else this.gripL = an;
       }
       B.dark.push(box(0.04, 0.03, 0.04, -0.04, 0.085, 0.26, 0x1a1b1d)); // (the brake's reservoir)
+      // hand guards: a shield in front of each grip, on an arm off the bar
+      for (const s of [-1, 1]) {
+        const rows = [];
+        for (let i = 0; i <= 6; i++) {
+          const v = i / 6;
+          const row = [];
+          for (let j = 0; j <= 8; j++) {
+            const u = j / 8;
+            row.push([0.01 + 0.018 * Math.sin(Math.PI * v) - 0.07 * u * u, 0.04 + 0.074 * v * (1 - 0.25 * u) - 0.006 * u, s * (0.258 + 0.16 * u)]);
+          }
+          rows.push(row);
+        }
+        B.plastic.push(loft(rows, cw.deck, 0.005, [1, 0, 0]));
+        B.dark.push(rod([-0.03, 0.058, s * 0.2], [0.008, 0.07, s * 0.26], 0.007, 0x1a1b1d, 6));
+      }
       add(merge(B.metal), mMetal, bar);
       add(merge(B.rubber), mRubber, bar);
       add(merge(B.dark), mDark, bar);
@@ -632,7 +827,19 @@ export class BikeModel {
       for (const s of [-1, 1]) {
         S2.metal.push(tint(new THREE.CylinderGeometry(0.0215, 0.0215, Lh - 0.2, 14).translate(off, yAx + 0.04 + (Lh - 0.2) / 2, s * fz), 0xc9a557));
         S2.dark.push(box(0.065, 0.11, 0.05, off + 0.005, yAx + 0.025, s * fz, 0x2a2d31));
-        S2.plastic.push(box(0.022, 0.27, 0.058, off + 0.026, yAx + 0.22, s * fz, cw.deck));
+        {
+          // (the guard: wrapped round the front of the leg, flared at the axle)
+          const rows = [];
+          for (const [yy, r] of [[yAx - 0.02, 0.05], [yAx + 0.05, 0.046], [yAx + 0.12, 0.037], [yAx + 0.25, 0.034], [yAx + 0.38, 0.033]]) {
+            const row = [];
+            for (let j = 0; j <= 10; j++) {
+              const ph = (-105 + 21 * j) * (Math.PI / 180);
+              row.push([off + r * Math.cos(ph), yy, s * fz + r * Math.sin(ph)]);
+            }
+            rows.push(row);
+          }
+          S2.plastic.push(loft(rows, cw.deck, 0.005, [1, 0, 0]));
+        }
       }
       S2.dark.push(box(0.07, 0.085, 0.035, off - 0.065, yAx + 0.11, -fz - 0.025, 0x2b2d31));
       add(merge(S2.metal), mChrome, slider);
@@ -751,7 +958,8 @@ export class BikeModel {
     // the forks: they slide along their own axis
     const dF = wf && wf.d != null ? wf.d : this.restF;
     this.slider.position.y = clamp((this.restF - dF) / Math.cos(th), -0.16, 0.3);
-    this.steer.rotation.y = (T.steerAngle || 0) / Math.cos(th);
+    // (and the bars shaking after a landing that wasn't straight)
+    this.steer.rotation.y = ((T.steerAngle || 0) + (T.wobble || 0) * 0.32) / Math.cos(th);
     this.fSpin.rotation.z = wf ? -(wf.ang || 0) : 0;
     // the swingarm swings to put the back hub where the physics has it
     const dR = wr && wr.d != null ? wr.d : this.restR;
