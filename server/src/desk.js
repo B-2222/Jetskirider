@@ -17,7 +17,7 @@ const json = (s) => {
   }
 };
 // what the server has already stopped or put right by itself (save-rules.js, boards.js)
-const FIXED = new Set(['earned', 'unpaid', 'cash', 'crates', 'elite', 'score refused']);
+const FIXED = new Set(['earned', 'unpaid', 'cash', 'crates', 'elite', 'track', 'score refused']);
 export const act = (env, by, uid, what, name = '', undo = null) =>
   env.DB.prepare('INSERT INTO acts (id, t, by_uid, uid, act, what, undo) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)').bind(token(12), Date.now(), by, uid, what, name, undo);
 

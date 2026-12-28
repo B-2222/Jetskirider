@@ -411,10 +411,17 @@ export class CoastLand {
     // scattered limestone through the heath
     for (let i = 0; i < 420; i++) {
       const x = -1000 + R() * 2200, z = -900 + R() * 1050;
-      if (this.duneK(x, z) > 0.2 || this.mx.cleared(x, z) > 0.02) continue;
+      if (this.duneK(x, z) > 0.2 || this.mx.clearedOwn(x, z) > 0.02) continue;
       const t = this.nearestTrack(x, z, 8, q);
       if (t && t.d < t.w + 3) continue;
       const r = 0.4 + R() * 1.3;
+      // (the jump park's ground is kept clear too. A rock left out there still
+      // takes its numbers off the list, so every other rock on the coast, the
+      // 4WD hard lines' included, stays exactly where it was before the park)
+      if (this.mx.park && this.mx.park.clearedOwn(x, z) > 0.02) {
+        R(), R(), R();
+        continue;
+      }
       add(x, z, r, r * (0.4 + R() * 0.4));
     }
     // the limestone points at the ends of the bay
@@ -830,6 +837,11 @@ export class CoastLand {
     return o;
   }
 
+  // the pace the jump you're on the run at was built for (jumppark.js)
+  sendAt(x, z) {
+    return this.mx.park ? this.mx.park.sendAt(x, z) : 0;
+  }
+
   // what the land shader needs to draw the MX track's dirt here
   mxAttr(x, z, o) {
     return this.mx.attr(x, z, o);
@@ -866,6 +878,15 @@ export class CoastLand {
     for (let i = 0; i <= M.n; i += 2) (i ? g.lineTo : g.moveTo).call(g, px(M.xs[i % M.n]), px(M.zs[i % M.n]));
     g.closePath();
     g.stroke();
+    // (and the jump park's snake beside it)
+    const J = M.park;
+    if (J) {
+      g.lineWidth = 2.6;
+      g.beginPath();
+      for (let i = 0; i <= J.n; i += 2) (i ? g.lineTo : g.moveTo).call(g, px(J.xs[i % J.n]), px(J.zs[i % J.n]));
+      g.closePath();
+      g.stroke();
+    }
   }
 
   // where a 4WD can be dropped: the car park, below the climbs, before the rocks
@@ -886,6 +907,13 @@ export class CoastLand {
       (() => {
         const p = this.mx.pointAt(this.mx.lineS - 7);
         return { name: 'MX track', x: p.x, z: p.z, yaw: p.yaw };
+      })(),
+      // on the jump park's first straight, facing its first jump
+      ...(() => {
+        const J = this.mx.park;
+        if (!J) return [];
+        const p = J.pointAt(J.sOf(J.def.spawn));
+        return [{ name: 'Jump park', x: p.x, z: p.z, yaw: p.yaw }];
       })(),
     ];
   }

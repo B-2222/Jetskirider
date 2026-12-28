@@ -116,6 +116,28 @@ const VOICES = {
     turbo: { gain: 0.055, f0: 1200, f1: 4400, from: 0.28, up: 0.8, down: 1.9, whoosh: 0.07, lift: 0.7, curve: 1 },
     shiftCut: 0.4,
   },
+  // the station ute: a 4.5 V8 diesel through a three inch pipe. Deeper and
+  // lazier than the sixes, a slow lopsided rumble under the clatter, and a
+  // big single turbo that whistles early
+  ringer: {
+    kind: 'diesel', fires: 8, cylOff: XPLANE_OFF, cylAmp: XPLANE_AMP,
+    f: [50, 138, 360, 1080], bw: [34, 76, 190, 800], g: [1.0, 0.8, 0.46, 0.3],
+    noise: 1.2, lump: 0.19, thump: 1.6, seed: 27, knock: 0.9, knockF: [1400, 2600],
+    exhaust: 'muffled', open: 0.7, bright: 210, gurgle: 0.5, intake: 2.0, level: 1.05,
+    gear: { by: 'speed', k: 30, gain: 0.007, low: 2.8 },
+    turbo: { gain: 0.05, f0: 1100, f1: 4000, from: 0.18, up: 0.6, down: 1.7, whoosh: 0.07, lift: 0.7, curve: 1 },
+    shiftCut: 0.4,
+  },
+  // the rock buggy: a crate V8 on short open pipes right beside you. A mild
+  // cam, so it burbles more than it lopes; the crawl box whines in low range
+  goanna: {
+    kind: 'v8', fires: 8, cylOff: XPLANE_OFF, cylAmp: XPLANE_AMP,
+    f: [82, 225, 560, 1450], bw: [50, 105, 240, 740], g: [1.0, 0.76, 0.46, 0.26],
+    noise: 0.9, lump: 0.14, thump: 1.25, seed: 33,
+    exhaust: 'open', open: 0.95, bright: 280, gurgle: 0.3, intake: 1.5, level: 1.08, drive: 1.2,
+    gear: { by: 'speed', k: 40, gain: 0.007, low: 3.2 },
+    crackle: 0.45, shiftCut: 0.5,
+  },
   // the desert truck: a big race V8 on open pipes. A lumpy cam at idle, a howl
   // at the top, straight-cut gears whining, and it crackles when you lift.
   // (Its boost button is a nitrous shot: you hear the hiss.)

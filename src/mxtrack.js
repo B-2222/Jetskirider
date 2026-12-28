@@ -9,8 +9,13 @@
 // Plain maths like coastland.js: the land asks it for the height, the
 // surface and the colours; the scene (mxscene.js) puts up the props; the
 // lap timing reads where you are along it (near()).
+//
+// The same class lays out the JUMP PARK beside it (jumppark.js: big
+// freestyle jumps on a loop of their own). The MX track owns it, and
+// answers for both wherever the land asks about dirt, height or cover.
 
 import { smoothstep, clamp } from './util.js';
+import { JUMP_PARK } from './jumppark.js';
 
 const sm = smoothstep;
 const D2R = Math.PI / 180;
@@ -64,22 +69,44 @@ export const MX_WAY = [[-160, 104], [-158, 74], [-155, 46], [-154, 34]];
 const STEP = 1; // centre line samples (m)
 const FS = 0.25; // feature profile samples (m)
 
+// what makes a track: where it starts, its plan, its jumps, its line and
+// checkpoints, its paddock, half its width, how its berms stand
+const MX_DEF = { start: START, plan: PLAN, feat: FEAT, line: LINE, cps: CPS, paddock: MX_PADDOCK, hw: MX_W, bermMax: 1.5, bermK: 24 };
+
 export class MxTrack {
-  constructor(land) {
+  constructor(land, def = MX_DEF) {
     this.land = land;
-    this.hw = MX_W;
+    this.def = def;
+    this.hw = def.hw;
+    // (big: jumps the size of hills, whose sides run a long way out)
+    this.big = !!def.big;
+    this.side = def.side || 0;
     this.buildLine();
     this.buildBase();
     this.buildFeatures();
     this.buildBerms();
     this.buildGrid();
     // the paddock sits level with the start straight beside it
-    const P = MX_PADDOCK;
-    this.padH = this.baseAt(this.nearS(P.x, P.z - P.d / 2 - 12));
+    const P = def.paddock;
+    this.padH = P ? this.baseAt(P.s != null ? P.s : this.nearS(P.x, P.z - P.d / 2 - 12)) : 0;
+    if (def === MX_DEF) {
+      this.park = new MxTrack(land, JUMP_PARK);
+      // (the park's dirt is drawn as the MX track's is: as a stretch of it
+      // with no lines across, where its racing line runs down the middle)
+      let best = 1e9;
+      for (let s = this.lineS + 12; s < this.segS[1] - 8; s += 0.5) {
+        const rl = Math.abs(1.5 * Math.sin(s * 0.0205 + 0.7) + 0.6 * Math.sin(s * 0.057));
+        if (rl < best) {
+          best = rl;
+          this.plainS = s;
+        }
+      }
+    }
   }
 
   // ---- the centre line: exact straights and arcs, sampled every metre
   buildLine() {
+    const START = this.def.start, PLAN = this.def.plan;
     let x = START.x, z = START.z, dx = START.dx, dz = START.dz;
     const xs = [x], zs = [z], ks = [0];
     this.segS = [];
@@ -141,16 +168,21 @@ export class MxTrack {
       z0 = Math.min(z0, this.zs[i]);
       z1 = Math.max(z1, this.zs[i]);
     }
-    const P = MX_PADDOCK;
-    z1 = Math.max(z1, P.z + P.d / 2);
+    const P = this.def.paddock;
+    if (P) {
+      x0 = Math.min(x0, P.x - P.w / 2);
+      x1 = Math.max(x1, P.x + P.w / 2);
+      z0 = Math.min(z0, P.z - P.d / 2);
+      z1 = Math.max(z1, P.z + P.d / 2);
+    }
     this.box = { x0, x1, z0, z1 };
-    const m = this.hw + 12;
+    const m = (this.margin = this.hw + Math.max(12, this.side + 4));
     this.bx0 = x0 - m;
     this.bx1 = x1 + m;
     this.bz0 = z0 - m;
     this.bz1 = z1 + m;
-    this.lineS = this.sOf(LINE);
-    this.cps = CPS.map((c) => this.sOf(c));
+    this.lineS = this.def.line ? this.sOf(this.def.line) : 0;
+    this.cps = (this.def.cps || []).map((c) => this.sOf(c));
   }
 
   sOf(c) {
@@ -162,7 +194,7 @@ export class MxTrack {
     const n = this.n, hs = new Float32Array(n);
     for (let i = 0; i < n; i++) hs[i] = this.land.base(this.xs[i], this.zs[i], false);
     const tmp = new Float32Array(n);
-    const R = 24;
+    const R = this.def.smooth || 24;
     for (let pass = 0; pass < 3; pass++) {
       for (let i = 0; i < n; i++) {
         let a = 0;
@@ -190,9 +222,48 @@ export class MxTrack {
     };
     const run = (deg, h) => h / Math.tan(deg * D2R);
     this.jumps = [];
-    for (const F of FEAT) {
+    for (const F of this.def.feat) {
       const s0 = this.segS[F.seg] + F.at;
-      if (F.kind === 'whoops') {
+      if (F.kind === 'jump') {
+        // a big jump: a curved take-off up to its lip, a saddle of dirt
+        // across the gap (lower than both ends: come up short and you land
+        // in it), the landing hill with a flat top, a long way down its far
+        // side into a hollow below the grade, and the climb back out
+        const a = F.ang * D2R, R = F.R;
+        const L1 = R * Math.sin(a), H = R * (1 - Math.cos(a));
+        const hk = H + (F.rise || 0);
+        const sag = F.sag ?? 1.2;
+        const fl = Math.max(0, H - sag), fr = Math.max(0, hk - sag);
+        const xb = L1 + (H - fl) / Math.tan(55 * D2R); // the foot of the lip's back
+        const xk = L1 + F.gap; // the knuckle
+        const xf = xk - (hk - fr) / Math.tan(40 * D2R);
+        const xt = xk + (F.top ?? 3);
+        const d = F.down * D2R, Rr = F.runR || 16, dip = F.dip || 0;
+        // (the knuckle's rounded over, not a corner)
+        const Rk = F.kR || 9, xr = xt + Rk * Math.sin(d), hr = hk - Rk * (1 - Math.cos(d));
+        const hb = -dip + Rr * (1 - Math.cos(d)); // where the slope starts to ease
+        const xs = xr + (hr - hb) / Math.tan(d);
+        const xe = xs + Rr * Math.sin(d);
+        const out = dip > 0 ? F.out || 30 : 0;
+        const prof = (x) => {
+          if (x <= 0) return 0;
+          if (x <= L1) return R - Math.sqrt(R * R - x * x);
+          if (x <= xb) return H + ((fl - H) * (x - L1)) / (xb - L1);
+          if (x <= xf) return fl + ((fr - fl) * (x - xb)) / Math.max(1e-6, xf - xb);
+          if (x <= xk) return fr + ((hk - fr) * (x - xf)) / (xk - xf);
+          if (x <= xt) return hk;
+          if (x <= xr) return hk - (Rk - Math.sqrt(Rk * Rk - (x - xt) * (x - xt)));
+          if (x <= xs) return hr - (x - xr) * Math.tan(d);
+          if (x <= xe) {
+            const u = xe - x;
+            return -dip + Rr - Math.sqrt(Rr * Rr - u * u);
+          }
+          if (x <= xe + out) return -dip * (0.5 + 0.5 * Math.cos((Math.PI * (x - xe)) / out));
+          return 0;
+        };
+        for (let i = Math.ceil(s0 / FS); i <= Math.floor((s0 + xe + out) / FS); i++) f[i] = prof(i * FS - s0);
+        this.jumps.push({ kind: F.kind, name: F.name, s0, s1: s0 + xe + out, lip: s0 + L1, h: H, hk, knuckle: s0 + xk, land0: s0 + xt, land1: s0 + xe, ang: F.ang, dip, gap: F.gap, real: fl <= 0.01, send: F.send || 0, run: Math.min(F.at - 4, F.run || 36) });
+      } else if (F.kind === 'whoops') {
         for (let i = Math.ceil(s0 / FS); i <= Math.floor((s0 + F.n * F.pitch) / FS); i++) {
           const u = (i * FS - s0) / F.pitch;
           f[i] = Math.max(f[i], F.h * (0.5 - 0.5 * Math.cos(u * Math.PI * 2)));
@@ -238,7 +309,7 @@ export class MxTrack {
       let a = 0;
       for (let k = -R; k <= R; k++) a += this.kap[(i + k + n) % n];
       const kk = a / (2 * R + 1);
-      b[i] = Math.sign(kk) * Math.min(1.5, Math.abs(kk) * 16 * 1.5);
+      b[i] = Math.sign(kk) * Math.min(this.def.bermMax, Math.abs(kk) * this.def.bermK);
     }
     this.berm = b;
   }
@@ -247,7 +318,7 @@ export class MxTrack {
   buildGrid() {
     this.cell = 16;
     this.grid = new Map();
-    const m = this.hw + 12;
+    const m = this.margin;
     for (let i = 0; i < this.n; i++) {
       const j = (i + 1) % this.n;
       const x0 = Math.min(this.xs[i], this.xs[j]) - m, x1 = Math.max(this.xs[i], this.xs[j]) + m;
@@ -341,14 +412,34 @@ export class MxTrack {
     return a + (b - a) * u;
   }
 
+  // on the run at a big jump, or on its take-off: the pace it was built
+  // for (m/s; less as the take-off climbs, as a bike rolling up it loses).
+  // 0 anywhere else.
+  sendAt(x, z) {
+    if (x < this.bx0 || x > this.bx1 || z < this.bz0 || z > this.bz1) return 0;
+    const q = this.near(x, z, this._q5 || (this._q5 = {}));
+    if (!q || q.d > this.hw + 1) return 0;
+    for (let i = 0; i < this.jumps.length; i++) {
+      const J = this.jumps[i];
+      if (J.send > 0 && q.s > J.s0 - J.run && q.s < J.lip + 0.5) return Math.sqrt(Math.max(9, J.send * J.send - 19.62 * Math.max(0, this.featAt(q.s))));
+    }
+    return 0;
+  }
+
   // how much (x, z) is the paddock, with a margin
   padK(x, z, m) {
-    const P = MX_PADDOCK;
+    const P = this.def.paddock;
+    if (!P) return 0;
     return sm(P.w / 2 + m, P.w / 2, Math.abs(x - P.x)) * sm(P.d / 2 + m, P.d / 2, Math.abs(z - P.z));
   }
 
   // the track's ground here, given the land's: h back if it's off the track
   heightAt(x, z, h) {
+    h = this.heightOwn(x, z, h);
+    return this.park ? this.park.heightOwn(x, z, h) : h;
+  }
+
+  heightOwn(x, z, h) {
     if (x < this.bx0 || x > this.bx1 || z < this.bz0 || z > this.bz1) return h;
     const pk = this.padK(x, z, 7);
     if (pk > 0) h = h + (this.padH - h) * pk;
@@ -358,7 +449,7 @@ export class MxTrack {
     const B = this.bermAt(q.s), H = Math.abs(B);
     // (u: across the track towards the outside of the corner)
     const u = B >= 0 ? -q.lat : q.lat;
-    const reach = hw + 8 + (H > 0.05 && u > 0 ? 3.5 : 0);
+    const reach = hw + Math.max(8, this.side + 0.5) + (H > 0.05 && u > 0 ? 3.5 : 0);
     if (d > reach) return h;
     let ht = this.baseAt(q.s);
     // the berm: the outside of the corner banked up, steepest at the top,
@@ -369,18 +460,25 @@ export class MxTrack {
         ht += H * t * t;
       } else ht += H * (1 - sm(hw + 0.9, hw + 4.5, u));
     }
-    // the jumps, falling away steeply at their sides
-    ht += this.featAt(q.s) * (1 - sm(hw - 0.3, hw + 2.2, d));
+    // the jumps, falling away steeply at their sides (a jump the size of a
+    // hill: at the slope loose dirt lies at, however far out that takes it)
+    const ft = this.featAt(q.s);
+    const fs = this.big ? ft * (1 - sm(hw - 0.3, hw - 0.3 + Math.max(2.5, Math.min(this.side, 1.55 * Math.abs(ft))), d)) : 0;
+    if (!this.big) ht += ft * (1 - sm(hw - 0.3, hw + 2.2, d));
     // the groomer's windrow of loose dirt down each edge (a berm has its own)
     const outer = H > 0.25 && u > 0;
     if (!outer) ht += 0.2 * Math.exp(-(((d - hw - 0.75) / 0.38) ** 2));
     // cut into the heath: blend back to the land over a few metres
     const w = 1 - sm(outer ? hw + 4.5 : hw + 1.4, outer ? hw + 11 : hw + 8, d);
-    return h + (ht - h) * w;
+    return h + (ht - h) * w + fs;
   }
 
   // dirt here? (the track, its berms and the paddock)
   isDirt(x, z) {
+    return this.dirtOwn(x, z) || (!!this.park && this.park.dirtOwn(x, z));
+  }
+
+  dirtOwn(x, z) {
     if (x < this.bx0 || x > this.bx1 || z < this.bz0 || z > this.bz1) return false;
     if (this.padK(x, z, 0.5) > 0.5) return true;
     const q = this.near(x, z, this._q2 || (this._q2 = {}));
@@ -392,13 +490,27 @@ export class MxTrack {
     const B = this.bermAt(q.s), u = B >= 0 ? -q.lat : q.lat;
     let w = this.hw + 1.25;
     if (Math.abs(B) > 0.25 && u > 0) w = this.hw + 3.6;
-    if (this.featAt(q.s) > 0.15) w = Math.max(w, this.hw + 2.4);
+    const ft = this.featAt(q.s);
+    if (ft > 0.15) w = Math.max(w, this.hw + 2.4);
+    // (a hill of a jump is dirt all the way down its sides)
+    if (this.big) w = Math.max(w, this.hw + 0.6 + Math.min(this.side, 1.55 * Math.abs(ft)));
     return w;
   }
 
   // for the land's colours and shader: how much it's track (k), where
   // across (lat) and along (s) it is; cleared: the bare ground round it
   attr(x, z, o) {
+    this.attrOwn(x, z, o);
+    if (this.park && o.k <= 0 && o.pad <= 0) {
+      this.park.attrOwn(x, z, o);
+      o.s = this.plainS;
+      // (its dirt's wider: the edges are drawn where its own edges are)
+      o.lat *= this.hw / this.park.hw;
+    }
+    return o;
+  }
+
+  attrOwn(x, z, o) {
     o.k = 0;
     o.lat = 0;
     o.s = 0;
@@ -417,6 +529,11 @@ export class MxTrack {
 
   // the cleared ground round the whole facility (0..1): few shrubs
   cleared(x, z) {
+    const c = this.clearedOwn(x, z);
+    return this.park ? Math.max(c, this.park.clearedOwn(x, z)) : c;
+  }
+
+  clearedOwn(x, z) {
     const b = this.box;
     const ex = Math.max(0, b.x0 - 14 - x, x - b.x1 - 14), ez = Math.max(0, b.z0 - 14 - z, z - b.z1 - 10);
     return 1 - sm(0, 18, Math.hypot(ex, ez));
@@ -424,6 +541,10 @@ export class MxTrack {
 
   // room for a shrub, a rock or a post here?
   clearOf(x, z, gap = 0) {
+    return this.clearOwn(x, z, gap) && (!this.park || this.park.clearOwn(x, z, gap));
+  }
+
+  clearOwn(x, z, gap = 0) {
     if (x < this.bx0 - gap || x > this.bx1 + gap || z < this.bz0 - gap || z > this.bz1 + gap) return true;
     if (this.padK(x, z, 4 + gap) > 0) return false;
     const q = this.near(x, z, this._q4 || (this._q4 = {}));
