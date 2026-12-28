@@ -13,7 +13,7 @@ export const NEWS = [
   { id: 'mx', title: 'MX TRACK', body: 'Chase the ghost of your best lap, race your mates, and go for the leaderboard.', go: { races: true } },
   { id: 'motors', title: 'REAL BOAT MOTORS', body: 'Outboards, surface drives and stern legs that steer, tilt and throw their own spray.', go: { ski: 'cat37' } },
   { id: 'jobs', title: 'MONEY JOBS', body: 'Taxi fares, lost cargo and ski hire shacks that earn while you ride. Press Z (or tap RACE) for work.', go: { races: true } },
-  { id: 'cops', title: 'POLICE MISSIONS', body: 'Getaway, Hot Delivery and Most Wanted. Lose the boats, beat the chopper, get paid.', go: { races: true } },
+  { id: 'cops', title: 'POLICE MISSIONS', body: 'Six chases, from Getaway to Most Wanted. Soak the police skis, thread the roadblocks, lose the helicopter, get paid.', go: { races: true } },
   { id: 'teleport', title: 'RACE TELEPORTER', body: 'Press Z (or tap RACE) to jump straight to any race or drag strip, on any map.', go: { races: true } },
   { id: 'drag', title: 'DRAG STRIP', body: 'Quarter-mile drags on the water against a rival. Watch the tree, go on green.', go: { drag: true } },
   { id: '4wd', title: '4WDs ARE HERE', body: 'Two old diesels and a desert race truck on the Turquoise Coast. Lockers, low range.', go: { ski: 'lc80' } },
