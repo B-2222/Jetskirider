@@ -411,10 +411,17 @@ export class CoastLand {
     // scattered limestone through the heath
     for (let i = 0; i < 420; i++) {
       const x = -1000 + R() * 2200, z = -900 + R() * 1050;
-      if (this.duneK(x, z) > 0.2 || this.mx.cleared(x, z) > 0.02) continue;
+      if (this.duneK(x, z) > 0.2 || this.mx.clearedOwn(x, z) > 0.02) continue;
       const t = this.nearestTrack(x, z, 8, q);
       if (t && t.d < t.w + 3) continue;
       const r = 0.4 + R() * 1.3;
+      // (the jump park's ground is kept clear too. A rock left out there still
+      // takes its numbers off the list, so every other rock on the coast, the
+      // 4WD hard lines' included, stays exactly where it was before the park)
+      if (this.mx.park && this.mx.park.clearedOwn(x, z) > 0.02) {
+        R(), R(), R();
+        continue;
+      }
       add(x, z, r, r * (0.4 + R() * 0.4));
     }
     // the limestone points at the ends of the bay
