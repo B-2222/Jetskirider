@@ -700,9 +700,10 @@ export class Career {
     return /^claude-[a-z0-9-]+\.jetskirider\.pages\.dev$/.test(h) || h === 'localhost' || h === '127.0.0.1';
   }
 
-  // (a guest: no account's save here, and nothing being sent to one)
+  // (a guest: no account's save here, and nothing being sent to one. The
+  // test money wallet, testmoney.js, is a guest's save too)
   canTestPearls() {
-    return Career.testHost() && this.key === KEY && !this.sink;
+    return Career.testHost() && (this.key === KEY || this.key === KEY + '-testmoney') && !this.sink;
   }
 
   testPearls(n) {
