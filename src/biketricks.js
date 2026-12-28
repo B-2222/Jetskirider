@@ -240,6 +240,6 @@ export class BikeTricks {
       pts *= 1.2;
       tr.onEvent('CLEAN LANDING', 0, 'note', tr.combo, {});
     }
-    tr.award(label, pts, 'trick', { air: p.time, land: true, bike: true, parts: sc.parts.length });
+    tr.award(label, pts, 'trick', { air: p.time, land: true, bike: true, parts: sc.parts.length, pop: p.pop || 0 });
   }
 }

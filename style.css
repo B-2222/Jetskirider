@@ -306,6 +306,10 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 #touch .t-brake { width: 84px; height: 84px; border-radius: 50%; }
 #touch .t-small { font-size: 13.5px; width: 84px; min-height: 50px; padding: 6px 6px; line-height: 1.15; }
 #touch button.lit { border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+/* (and on the ground: the one that is a POP or a SLIDE right now) */
+#touch button.hot:not(.on) { border-color: var(--accent); color: var(--accent); }
+/* (Bike School: the button this lesson is about) */
+#touch button.teach:not(.on) { border-color: var(--cash); color: var(--cash); animation: kg-teach 0.9s ease-in-out infinite alternate; }
 /* (a dirt bike in the air: its buttons are tricks now, and they show it) */
 #touch.air :is([data-btn="fwd"], [data-btn="back"], [data-btn="brake"], #tRbrake):not(.on) { border-color: var(--accent); color: var(--accent); }
 #touch.air .t-brake { font-size: 13px; letter-spacing: 0.04em; padding: 0; }
@@ -2071,6 +2075,42 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 .fr.now { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(216, 255, 47, 0.35), 0 12px 34px rgba(0, 0, 0, 0.42); }
 .fr.now .fr-title { color: var(--accent); }
 /* (moved to the next lesson: the screen dips to black) */
+/* KEY GUIDE: a dirt bike's keys along the bottom, and what each does right now */
+.kg { position: absolute; left: 50%; bottom: max(12px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; gap: 6px; pointer-events: none; }
+.kg[hidden] { display: none; }
+.kg-c { display: grid; justify-items: center; align-content: start; gap: 3px; width: 92px; padding: 5px 4px 4px; border-radius: 9px; background: rgba(5, 20, 29, 0.6); border: 1px solid var(--line); transition: background 0.08s, border-color 0.12s; }
+.kg-k { display: flex; gap: 3px; align-items: center; min-height: 20px; color: var(--foam); font-size: 11px; }
+.kg-k kbd { font-family: var(--text); font-weight: 700; font-size: 11px; line-height: 1.2; color: var(--foam); background: rgba(241, 247, 249, 0.14); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 1px 6px; }
+.kg-k .pb { transform: scale(0.82); }
+.kg-l { font-family: var(--display); font-weight: 800; font-size: 12.5px; letter-spacing: 0.06em; line-height: 1.05; text-align: center; color: var(--mist); white-space: nowrap; }
+.kg-c.hot { border-color: var(--accent); }
+.kg-c.hot .kg-l { color: var(--accent); }
+.kg-c.down { background: var(--accent); border-color: var(--accent); }
+.kg-c.down .kg-l { color: var(--accent-ink); }
+.kg-c.down .kg-k kbd { color: var(--accent-ink); background: rgba(4, 18, 26, 0.16); border-color: rgba(4, 18, 26, 0.4); }
+.kg-c.teach:not(.down) { border-color: var(--cash); animation: kg-teach 0.9s ease-in-out infinite alternate; }
+.kg-c.teach:not(.down) .kg-l { color: var(--cash); }
+@keyframes kg-teach { from { box-shadow: 0 0 0 0 rgba(255, 213, 74, 0.55); } to { box-shadow: 0 0 0 5px rgba(255, 213, 74, 0); } }
+/* (the hint sits above it) */
+#hud.kg-on .hint { bottom: max(72px, calc(env(safe-area-inset-bottom, 0px) + 68px)); }
+@media (max-width: 1000px) {
+  .kg { gap: 4px; }
+  .kg-c { width: 78px; }
+  .kg-l { font-size: 11px; letter-spacing: 0.03em; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kg-c.teach:not(.down), #touch button.teach:not(.on) { animation: none; }
+}
+/* Bike School: the same card, in the dirt's colour */
+.fr.bs { --fr: #ffb347; }
+.fr.bs .fr-pips i.on { background: linear-gradient(90deg, var(--fr) 0 40%, rgba(255, 179, 71, 0.35) 40%); }
+.fr.bs .fr-dir { background: rgba(255, 179, 71, 0.16); }
+.fr.bs:not(.now, .paid, .ok) { border-color: rgba(255, 179, 71, 0.6); }
+/* (on a computer: to the left, under the bike's name, so the jump, the
+   trick's name and what it paid stay in the clear) */
+@media (pointer: fine) {
+  .fr.bs { left: max(16px, env(safe-area-inset-left, 0px)); transform: none; top: 76px; width: min(360px, 36vw); }
+}
 .fr-fade { position: fixed; inset: 0; z-index: 25; background: #04121a; opacity: 0; pointer-events: none; transition: opacity 0.28s; }
 .fr-fade.on { opacity: 1; }
 .fr.ok { border-color: #39d36a; }
