@@ -126,6 +126,10 @@ export class TryOn {
     if (o.speed && g.state === 'menu') {
       const p = g.phys;
       p.reset(o.x, o.z, o.yaw);
+      // (and the water as it was: no spray or wake left hanging from the run)
+      if (g.foam) g.foam.clear();
+      if (g.spray) g.spray.clear();
+      if (g.effects && g.effects.jet && g.effects.jet.clear) g.effects.jet.clear();
       // (its heading reads right at once, not after the next step)
       if ('fhx' in p) {
         p.fhx = Math.cos(o.yaw);
