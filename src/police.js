@@ -227,6 +227,9 @@ export class Police {
     this.legT = 0;
     this.top = spec.top || 20;
     this.name = spec.name || 'ski';
+    // (a big boat: they sit that much further out from it, and reach that much further)
+    this.wide = Math.max(0, (spec.B || 1.2) / 2 - 0.6);
+    this.long = Math.max(0, (spec.L || 3) / 2 - 1.7);
     const sp = Math.hypot(p.vx, p.vz);
     this.hx = sp > 2 ? p.vx / sp : Math.cos(p.yaw);
     this.hz = sp > 2 ? p.vz / sp : -Math.sin(p.yaw);
@@ -701,7 +704,7 @@ export class Police {
           } else {
             // close in: up alongside you, on whichever side it's on (wide of
             // your spray until it is level with you)
-            const off = astern > 5 ? 8.5 : 4.6;
+            const off = (astern > 5 + this.long ? 8.5 : 4.6) + this.wide;
             tx = p.px + -hz * own * off + hx * 3;
             tz = p.pz + hx * own * off + hz * 3;
           }
@@ -713,8 +716,8 @@ export class Police {
             tz += hz * 55;
           } else {
             const s = (u.x - p.px) * -hz + (u.z - p.pz) * hx > 0 ? 1 : -1;
-            tx += -hz * s * 7 + hx * 4;
-            tz += hx * s * 7 + hz * 4;
+            tx += -hz * s * (7 + this.wide) + hx * (4 + this.long);
+            tz += hx * s * (7 + this.wide) + hz * (4 + this.long);
           }
           u.drive(dt, tx, tz, vm, this.nav, list, sp);
         }
@@ -850,11 +853,14 @@ export class Police {
 
   // the red bar: one of them right beside you
   busting(dt, p, spec, riding, sp) {
-    let n = 0;
+    // (cornered: sitting still where they can see you but cannot get
+    // alongside, in among the moored boats say. That is no hiding place.)
+    let n = 0, cornered = false;
     for (const u of this.units()) {
       if (u.soakT > 0 || u.stunT > 0) continue;
       const d = Math.hypot(u.x - p.px, u.z - p.pz);
-      if (riding ? d < (u.type === 'ski' ? BUST_SKI : BUST_BOAT) : d < 45) n++;
+      if (riding ? d < (u.type === 'ski' ? BUST_SKI : BUST_BOAT) + this.wide + this.long * 0.6 : d < 45) n++;
+      else if (d < 42 && u.seen && sp < 4.5) cornered = true;
     }
     if (n) {
       const sf = clamp(sp / Math.max(8, spec.top * 0.6), 0, 1);
@@ -867,6 +873,12 @@ export class Police {
       if (!this.toldBust && this.bust > 0.25) {
         this.toldBust = true;
         this.g.showHint('<b>They are right on you!</b> Turn hard, keep your speed up, or soak them with your spray.', 2.8);
+      }
+    } else if (cornered) {
+      this.bust += 0.24 * BUST_K[this.heat || 1] * dt;
+      if (!this.toldCorner && this.bust > 0.2) {
+        this.toldCorner = true;
+        this.g.showHint('<b>They have you cornered!</b> Sitting still is no hiding place: get moving.', 2.8);
       }
     } else this.bust = Math.max(0, this.bust - dt * 0.3);
     this.beside = n;
@@ -1046,8 +1058,8 @@ export class Police {
   list() {
     const out = this._list || (this._list = []);
     out.length = 0;
-    for (const b of this.skis) if (b.on) out.push({ x: b.x, z: b.z, dx: b.dx, dz: b.dz, L: 7, B: 3, type: 'patrol' });
-    for (const b of this.boats) if (b.on) out.push({ x: b.x, z: b.z, dx: b.dx, dz: b.dz, L: b.L, B: b.B, type: 'patrol' });
+    for (const b of this.skis) if (b.on) out.push({ x: b.x, z: b.z, dx: b.dx, dz: b.dz, L: 7, B: 3, type: 'patrol', cop: true });
+    for (const b of this.boats) if (b.on) out.push({ x: b.x, z: b.z, dx: b.dx, dz: b.dz, L: b.L, B: b.B, type: 'patrol', cop: true });
     return out;
   }
 
