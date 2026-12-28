@@ -69,7 +69,7 @@ import { Boards, thisWeek, MX_BOARDS } from './boards.js';
 import { MISSIONS, checkMissions } from './missions.js';
 import { Race, clock, QUEUE_S } from './races.js';
 import { DragRace, DRAG_PAY, DRAG_MAX_L } from './drag.js';
-import { Police, COP_JOBS } from './police.js';
+import { Police, COP_JOBS, FIRST_BONUS } from './police.js';
 import { Taxi, KINDS as TAXI_KINDS } from './taxi.js';
 import { Salvage, CARGO, CLEAR_PAY } from './salvage.js';
 import { CarSchool, SCHOOL_ID, savedLesson } from './tutorial.js';
@@ -404,8 +404,7 @@ class Game {
     this.drag.onEvent = (kind, d) => this.onDrag(kind, d);
     this.scene.add(this.drag.group);
     // police missions (every map but the Gorge): started from the RACES panel
-    this.cops = new Police({ world: this.world, waves: this.waves, scene: this.scene, harbour: MAP.harbour || null, traffic: this.traffic, on: !MAP.gorge });
-    this.cops.onEvent = (kind, d) => this.onCops(kind, d);
+    this.cops = new Police({ game: this, harbour: MAP.harbour || null, on: !MAP.gorge });
     // money jobs (every map but the Gorge): taxi fares and lost cargo, on the
     // water and, on the Turquoise Coast, for the 4WDs too
     {
@@ -2476,53 +2475,6 @@ class Game {
     this.taxi.cancel('busy');
     this.cops.cancel();
     this.cops.start(id, this.phys, this.spec);
-  }
-
-  // the police missions' news
-  onCops(kind, d) {
-    const job = d && d.job;
-    if (kind === 'start') {
-      this.banner(job.name, 1.8);
-      const how = {
-        getaway: 'Lose them: get about 280 m clear of every police boat (or out of sight behind an island) and stay there for 5 seconds.',
-        delivery: 'Get the crate to the green light. The arrow at the top points the way.',
-        wanted: 'Stay free for 2 minutes. More of them come, and they get quicker.',
-      }[job.id];
-      this.showHint('<b>POLICE!</b> ' + how + ' Stop with one beside you, or crash near them, and you are busted.', 6);
-      this.input.rumble(0.4, 0.6, 200);
-    } else if (kind === 'backup') {
-      this.showHint('<b>BACKUP</b>: another police boat is coming.', 2.4);
-    } else if (kind === 'heli') {
-      this.banner('★★★ HELICOPTER', 1.8);
-      this.showHint('<b>POLICE HELICOPTER</b>: it keeps you in its light, and the boats are quicker now.', 3);
-    } else if (kind === 'escaped' || kind === 'delivered' || kind === 'survived') {
-      const pay = Math.round(job.pay * this.mapMult());
-      this.career.earn(pay, 'j');
-      const best = this.career.finishCop(MAP.id, job.id, d.t);
-      const head = { escaped: 'LOST THEM', delivered: 'DELIVERED', survived: 'STAYED FREE' }[kind];
-      this.banner(head, 2.2);
-      this.toast(job.name, head.charAt(0) + head.slice(1).toLowerCase() + ' in ' + clock(d.t) + (best ? ' · new best!' : ''), pay);
-      this.gainXp(job.xp);
-      this.masteryXp(Math.round(job.xp / 2));
-      this.audio.chime('lesson');
-      const c = this.career.data.cops[MAP.id] || [0, 0, 0];
-      this.missionEvent('cops', c.filter((x) => x > 0).length);
-      if (kind === 'survived') this.missionEvent('wanted', 1);
-      CG.happy();
-    } else if (kind === 'busted') {
-      const fine = this.career.fine(Math.round(job.fine * this.mapMult()));
-      this.banner('BUSTED', 2.2);
-      this.toast('BUSTED', job.name + (fine ? ': fined ' + money(fine) : ': let off with a warning this time'), 0);
-      this.audio.chime('fail');
-      this.input.rumble(0.6, 0.6, 300);
-    } else if (kind === 'timeup') {
-      this.banner('TIME UP', 2);
-      this.showHint(job.id === 'delivery' ? 'Too slow: the party started without the fireworks.' : 'They kept you in sight too long. Try it again (' + this.jobsKey() + ').', 3);
-      this.audio.chime('fail');
-    } else if (kind === 'cancel') {
-      const why = { teleport: 'Police job off: you teleported away.', swap: 'Police job off: you changed craft.', menu: 'Police job off.' }[d.reason];
-      if (why) this.showHint(why, 2.6);
-    }
   }
 
   // taxi fares: who's waiting, what they say, what they pay
@@ -7311,16 +7263,17 @@ class Game {
     const p = this.phys;
     const hit = this.traffic.hit(p.px, p.py, p.pz) || this.cops.hit(p.px, p.py, p.pz);
     if (!hit) return;
-    if (this.cops.boats.includes(hit.boat)) this.cops.bumped();
     p.px += hit.nx * hit.pen;
     p.pz += hit.nz * hit.pen;
     const rvx = p.vx - hit.vx, rvz = p.vz - hit.vz;
     const vn = rvx * hit.nx + rvz * hit.nz;
+    // (the police: a bump counts towards being busted, and a ski hit hard spins out)
+    if (hit.cop) this.cops.bumped(hit, -vn);
     if (vn < 0) {
       p.vx -= 1.4 * vn * hit.nx;
       p.vz -= 1.4 * vn * hit.nz;
     }
-    if (-vn > 7) this.startWipeout('HIT A BOAT');
+    if (-vn > (hit.ski ? 12 : 7)) this.startWipeout(hit.ski ? 'HIT A POLICE SKI' : 'HIT A BOAT');
     else if (-vn > 1.5) {
       this.cam.shake = Math.max(this.cam.shake, 0.5);
       this.audio.slap(0.8);
@@ -7539,7 +7492,7 @@ class Game {
     if (this.rigT < RIG_LIMIT) m.push({ x: ((MAP.coast && MAP.coast.park) || CAR_PARK).x, z: ((MAP.coast && MAP.coast.park) || CAR_PARK).z, c: '#e8c43a', bay: true });
     if (this.school && this.school.mark) m.push(this.school.mark);
     if (this.drag.on && !this.isCar) m.push({ x: this.drag.mark.x, z: this.drag.mark.z, c: '#ff8a1f', label: 'DRAG' });
-    if (this.cops.busy && this.cops.drop) m.push({ x: this.cops.drop.x, z: this.cops.drop.z, c: '#3dff7a', label: 'DROP' });
+    this.cops.marks(m);
     const tx = this.taxi.mark();
     if (tx) m.push(tx);
     for (const it of this.salvage.dots()) m.push({ x: it.x, z: it.z, c: it.kind === 'gold' ? '#ffd23a' : '#c48cff', bay: true });
@@ -7655,13 +7608,15 @@ class Game {
     }
     if (this.cops.on && !car) {
       head('POLICE MISSIONS · START HERE');
-      const c = this.career.data.cops[MAP.id] || [0, 0, 0];
       const fits = this.cops.fits(this.spec);
-      COP_JOBS.forEach((j, i) => {
-        const done = i === 2 ? (c[2] ? 'survived ' + c[2] + '×' : '') : c[i] ? 'best ' + clock(c[i]) : '';
-        const pay = money(Math.round(j.pay * this.mapMult()));
-        big(j.name, fits ? pay + (done ? ' · ' + done : '') + ' · ' + j.text : 'Too big to run from anyone', () => this.goCops(j.id), !fits).classList.add('rg-cop');
-      });
+      for (const j of COP_JOBS) {
+        // (the stars: how hot it gets; a mission's first time pays more)
+        const r = this.career.copDone(j.id);
+        const pay = money(Math.round(j.pay * (r ? 1 : FIRST_BONUS) * this.mapMult()));
+        const b = big(j.name + ' ' + '★'.repeat(j.stars), fits ? pay + (r ? ' · done ' + r[0] + '× · best ' + clock(r[1]) : ' the first time') + ' · ' + j.text : 'Too big to run from anyone', () => this.goCops(j.id), !fits);
+        b.classList.add('rg-cop');
+        if (r) b.classList.add('rg-done');
+      }
     }
     head('OTHER MAPS');
     for (const m of MAPS) {

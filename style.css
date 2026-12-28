@@ -352,6 +352,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .pick-list .rg-row button { font-size: 13px; padding: 6px 10px; letter-spacing: 0.04em; }
 .circle-dir { pointer-events: auto; cursor: pointer; }
 .pick-list button.rg-cop { border-left: 3px solid #2a5cff; }
+.pick-list button.rg-cop.rg-done { border-left-color: #39ff6a; }
 .pick-list button.rg-cop small { max-width: 64%; }
 /* a police job: the job, its stars, what to do, then the escape and busted meters */
 .cops-hud { position: absolute; left: 50%; top: max(56px, calc(env(safe-area-inset-top, 0px) + 50px)); transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; min-width: 220px; background: var(--panel-solid); border: 1px solid #2a5cff; border-radius: 6px; padding: 6px 14px 8px; text-shadow: none; animation: cp-flash 0.9s steps(2) infinite; }
@@ -444,6 +445,16 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .cp-bar i { display: block; height: 100%; width: 0; }
 .cp-lose i { background: #39ff6a; }
 .cp-bust i { background: #ff2a3a; }
+/* (the police card's two meters, a word and its bar; then the police radio; the card
+   goes hard red while they are close to catching you) */
+.cp-meter { display: flex; align-items: center; gap: 8px; }
+.cp-meter span { font-family: var(--display); font-weight: 800; font-size: 10.5px; letter-spacing: 0.14em; min-width: 52px; text-align: right; }
+.cp-bustm span { color: #ff6a5a; }
+.cp-losem span { color: #6dffa0; }
+.cp-meter .cp-bar { width: 150px; height: 8px; border-radius: 4px; }
+.cp-radio { max-width: 300px; font-size: 12px; line-height: 1.25; color: #b9c8ff; text-align: center; font-style: italic; }
+.cops-hud.hot { animation: cp-hot 0.32s steps(2) infinite; border-color: #ff2a3a; }
+@keyframes cp-hot { 0% { box-shadow: 0 0 0 2px #ff2a3a, 0 0 22px rgba(255, 42, 58, 0.8); } 50% { box-shadow: 0 0 0 1px #ff2a3a, 0 0 8px rgba(255, 42, 58, 0.35); } }
 .level { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 10px; margin-top: 10px; max-width: 460px; }
 .level b { font-family: var(--display); font-weight: 800; letter-spacing: 0.06em; font-size: 16px; color: var(--foam); white-space: nowrap; }
 .level small { color: var(--mist); font-size: 12px; white-space: nowrap; }
@@ -1011,6 +1022,8 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   #hud :is(.race-hud, .drag-hud, .cops-hud, .mx-hud) :is(.race-main span, .dg-main span, .mx-main span, .cp-what) { font-size: 12px; letter-spacing: 0.06em; white-space: normal; }
   #hud .race-arrow { width: 32px; height: 32px; }
   #hud .cp-bar { width: min(170px, calc(100vw - 186px)); }
+  #hud .cp-meter .cp-bar { width: min(120px, calc(100vw - 240px)); }
+  #hud .cp-radio { max-width: min(240px, calc(100vw - 176px)); font-size: 11px; }
   #hud .dg-res th, #hud .dg-res td { padding: 1px 4px; font-size: 11.5px; letter-spacing: 0; }
   #hud:has(:is(.mx-hud, .race-hud, .drag-hud, .cops-hud, .race-results):not([hidden])) .mst-chip { visibility: hidden; }
   #hud:not(.surfing):has(:is(.mx-hud, .race-hud, .drag-hud, .cops-hud, .race-results):not([hidden])) .hint { top: max(224px, calc(env(safe-area-inset-top, 0px) + 218px)); font-size: 11.5px; padding: 5px 9px; }

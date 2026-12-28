@@ -155,7 +155,8 @@ export class Career {
       wk: { w: 0, tricks: 0, race: {} }, // this week's bests (leaderboards)
       trk: { w: 0, n: {} }, // 4WD tracks: finishes of each this week (w), which set what the next one pays
       drag: {}, // drag strip, per craft: [best ET (s), km/h on that run, wins]
-      cops: {}, // police missions, per map: [best getaway (s), best delivery (s), MOST WANTED survived]
+      cops: {}, // the first police missions (before their remake), per map: [best getaway (s), best delivery (s), MOST WANTED survived]
+      pol: {}, // police missions (police.js COP_JOBS), by id: [times pulled off, best time (s)]
       hire: {}, // ski hire shacks, per map: level (1-5)
       till: 0, // what the shacks have taken since you last collected
       mast: {}, // mastery XP per ski
@@ -202,6 +203,13 @@ export class Career {
         if (!/^[a-z]{2,12}$/.test(k) || !Array.isArray(v) || v.length !== 3 || !v.every(Number.isFinite)) continue;
         const t = (x) => (x >= 1 && x <= 600 ? Math.round(x * 10) / 10 : 0);
         out.cops[k] = [t(v[0]), t(v[1]), int(v[2], 0, 1e6, 0)];
+      }
+    }
+    if (d.pol && typeof d.pol === 'object') {
+      for (const [k, v] of Object.entries(d.pol)) {
+        if (!/^[a-z]{2,12}$/.test(k) || !Array.isArray(v) || v.length !== 2 || !v.every(Number.isFinite)) continue;
+        const n = int(v[0], 0, 1e6, 0);
+        if (n) out.pol[k] = [n, v[1] >= 1 && v[1] <= 3600 ? Math.round(v[1] * 10) / 10 : 0];
       }
     }
     // (a level that isn't a whole number is dropped, not turned into a free shack)
@@ -401,20 +409,26 @@ export class Career {
     return best;
   }
 
-  // a police job done: (getaway and delivery keep the best time, MOST WANTED
-  // a count) returns whether it was a new best
-  finishCop(mapId, job, t) {
-    const r = this.data.cops[mapId] || (this.data.cops[mapId] = [0, 0, 0]);
-    const i = ['getaway', 'delivery', 'wanted'].indexOf(job);
-    if (i < 0) return false;
-    let best = false;
-    if (i === 2) r[2]++;
-    else if (!r[i] || t < r[i]) {
-      r[i] = Math.round(t * 10) / 10;
-      best = true;
-    }
+  // a police mission pulled off: counted, and its best time kept. Returns
+  // whether that was a new best (not the first time)
+  finishCop(id, t) {
+    const r = this.data.pol[id] || (this.data.pol[id] = [0, 0]);
+    const best = r[0] > 0 && (!r[1] || t < r[1]);
+    if (!r[1] || t < r[1]) r[1] = Math.round(Math.max(1, t) * 10) / 10;
+    r[0]++;
     this.save();
     return best;
+  }
+
+  // has this police mission been pulled off? ([times, best time (s)], or null)
+  copDone(id) {
+    const r = this.data.pol[id];
+    return r && r[0] > 0 ? r : null;
+  }
+
+  // how many different police missions have been pulled off
+  copCount() {
+    return Object.values(this.data.pol).filter((r) => r[0] > 0).length;
   }
 
   // a fine (the police): never below zero; returns how much went
