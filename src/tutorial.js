@@ -163,19 +163,54 @@ export class CarSchool {
     this.guide = guide;
     this.guideYaw = null;
     this.mark = null; // for the minimap
+    this.cfg = this.config();
     this.buildUi();
+  }
+
+  // what this school is called, pays and keeps. (Track School on the range is
+  // this school with its own lessons: trackschool.js)
+  config() {
+    return {
+      id: SCHOOL_ID,
+      pay: SCHOOL_PAY,
+      xp: SCHOOL_XP,
+      save: SAVE,
+      offered: 'tut4-offered',
+      name: '4WD SCHOOL',
+      nice: '4WD School',
+      offer: `<b>NEW TO 4WDs?</b><p>4WD School teaches you the garage, trailers, tyres, low range, lockers, mud, water and hills in 9 short lessons. It pays <b>$${SCHOOL_PAY.toLocaleString()}</b> the first time.</p>`,
+      passed: 'Passed! You know your way around a 4WD now.',
+      cert: '4WD certified',
+    };
+  }
+
+  // the lesson to pick up at
+  saved() {
+    return savedLesson(this.g);
+  }
+
+  // the end card's last line, and what its buttons offer next
+  endExtras() {
+    const g = this.g;
+    const spots = g.spotNames();
+    const ci = spots.indexOf('Rock crawl'), gi = spots.indexOf('Red Gully');
+    const acts = [];
+    if (ci >= 0) acts.push({ label: 'TRY THE ROCK CRAWL', always: true, fn: () => (this.closeEnd(), g.teleport(ci)) });
+    if (gi >= 0) acts.push({ label: 'RED GULLY', always: true, fn: () => (this.closeEnd(), g.teleport(gi)) });
+    return { more: 'Ready for more? The rock crawl and Red Gully want everything you just learned. The <b>Ironbark Range</b> has three long tracks that pay at the finish, and a Track School of its own.', acts };
   }
 
   // ---------------------------------------------------------------- UI
   buildUi() {
     const hud = document.getElementById('hud');
+    const cfg = this.cfg;
     const c = el('section', 'tut');
     c.id = 'tut';
     c.hidden = true;
     c.setAttribute('aria-live', 'polite');
-    c.setAttribute('aria-label', '4WD School');
+    c.setAttribute('aria-label', cfg.nice);
     c.innerHTML = `
-      <div class="tut-head"><span class="tut-kick">4WD SCHOOL</span><span class="tut-lesson"></span><button class="tut-x" type="button" title="Leave 4WD School (you can pick it up again later)" aria-label="Leave 4WD School">✕</button></div>
+      <div class="tut-head"><span class="tut-kick">${cfg.name}</span><span class="tut-lesson"></span><button class="tut-x" type="button" title="Leave ${cfg.nice} (you can pick it up again later)" aria-label="Leave ${cfg.nice}">✕</button></div>
       <div class="tut-pips"></div>
       <div class="tut-step"><span class="tut-num"></span><b class="tut-title"></b><button class="tut-more" type="button" aria-label="Show the instructions again">?</button><span class="tut-tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></svg></span></div>
       <p class="tut-text"></p>
@@ -226,7 +261,7 @@ export class CarSchool {
     // the offer, the first time you drive a 4WD on the coast
     const o = el('section', 'tut-offer');
     o.hidden = true;
-    o.innerHTML = `<b>NEW TO 4WDs?</b><p>4WD School teaches you the garage, trailers, tyres, low range, lockers, mud, water and hills in 9 short lessons. It pays <b>$${SCHOOL_PAY.toLocaleString()}</b> the first time.</p><div><button class="tut-go" type="button">START 4WD SCHOOL</button><button class="tut-later" type="button">Not now</button></div>`;
+    o.innerHTML = `${cfg.offer}<div><button class="tut-go" type="button">START ${cfg.name}</button><button class="tut-later" type="button">Not now</button></div>`;
     hud.appendChild(o);
     o.querySelector('.tut-go').addEventListener('click', () => {
       this.hideOffer();
@@ -239,7 +274,7 @@ export class CarSchool {
     const gb = el('section', 'tut-gb');
     gb.hidden = true;
     gb.setAttribute('aria-live', 'polite');
-    gb.innerHTML = `<div class="tut-gb-head"><span class="tut-kick">4WD SCHOOL</span><span class="tut-gb-n"></span></div><b class="tut-gb-title"></b><p class="tut-gb-text"></p><p class="tut-gb-st" hidden></p><div class="tut-gb-foot"><button class="tut-skip" type="button">Skip this step</button><button class="tut-skip tut-gb-x" type="button">Leave 4WD School</button></div><i class="tut-gb-arrow" aria-hidden="true"></i>`;
+    gb.innerHTML = `<div class="tut-gb-head"><span class="tut-kick">${cfg.name}</span><span class="tut-gb-n"></span></div><b class="tut-gb-title"></b><p class="tut-gb-text"></p><p class="tut-gb-st" hidden></p><div class="tut-gb-foot"><button class="tut-skip" type="button">Skip this step</button><button class="tut-skip tut-gb-x" type="button">Leave ${cfg.nice}</button></div><i class="tut-gb-arrow" aria-hidden="true"></i>`;
     document.body.appendChild(gb);
     gb.querySelector('.tut-skip').addEventListener('click', () => this.skip(true));
     gb.querySelector('.tut-gb-x').addEventListener('click', () => this.stop(true));
@@ -806,7 +841,7 @@ export class CarSchool {
         },
         {
           title: 'Crawl the twisters',
-          text: () => `Crawl over the humps, <b>under 12 km/h</b>. Watch for a wheel lifting right off the ground: the locked axle keeps pushing anyway.`,
+          text: () => `Crawl over the humps, <b>under 12 km/h</b>. Watch for a wheel lifting right off the ground: the locked axle keeps pushing anyway. The <b>crawl gauge</b> shows it: a wheel in the air is a dashed outline.`,
           goal: ringAt(T1),
           check: (t) => {
             const pr = progAlong(t, T0, T1);
@@ -1016,7 +1051,7 @@ export class CarSchool {
     this.L = this.build();
     this.carId = g.spec.id;
     let li = from;
-    if (li === undefined) li = Math.max(0, Math.min(this.L.length - 1, savedLesson(g)));
+    if (li === undefined) li = Math.max(0, Math.min(this.L.length - 1, this.saved()));
     this.resumed = li > 0;
     this.on = true;
     this.skips = 0;
@@ -1042,14 +1077,14 @@ export class CarSchool {
     this.showGb(false);
     this.dropTrailer();
     this.g.schoolChanged();
-    if (byUser) this.g.showHint('4WD School paused. Pick it up again from the garage: <b>4WD SCHOOL</b>.', 3.5);
+    if (byUser) this.g.showHint(`${this.cfg.nice} paused. Pick it up again from the garage: <b>${this.cfg.name}</b>.`, 3.5);
   }
 
   // (quick: no fade to wait for, the screen's already covered or it's the start)
   lesson(i, quick) {
     this.li = i;
     this.si = 0;
-    this.g.storeSet(SAVE, String(i));
+    this.g.storeSet(this.cfg.save, String(i));
     const Ls = this.L[i];
     this.phase = 'move';
     this.phaseT = quick ? 0.35 : 0;
@@ -1177,19 +1212,19 @@ export class CarSchool {
     this.beacon.set(null);
     this.guide.visible = false;
     this.mark = null;
-    g.storeSet(SAVE, '0');
+    g.storeSet(this.cfg.save, '0');
     this.setHl(null);
     this.showGb(false);
-    const first = g.career.complete(SCHOOL_ID);
+    const first = g.career.complete(this.cfg.id);
     let pay = 0;
     if (first) {
-      pay = this.skips <= 2 ? SCHOOL_PAY : Math.round(SCHOOL_PAY * 0.4);
+      pay = this.skips <= 2 ? this.cfg.pay : Math.round(this.cfg.pay * 0.4);
       g.career.earn(pay, 'm');
-      g.gainXp(SCHOOL_XP);
+      g.gainXp(this.cfg.xp);
       g.refreshCareerUi && g.refreshCareerUi();
     }
     g.audio.chime && g.audio.chime('lesson');
-    g.toast('4WD SCHOOL', first ? 'Passed! You know your way around a 4WD now.' : 'Passed again. Nice driving.', pay);
+    g.toast(this.cfg.name, first ? this.cfg.passed : 'Passed again. Nice driving.', pay);
     this.renderEnd(pay, first);
     g.schoolChanged();
   }
@@ -1201,8 +1236,8 @@ export class CarSchool {
       g.schoolPending = false;
       if (this.canRun()) return setTimeout(() => this.start(), 400);
     }
-    if (this.on || !this.canRun() || g.career.done(SCHOOL_ID) || g.storeGet('tut4-offered', '')) return;
-    g.storeSet('tut4-offered', '1');
+    if (this.on || !this.canRun() || g.career.done(this.cfg.id) || g.storeGet(this.cfg.offered, '')) return;
+    g.storeSet(this.cfg.offered, '1');
     this.offerT = 22;
     setTimeout(() => {
       if (g.state === 'ride' && g.isCar && !g.isBike && !this.on) this.offer.hidden = false;
@@ -1543,26 +1578,22 @@ export class CarSchool {
     u.pips.textContent = '';
     for (let i = 0; i < this.L.length; i++) u.pips.appendChild(el('i', 'done'));
     u.num.textContent = '✓';
-    u.title.textContent = '4WD certified';
+    u.title.textContent = this.cfg.cert;
+    const extra = this.endExtras();
     const mins = Math.max(1, Math.round((performance.now() - this.t0) / 60000));
     const rows = this.L.map((Ls, i) => {
       const clean = !this.faults[i].length && !this.skipped[i];
       return `<li class="${clean ? 'clean' : ''}"><span>${Ls.name}</span><b>${clean ? 'CLEAN' : this.skipped[i] ? 'SKIPPED' : 'DONE'}</b></li>`;
     }).join('');
     const nClean = this.L.filter((_, i) => !this.faults[i].length && !this.skipped[i]).length;
-    u.text.innerHTML = `<ol class="tut-score">${rows}</ol><span class="tut-sum">${nClean} of ${this.L.length} clean · about ${mins} min${first ? ` · <b>+$${pay.toLocaleString()}</b> and ${SCHOOL_XP} XP` : ''}</span>${first && this.skips > 2 ? '<span class="tut-sum">(Skipping more than 2 steps pays less.)</span>' : ''}<span class="tut-sum">Ready for more? The rock crawl and Red Gully want everything you just learned.</span>`;
+    u.text.innerHTML = `<ol class="tut-score">${rows}</ol><span class="tut-sum">${nClean} of ${this.L.length} clean · about ${mins} min${first ? ` · <b>+$${pay.toLocaleString()}</b> and ${this.cfg.xp} XP` : ''}</span>${first && this.skips > 2 ? '<span class="tut-sum">(Skipping more than 2 steps pays less.)</span>' : ''}<span class="tut-sum">${extra.more}</span>`;
     u.live.hidden = true;
     u.barWrap.hidden = true;
     u.skip.hidden = true;
     u.reset.hidden = true;
     this.setCoach(null);
     this.endT = 0;
-    const spots = g.spotNames();
-    const ci = spots.indexOf('Rock crawl'), gi = spots.indexOf('Red Gully');
-    const acts = [];
-    if (ci >= 0) acts.push({ label: 'TRY THE ROCK CRAWL', always: true, fn: () => (this.closeEnd(), g.teleport(ci)) });
-    if (gi >= 0) acts.push({ label: 'RED GULLY', always: true, fn: () => (this.closeEnd(), g.teleport(gi)) });
-    acts.push({ label: 'DONE', always: true, main: true, fn: () => this.closeEnd() });
+    const acts = [...extra.acts, { label: 'DONE', always: true, main: true, fn: () => this.closeEnd() }];
     this._acts = null;
     this.renderActs(acts);
   }

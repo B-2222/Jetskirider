@@ -35,9 +35,9 @@ const REFUNDS = { 'jet:rainbow': 40000, 'tag:rainbow': 25000 };
 // b trick book, c challenges, d daily and streaks, l level-ups, x mastery,
 // k crates, g gifts from the admin, a the admin's own cash, v watching ads
 // (CrazyGames rewarded ads), j jobs (taxi fares, police jobs, lost cargo),
-// h ski hire (the shacks' takings), o anything else, old = earned before
-// this was kept.
-export const SOURCES = ['t', 'r', 's', 'm', 'b', 'c', 'd', 'l', 'x', 'k', 'g', 'a', 'v', 'j', 'h', 'o', 'old'];
+// h ski hire (the shacks' takings), w 4WD tracks run to the finish, o
+// anything else, old = earned before this was kept.
+export const SOURCES = ['t', 'r', 's', 'm', 'b', 'c', 'd', 'l', 'x', 'k', 'g', 'a', 'v', 'j', 'h', 'w', 'o', 'old'];
 
 // Ski hire: buy a hire shack on a map and it takes money while you ride
 // (on any map). rate: $ a minute at each level; cost: to open it (level 1)
@@ -158,6 +158,7 @@ export class Career {
       eq: {}, // style items worn: { wrap, jet, dec, glow, fit, tag }
       char: cleanChar(null), // your character: skin, hair, hat, shades, beard
       wk: { w: 0, tricks: 0, race: {} }, // this week's bests (leaderboards)
+      trk: { w: 0, n: {} }, // 4WD tracks: finishes of each this week (w), which set what the next one pays
       drag: {}, // drag strip, per craft: [best ET (s), km/h on that run, wins]
       cops: {}, // police missions, per map: [best getaway (s), best delivery (s), MOST WANTED survived]
       hire: {}, // ski hire shacks, per map: level (1-5)
@@ -255,6 +256,10 @@ export class Career {
       out.wk.w = int(d.wk.w, 0, 1e6, 0);
       out.wk.tricks = Number.isFinite(d.wk.tricks) ? d.wk.tricks : 0;
       if (d.wk.race && typeof d.wk.race === 'object') for (const [k, v] of Object.entries(d.wk.race)) if (Number.isFinite(v)) out.wk.race[k.slice(0, 8)] = v;
+    }
+    if (d.trk && typeof d.trk === 'object') {
+      out.trk.w = int(d.trk.w, 0, 1e6, 0);
+      if (d.trk.n && typeof d.trk.n === 'object') for (const [k, v] of Object.entries(d.trk.n)) if (/^[a-z]{2,16}$/.test(k) && Number.isInteger(v) && v > 0) out.trk.n[k] = Math.min(v, 1e5);
     }
     return out;
   }
@@ -369,6 +374,28 @@ export class Career {
     this.data.stats.races++;
     if (medal === 2) this.data.stats.golds++;
     this.save();
+    return best;
+  }
+
+  // how many times this 4WD track has been run to its finish this week: a
+  // repeat pays less (rangetracks.js trackRepeat). week: boards.js thisWeek()
+  // (a clock that has gone back a week does not start the count again)
+  trackRuns(id, week) {
+    const t = this.data.trk;
+    return t.w >= week ? t.n[id] || 0 : 0;
+  }
+
+  // a 4WD track run to its finish (course.js): counted for the week, its
+  // best time and medal kept beside the buoy races' under the track's own
+  // key, and paid, all in the one save (the server checks the money against
+  // the count). Returns whether it was a new best
+  finishCourse(id, time, medal, week, pay) {
+    const key = 'trk-' + id, r = this.data.races[key];
+    const best = !r || time < r.best;
+    this.data.races[key] = { best: best ? time : r.best, medal: Math.max(medal, r ? r.medal : -1) };
+    if (this.data.trk.w < week) this.data.trk = { w: week, n: {} };
+    this.data.trk.n[id] = (this.data.trk.n[id] || 0) + 1;
+    if (!this.earn(pay, 'w')) this.save();
     return best;
   }
 

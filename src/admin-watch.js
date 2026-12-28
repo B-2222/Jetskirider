@@ -17,7 +17,7 @@ const WHY = {
   'auth/network-request-failed': 'Could not reach the server. Check your connection.',
 };
 const TITLE = {
-  earned: 'Cash too fast', cash: "Cash doesn't add up", unpaid: 'Craft not paid for', crates: 'Too many crates', elite: 'Too many Elite crates', 'crate cash': 'Crate cash too high',
+  earned: 'Cash too fast', cash: "Cash doesn't add up", unpaid: 'Craft not paid for', crates: 'Too many crates', elite: 'Too many Elite crates', 'crate cash': 'Crate cash too high', track: '4WD track pay not earned',
   xp: 'Levelled too fast', 'xp today': 'Too much XP today', mastery: 'Mastery too fast', 'mastery today': 'Too much mastery today', 'old money': 'Huge old balance',
   'admin craft': 'Admin craft in save', 'admin style': 'Admin style in save', 'admin craft online': 'Riding admin craft', 'edited save': 'Save edited outside the game', 'unknown items': 'Unknown items',
   'score refused': 'Impossible score', 'high score': 'Very high score', 'fast time': 'Very fast time', 'score jump': 'Score jumped',

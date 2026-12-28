@@ -9,6 +9,8 @@
 //  - by riding: tricks, races, soaks, jobs, crates, and anything the exact
 //    part cannot explain. This comes out of a "bank" that fills with real time,
 //    at well over what the best riders have ever made.
+//  - the 4WD tracks: riding money as well, and on top of that never more
+//    than the finishes counted in the save pay (see the tracks' part of judge).
 // Anything past that is taken back off, and noted for the admin (flags).
 //
 // The season pass and Pearls (src/pass.js) are worked out here, not taken on
@@ -22,10 +24,11 @@
 import { Career, HIRE, START_CASH, START_SKI, REFUND_MAX, CASH_PER_POINT } from '../../src/career.js';
 import { SKIS, TRIMX, trimxBase } from '../../src/specs.js';
 import { itemOf } from '../../src/cosmetics.js';
-import { MISSIONS, TRICK_SCHOOL } from '../../src/missions.js';
+import { MISSIONS, TRICK_SCHOOL, BIKE_SCHOOL } from '../../src/missions.js';
 import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_EVERY, CRATE_PRICE, ELITE_PRICE, DUPE_PAY, MASTERY_MAX, masteryOf, masteryPay, masteryCrate, pageDone } from '../../src/progress.js';
 import { MAX_LEVEL, PRESTIGE_BONUS, levelPay, xpFor } from '../../src/levels.js';
-import { dayNow, streakPay, MONTHS, STREAK_DAYS, SWEEP_PAY } from '../../src/daily.js';
+import { dayNow, weekOf, streakPay, MONTHS, STREAK_DAYS, SWEEP_PAY } from '../../src/daily.js';
+import { TRAILS, trackMedal, trackPay } from '../../src/rangetracks.js';
 import { stockedBetween } from '../../src/pearlshop.js';
 import { seasonOf, tierOf, bonusOf, tierLoot, passTier, freshPass, TIERS, PTS, PASS_DAY_MAX, PASS_DAY_OTHER, BONUS_PEARLS } from '../../src/pass.js';
 
@@ -41,13 +44,19 @@ export const FIRST_MAX = Math.round(3e6 * LIFT); // a guest's progress moving in
 export const XP_RATE = 9000, XP_BURST = 150000; // XP a minute
 export const MAST_RATE = 15000, MAST_BURST = 60000; // mastery XP a minute
 const DAILY_MAX = 3 * 4000 + SWEEP_PAY + streakPay(10);
-// (src/tutorial.js, src/surfschool.js, and Trick School's three lessons: src/firstride.js)
-const SCHOOLS = { 'tut-4wd': 2500, 'tut-surf': 1500, ...Object.fromEntries(TRICK_SCHOOL.map((l) => [l.id, l.pay])) };
+// (src/tutorial.js, src/trackschool.js, src/surfschool.js, and Trick School's three lessons: src/firstride.js)
+const SCHOOLS = { 'tut-4wd': 2500, 'tut-trk': 2500, 'tut-surf': 1500, ...Object.fromEntries(TRICK_SCHOOL.map((l) => [l.id, l.pay])) };
 const DAY_MS = 86400000;
+// 4WD tracks: seconds of driving kept in hand for finishes (a finish takes at
+// least its track's floor time out of it: rangetracks.js min)
+export const TRACK_CLOCK = 1200;
+const TRACKS = [...TRAILS].sort((a, b) => b.pay - a.pay);
 
 const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
 const added = (from, to) => { const s = new Set(from); return to.filter((x) => !s.has(x)); };
 const union = (a, b) => [...new Set([...a, ...b])];
+// (Bike School, src/bikeschool.js: paid once, when all seven lessons are passed)
+SCHOOLS[BIKE_SCHOOL.id] = BIKE_SCHOOL.pay;
 
 // a save as the server reads it: the game's own clean-up, and for saves from
 // before money was tracked by source, the rest counted as 'old' (as the game does)
@@ -101,6 +110,13 @@ export function judge(P, M, raw, now, gifts = {}) {
     M = { ...M };
     // the admin reset it, or they started again
     if (isFresh(N) && P.earned > 0) return { d: N, changed: false, notes: { ...M, off: 0 }, flags: [] };
+    // (a game page from before the 4WD tracks sends neither their finishes
+    // nor their money's source: carried over, and not called a change, or it
+    // would be sent round and round)
+    if (!raw || raw.trk === undefined) {
+      N.trk = { w: P.trk.w, n: { ...P.trk.n } };
+      if (P.src.w) N.src.w = Math.max(N.src.w || 0, P.src.w);
+    }
     if (N.earned < P.earned || N.spent < P.spent || N.took < P.took) return { stale: true };
     for (const k in P.src) if ((N.src[k] || 0) < P.src[k]) return { stale: true };
   }
@@ -263,6 +279,61 @@ export function judge(P, M, raw, now, gifts = {}) {
   // (from before sources were kept: set once, by read(), and never more after that)
   exact('old', 0);
   for (const k of ['t', 'r', 's', 'j', 'k', 'v', 'a', 'o']) riding += got(k);
+
+  // ------------------------------------------------------------ 4WD tracks
+  // (src/rangetracks.js, src/course.js) A track pays at its finish: in full
+  // for the week's first finish of it, less for each repeat, more for a medal
+  // time. The save counts the week's finishes of each track. Here they are
+  // held to the week it really is, and to the time a finish takes: a clock
+  // that fills with real time, as the bank does. The money is held to what
+  // the finishes that are left pay.
+  let trackOver = 0;
+  {
+    const rodeS = first ? 0 : Math.max(0, Math.min(N.rt - P.rt, secs));
+    M.ws = first ? secs : Math.min(TRACK_CLOCK + rodeS, (Number.isFinite(M.ws) ? M.ws : TRACK_CLOCK) + secs);
+    // the week the new finishes count in (w0), how many it had already, and
+    // how many more the save says. A new week starts when the save says so,
+    // if it can be that week yet (a day early, for a clock that is out: it is
+    // the same week when Monday comes, so nothing is won by it).
+    const same = N.trk.w === P.trk.w, fresh = N.trk.w > P.trk.w && N.trk.w <= weekOf(today + 1);
+    const w0 = same || fresh ? N.trk.w : Math.max(P.trk.w, weekOf(today));
+    const had = w0 === P.trk.w ? P.trk.n : {};
+    const said = N.trk.w < P.trk.w ? {} : N.trk.n;
+    const more = (id) => Math.max(0, (said[id] || 0) - (same ? had[id] || 0 : 0));
+    const n = {};
+    for (const id of union(Object.keys(had), Object.keys(said))) n[id] = (had[id] || 0) + more(id); // (a track this server has not heard of: kept as sent)
+    let most = 0, done = 0, late = 0;
+    for (const T of TRACKS) {
+      const key = 'trk-' + T.id;
+      // a best time that no car can drive is not kept
+      if (N.races[key] && N.races[key].best < T.min) {
+        flag('track', T.id + ' in ' + N.races[key].best + ' s');
+        if (P.races[key]) N.races[key] = { ...P.races[key] };
+        else delete N.races[key];
+        changed = true;
+      }
+      // (a finish leaves a time behind it; and none of them paid for a better
+      // medal than the best time ever got)
+      const r = N.races[key];
+      const medal = r ? Math.min(r.medal, trackMedal(T, r.best)) : -1;
+      let runs = r ? more(T.id) : 0, at = had[T.id] || 0;
+      late += more(T.id) - runs;
+      for (; runs > 0 && M.ws >= T.min; runs--, done++) {
+        M.ws -= T.min;
+        most += trackPay(T, medal, at++, star);
+      }
+      late += runs;
+      n[T.id] = at;
+      if (!at) delete n[T.id];
+    }
+    trackOver = Math.max(0, got('w') - most);
+    if (trackOver > 0 || late > 0) flag('track', '$' + got('w') + ' from the 4WD tracks, $' + most + ' for ' + done + ' finishes' + (late ? ', ' + late + ' more not counted' : ''));
+    if (N.trk.w !== w0 || Object.keys(n).length !== Object.keys(N.trk.n).length || Object.keys(n).some((id) => n[id] !== N.trk.n[id])) {
+      N.trk = { w: w0, n };
+      changed = true;
+    }
+    riding += got('w') - trackOver;
+  }
   riding += Math.max(0, N.earned - P.earned - Object.keys(N.src).reduce((a, k) => a + got(k), 0));
   M.dd += Math.max(0, Math.min(got('d'), daily));
 
@@ -277,6 +348,8 @@ export function judge(P, M, raw, now, gifts = {}) {
   if (over > 0) flag('earned', '$' + Math.round(riding) + ' by riding in ' + mins.toFixed(1) + ' min, $' + over + ' over');
   M.bank = Math.max(0, M.bank - riding + over);
   M.td += riding - over;
+  // (and 4WD track money with no finish behind it goes back whole)
+  over += trackOver;
 
   // ------------------------------------------------------------ what it bought
   const buys = [];
@@ -375,8 +448,9 @@ export function judge(P, M, raw, now, gifts = {}) {
     }
     N.cash = Math.max(0, N.cash - over);
     N.earned -= down;
-    let left = down;
-    for (const k of ['t', 'k', 'o', 'j', 'r', 's', 'v', 'a', 'g', 'x', 'l', 'h', 'm', 'c', 'b', 'd', 'old']) {
+    let left = down - trackOver;
+    if (trackOver > 0) N.src.w -= trackOver;
+    for (const k of ['t', 'k', 'o', 'j', 'w', 'r', 's', 'v', 'a', 'g', 'x', 'l', 'h', 'm', 'c', 'b', 'd', 'old']) {
       const c = Math.min(left, got(k));
       if (!c) continue;
       N.src[k] -= c;

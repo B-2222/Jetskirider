@@ -417,7 +417,7 @@ function bone(m, a, b) {
 function driverLook(P, rider) {
   const r = rider || {};
   const skin = r.skin ?? 0xc78f6a;
-  if (P && P.kind === 'race') return { skin, glove: 0x18191b, cuff: P.cuff, sleeve: P.sleeve };
+  if (P && P.kind === 'race' && !P.bare) return { skin, glove: 0x18191b, cuff: P.cuff, sleeve: P.sleeve };
   return { skin, glove: r.gloves ?? null, cuff: r.gloves != null ? r.accent : r.sleeve != null ? new THREE.Color(r.sleeve).multiplyScalar(0.45) : null, sleeve: r.sleeve ?? null, shirt: r.tee ?? 0x3d5a78, watch: r.gloves == null };
 }
 
@@ -442,6 +442,44 @@ function carParams(spec, cw) {
       cut: { x0: -0.72, x1: 0.5, y0: y(0.9), y1: y(1.38), hz: 0.83 },
       speedMax: 200, rpmMax: 8, red: 7,
       cuff: col(cw.accent ?? 0xd42a1e), sleeve: col(cw.accent ?? 0xd42a1e),
+    };
+  }
+  if (C.model === 'goanna') {
+    // a rock buggy: you sit in the open frame (the model's own tubes are the
+    // cage), behind a bar of a dash with a display and a row of switches
+    return {
+      kind: 'race', bare: true, y,
+      side: 1, dz: 0.31,
+      sill: y(1.16), roofIn: y(1.84),
+      hwIn: 0.56, hwTop: 0.54,
+      scrB: [0.68, y(1.15)], scrT: [0.24, y(1.82)],
+      bX: -0.9, rearX: -0.92,
+      eye: [-0.3, y(1.6)],
+      wheel: { x: 0.16, y: y(1.29), a: 0.32, r: 0.17, style: 'race' },
+      dashX: 0.42,
+      seatX: -0.3, cushY: y(0.87), seat,
+      dash: 0x2b2d30, dashTop: 0x161718, door: 0x8f959b, head: 0x1d1e20, pillar: 0x2a2c2f,
+      cut: { x0: 0, x1: 0, y0: y(0.625), y1: y(0.63), hz: 0 }, // (nothing to cut away: there is no body)
+      speedMax: 140, rpmMax: 6, red: 5.6,
+    };
+  }
+  if (C.model === 'ringer') {
+    // the station ute: the old wagons' kind of cab, with no back seat
+    const yu = (h) => y(h + 0.07);
+    return {
+      kind: 'road', y: yu, noBack: true,
+      side: 1, dz: 0.42,
+      sill: yu(1.24), roofIn: yu(1.82),
+      hwIn: 0.8, hwTop: 0.76,
+      scrB: [0.58, yu(1.235)], scrT: [0.28, yu(1.79)],
+      bX: -0.64, rearX: -0.75,
+      eye: [-0.28, yu(1.64)],
+      wheel: { x: 0.17, y: yu(1.32), a: 0.5, r: 0.2, style: 'road' },
+      dashX: 0.3,
+      seatX: -0.25, cushY: yu(0.92), seat,
+      dash: 0x4d4a45, dashTop: 0x262422, door: 0x5d5952, head: 0xb3ad9f, pillar: 0x7a7468,
+      cut: { x0: -0.76, x1: 0.53, y0: yu(0.82), y1: yu(1.42), hz: 0.86 },
+      speedMax: 160, rpmMax: 5, red: 4,
     };
   }
   if (C.model === 'gq') {
@@ -643,7 +681,8 @@ export class CarCockpit {
     // rivets along the panel's top edge
     for (let i = 0; i < 16; i++) shiny.push(cyl(0.004, 0.004, 0.004, dx - 0.012, sy + 0.0, -hwIn + 0.06 + (i * (W - 0.12)) / 15, 0x6a6e73, 6, 0, Math.PI / 2));
     // the cage: header bar, dash bar, door bars, the roof
-    for (const s of [-1, 1]) {
+    // (a bare frame is its own cage: nothing more to draw)
+    for (const s of P.bare ? [] : [-1, 1]) {
       trim.push(tube([0.42, sy - 0.32, s * (hwIn - 0.02)], [-0.55, sy + 0.08, s * (hwIn - 0.02)], 0.024, tubeC));
       trim.push(tube([0.42, sy + 0.02, s * (hwIn - 0.02)], [-0.55, sy - 0.3, s * (hwIn - 0.02)], 0.024, tubeC));
       trim.push(tube([-0.6, sy - 0.35, s * (hwIn - 0.04)], [-0.6, ty + 0.01, s * (hwTop - 0.03)], 0.028, tubeC)); // B hoop
@@ -651,15 +690,17 @@ export class CarCockpit {
       // inner door skins (aluminium)
       satin.push(quad([[0.5, sy - 0.36, s * hwIn], [0.5, sy + 0.005, s * hwIn], [-0.62, sy + 0.005, s * hwIn], [-0.62, sy - 0.36, s * hwIn]], 0x9ba1a7));
     }
-    trim.push(tube([tx - 0.02, ty, -hwTop + 0.03], [tx - 0.02, ty, hwTop - 0.03], 0.026, tubeC));
-    trim.push(tube([-0.6, ty + 0.01, -hwTop + 0.03], [-0.6, ty + 0.01, hwTop - 0.03], 0.028, tubeC));
     trim.push(tube([dx + 0.1, sy - 0.12, -hwIn + 0.02], [dx + 0.1, sy - 0.12, hwIn - 0.02], 0.026, tubeC));
-    trim.push(tube([tx - 0.02, ty, 0], [-0.6, ty + 0.01, 0], 0.022, tubeC)); // a roof bar down the middle
-    // the roof skin and the header strip
-    trim.push(quad([[tx - 0.01, ty + 0.02, -hwTop], [tx - 0.01, ty + 0.02, hwTop], [P.rearX, ty + 0.035, hwTop], [P.rearX, ty + 0.035, -hwTop]], P.head));
-    trim.push(box(0.04, 0.05, hwTop * 2, tx + 0.005, ty - 0.005, 0, P.head));
-    // the screen pillars (fibreglass, over the cage's own A pillars)
-    for (const s of [-1, 1]) trim.push(tube([sx - 0.01, sy + 0.01, s * (hwIn - 0.01)], [tx + 0.01, ty - 0.01, s * (hwTop - 0.005)], 0.03, P.dashTop, 8));
+    if (!P.bare) {
+      trim.push(tube([tx - 0.02, ty, -hwTop + 0.03], [tx - 0.02, ty, hwTop - 0.03], 0.026, tubeC));
+      trim.push(tube([-0.6, ty + 0.01, -hwTop + 0.03], [-0.6, ty + 0.01, hwTop - 0.03], 0.028, tubeC));
+      trim.push(tube([tx - 0.02, ty, 0], [-0.6, ty + 0.01, 0], 0.022, tubeC)); // a roof bar down the middle
+      // the roof skin and the header strip
+      trim.push(quad([[tx - 0.01, ty + 0.02, -hwTop], [tx - 0.01, ty + 0.02, hwTop], [P.rearX, ty + 0.035, hwTop], [P.rearX, ty + 0.035, -hwTop]], P.head));
+      trim.push(box(0.04, 0.05, hwTop * 2, tx + 0.005, ty - 0.005, 0, P.head));
+      // the screen pillars (fibreglass, over the cage's own A pillars)
+      for (const s of [-1, 1]) trim.push(tube([sx - 0.01, sy + 0.01, s * (hwIn - 0.01)], [tx + 0.01, ty - 0.01, s * (hwTop - 0.005)], 0.03, P.dashTop, 8));
+    }
 
     // the race display in front of the driver: shift lights, gear, speed
     const eye = this.eye;
@@ -788,7 +829,7 @@ export class CarCockpit {
         trim.push(cyl(0.006, 0.006, 0.1, x - 0.34, cy + 0.58, z - 0.07, 0x9a9a9a, 6), cyl(0.006, 0.006, 0.1, x - 0.34, cy + 0.58, z + 0.07, 0x9a9a9a, 6));
       }
     }
-    if (!race) {
+    if (!race && !P.noBack) {
       // the back seat
       cloth.push(soft(0.5, 0.12, 1.5, -1.2, y(0.86), 0, P.seat, 0.05));
       cloth.push(soft(0.12, 0.6, 1.5, -1.47, y(1.18), 0, P.seat, 0.05).rotateZ(0));

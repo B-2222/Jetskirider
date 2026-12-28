@@ -44,6 +44,8 @@ const DIRT = { h: 0, mu: 0.85, rr: 0.03, kind: 'dirt' };
 const SLIDE = { seal: 0.7, ramp: 0.7, rock: 0.86, lime: 0.86, clay: 0.8, dirt: 0.84, track: 0.86, heath: 0.9, beach: 0.88, bank: 0.92, mud: 0.92, sand: 0.97 };
 // surfaces hard enough to smoke and squeal a sliding tyre
 export const HARD = { seal: 1, ramp: 1, rock: 0.6, lime: 0.6, clay: 0.15 };
+// how far a diff housing sinks into soft ground before it bears on it (m)
+const DIFF_GIVE = 0.08;
 
 // A stop (a bump stop, the chassis on a rock): its spring force, given how
 // fast it is being pushed in (pv, m/s). It soaks up a hit (damped going in)
@@ -232,6 +234,9 @@ export class CarPhysics {
     this.Iw = c.Iw || 3.2;
     this.top = spec.top;
     this.psi = c.psi || 32;
+    // (swapped in the garage while rolling, out of a car with more gears than
+    // this one: its top gear, not one it hasn't got)
+    if (this.gear > c.gears.length) this.gear = c.gears.length;
     if (this.spec !== this._specWas) {
       // a new car: its own drive (a part-time 4WD starts in 2H) and locks
       if (!this._specWas || this._specWas.id !== this.spec.id) {
@@ -443,7 +448,32 @@ export class CarPhysics {
 
     // --- steering (Ackermann; less lock at speed, like a real steering box)
     const lockMax = C.steerMax / (1 + Math.max(0, Math.abs(vFwd) - 4) / 14);
-    const want = -c.steer * lockMax; // (positive steer = right; the angle is about +Y, so right is negative)
+    let want = -c.steer * lockMax; // (positive steer = right; the angle is about +Y, so right is negative)
+    // A driver's hands: a real driver feels the front tyres and never winds
+    // on more lock than they can use (past that they only scrub and the nose
+    // ploughs wide), and lets the wheel run back through their fingers when
+    // the tail steps out. Keys and thumbs can't feel that, so the wheel is
+    // held to what the front tyres can take: the way the front axle is
+    // travelling, plus or minus a little more than the slip angle where the
+    // tyres grip hardest. Slow (parking, crawling) it is all yours.
+    {
+      const help = (C.steerHelp ?? 1) * smoothstep(2.5, 7, vFwd);
+      if (help > 0) {
+        const vR = this.vx * -fhz + this.vz * fhx; // sideways (to the right)
+        const yawR = this.wx * ux + this.wy * uy + this.wz * uz; // turning left is positive
+        const a = C.wb * (1 - C.frontShare);
+        const phi = Math.atan2(-(vR - yawR * a), Math.max(1, vFwd)); // where the front axle is going (left positive)
+        const peak = Math.atan2(Math.max(0.3, 0.15 * vFwd), vFwd); // (as the tyres: see sLat below)
+        // (on bitumen and rock a tyre pushed past its peak lets go with a
+        // snap, so stay well inside it; sand and mud pile up against a
+        // sliding tyre and it hardly matters, so there it runs a little over
+        // and the fronts scrub and throw dust)
+        const sb = SLIDE[this.wheels[0].surf] ?? 0.84;
+        const over = (C.steerOver ?? 1) * (0.74 + 0.36 * clamp((sb - 0.7) / 0.27, 0, 1));
+        const room = peak * over + (1 - help) * C.steerMax;
+        want = clamp(want, Math.max(-C.steerMax, phi - room), Math.min(C.steerMax, phi + room));
+      }
+    }
     this.steerAngle = damp(this.steerAngle, want, 0.09, dt);
     const dl = this.steerAngle;
     const tanD = Math.tan(Math.abs(dl));
@@ -473,7 +503,49 @@ export class CarPhysics {
       }
     } else this.revHold = 0;
     const reverse = this.gear < 0;
-    const gas = reverse ? c.brake : c.throttle;
+    let gas = reverse ? c.brake : c.throttle;
+    // A driver's right foot: when the tail is out a long way and still going,
+    // a driver eases off to hold the slide instead of spinning. Keys are all
+    // or nothing, so past a good drift angle the gas is eased for you. (Only
+    // at speed: donuts and burnouts are all yours.)
+    if (reverse || speed <= 6) this._beta = undefined;
+    else if ((C.driftHelp ?? 1) > 0) {
+      const beta = Math.abs(Math.atan2(this.vx * -fhz + this.vz * fhx, Math.max(1, vFwd)));
+      // (and sooner if it is coming round fast: where it will be in a moment)
+      const rate = clamp((beta - (this._beta ?? beta)) / dt, -3, 3);
+      this._betaV = damp(this._betaV || 0, rate, 0.06, dt);
+      const soon = beta + (C.driftLead ?? 0.3) * Math.max(0, this._betaV);
+      this._beta = beta;
+      gas *= 1 - (C.driftHelp ?? 1) * 0.92 * smoothstep(C.driftAt ?? 0.4, (C.driftAt ?? 0.4) + 0.3, soon) * smoothstep(6, 10, speed);
+    }
+    // And in 2WD: a big engine through two wheels on dirt only spins them,
+    // and the car with it. With the wheel straight (or catching a slide) the
+    // gas is eased to keep the driven tyres biting. Steer into it and you
+    // get the lot: donuts are still yours, and so is a burnout. (In 4WD all
+    // of it is yours always: climbing rock needs the wheels to scrabble.)
+    if (!reverse && !this.awd && (C.launchHelp ?? 1) > 0 && gas > 0 && c.brake < 0.3 && !(c.handbrake > 0.3)) {
+      let spin = 0;
+      for (const w of this.wheels) if (w.contact) spin = Math.max(spin, C.R * w.om - vFwd);
+      const yawR = this.wx * ux + this.wy * uy + this.wz * uz; // turning left is positive
+      const into = c.steer * yawR < 0.05 ? smoothstep(0.3, 0.7, Math.abs(c.steer)) : 0; // steering the way it is turning
+      const lim = (C.launchSlip ?? 1) + 0.12 * Math.abs(vFwd);
+      gas *= 1 - (C.launchHelp ?? 1) * 0.88 * smoothstep(lim, lim + 3, spin) * (1 - into);
+    }
+    // And on a steep climb: first gear in low range can put more through the
+    // back wheels than it takes to stand the car on its tail. A driver feels
+    // the nose go light and breathes off; keys can't. So as the front wheels
+    // come off the ground with the car a long way back (or getting there
+    // fast), the gas is eased until they are carrying weight again.
+    // (Only for the cars that ask for it: the old ones drive as they did.)
+    if (!reverse && (C.noseHelp ?? 0) > 0 && gas > 0) {
+      const ws = this.wheels;
+      const light = 1 - clamp((ws[0].fz + ws[1].fz) / (0.16 * this.m * 9.81), 0, 1);
+      if (light > 0 && (ws[2].contact || ws[3].contact)) {
+        const tip = Math.atan2(C.wb * C.frontShare, C.cgH); // where the weight is over the back axle
+        const up = Math.asin(clamp(fy, -1, 1)) + 0.35 * Math.max(0, this.wx * rx + this.wy * ry + this.wz * rz);
+        gas *= 1 - C.noseHelp * 0.97 * light * smoothstep(tip - 0.6, tip - 0.2, up);
+      }
+    }
     const brakeFoot = reverse ? c.throttle : c.brake;
     const hb = c.handbrake || 0; // the handbrake: rear wheels only
     const brakeIn = Math.max(brakeFoot, hb);
@@ -1036,11 +1108,29 @@ export class CarPhysics {
       const L = ws[ax * 2], Rw = ws[ax * 2 + 1];
       const x = (L.hx + Rw.hx) / 2 - ux * C.diffDrop, y = (L.hy + Rw.hy) / 2 - uy * C.diffDrop, z = (L.hz + Rw.hz) / 2 - uz * C.diffDrop;
       const g = this.ground(x, z);
-      const pen = g.h - y;
+      let pen = g.h - y;
       const dp = this._diffPen || (this._diffPen = [0, 0]);
       if (pen <= 0) {
         dp[ax] = 0;
         continue;
+      }
+      // soft ground gives: a diff ploughs a groove through the crown of a
+      // sand or clay track (it costs a little drag) before it bears on it.
+      // Rock does not give at all.
+      let plough = 0;
+      if (!HARD[g.kind] || g.kind === 'clay') {
+        plough = Math.min(pen, DIFF_GIVE);
+        pen -= plough;
+        velAt(x, y, z, V);
+        const vp = Math.hypot(V.x, V.z);
+        if (vp > 1e-3) {
+          const fp = Math.min(22000 * plough, vp * 5000) / vp;
+          addF(x, y, z, -V.x * fp, 0, -V.z * fp);
+        }
+        if (pen <= 0) {
+          dp[ax] = 0;
+          continue;
+        }
       }
       const pv = (pen - dp[ax]) / dt;
       dp[ax] = pen;

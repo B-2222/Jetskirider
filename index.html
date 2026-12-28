@@ -600,6 +600,7 @@
       <p class="set-note" id="setGfxNote"></p>
       <div class="set-row"><span class="lbl">FPS COUNTER</span><div class="seg" id="setFps"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
       <div class="set-row"><span class="lbl">SOUND</span><div class="seg" id="setSnd"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
+      <div class="set-row" id="setKeysRow"><span class="lbl">BIKE KEY GUIDE</span><div class="seg" id="setKeys"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
       <div class="set-row" id="setBuzzRow" hidden><span class="lbl">VIBRATION</span><div class="seg" id="setBuzz"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
       <div class="set-row" id="setFullRow" hidden><span class="lbl">FULL SCREEN</span><div class="seg" id="setFull"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
       <p class="set-note" id="setFullNote" hidden></p>
@@ -666,22 +667,28 @@
         <div><kbd>U</kbd></div><div>Hook up the boat trailer (pick the boat under TOW in the garage), unhitch it, or hitch back on</div>
         <div><kbd>Tab</kbd></div><div>At the boat ramp: launch the boat once it floats, and load it back on (nose first, slow). Anywhere else on the coast: jump between your 4WD and your ski or boat, no walking. Park the 4WD anywhere in the car park while you're out on the water</div>
         <div>4WD School</div><div>New to 4WDs? Pick one in the garage and press <b>4WD SCHOOL</b> under the drive button: tyres, low range, lockers, mud, water, hills and towing a trailer in 9 short lessons</div>
+        <div>4WD tracks</div><div>On the Ironbark Range, drive through a track's <b>START</b> arch and the clock runs to its FINISH. Take every gate in order and stay on the track, or you are put back at the last gate with 15 seconds added. <kbd>R</kbd> puts you back there too. A track pays at the finish, more for a medal time: in full once a week, half for a second finish that week, then a fifth. The arch says what this run pays</div>
+        <div>Track School</div><div>On the Ironbark Range the garage button is <b>TRACK SCHOOL</b>: low range, lockers and the crawl gauge, how a track run works, a rock ledge and a soft sand hill in 4 short lessons</div>
         <div>Controller</div><div><span class="pb pb-RB">RB</span> <span class="pb pb-LB">LB</span> gears · <span class="pb pb-RIGHT">▶</span> trailer · <span class="pb pb-A">A</span> boost · <span class="pb pb-B">B</span> handbrake · <span class="pb pb-X">X</span> diff locks · <span class="pb pb-VIEW">VIEW</span> low range · click <span class="pb pb-LS">LS</span> 2WD/4WD</div>
         <div>Touch</div><div>Left thumb steers · GAS · BRAKE · HAND BRAKE · BOOST · 4WD · LOW (low range) · LOCKS. Stop and TRAILER, HITCH or UNHITCH comes up. Stuck or on your roof? RECOVER</div>
       </div>
       <h3>DIRT BIKES</h3>
       <div class="help-grid">
+        <div>Bike School</div><div>Seven short lessons at the jump park on your own bike: gas and brakes, a wheelie, a powerslide, big air, a pop off the lip, a Superman and a backflip. Pass all seven and it pays $2,500, once. It is in the garage too, with a bike picked. <button class="link help-go" id="helpBike" type="button">Play Bike School</button></div>
+        <div>Key guide</div><div>While you ride a bike, the row of keys along the bottom says what each one does right now: <kbd>Shift</kbd> is WHEELIE on the flat, POP going up a ramp and BACKFLIP in the air. On a phone the buttons change their words the same way. Settings turns the key guide off.</div>
         <div><kbd>W</kbd> · <kbd>S</kbd></div><div>Gas · front brake (it does most of the stopping; grab it leaned over and the front washes out. Hold it when stopped to paddle backwards)</div>
-        <div><kbd>Space</kbd></div><div>Back brake. Locks the back wheel to slide it round a corner, and in the air it drops the nose</div>
+        <div><kbd>Space</kbd></div><div>Back brake. Stamp on it in a turn and the back steps out into a slide: keep the gas on to hold it sideways and throw dirt, straighten the bars to end it. A slide pays a little and keeps a combo going. Over a small hop it drops the nose. Off a big jump: a no-hander</div>
         <div><kbd>A</kbd> / <kbd>D</kbd></div><div>Steer. The bike leans into the turn for you: the faster you go, the further it leans</div>
-        <div><kbd>Shift</kbd></div><div>Lean back: lifts the front for wheelies and over jumps, and in the air gas lifts the nose too. Too much and you loop it</div>
-        <div><kbd>X</kbd></div><div>Lean forward: keeps the front down when it wants to wheelie, and in the air brings the nose down for the landing</div>
+        <div><kbd>Shift</kbd></div><div>Lean back: lifts the front for wheelies and over jumps, and in the air gas lifts the nose too. Too much and you loop it. Tap it just before the lip of a jump to pop off it, higher and longer in the air. Held as you leave a big jump: a backflip</div>
+        <div><kbd>X</kbd></div><div>Lean forward: keeps the front down when it wants to wheelie, and in the air brings the nose down for the landing. Held as you leave a big jump: a front flip</div>
         <div><kbd>E</kbd> / <kbd>Q</kbd></div><div>Change up / down a gear (switches to manual until you pick the bike again)</div>
-        <div>Crashes</div><div>Land crooked, nose first or short of the landing, lean further than the tyres can hold, loop a wheelie or hit something hard and you're off. You're back on the bike where it fell a moment later</div>
-        <div>Controller</div><div><span class="pb pb-RT">RT</span> gas · <span class="pb pb-LT">LT</span> front brake · <span class="pb pb-B">B</span> back brake · <span class="pb pb-A">A</span> lean back · <span class="pb pb-LS">LS</span> up and down leans forward and back · <span class="pb pb-RB">RB</span> <span class="pb pb-LB">LB</span> gears</div>
-        <div>Touch</div><div>Left thumb steers · GAS · BRAKE (front) · REAR BRAKE · LEAN BACK · LEAN FWD</div>
+        <div>Tricks</div><div>Off a big jump: hold <kbd>Shift</kbd> as you leave the lip for a backflip (<kbd>X</kbd> for a front flip), steer with <kbd>A</kbd> / <kbd>D</kbd> for a whip, press <kbd>S</kbd> for a Superman, <kbd>Space</kbd> for a no-hander, or both for a Rock Solid. Keep a Superman held and the rider lets go of the bars for the back of the seat (a Seat Grab); keep a no-hander held and they lie back along the seat (a Lazy Boy); press <kbd>S</kbd> with the bike whipped over and they swing a leg off (a Nac-Nac). The rider gets back on for the landing by themselves. Two tricks in one jump pay more, a clean landing pays more again, and every jump with a trick in it builds the combo. Wheelies and stoppies pay by the second and keep a combo going</div>
+        <div>Crashes</div><div>Land crooked, nose first or short of the landing, lean further than the tyres can hold, loop a wheelie or hit something hard and you're off, and the trick you were doing pays nothing. You're back on the bike where it fell a moment later. Short of a crash, how you land still counts: come down flat and heavy and the bike loses speed and drive for a moment, land crooked or nose first and the bars shake</div>
+        <div>Controller</div><div><span class="pb pb-RT">RT</span> gas · <span class="pb pb-LT">LT</span> front brake · <span class="pb pb-B">B</span> back brake · <span class="pb pb-A">A</span> lean back · <span class="pb pb-LS">LS</span> up and down leans forward and back · <span class="pb pb-RB">RB</span> <span class="pb pb-LB">LB</span> gears. In the air: <span class="pb pb-A">A</span> backflip · <span class="pb pb-LS">LS</span> forward front flip, sideways whip · <span class="pb pb-LT">LT</span> Superman · <span class="pb pb-B">B</span> no-hander</div>
+        <div>Touch</div><div>Left thumb steers · GAS · BRAKE (front) · REAR BRAKE · LEAN BACK · LEAN FWD. In a turn REAR BRAKE reads SLIDE, and going up a jump LEAN BACK reads POP. Off a big jump the buttons turn into BACKFLIP, FRONT FLIP, SUPERMAN (NAC-NAC with the bike whipped) and NO HANDS</div>
         <div>MX track</div><div>In the bush behind the Turquoise Coast, on a bike or in a 4WD. Cross the start line and take the four checkpoints in order: your lap is timed, and a ghost of your best lap rides with you. Cut the track and the lap doesn't count</div>
         <div>MX race</div><div>Stop in the orange box by the start (or pick MX RACE with <kbd>K</kbd>). Whoever's in the box with you races you, wheel to wheel</div>
+        <div>Jump park</div><div>The Dustbowl Jump Park, east of the MX track (START at Jump park, or pick JUMP PARK with <kbd>K</kbd> on a bike): four big jumps one after another, up to three seconds in the air. Hold the gas flat out on the run at each jump and you come down on its landing</div>
       </div>
       <h3>XBOX CONTROLLER</h3>
       <div class="help-grid pad-grid">
@@ -704,7 +711,7 @@
         <li><b>Drag strip:</b> every map with open water has a quarter-mile strip. Ride slowly into a lane box, pointing up the strip, then go on green against a rival.</li>
         <li><b>Garage:</b> you start on the Shenanigan 90. Pick a locked ski to see it, then BUY it once you have the cash.</li>
         <li><b>TRIM-X:</b> a kit for each sit-down ski. Stage 1 adds trim range for a proper rooster tail; Stage 2 trims even further for a massive one. Trim up with <kbd>E</kbd>.</li>
-        <li><b>Maps:</b> Palm Bay, Thunder Reef (giant fast surf), Glass Lake (flat water and quick rollers), Storm Coast (rough, rain, heavy surf), The Gorge (river drops and chutes), Breaker Beach (clean waves on a sandbar), The Bombie (giant waves way out deep: made for tow-in surfing), Harbour City (canals, bridges and big ship wakes) and the Turquoise Coast (4WD tracks and a sheltered bay). Each one has its own cash bonus.</li>
+        <li><b>Maps:</b> Palm Bay, Thunder Reef (giant fast surf), Glass Lake (flat water and quick rollers), Storm Coast (rough, rain, heavy surf), The Gorge (river drops and chutes), Breaker Beach (clean waves on a sandbar), The Bombie (giant waves way out deep: made for tow-in surfing), Harbour City (canals, bridges and big ship wakes), the Turquoise Coast (4WD tracks, a motocross track, a jump park and a sheltered bay) and the Ironbark Range (three long 4WD tracks that pay at the finish). Each one has its own cash bonus.</li>
         <li><b>Buoy race:</b> ride into the glowing race circle (follow the green RACE arrow at the top, or pick <i>Race circle</i> in the garage) and stay in it for 10 seconds. Anyone in the circle with you races you. Everyone goes to the start line, then 3, 2, 1, GO: cross the start line, take every gate in order and come back to the finish. Follow the green arrow over your ski. Faster times win better medals, and beating mates pays extra.</li>
         <li><b>Levels:</b> everything you do earns XP. Every level pays cash, every five give you a new title, and some style items unlock free. At level 50 you can PRESTIGE: back to level 1 with a star and +10% cash for good.</li>
         <li><b>Daily:</b> three new challenges every day (the same for everyone, new at midnight Perth time), a bonus for finishing all three, and a streak bonus for riding on days in a row. Time challenges only count while you are moving.</li>
@@ -758,12 +765,12 @@
     </section>
     <section>
       <div><h2>Take it off the water</h2>
-      <p>The Turquoise Coast has sand tracks, mud, dunes and steep clay climbs for the 4WDs, plus a full motocross track for the dirt bikes. 4WD School teaches tyre pressures, low range and diff locks in nine short lessons.</p>
+      <p>The Turquoise Coast has sand tracks, mud, dunes and steep clay climbs for the 4WDs, plus a full motocross track for the dirt bikes. 4WD School teaches tyre pressures, low range and diff locks in nine short lessons. The Ironbark Range has three long 4WD tracks that pay when you finish them.</p>
       <p>The <a href="./craft-guide.html">craft guide</a> lists everything you can drive, with prices and top speeds.</p></div>
       <img src="./shots/hill-climb-small.jpg" width="800" height="450" loading="lazy" decoding="async" alt="A white 4WD climbing a rocky track with one front wheel in the air">
     </section>
     <section>
-      <div><h2>Nine maps</h2>
+      <div><h2>Ten maps</h2>
       <p>A calm lagoon, a flat lake, a canyon river with nine drops, a storm that never stops, and a harbour town with canals to race through. Each map pays extra for a different kind of trick.</p>
       <p>See the <a href="./maps.html">maps page</a> for tips and medal times.</p></div>
       <img src="./shots/map-harbour-small.jpg" width="800" height="450" loading="lazy" decoding="async" alt="A jet ski in a stone canal beside colourful apartment buildings">
