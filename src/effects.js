@@ -121,6 +121,18 @@ export function tailParticles(S, dt, acc, x, y, z, vx, vy, vz, dx, dz, speed, R,
   return n;
 }
 
+// How fast a drop has to leave the water to climb h metres against the air
+// (k: how hard the air slows it, the spray's own drag; g: how hard it falls).
+function launchSpeed(h, k, g = 9.81) {
+  let lo = 0, hi = 3 * k * h + 4 * Math.sqrt(2 * g * h) + 1;
+  for (let i = 0; i < 14; i++) {
+    const u = (lo + hi) / 2;
+    if (u / k - (g / (k * k)) * Math.log(1 + (u * k) / g) < h) lo = u;
+    else hi = u;
+  }
+  return (lo + hi) / 2;
+}
+
 // Tinny bashing: the water a light tin boat throws while it stands on its
 // stern. Worked out from how the hull sits, so your own boat and everyone
 // else's look the same. o: px, py, pz, fx, fy, fz (the bow), uy, fhx, fhz
@@ -498,7 +510,26 @@ export class SkiEffects {
     const runSub = sub <= 0 ? 0 : sub < 0.5 ? sub * 2 : 1 - (sub - 0.5) * 1.1;
     // a jet boat: the nozzle trimmed up throws the jet itself into the air
     const jetDrive = sp.drive === 'jet';
-    const run = jetDrive ? pw * smoothstep(5, 20, T.speed) * Math.pow(0.12 + 0.88 * trimN, 1.3) * Math.max(T.pumpLoad, 0.3) : pw * spdK * (0.3 + 0.7 * trimN) * runSub * Math.max(T.pumpLoad, 0.5);
+    // A propeller boat's tail under way comes from two things. The blades
+    // sling water up once they break the surface: the most with the prop half
+    // out, hardly any with it right under (a surface drive is never right
+    // under). And the wash, aimed up by the trim (less whatever the bow has
+    // risen, which points the drive back down), breaks out of the water
+    // behind the boat: the nearer the surface the prop runs and the steeper
+    // it is aimed, the less of its push is lost on the way up. Trimmed in,
+    // the wash stays under the water and there is only a low kick off the
+    // prop; trimmed out the tail grows; tilted right up, with the prop half
+    // out, it is at its tallest.
+    const low = sp.surface ? 0.3 : 0.07;
+    const throwK = sub < 0.5 ? runSub : low + (1 - low) * Math.pow(clamp((runSub - 0.45) / 0.55, 0, 1), 1.5);
+    const aim = clamp(T.jetDir.y, 0, 0.9);
+    const reach = Math.max(T.nozzleDepth, 0) / Math.max(aim / Math.sqrt(1 - aim * aim), 0.03);
+    const washK = Math.exp(-reach / (3 + 0.3 * sp.L)) * smoothstep(0, 0.16, aim) * Math.min(1, sub * 2.5);
+    // (the water already on its way up keeps coming for a moment: a prop
+    // skipping in and out of the water over a chop still throws one tail)
+    const now = Math.pow(pw, 0.8) * spdK * clamp(0.6 * washK + throwK, 0, 1);
+    this.tailRun = jetDrive ? 0 : now + ((this.tailRun || 0) - now) * Math.exp(-dt / (now > (this.tailRun || 0) ? 0.07 : 0.45));
+    const run = jetDrive ? pw * smoothstep(5, 20, T.speed) * Math.pow(0.12 + 0.88 * trimN, 1.3) * Math.max(T.pumpLoad, 0.3) : this.tailRun;
     // sitting still trimmed up: only an outboard can lift its prop to the
     // surface and throw the standing blast; an inboard's drive stays down
     const outboard = sp.drive !== 'inboard' && !jetDrive;
@@ -572,6 +603,13 @@ export class SkiEffects {
       S.setTint(null);
       n = 0;
     }
+    // A propeller boat. Barely moving (and idling) the water comes off the
+    // prop backwards and up and goes along with the boat, as below. Under way
+    // that fades out and the real rooster tail takes over (propTail).
+    if (!jetDrive && spdK > 0) {
+      n = (n * (1 - spdK) + rnd()) | 0;
+      this.propTail(dt, phys, spots, R, kick, wy);
+    }
     for (let i = 0; i < n; i++) {
       const q = spots[i % spots.length];
       const px = q.x, pz = q.z;
@@ -619,7 +657,8 @@ export class SkiEffects {
       }
     }
     // a veil of mist hanging off the top of the tail
-    this.acc.mist += (jetDrive ? 60 + 700 * R : 40 + 420 * R) * nOff * dn * dt * (pw > 0.03 ? 1 : 0);
+    // (a propeller boat's, under way, is part of its tail: propTail)
+    this.acc.mist += (jetDrive ? 60 + 700 * R : (40 + 420 * R) * (1 - spdK)) * nOff * dn * dt * (pw > 0.03 ? 1 : 0);
     let m = this.acc.mist | 0;
     this.acc.mist -= m;
     for (let i = 0; i < m; i++) {
@@ -654,6 +693,123 @@ export class SkiEffects {
     if (jetDrive) return;
     for (const j of this.jets || [this.jet]) if (j) j.last = null;
     if (this.wash) this.wash.last = null;
+  }
+
+  // A propeller boat's rooster tail under way. The prop pushes its water back
+  // about as fast as the boat goes forward, so over the water it hardly moves
+  // along at all: it goes up where it left the prop and the boat drives out
+  // from under it. From the boat that is a narrow white column standing right
+  // behind the motor; from the side, a long low arch trailing far behind. It
+  // leaves fast and as fine spray, which the air stops in under a second: it
+  // climbs steeply, hangs at the top and drifts down as a curtain. Heavier
+  // lumps fall out of the bottom of it close behind the boat, froth piles up
+  // round the leg and is dragged along with it, and a veil of mist is left
+  // hanging after the boat has gone. R (0..1): how big a tail; kick: how much
+  // of it the gas is throwing (none at idle).
+  propTail(dt, phys, spots, R, kick, wy) {
+    const S = this.spray, sp = phys.spec, dn = this.density;
+    const fhx = phys.fhx, fhz = phys.fhz, rhx = -fhz, rhz = fhx;
+    const vx = phys.vx, vz = phys.vz;
+    const V = Math.hypot(vx, vz);
+    const nOff = Math.min(spots.length, 3.5);
+    // (the faster the boat, the longer the stretch of water each second's
+    // spray is spread along: more of it, so the tail stays one piece)
+    const fast = clamp(V / 33, 1, 2.2);
+    this.acc.tail = (this.acc.tail || 0) + (220 + 1700 * R) * kick * smoothstep(4, 18, V) * Math.sqrt(nOff) * fast * dn * dt;
+    let n = this.acc.tail | 0;
+    this.acc.tail -= n;
+    if (n > 420) n = 420;
+    // how high the top of it stands at its biggest: head high off a tinny, a
+    // few metres over the motors of a big outboard boat, as high as a house
+    // behind a race boat
+    const H = 3 * Math.pow(sp.rooster || 1.6, 1.3) * (0.08 + 0.92 * Math.pow(R, 0.9));
+    // (thinned spray, on a phone or far away: fewer drops, each bigger)
+    const fat = clamp(Math.pow(Math.max(dn, 0.05), -0.35), 1, 1.7);
+    const big = clamp(0.45 + 0.1 * H, 0.5, 1.6) * fat;
+    // (the more water a tail throws, the heavier it is: the air stops a small
+    // one at once, a race boat's flies further and comes down harder)
+    const kf = clamp(4.3 - 0.13 * H, 2.4, 4);
+    const uFine = launchSpeed(H, kf), uLump = launchSpeed(H * 0.75, 1.5);
+    // (how long the fine spray is in the air: up, then drifting down; and no
+    // tail is drawn longer than a couple of hundred metres)
+    const air = Math.log(1 + (uFine * kf) / 9.81) / kf + (H * kf) / 9.81 + 1 / kf;
+    const cap = clamp(170 / Math.max(V, 1), 1.5, 3.4);
+    for (let i = 0; i < n; i++) {
+      const q = spots[i % spots.length];
+      const pick = rnd();
+      const tau = rnd() * dt;
+      let c, up, side, life, s0, s1, drag, alpha, foam;
+      if (pick < 0.3) {
+        // the root of the column: fine fast streaks of water straight off
+        // the prop, gone in half a second
+        c = 0.3 * rnd();
+        up = uFine * (0.45 + 0.55 * rnd());
+        side = rs() * (0.4 + 1.8 * R * rnd());
+        life = 0.28 + rnd() * 0.35;
+        s0 = 0.1 + rnd() * 0.06;
+        s1 = (0.45 + rnd() * 0.4) * big;
+        drag = kf;
+        alpha = 0.95;
+        foam = 0.1;
+      } else if (pick < 0.72) {
+        // the white spray the tail is made of: thrown up, some higher and
+        // some lower, so it fills in as one curtain under the top
+        const f = 0.45 + 0.55 * Math.pow(rnd(), 0.6);
+        // (the air dragged along behind the boat takes it a little way too)
+        c = 0.25 * rnd();
+        up = uFine * f;
+        side = rs() * (0.5 + 2.6 * R * rnd());
+        life = Math.min(air * (0.35 + 0.65 * f) * (0.7 + 0.3 * rnd()), cap);
+        s0 = 0.3 + rnd() * 0.15;
+        s1 = (1.5 + rnd() * 1.1) * big;
+        drag = kf * (0.87 + 0.27 * rnd());
+        alpha = 0.95;
+        foam = 0.22;
+      } else if (pick < 0.88) {
+        // heavier lumps: not as high, and soon down again close behind
+        c = 0.08 + 0.22 * rnd();
+        up = uLump * (0.5 + 0.5 * rnd());
+        side = rs() * (0.4 + 1.2 * R);
+        life = Math.min(0.8 + rnd() * 0.7 + 0.08 * H, cap);
+        s0 = 0.2 + rnd() * 0.1;
+        s1 = (0.8 + rnd() * 0.7) * big;
+        drag = 1.2 + rnd() * 0.6;
+        alpha = 0.9;
+        foam = 0.25;
+      } else {
+        // froth piled up round the leg, thrown out to both sides of the
+        // motor and dragged along with the boat
+        c = 0.55 + 0.35 * rnd();
+        up = (3 + 6 * rnd()) * Math.sqrt(big) * (0.5 + 0.5 * R);
+        side = (rnd() < 0.5 ? -1 : 1) * (1.2 + 3.2 * rnd()) * (0.5 + 0.5 * R);
+        life = 0.45 + rnd() * 0.45;
+        s0 = 0.22 + rnd() * 0.1;
+        s1 = (0.6 + rnd() * 0.6) * big;
+        drag = 3.5 + rnd() * 1.5;
+        alpha = 0.8;
+        foam = 0.15;
+      }
+      const ex = vx * c + rhx * side, ez = vz * c + rhz * side;
+      // (left along the boat's path through the frame, not in one clump)
+      S.emit(q.x + (ex - vx) * tau + rs() * 0.12, wy + up * tau + rnd() * 0.15, q.z + (ez - vz) * tau + rs() * 0.12, ex, up, ez,
+        life, s0, s1, 1, drag, alpha, foam);
+    }
+    // the veil of mist: lighter than the spray, so it stops sooner, hangs at
+    // the top of the tail and is left behind with it
+    this.acc.veil = (this.acc.veil || 0) + (16 + 110 * R) * Math.sqrt(nOff) * dn * dt * smoothstep(0.03, 0.2, R) * kick;
+    let m = this.acc.veil | 0;
+    this.acc.veil -= m;
+    if (m > 12) m = 12;
+    const uMist = launchSpeed(H, 2.6, 9.81 * 0.3);
+    for (let i = 0; i < m; i++) {
+      const q = spots[i % spots.length];
+      const c = 0.03 + 0.12 * rnd();
+      const sw = rs() * (1 + 2 * R);
+      const tau = rnd() * dt;
+      const ex = vx * c + rhx * sw, ez = vz * c + rhz * sw;
+      S.emit(q.x + (ex - vx) * tau + rs() * 0.3, wy + 0.3, q.z + (ez - vz) * tau + rs() * 0.3, ex, uMist * (0.55 + 0.45 * rnd()), ez,
+        Math.min((2.8 + rnd() * 2.2) * (0.6 + 0.4 * R), cap * 1.4), 0.5 * big, (2.6 + rnd() * 2.2) * big, 0.3, 2.6, 0.2, 0.02);
+    }
   }
 
   updateHull(dt, phys, time, level0 = 0) {

@@ -208,24 +208,42 @@ export class Sky {
     }
   }
 
-  // Bake the sky into a prefiltered environment map for PBR reflections
+  // The light graphics draw the sky last of the solid things, only where
+  // nothing is in front of it (it sits at the far end of the depth range).
+  // The full graphics draw it first, under everything, as they always have.
+  setBehind(on) {
+    this.mesh.material.depthTest = !!on;
+    this.mesh.renderOrder = on ? 1000 : -1000;
+  }
+
+  // Bake the sky into a prefiltered environment map for PBR reflections.
+  // The little scene, its copy of the sky and the generator are made once and
+  // used for every bake (making them again each time meant building their
+  // shaders again each time), and the map before is let go as soon as the
+  // new one is made. What is baked is the same.
   makeEnvironment(renderer) {
-    const scene = new THREE.Scene();
-    const m = this.mesh.clone();
-    m.material = this.mesh.material.clone();
+    let e = this.env;
+    if (!e) {
+      const scene = new THREE.Scene();
+      const m = this.mesh.clone();
+      m.material = this.mesh.material.clone();
+      m.material.depthTest = false;
+      m.material.toneMapped = false;
+      m.renderOrder = -1000;
+      m.scale.setScalar(50);
+      scene.add(m);
+      e = this.env = { scene, m, pmrem: new THREE.PMREMGenerator(renderer), rt: null };
+    }
     // share live uniform values but hide the sun disc (lights add the highlight)
-    for (const k of Object.keys(this.uniforms)) m.material.uniforms[k] = { value: this.uniforms[k].value };
-    m.material.uniforms.uSunDisc = { value: 0.25 };
-    m.material.toneMapped = false;
-    m.scale.setScalar(50);
-    scene.add(m);
-    const pmrem = new THREE.PMREMGenerator(renderer);
+    const u = e.m.material.uniforms;
+    for (const k of Object.keys(this.uniforms)) u[k] = { value: this.uniforms[k].value };
+    u.uSunDisc = { value: 0.25 };
     const prevTM = renderer.toneMapping;
     renderer.toneMapping = THREE.NoToneMapping;
-    const rt = pmrem.fromScene(scene, 0, 0.1, 100);
+    const rt = e.pmrem.fromScene(e.scene, 0, 0.1, 100);
     renderer.toneMapping = prevTM;
-    pmrem.dispose();
-    m.material.dispose();
+    if (e.rt) e.rt.dispose();
+    e.rt = rt;
     return rt.texture;
   }
 }
