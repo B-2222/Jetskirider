@@ -44,6 +44,8 @@ const DIRT = { h: 0, mu: 0.85, rr: 0.03, kind: 'dirt' };
 const SLIDE = { seal: 0.7, ramp: 0.7, rock: 0.86, lime: 0.86, clay: 0.8, dirt: 0.84, track: 0.86, heath: 0.9, beach: 0.88, bank: 0.92, mud: 0.92, sand: 0.97 };
 // surfaces hard enough to smoke and squeal a sliding tyre
 export const HARD = { seal: 1, ramp: 1, rock: 0.6, lime: 0.6, clay: 0.15 };
+// how far a diff housing sinks into soft ground before it bears on it (m)
+const DIFF_GIVE = 0.08;
 
 // A stop (a bump stop, the chassis on a rock): its spring force, given how
 // fast it is being pushed in (pv, m/s). It soaks up a hit (damped going in)
@@ -1088,11 +1090,29 @@ export class CarPhysics {
       const L = ws[ax * 2], Rw = ws[ax * 2 + 1];
       const x = (L.hx + Rw.hx) / 2 - ux * C.diffDrop, y = (L.hy + Rw.hy) / 2 - uy * C.diffDrop, z = (L.hz + Rw.hz) / 2 - uz * C.diffDrop;
       const g = this.ground(x, z);
-      const pen = g.h - y;
+      let pen = g.h - y;
       const dp = this._diffPen || (this._diffPen = [0, 0]);
       if (pen <= 0) {
         dp[ax] = 0;
         continue;
+      }
+      // soft ground gives: a diff ploughs a groove through the crown of a
+      // sand or clay track (it costs a little drag) before it bears on it.
+      // Rock does not give at all.
+      let plough = 0;
+      if (!HARD[g.kind] || g.kind === 'clay') {
+        plough = Math.min(pen, DIFF_GIVE);
+        pen -= plough;
+        velAt(x, y, z, V);
+        const vp = Math.hypot(V.x, V.z);
+        if (vp > 1e-3) {
+          const fp = Math.min(22000 * plough, vp * 5000) / vp;
+          addF(x, y, z, -V.x * fp, 0, -V.z * fp);
+        }
+        if (pen <= 0) {
+          dp[ax] = 0;
+          continue;
+        }
       }
       const pv = (pen - dp[ax]) / dt;
       dp[ax] = pen;

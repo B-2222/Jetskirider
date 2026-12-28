@@ -16,6 +16,8 @@ import { applyTune, cleanTune, stockTune, tuneRange, isStock } from './tune.js';
 import { CarEffects } from './careffects.js';
 import { carChase, NO_CAR_CAM } from './carcam.js';
 import { CoastScene } from './coastscene.js';
+import { RangeScene } from './rangescene.js';
+import { Courses } from './course.js';
 import { CAR_PARK, TRAILER_BAYS } from './coastland.js';
 import { Trailer, canTrailer } from './trailer.js';
 import { Mooring } from './mooring.js';
@@ -337,7 +339,8 @@ class Game {
     // TURQUOISE COAST: the land in fine detail, the tracks, rocks and heath,
     // the car park and the signs
     if (MAP.coast) {
-      this.coastScene = new CoastScene({ land: MAP.coast, scene: this.scene });
+      // (IRONBARK RANGE is car land too, with its own look: rangescene.js)
+      this.coastScene = MAP.coast.range ? new RangeScene({ land: MAP.coast, scene: this.scene, lite: !!gs.lite }) : new CoastScene({ land: MAP.coast, scene: this.scene });
       this.ocean.uniforms.uShoreW.value = 0.3;
     }
 
@@ -429,7 +432,9 @@ class Game {
     this.mp = new Multiplayer(this);
     this.photo = new PhotoMode(this);
     // 4WD School: the tutorial (it lives on the coast, where the 4WDs drive)
-    this.school = MAP.coast ? new CarSchool(this) : null;
+    this.school = MAP.coast && !MAP.coast.range ? new CarSchool(this) : null;
+    // the range's track runs: gates in order, a payout at the finish
+    this.courses = MAP.coast && MAP.coast.range ? new Courses(this, MAP.coast, this.coastScene) : null;
     if (store.get('tut4-go', '')) {
       store.set('tut4-go', '');
       this.schoolPending = !!this.school;
@@ -1238,7 +1243,8 @@ class Game {
     this.craftSwapped = false;
     this.mooring.clear(true);
     // a trailer bay (nose in, to the north), the trailer behind
-    const b = TRAILER_BAYS[Math.floor(Math.random() * TRAILER_BAYS.length)];
+    const bays = MAP.coast.bays || TRAILER_BAYS;
+    const b = bays[Math.floor(Math.random() * bays.length)];
     const x = b.x, z = b.z - b.l / 2 + 3.2, yaw = Math.PI / 2;
     this.phys.reset(x, z, yaw);
     if (canTrailer(boat)) {
@@ -1276,7 +1282,7 @@ class Game {
   // park? Anywhere in it will do, any way round
   rigInBay(x, z, yaw) {
     if (!MAP.coast) return 0;
-    const tr = this.trailer, cp = CAR_PARK;
+    const tr = this.trailer, cp = MAP.coast.park || CAR_PARK;
     const fx = Math.cos(yaw), fz = -Math.sin(yaw);
     const inP = (px, pz) => Math.abs(px - cp.x) < cp.w / 2 - 0.3 && Math.abs(pz - cp.z) < cp.d / 2 - 0.3;
     if (!inP(x, z) || !inP(x + fx * 2.3, z + fz * 2.3) || !inP(x - fx * 2.3, z - fz * 2.3)) return 0;
@@ -5602,6 +5608,8 @@ class Game {
   }
 
   respawn(toSafe) {
+    // (on a track run: back to the last gate, with time added)
+    if (this.courses && this.courses.onRespawn()) return;
     if (this.photo && this.photo.on) this.photo.exit();
     if (this.walker) this.endWalk();
     if (this.surf.on) this.surf.stop(false);
@@ -6758,6 +6766,7 @@ class Game {
     this.updateRig(dt);
     this.updateCrawlHint();
     if (this.school) this.school.update(dt);
+    if (this.courses) this.courses.update(dt);
     this.firstRide.update(dt);
     this.surfSchool.update(dt);
     if (this.riderShown(this.spec) && !(this.isBike && this.wipe.on)) this.rider.update(dt, this.model, this.skiGroup, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: T.superman || 0 });
@@ -7313,7 +7322,7 @@ class Game {
     m.length = 0;
     if (this.parked) m.push({ x: this.parked.x, z: this.parked.z, c: '#ff9a2e', label: '4WD' });
     if (this.parkedBoat) m.push({ x: this.parkedBoat.x, z: this.parkedBoat.z, c: '#36d7ff', label: this.parkedBoat.spec.boat ? 'BOAT' : 'SKI' });
-    if (this.rigT < RIG_LIMIT) m.push({ x: CAR_PARK.x, z: CAR_PARK.z, c: '#e8c43a', bay: true });
+    if (this.rigT < RIG_LIMIT) m.push({ x: ((MAP.coast && MAP.coast.park) || CAR_PARK).x, z: ((MAP.coast && MAP.coast.park) || CAR_PARK).z, c: '#e8c43a', bay: true });
     if (this.school && this.school.mark) m.push(this.school.mark);
     if (this.drag.on && !this.isCar) m.push({ x: this.drag.mark.x, z: this.drag.mark.z, c: '#ff8a1f', label: 'DRAG' });
     if (this.cops.busy && this.cops.drop) m.push({ x: this.cops.drop.x, z: this.cops.drop.z, c: '#3dff7a', label: 'DROP' });
@@ -7345,7 +7354,7 @@ class Game {
   // the spot names for this craft (a 4WD's are on the land)
   spotNames() {
     if (this.isCar && MAP.carSpots) return MAP.carSpots.map((s) => s.name);
-    const water = MAP.coast ? ['The bay', 'The beach', 'Race circle'] : MAP.spots || ['Lagoon', 'Wave zone', 'Race circle'];
+    const water = MAP.waterSpots ? MAP.waterSpots : MAP.coast ? ['The bay', 'The beach', 'Race circle'] : MAP.spots || ['Lagoon', 'Wave zone', 'Race circle'];
     return this.drag && this.drag.on ? [...water, 'Drag strip'] : water;
   }
 
@@ -7496,6 +7505,7 @@ class Game {
     if (this.taxi) this.taxi.cancel('teleport');
     // (out of an MX race, unless it's the race putting you on its grid)
     if (this.mxRace && !this.mxRace.placing) this.mxRace.cancel('teleport');
+    if (this.courses && !this.courses.placing) this.courses.cancel('teleport');
     let spot = own ? where : where === 'zone' ? ZONE_IN : where === 'race' ? gridSpot : where === 'circle' ? this.race.startSpot() : where === 'drag' && this.drag.on ? this.drag.entry(this.spec.L) : SPAWN;
     if (this.isCar && MAP.carSpots && where !== 'race' && !own) spot = MAP.carSpots[typeof where === 'number' ? where : where === 'zone' ? 1 : where === 'circle' ? 2 : 0] || MAP.carSpots[0];
     if (where !== 'race') {
@@ -7541,7 +7551,7 @@ class Game {
       return this.showHint(names[this.spotIndex], 2.2);
     }
     this.teleport(this.inZone ? 'lagoon' : 'zone');
-    this.showHint(MAP.coast ? (this.inZone ? 'The bay' : 'The beach') : this.inZone ? 'Back to the lagoon' : 'Wave zone. Ride into the swell flat out.', 2.2);
+    this.showHint(MAP.waterSpots ? MAP.waterSpots[this.inZone ? 0 : 1] : MAP.coast ? (this.inZone ? 'The bay' : 'The beach') : this.inZone ? 'Back to the lagoon' : 'Wave zone. Ride into the swell flat out.', 2.2);
   }
 
   updateZone() {

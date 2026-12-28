@@ -365,6 +365,16 @@ export class Career {
     return best;
   }
 
+  // a 4WD track run to its finish (course.js): its best time and medal are
+  // kept beside the buoy races', under the track's own key
+  finishCourse(key, time, medal) {
+    const r = this.data.races[key];
+    const best = !r || time < r.best;
+    this.data.races[key] = { best: best ? time : r.best, medal: Math.max(medal, r ? r.medal : -1) };
+    this.save();
+    return best;
+  }
+
   // a drag run to the finish: returns whether it was this craft's best ET
   finishDrag(id, et, kmh, win) {
     const r = this.data.drag[id];
