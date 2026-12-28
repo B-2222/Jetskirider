@@ -8,6 +8,8 @@ import { SKIS, TRIMX, trimxBase } from './specs.js';
 import { MAX_LEVEL, MAX_PRESTIGE, xpFor, levelPay, newTitleAt } from './levels.js';
 import { dailyFor, dailyStep, monthFor, SWEEP_PAY, streakPay, STREAK_DAYS, STREAK_WRAP } from './daily.js';
 import { itemOf } from './cosmetics.js';
+import { inStock } from './pearlshop.js';
+import { dayNow } from './daily.js';
 import { masteryOf, masteryPay, masteryCrate, MASTERY_XP, MASTERY_MAX, rollCrate, DUPE_PAY, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY } from './progress.js';
 import { kv } from './storage.js';
 import { cleanChar } from './look.js';
@@ -676,7 +678,8 @@ export class Career {
     const it = itemOf(kind, id);
     if (!it || it.admin || it.mastery || it.crate || it.earn || it.pass || this.hasCos(kind, id)) return 'owned';
     if (it.pearls) {
-      // (the Pearl shop: Pearls only, never cash)
+      // (the Pearl shop: Pearls only, never cash, and only what it has in today)
+      if (!inStock(kind + ':' + id, dayNow())) return 'gone';
       const q = this.data.prl;
       if (q.n < it.pearls) return 'poor';
       q.n -= it.pearls;
@@ -686,6 +689,29 @@ export class Career {
     this.data.eq[kind] = id;
     this.save();
     return 'ok';
+  }
+
+  // TEST LINKS ONLY (a branch's own test page, never the real site, and never
+  // an account): Pearls to try the shop with. They count as earned so the
+  // sums hold on this device. A save that brings them to the server loses
+  // them, and what they bought: it only counts Pearls the pass has paid.
+  static testHost() {
+    const h = typeof location === 'undefined' ? '' : location.hostname;
+    return /^claude-[a-z0-9-]+\.jetskirider\.pages\.dev$/.test(h) || h === 'localhost' || h === '127.0.0.1';
+  }
+
+  // (a guest: no account's save here, and nothing being sent to one)
+  canTestPearls() {
+    return Career.testHost() && this.key === KEY && !this.sink;
+  }
+
+  testPearls(n) {
+    if (!this.canTestPearls()) return false;
+    const q = this.data.prl;
+    q.n += n;
+    q.e += n;
+    this.save();
+    return true;
   }
 
   wear(kind, id) {

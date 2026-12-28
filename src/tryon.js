@@ -46,6 +46,9 @@ export class TryOn {
     let why = '';
     if (kind === 'fit') {
       if (spec.car && !g.menuWalker) why = 'Pick a jet ski or a boat in the GARAGE to see the outfit';
+    } else if (kind === 'wrap' && it.lights && !it.cw) {
+      // (strings of lights go on anything that floats)
+      if (spec.car) why = 'Pick a jet ski or a boat in the GARAGE to see the lights';
     } else if (kind !== 'tag' && (spec.car || (spec.boat && (kind !== 'jet' || spec.drive !== 'jet')))) why = 'Pick a jet ski in the GARAGE to see it';
     if (why) {
       g.toast('NOT ON THIS ONE', why, 0);
@@ -80,6 +83,8 @@ export class TryOn {
       $('tryTagLv').textContent = $('tagLv').textContent;
       $('tryTagName').textContent = $('mpName').value.trim() || 'Rider';
       $('tryTagName').style.color = col;
+      if (it.fx) $('tryTagName').dataset.fx = it.fx;
+      else delete $('tryTagName').dataset.fx;
     }
     this.button();
     $('tryOn').hidden = false;

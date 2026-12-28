@@ -10,6 +10,8 @@ const { judge, read, notesFor, BURST, RATE } = await import('../src/save-rules.j
 const { SKIS } = await import('../../src/specs.js');
 const { BOOK, CHALLENGES } = await import('../../src/progress.js');
 const { MISSIONS, TRICK_SCHOOL } = await import('../../src/missions.js');
+const { shopStock, stockedBetween } = await import('../../src/pearlshop.js');
+const { PEARL_KEYS } = await import('../../src/cosmetics.js');
 
 const raw = (c) => JSON.parse(Career.pack(c.data));
 const T0 = Date.now();
@@ -452,24 +454,60 @@ test('Pearls: the shop takes Pearls, never cash, and the server checks the sums'
     }
     assert.equal(c.pearls, 130);
     const cash = c.cash;
-    assert.equal(c.buyCos('wrap', 'q-mother'), 'poor');
+    // (what the shop has in on that day: something dear, something cheap,
+    // and something it does not have)
+    const day = dayNow();
+    const stock = shopStock(day);
+    const byCost = [...stock.featured, ...stock.daily].map((k) => ({ k, it: itemOf(...k.split(':')) })).sort((a, b) => a.it.pearls - b.it.pearls);
+    const cheap = byCost[0], dear = byCost[byCost.length - 1];
+    const out = PEARL_KEYS.find((k) => !stockedBetween(k, day - 2, day + 2));
+    assert.ok(cheap.it.pearls <= 130 && dear.it.pearls > 130 && out);
+    assert.equal(c.buyCos(...dear.k.split(':')), 'poor');
     assert.equal(c.buyCos('fit', 's1-champ'), 'owned'); // (a pass item is never for sale)
-    assert.equal(c.buyCos('tag', 'q-pearl'), 'ok');
-    assert.equal(c.pearls, 10);
+    assert.equal(c.buyCos(...out.split(':')), 'gone'); // (not in today)
+    assert.equal(c.buyCos(...cheap.k.split(':')), 'ok');
+    assert.equal(c.pearls, 130 - cheap.it.pearls);
     assert.equal(c.cash, cash);
     const r = judge(P, M, raw(c), now + 60000);
     assert.deepEqual([r.changed, r.flags], [false, []]);
-    assert.ok(r.d.cos.includes('tag:q-pearl'));
+    assert.ok(r.d.cos.includes(cheap.k));
+    const keep = () => read(JSON.parse(Career.pack(r.d)));
+    const cheat = (f) => {
+      const e = new Career();
+      e.data = JSON.parse(JSON.stringify(r.d));
+      f(e.data);
+      return judge(keep(), r.notes, raw(e), now + 120000);
+    };
     // a shop item with nothing paid, and Pearls out of thin air
-    const e = new Career();
-    e.data = JSON.parse(JSON.stringify(r.d));
-    e.data.cos.push('wrap:q-mother');
-    e.data.prl.n = 99999;
-    e.data.prl.b = 99999;
-    const q = judge(read(JSON.parse(Career.pack(r.d))), r.notes, raw(e), now + 120000);
-    assert.ok(q.changed && !q.d.cos.includes('wrap:q-mother'));
-    assert.equal(q.d.prl.n, 10);
+    let q = cheat((d) => {
+      d.cos.push(dear.k);
+      d.prl.n = 99999;
+      d.prl.b = 99999;
+    });
+    assert.ok(q.changed && !q.d.cos.includes(dear.k));
+    assert.equal(q.d.prl.n, 130 - cheap.it.pearls);
     assert.equal(q.d.prl.b, 0);
+    // "spent" Pearls that were never paid out do not buy anything
+    q = cheat((d) => {
+      d.cos.push(dear.k);
+      d.prl.s += dear.it.pearls;
+    });
+    assert.ok(q.changed && !q.d.cos.includes(dear.k));
+    assert.ok(q.flags.some((f) => f[0] === 'pearls spent'));
+    assert.equal(q.d.prl.s, 130);
+    // something the shop has not had in, even with the Pearls for it
+    const left = 130 - cheap.it.pearls;
+    const oi = itemOf(...out.split(':'));
+    const small = PEARL_KEYS.map((k) => ({ k, it: itemOf(...k.split(':')) })).find((x) => x.it.pearls <= left && !stockedBetween(x.k, day - 2, day + 2));
+    if (small) {
+      q = cheat((d) => {
+        d.cos.push(small.k);
+        d.prl.n -= small.it.pearls;
+        d.prl.s += small.it.pearls;
+      });
+      assert.ok(q.changed && !q.d.cos.includes(small.k));
+      assert.ok(q.flags.some((f) => f[0] === 'not in shop'));
+    } else assert.ok(oi);
   } finally {
     Date.now = realNow;
   }

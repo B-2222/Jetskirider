@@ -2,16 +2,30 @@
 // today, the tiers and what each one gives, the Pearl shop), the pass card
 // beside RIDE, and the toasts when a tier is reached on the water. The rules
 // are in pass.js and the save's side of it in career.js. The Pearl shop has
-// its own tab, SHOP.
+// its own tab, SHOP: a FEATURED row and a TODAY set that change by the day
+// (pearlshop.js), each thing shown with its price and tried on before buying.
 
 import { dayNow } from './daily.js';
-import { itemOf, SHOP } from './cosmetics.js';
+import { itemOf, RARITY } from './cosmetics.js';
+import { shopStock, inStock, msToDaily, msToFeatured } from './pearlshop.js';
 import { TIERS, TIER_AT, PASS_TOTAL, BONUS_PTS, BONUS_PEARLS, PTS, PEARLS, tierOf, passTier } from './pass.js';
 
 const $ = (id) => document.getElementById(id);
 const KIND = { wrap: 'Wrap', jet: 'Jet colour', dec: 'Decal', glow: 'Underglow', fit: 'Outfit', tag: 'Name tag' };
 const css = (c) => (typeof c === 'string' ? c : '#' + (c >>> 0).toString(16).padStart(6, '0'));
 const swatch = (it) => css(it.color ?? (it.cw ? it.cw.deck : 0x888888));
+// the shop's swatch: a sweep of colours for what changes colour or is painted in more than one
+const swatchBg = (it) => {
+  const cs = it.cycle || (it.lights && it.lights.c) || (it.paint && [it.paint.a, it.paint.b, it.paint.c]) || (it.fx === 'rainbow' && [0xff5f5f, 0xffe95a, 0x5dff7a, 0x5fc8ff, 0xb88cff]);
+  return cs ? 'linear-gradient(135deg, ' + cs.map(css).join(', ') + ')' : swatch(it);
+};
+const animated = (kind, it) => !!(it.paint || it.lights || it.cycle || kind === 'dec' || (kind === 'tag' && it.fx) || (kind === 'glow' && it.mode !== 'steady'));
+// "2d 4h", "5h 12m", "9m"
+const left = (ms) => {
+  const m = Math.max(1, Math.ceil(ms / 60000));
+  const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60);
+  return d ? d + 'd ' + h + 'h' : h ? h + 'h ' + (m % 60) + 'm' : m + 'm';
+};
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const PEARL = '<i class="pearl" aria-hidden="true"></i>';
 
@@ -22,10 +36,21 @@ export class Pass {
       const b = e.target.closest('button[data-k]');
       if (b) this.itemClick(b.dataset.k, false);
     });
-    $('pearlShop').addEventListener('click', (e) => {
-      const b = e.target.closest('button[data-k]');
-      if (b) this.itemClick(b.dataset.k, true);
+    for (const id of ['pearlShop', 'pearlFeat']) {
+      $(id).addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-k]');
+        if (b) this.itemClick(b.dataset.k, true);
+      });
+    }
+    $('shopTest').addEventListener('click', () => {
+      if (!this.g.career.testPearls(2000)) return;
+      this.g.toast('TEST PEARLS', '2,000 to try the shop with. Test links only, guests only: they are not real Pearls', 0);
+      this.refresh();
     });
+    // (the countdowns, and the new stock at midnight, while the shop is open)
+    setInterval(() => {
+      if (this.g.state === 'menu' && this.g.menuTab === 'shop' && !document.hidden) this.refresh();
+    }, 20000);
     $('pinPass').addEventListener('click', () => this.open());
     // (a mouse wheel moves the tiers along)
     $('passTrack').addEventListener('wheel', (e) => {
@@ -107,7 +132,7 @@ export class Pass {
       act = { label: worn ? 'TAKE IT OFF' : 'WEAR IT', go: () => this.wear(kind, id) };
     } else {
       const short = it.pearls - C.pearls;
-      sub = it.pearls + ' ' + PEARLS + ' · you have ' + C.pearls.toLocaleString('en-US');
+      sub = (it.rar ? RARITY[it.rar].name[0] + RARITY[it.rar].name.slice(1).toLowerCase() + ' · ' : '') + it.pearls + ' ' + PEARLS + ' · you have ' + C.pearls.toLocaleString('en-US');
       act = { label: short > 0 ? PEARL + short + ' MORE TO GO' : 'BUY · ' + PEARL + it.pearls, off: short > 0, go: () => this.buy(kind, id) };
     }
     g.tryOn.start(kind, id, { kicker: shop ? 'PEARL SHOP' : 'SEASON PASS', sub, act });
@@ -128,6 +153,7 @@ export class Pass {
     const it = itemOf(kind, id);
     const r = C.buyCos(kind, id);
     if (r === 'poor') g.toast('NOT YET', 'You need ' + (it.pearls - C.pearls) + ' more ' + PEARLS + ' for ' + it.name + '. The pass pays them', 0);
+    else if (r === 'gone') g.toast('GONE FOR NOW', it.name + ' has left the shop. Everything comes back round', 0);
     else if (r === 'ok') {
       g.audio.cash?.();
       g.toast('NEW STYLE', it.name + ' is yours, and on', 0);
@@ -227,18 +253,28 @@ export class Pass {
     tr.scrollLeft = Math.max(0, li.offsetLeft - tr.offsetLeft - 40);
   }
 
+  // what is in today (pearlshop.js): the FEATURED row and the TODAY set
   refreshShop(C, html) {
-    let h = '';
-    for (const cat of SHOP) {
-      for (const it of cat.items) {
-        if (!it.pearls) continue;
-        const key = cat.kind + ':' + it.id;
-        const has = C.hasCos(cat.kind, it.id);
-        const worn = C.data.eq[cat.kind] === it.id;
-        const state = has ? (worn ? 'WEARING' : 'YOURS') : PEARL + it.pearls;
-        h += `<button type="button" data-k="${key}" class="${has ? 'own' : ''}${worn ? ' on' : ''}"><i class="pt-sw" style="background:${swatch(it)}"></i><b>${esc(it.name)}</b><small>${KIND[cat.kind]}</small><em>${state}</em></button>`;
-      }
-    }
-    html('pearlShop', h);
+    const day = dayNow();
+    const stock = shopStock(day);
+    const card = (key) => {
+      const [kind, id] = key.split(':');
+      const it = itemOf(kind, id);
+      if (!it) return '';
+      const has = C.hasCos(kind, id);
+      const worn = C.data.eq[kind] === id;
+      const state = has ? (worn ? 'WEARING' : 'YOURS') : PEARL + it.pearls;
+      const R = RARITY[it.rar] || RARITY.common;
+      return `<button type="button" data-k="${key}" class="${has ? 'own' : ''}${worn ? ' on' : ''}" style="--rar:${R.color}"><i class="pt-sw" style="background:${swatchBg(it)}"></i><b>${esc(it.name)}</b><small><span>${R.name}</span> ${KIND[kind]}${animated(kind, it) ? ' · animated' : ''}</small><em>${state}</em></button>`;
+    };
+    html('pearlFeat', stock.featured.map(card).join(''));
+    html('pearlShop', stock.daily.map(card).join(''));
+    const set = (id, t) => {
+      const e = $(id);
+      if (e.textContent !== t) e.textContent = t;
+    };
+    set('shopFeatLeft', 'New in ' + left(msToFeatured(day)));
+    set('shopDayLeft', 'New in ' + left(msToDaily()));
+    $('shopTest').hidden = !C.canTestPearls();
   }
 }

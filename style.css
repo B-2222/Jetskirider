@@ -2189,6 +2189,30 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 .shop .pearl-shop button .pt-sw { grid-row: 1 / span 3; width: 38px; height: 38px; align-self: center; }
 .shop .pearl-shop button b { font-size: 14.5px; white-space: normal; }
 .shop .pearl-shop button em { grid-column: 2; grid-row: auto; justify-self: start; }
+/* (the rotating stock: a rarity colour down the side of each card, a sweep
+   of colours on the swatch of anything animated) */
+.shop .pearl-shop button { border-left: 3px solid var(--rar, var(--line)); }
+.shop .pearl-shop button small span { color: var(--rar); font-family: var(--display); font-weight: 800; letter-spacing: 0.08em; font-size: 10.5px; margin-right: 2px; }
+.shop .pearl-shop.feat button { background: linear-gradient(100deg, color-mix(in srgb, var(--rar) 16%, transparent), rgba(5, 20, 29, 0.78) 70%), var(--panel); }
+.shop-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 4px; }
+.shop-head b { font-family: var(--display); font-style: italic; font-weight: 900; letter-spacing: 0.08em; font-size: 17px; color: var(--pearl); }
+.shop-head small { font-family: var(--display); font-weight: 700; letter-spacing: 0.08em; font-size: 12px; color: var(--pearl-hi); font-variant-numeric: tabular-nums; }
+.shop-test { justify-self: start; background: transparent; border: 1px dashed var(--mist); color: var(--mist); border-radius: 6px; padding: 7px 10px 5px; font-family: var(--display); font-weight: 800; letter-spacing: 0.08em; font-size: 12.5px; cursor: pointer; }
+.shop-test:hover { border-color: var(--pearl-hi); color: var(--pearl-hi); }
+/* ANIMATED NAME TAGS (cosmetics.js, a tag with fx): over your rider for
+   everyone, on the pinned tag in the menu and in the shop's preview. Only the
+   colour or the glow of a few words moves: nothing here costs a slow computer. */
+@keyframes tagRainbow { 0%, 100% { color: #ff5f5f; } 17% { color: #ffb03d; } 33% { color: #ffe95a; } 50% { color: #5dff7a; } 67% { color: #5fc8ff; } 83% { color: #b88cff; } }
+@keyframes tagFire { 0%, 100% { color: #ff4a1f; } 50% { color: #ffd23d; } }
+@keyframes tagIce { 0%, 100% { color: #7fd0ff; } 50% { color: #ffffff; } }
+@keyframes tagPulse { 0%, 100% { text-shadow: 0 0 2px currentColor; } 50% { text-shadow: 0 0 9px currentColor, 0 0 18px currentColor; } }
+.tag b[data-fx="rainbow"], #mpName[data-fx="rainbow"] { animation: tagRainbow 4s linear infinite; }
+.tag b[data-fx="fire"], #mpName[data-fx="fire"] { animation: tagFire 1.3s ease-in-out infinite; }
+.tag b[data-fx="ice"], #mpName[data-fx="ice"] { animation: tagIce 2.2s ease-in-out infinite; }
+.tag b[data-fx="pulse"], #mpName[data-fx="pulse"] { animation: tagPulse 1.5s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .tag b[data-fx], #mpName[data-fx] { animation: none; }
+}
 /* trying a style on (tryon.js): the wrap showcase's frame, in pearl */
 #tryOn { --rar: #bff7ff; position: absolute; inset: 0; z-index: 44; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
 #tryOn > .sc-bottom { pointer-events: auto; }

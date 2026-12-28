@@ -38,7 +38,7 @@ import { SURF } from './surf.js';
 import { MAPS, mapById, applyMap } from './maps.js';
 import { Career, START_SKI, START_CASH, REFUND_MAX, CASH_PER_POINT, RACE_PAY, SPRAY_PAY, HIRE, money, checkReport } from './career.js';
 import { Accounts, authError } from './accounts.js';
-import { SHOP, WRAPS, itemOf, skiLook, applyFinish, riderLook, RARITY } from './cosmetics.js';
+import { SHOP, WRAPS, itemOf, skiLook, applyFinish, riderLook, RARITY, jetAt } from './cosmetics.js';
 import { Walker, WADE, FLOAT } from './walker.js';
 import { SurfMode } from './surfmode.js';
 import { PhotoMode } from './photo.js';
@@ -753,6 +753,8 @@ class Game {
     const jet = jetId && itemOf('jet', jetId);
     // the Barsa Edition throws gold water unless you picked a jet colour
     this.effects.jet.setTint(jet ? jet.color : look.flair === 'barsa' ? 0xffc531 : null);
+    // (a colour-changing spray: moved on each frame)
+    this.jetCycle = jet && jet.cycle ? jet : null;
     if (!this.carPreview) this.phys.setSpec(spec);
     // (the gearbox the way you left it: automatic or manual)
     if (spec.car && this.phys instanceof CarPhysics) this.phys.manual = !!(spec.tune && spec.tune.manual);
@@ -2009,6 +2011,8 @@ class Game {
     $('tagLv').textContent = (d.pr ? '★' + d.pr + ' ' : '') + 'LV ' + d.lv;
     const tag = d.eq.tag && this.career.hasCos('tag', d.eq.tag) ? itemOf('tag', d.eq.tag) : null;
     $('mpName').style.color = tag ? tag.color : '';
+    if (tag && tag.fx) $('mpName').dataset.fx = tag.fx;
+    else delete $('mpName').dataset.fx;
     const cr = $('tagCrown');
     cr.hidden = !this.crown;
     cr.style.fill = ['', '#ffd54a', '#d9e2e8', '#e0a36a'][this.crown || 0] || '';
@@ -6744,6 +6748,7 @@ class Game {
     this.mooring.update(dt, riding);
 
     PAINT_T.value = now / 1000;
+    if (this.jetCycle) this.effects.jet.setTint(jetAt(this.jetCycle, PAINT_T.value));
     if (this.ui) this.tickTrial();
     // --- simulate ----------------------------------------------------------
     // wave-riding help in the wave zone

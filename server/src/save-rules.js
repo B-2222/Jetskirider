@@ -26,6 +26,7 @@ import { MISSIONS, TRICK_SCHOOL } from '../../src/missions.js';
 import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_EVERY, CRATE_PRICE, ELITE_PRICE, DUPE_PAY, MASTERY_MAX, masteryOf, masteryPay, masteryCrate, pageDone } from '../../src/progress.js';
 import { MAX_LEVEL, PRESTIGE_BONUS, levelPay, xpFor } from '../../src/levels.js';
 import { dayNow, streakPay, MONTHS, STREAK_DAYS, SWEEP_PAY } from '../../src/daily.js';
+import { stockedBetween } from '../../src/pearlshop.js';
 import { seasonOf, tierOf, bonusOf, tierLoot, passTier, freshPass, TIERS, PTS, PASS_DAY_MAX, PASS_DAY_OTHER, BONUS_PEARLS } from '../../src/pass.js';
 
 // riding money: the best players averaged up to $34,000 a minute when a trick
@@ -303,7 +304,13 @@ export function judge(P, M, raw, now, gifts = {}) {
       const w = passTier(key);
       const ok = !!w && N.pass.id === w.s.id && N.pass.t >= w.t;
       if (!ok && !(first && w && today > w.s.to && N.rt >= 7200)) flag('not won', key), drop(), (changed = true);
-    } else if (it.pearls) pearlBuys.push({ cost: it.pearls, undo: drop });
+    } else if (it.pearls) {
+      // the Pearl shop: only what it had in since the last save (a day either
+      // side, for a clock that is out; a guest's save moving in may bring
+      // things from any day)
+      if (!first && !stockedBetween(key, M.day - 1, today + 1)) flag('not in shop', key), drop(), (changed = true);
+      else pearlBuys.push({ cost: it.pearls, undo: drop });
+    }
     else if (it.earn) {
       // (a guest's save moving in may bring one won in an earlier month)
       if (!wonOk(it) && !(first && N.rt >= 7200)) flag('not won', key), drop(), (changed = true);
@@ -330,7 +337,15 @@ export function judge(P, M, raw, now, gifts = {}) {
   {
     pearlBuys.sort((a, b) => a.cost - b.cost);
     let pNeed = pearlBuys.reduce((a, b) => a + b.cost, 0);
-    const pSpent = N.prl.s - (first ? 0 : P.prl.s);
+    // (and nobody spends Pearls they were never paid)
+    const s0 = first ? 0 : P.prl.s;
+    const canSpend = Math.max(0, N.prl.e + N.prl.b - s0);
+    if (N.prl.s - s0 > canSpend) {
+      flag('pearls spent', N.prl.s - s0 + ' spent, ' + canSpend + ' held');
+      N.prl.s = s0 + canSpend;
+      changed = true;
+    }
+    const pSpent = N.prl.s - s0;
     if (pNeed > pSpent) {
       flag('unpaid pearls', pNeed + ' Pearls of new things, ' + pSpent + ' spent');
       while (pearlBuys.length && pNeed > pSpent) {
