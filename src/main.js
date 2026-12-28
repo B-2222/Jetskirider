@@ -80,6 +80,7 @@ import { Install } from './install.js';
 import { FullScreen } from './fullscreen.js';
 import { Earn } from './earn.js';
 import { Pass } from './passui.js';
+import { TryOn } from './tryon.js';
 import { FirstRide, SCHOOL_MAP } from './firstride.js';
 import { CG } from './crazy.js';
 import { arrive, welcome } from './arrive.js';
@@ -590,6 +591,7 @@ class Game {
     this.full = new FullScreen(this);
     // what you're saving for and every way to earn it; and a new player's first minute
     this.earn = new Earn(this);
+    this.tryOn = new TryOn(this);
     this.pass = new Pass(this); // the free season pass and Pearls
     this.firstRide = new FirstRide(this);
     // (?firstride=1, or sent here from another map by Controls: play it)
@@ -697,7 +699,8 @@ class Game {
       this.model = new JetskiModel(spec, cw);
       applyFinish(this.model.group, look.finish, cw);
       applyPaint(this.model.group, look.paint, THREE);
-      const has = (k) => (eq[k] && this.career.hasCos(k, eq[k]) ? eq[k] : null);
+      // (tryEq: a decal, an underglow or a jet colour being tried on, tryon.js)
+      const has = (k) => (this.tryEq && this.tryEq.kind === k ? this.tryEq.id : eq[k] && this.career.hasCos(k, eq[k]) ? eq[k] : null);
       this.flair = addFlair(this.model, look, spec, this.scene, { dec: has('dec'), glow: has('glow') });
     }
     addLights(this.model, look.lights, spec);
@@ -723,7 +726,8 @@ class Game {
     if (this.kit) this.rider.setMoto(this.kit);
     // (the 4WD's driver sits inside, out of sight for now)
     this.rider.group.visible = this.riderShown(spec);
-    const jet = eq.jet && itemOf('jet', eq.jet);
+    const jetId = this.tryEq && this.tryEq.kind === 'jet' ? this.tryEq.id : eq.jet;
+    const jet = jetId && itemOf('jet', jetId);
     // the Barsa Edition throws gold water unless you picked a jet colour
     this.effects.jet.setTint(jet ? jet.color : look.flair === 'barsa' ? 0xffc531 : null);
     if (!this.carPreview) this.phys.setSpec(spec);
@@ -5705,7 +5709,9 @@ class Game {
   menuCamera(dt, snap) {
     const p = this.phys, c = this.cam, cam = this.camera;
     const W = innerWidth, H = innerHeight;
-    const riderTab = this.menuTab === 'rider';
+    // (a style being tried on has the screen to itself: tryon.js)
+    const tr = this.tryOn ? this.tryOn.on : null;
+    const riderTab = tr ? tr.cam === 'you' : this.menuTab === 'rider';
     // where on the screen: the middle of the clear space (none on small
     // screens, where the panels cover the middle)
     this.stageT = (this.stageT || 0) - dt;
@@ -5714,7 +5720,7 @@ class Game {
       const st = $('stage');
       this.stageRect = st && st.offsetParent !== null ? st.getBoundingClientRect() : null;
     }
-    const sr = this.stageRect && this.stageRect.width > 60 && this.stageRect.height > 60 ? this.stageRect : null;
+    const sr = !tr && this.stageRect && this.stageRect.width > 60 && this.stageRect.height > 60 ? this.stageRect : null;
     // boats are three or four times longer than a ski: stand back to match
     const big = this.spec.boat ? 1 + Math.max(0, (this.spec.L || 3.4) / 3.6 - 1) * 0.75 : isBike(this.spec) ? 1.1 : this.spec.car ? 1.5 : 1;
     const des = this._mcd || (this._mcd = new THREE.Vector3());
@@ -5731,12 +5737,15 @@ class Game {
       const base = mw ? mw.yaw : p.yaw;
       const a = base + 0.5 + Math.sin(c.rOrbit) * 0.5;
       fov = 34;
-      const span = mw ? 2.0 : 1.25; // metres to fit
-      const mid = mw ? 0.78 : 0.36; // how far below the head the middle is
+      // (a name tag being tried on sits over the head: room for it)
+      const span = mw ? 2.0 + (tr && tr.span ? 0.7 : 0) : (tr && tr.span) || 1.25; // metres to fit
+      const mid = mw ? 0.78 - (tr && tr.span ? 0.3 : 0) : tr && tr.mid !== undefined ? tr.mid : 0.36; // how far below the head the middle is
       const room = (sr ? Math.min(sr.height, sr.width * 1.4) : H * 0.55) * 0.82;
       const d = clamp((H * span) / (room * 2 * Math.tan((fov * Math.PI) / 360)), 1.6, 14);
       des.set(hp.x + Math.cos(a) * d, hp.y - mid + 0.12 + d * 0.06, hp.z - Math.sin(a) * d);
       lookAt.set(hp.x, hp.y - mid, hp.z);
+    } else if (tr && this.tryOn.camera(des, lookAt, big)) {
+      fov = 46;
     } else {
       c.orbit += dt * 0.22;
       const r = (this.mobile || innerWidth < 760 ? 7.2 : 8.2) * big;
@@ -5744,7 +5753,8 @@ class Game {
       lookAt.set(p.px, p.py + 0.35 + 0.35 * (big - 1), p.pz);
       if (mw) lookAt.lerp(mw.pos, 0.25);
     }
-    const k = snap ? 1 : 1 - Math.exp(-dt * 3);
+    // (keeping up with a craft that is moving)
+    const k = snap ? 1 : 1 - Math.exp(-dt * (tr && tr.speed ? 7 : 3));
     c.pos.lerp(des, k);
     c.look.lerp(lookAt, k);
     c.fov = damp(c.fov, fov, 0.3, dt);
@@ -5768,6 +5778,11 @@ class Game {
     o.y += (ty - o.y) * ko;
     if (Math.abs(o.x) > 0.5 || Math.abs(o.y) > 0.5) cam.setViewOffset(W, H, -o.x, -o.y, W, H);
     else if (cam.view && cam.view.enabled) cam.clearViewOffset();
+    // (a name tag being tried on: over your head, where the camera now is)
+    if (tr && tr.kind === 'tag') {
+      cam.updateMatrixWorld();
+      this.tryOn.place(cam, (mw ? mw.rider : this.rider).head, this._mct || (this._mct = new THREE.Vector3()));
+    }
   }
 
   // a 4WD in the garage: you stand by the driver's door, arms crossed (on
@@ -6175,6 +6190,13 @@ class Game {
     const inp = this.input;
     // (Tab launches and loads boats at the ramp, not the browser's focus)
     inp.grabTab = this.state === 'ride' && !!MAP.coast;
+    // (a style being tried on: Esc, P or B goes back, A does what its button
+    // says, and nothing else gets the keys)
+    if (this.tryOn.on) {
+      if (inp.was('Escape') || inp.was('KeyP') || inp.padWas(PAD.B)) this.tryOn.stop();
+      else if (inp.padWas(PAD.A)) this.tryOn.act();
+      return;
+    }
     if ((inp.was('Escape') || inp.was('KeyP')) && this.showcaseOn) this.closeShowcase(false);
     else if ((inp.was('Escape') || inp.was('KeyP')) && this.watching) this.stopSpectate();
     else if (inp.was('KeyP') && this.state === 'ride' && $('authBox').hidden && $('help').hidden && $('settings').hidden && $('lobbyPick').hidden && $('raceGo').hidden) this.photo.enter();
@@ -6686,6 +6708,8 @@ class Game {
       if (this.isCar) p.ctrl.boost = p.ctrl.handbrake = 0;
       // (parked: the handbrake's on while you're out)
       if (this.isCar && this.walker) p.ctrl.handbrake = 1;
+      // (a style being tried on: the craft pulls away so it can be seen moving)
+      if (this.tryOn.on) this.tryOn.drive(p.ctrl, dt);
     }
     this.input.endFrame();
     // anchored, rafted up or beached (skis and boats)

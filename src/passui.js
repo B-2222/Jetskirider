@@ -1,11 +1,12 @@
 // The season pass in the game: the PASS tab (where you are, what earns points
 // today, the tiers and what each one gives, the Pearl shop), the pass card
 // beside RIDE, and the toasts when a tier is reached on the water. The rules
-// are in pass.js and the save's side of it in career.js.
+// are in pass.js and the save's side of it in career.js. The Pearl shop has
+// its own tab, SHOP.
 
 import { dayNow } from './daily.js';
 import { itemOf, SHOP } from './cosmetics.js';
-import { TIERS, TIER_AT, PASS_TOTAL, BONUS_PTS, BONUS_PEARLS, PTS, PEARLS, tierOf } from './pass.js';
+import { TIERS, TIER_AT, PASS_TOTAL, BONUS_PTS, BONUS_PEARLS, PTS, PEARLS, tierOf, passTier } from './pass.js';
 
 const $ = (id) => document.getElementById(id);
 const KIND = { wrap: 'Wrap', jet: 'Jet colour', dec: 'Decal', glow: 'Underglow', fit: 'Outfit', tag: 'Name tag' };
@@ -17,7 +18,6 @@ const PEARL = '<i class="pearl" aria-hidden="true"></i>';
 export class Pass {
   constructor(game) {
     this.g = game;
-    this.armed = null; // the Pearl shop item waiting for a second tap
     $('passTrack').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-k]');
       if (b) this.itemClick(b.dataset.k, false);
@@ -34,6 +34,8 @@ export class Pass {
       e.preventDefault();
     }, { passive: false });
     $('passDailies').addEventListener('click', () => this.g.showTab('progress'));
+    $('passToShop').addEventListener('click', () => this.g.showTab('shop'));
+    $('shopToPass').addEventListener('click', () => this.open());
     // (the row can be filled in while the menu is still hidden: line it up when it shows)
     if (window.IntersectionObserver) {
       new IntersectionObserver((es) => {
@@ -42,11 +44,8 @@ export class Pass {
     }
     for (const b of $('menuTabs').children) {
       b.addEventListener('click', () => {
-        this.armed = null;
-        if (b.dataset.tab === 'pass') {
-          this.shownT = -1;
-          this.refresh();
-        }
+        if (b.dataset.tab === 'pass') this.shownT = -1;
+        if (b.dataset.tab === 'pass' || b.dataset.tab === 'shop') this.refresh();
       });
     }
     this.refresh();
@@ -85,72 +84,57 @@ export class Pass {
   }
 
   // ------------------------------------------------------------- the tab
-  // a reward or a shop item was tapped: wear it if it is yours, see it on
-  // your rider if not, and in the shop tap again to buy it
+  // A reward or a shop item was tapped. A pass reward that is yours goes
+  // straight on (or off). Anything else is seen on you first (tryon.js): a
+  // name tag over your head, a jet colour with the craft on the move. The
+  // shop buys from there, or wears what is already yours.
   itemClick(key, shop) {
     const g = this.g;
     const C = g.career;
     const [kind, id] = key.split(':');
     const it = itemOf(kind, id);
     if (!it) return;
-    if (C.hasCos(kind, id)) {
-      C.wear(kind, C.data.eq[kind] === id ? null : id);
-      this.armed = null;
-      this.stopPreview();
-      g.afterStyle(kind);
-      return this.refresh();
+    const has = C.hasCos(kind, id);
+    if (has && !shop) return this.wear(kind, id);
+    let act = null;
+    let sub;
+    if (!shop) {
+      const w = passTier(key);
+      sub = w ? 'Tier ' + w.t + ' of the pass · free' : 'Free on the pass';
+    } else if (has) {
+      const worn = C.data.eq[kind] === id;
+      sub = 'Yours';
+      act = { label: worn ? 'TAKE IT OFF' : 'WEAR IT', go: () => this.wear(kind, id) };
+    } else {
+      const short = it.pearls - C.pearls;
+      sub = it.pearls + ' ' + PEARLS + ' · you have ' + C.pearls.toLocaleString('en-US');
+      act = { label: short > 0 ? PEARL + short + ' MORE TO GO' : 'BUY · ' + PEARL + it.pearls, off: short > 0, go: () => this.buy(kind, id) };
     }
-    if (shop && this.armed === key) {
-      this.armed = null;
-      const r = C.buyCos(kind, id);
-      if (r === 'poor') g.toast('NOT YET', 'You need ' + (it.pearls - C.pearls) + ' more ' + PEARLS + ' for ' + it.name + '. The pass pays them', 0);
-      else if (r === 'ok') {
-        g.audio.cash?.();
-        g.toast('NEW STYLE', it.name + ' is yours', 0);
-        this.stopPreview();
-        if (g.ui) g.buildStyleShop();
-        g.afterStyle(kind);
-      }
-      return this.refresh();
-    }
-    this.armed = shop ? key : null;
-    this.preview(kind, id, shop);
+    g.tryOn.start(kind, id, { kicker: shop ? 'PEARL SHOP' : 'SEASON PASS', sub, act });
+  }
+
+  // on, or off again if it was on
+  wear(kind, id) {
+    const g = this.g;
+    const C = g.career;
+    C.wear(kind, C.data.eq[kind] === id ? null : id);
+    g.afterStyle(kind);
     this.refresh();
   }
 
-  // an outfit goes on your rider for a few seconds, a wrap is shown off on
-  // your craft; the rest are a colour, which the row already shows
-  preview(kind, id, shop) {
+  buy(kind, id) {
     const g = this.g;
-    this.stopPreview();
-    if (kind === 'fit') {
-      g.previewFit = id;
-      g.buildSki();
-      this.previewT = setTimeout(() => this.stopPreview(), 9000);
-    } else if (kind === 'wrap' && !shop) {
-      if (g.spec.car) return g.toast('ON THE WATER ONLY', 'Pick a jet ski or a boat to see it', 0);
-      g.showcase(id, { kicker: 'PREVIEW', sub: 'The last tier of the pass · jet skis and boats' });
-    } else if (kind === 'wrap') {
-      if (g.spec.car) return;
-      g.previewWrap = id;
-      g.buildSki();
-      this.previewT = setTimeout(() => this.stopPreview(), 9000);
-      this.previewW = true;
+    const C = g.career;
+    const it = itemOf(kind, id);
+    const r = C.buyCos(kind, id);
+    if (r === 'poor') g.toast('NOT YET', 'You need ' + (it.pearls - C.pearls) + ' more ' + PEARLS + ' for ' + it.name + '. The pass pays them', 0);
+    else if (r === 'ok') {
+      g.audio.cash?.();
+      g.toast('NEW STYLE', it.name + ' is yours, and on', 0);
+      if (g.ui) g.buildStyleShop();
+      g.afterStyle(kind);
     }
-  }
-
-  stopPreview() {
-    const g = this.g;
-    clearTimeout(this.previewT);
-    if (!g.previewFit && !this.previewW) return;
-    g.previewFit = null;
-    if (this.previewW && !g.showcaseOn) g.previewWrap = null;
-    this.previewW = false;
-    g.buildSki();
-    if (this.armed) {
-      this.armed = null;
-      this.refresh();
-    }
+    this.refresh();
   }
 
   rewardHtml(r, done, C) {
@@ -160,8 +144,7 @@ export class Pass {
     const it = itemOf(kind, id);
     if (!it) return '';
     const worn = C.data.eq[kind] === id;
-    const can = kind === 'fit' || kind === 'wrap';
-    const btn = done ? `<button type="button" data-k="${r.i}" class="${worn ? 'on' : ''}">${worn ? 'WEARING' : 'WEAR'}</button>` : can ? `<button type="button" data-k="${r.i}">${this.g.previewFit === id && kind === 'fit' ? 'ON YOU…' : 'PREVIEW'}</button>` : '';
+    const btn = done ? `<button type="button" data-k="${r.i}" class="${worn ? 'on' : ''}">${worn ? 'WEARING' : 'WEAR'}</button>` : `<button type="button" data-k="${r.i}">PREVIEW</button>`;
     return `<span class="pt-rew item"><i class="pt-sw" style="background:${swatch(it)}"></i><b>${esc(it.name)}</b><small>${KIND[kind]}</small>${btn}</span>`;
   }
 
@@ -180,6 +163,7 @@ export class Pass {
     };
     const pearls = C.pearls.toLocaleString('en-US');
     set('passPearls', pearls);
+    set('shopPearls', pearls);
     set('pinPassPearls', pearls);
     $('passOn').hidden = !S;
     $('passOff').hidden = !!S;
@@ -251,9 +235,8 @@ export class Pass {
         const key = cat.kind + ':' + it.id;
         const has = C.hasCos(cat.kind, it.id);
         const worn = C.data.eq[cat.kind] === it.id;
-        const armed = this.armed === key;
-        const state = has ? (worn ? 'WEARING' : 'WEAR') : armed ? 'BUY FOR ' + it.pearls + '?' : PEARL + it.pearls;
-        h += `<button type="button" data-k="${key}" class="${has ? 'own' : ''}${armed ? ' arm' : ''}${worn ? ' on' : ''}"><i class="pt-sw" style="background:${swatch(it)}"></i><b>${esc(it.name)}</b><small>${KIND[cat.kind]}</small><em>${state}</em></button>`;
+        const state = has ? (worn ? 'WEARING' : 'YOURS') : PEARL + it.pearls;
+        h += `<button type="button" data-k="${key}" class="${has ? 'own' : ''}${worn ? ' on' : ''}"><i class="pt-sw" style="background:${swatch(it)}"></i><b>${esc(it.name)}</b><small>${KIND[cat.kind]}</small><em>${state}</em></button>`;
       }
     }
     html('pearlShop', h);

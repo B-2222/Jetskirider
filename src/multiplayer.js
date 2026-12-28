@@ -1988,6 +1988,16 @@ export class Multiplayer {
     // clears it when the jet stops)
     const J = g.effects.tailNet;
     st.jt = !idle && !g.spec.boat && !g.isCar && J && J.on && performance.now() - J.t < 400 ? packTail(J, p) : null;
+    // (a style being tried on in the garage, tryon.js: the craft drives about
+    // for my own camera only; everyone else keeps seeing it parked where it was)
+    const park = g.tryOn && g.tryOn.on && g.tryOn.on.speed ? g.tryOn.on : null;
+    if (park) {
+      st.p = [r2(park.x), r2(park.y), r2(park.z)];
+      st.q = park.q.map(r4);
+      st.u = [0, 0, 0];
+      st.st = st.pw = st.jo = st.jw = 0;
+      if (st.bp) st.bp = [0, 0, st.bp[2]];
+    }
     // a 4WD: how far each wheel is up or down, the steering, the brake lights
     // and what it's driving on (for the dust)
     if (g.isCar && T.wheels) {

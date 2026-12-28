@@ -2180,8 +2180,22 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 .pearl-shop button.own em { color: var(--mist); }
 .pearl-shop button.on { border-color: var(--accent); }
 .pearl-shop button.on em { color: var(--accent); }
-.pearl-shop button.arm { border-color: var(--pearl-hi); box-shadow: 0 0 14px rgba(191, 247, 255, 0.3); }
-.pearl-shop button.arm em { color: var(--pearl-hi); }
+/* the SHOP tab: bigger cards, the whole name */
+.tabs button.tab-shop { color: var(--pearl); }
+.tabs button.tab-shop svg { stroke: var(--pearl-hi); }
+.tabs button.tab-shop[aria-selected="true"] { border-bottom-color: var(--pearl-hi); }
+.shop .pearl-shop { gap: 8px; }
+.shop .pearl-shop button { grid-template-columns: auto minmax(0, 1fr); gap: 2px 11px; padding: 10px 11px 9px; }
+.shop .pearl-shop button .pt-sw { grid-row: 1 / span 3; width: 38px; height: 38px; align-self: center; }
+.shop .pearl-shop button b { font-size: 14.5px; white-space: normal; }
+.shop .pearl-shop button em { grid-column: 2; grid-row: auto; justify-self: start; }
+/* trying a style on (tryon.js): the wrap showcase's frame, in pearl */
+#tryOn { --rar: #bff7ff; position: absolute; inset: 0; z-index: 44; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
+#tryOn > .sc-bottom { pointer-events: auto; }
+#tryOn .sc-top b { font-size: clamp(34px, 6vw, 60px); }
+#tryBuy { display: inline-flex; align-items: center; gap: 6px; }
+#tryBuy:disabled { opacity: 0.6; filter: grayscale(0.7); cursor: default; }
+#tryTag { transform-origin: 50% 100%; }
 /* beside RIDE: where you are on the pass, always in view */
 .pin-pass { display: grid; gap: 5px; text-align: left; padding: 7px 9px 8px; border-radius: 12px; border: 1px solid rgba(191, 247, 255, 0.45); border-left: 3px solid var(--pearl-hi); background: linear-gradient(100deg, rgba(120, 96, 190, 0.34), rgba(4, 18, 26, 0.8) 72%); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: var(--foam); }
 .pin-pass:hover { filter: brightness(1.12); }
@@ -2195,6 +2209,13 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 @media (max-width: 520px) {
   .pass-title h2 { font-size: 28px; }
   .pass-today, .pearl-shop { grid-template-columns: 1fr; }
+  .shop .pearl-shop { grid-template-columns: 1fr 1fr; }
+  .shop .pearl-shop button { padding: 9px 9px 8px; gap: 2px 9px; }
+  .shop .pearl-shop button .pt-sw { width: 30px; height: 30px; }
+}
+/* (nine tabs across an upright phone: the longest word still fits its tab) */
+@media (max-width: 430px) and (min-height: 521px) {
+  .tabs button { font-size: 10.5px; letter-spacing: 0; }
 }
 /* (small windows and phones on their side: eight tabs fit beside SIGN UP when
    only the open tab and PASS keep their icon) */
