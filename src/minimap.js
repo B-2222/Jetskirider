@@ -183,6 +183,8 @@ export class MiniMap {
       g.strokeStyle = '#10223a';
       g.stroke();
       g.restore();
+      // (the police after you: a red and blue light you cannot miss)
+      if (b.cop) dot(b.x, b.z, 3.6 * this.scale, ((performance.now() / 220) | 0) % 2 ? '#ff2a3a' : '#3b6dff', '#ffffff');
     }
     // wildlife
     for (const a of s.animals || []) dot(a.x, a.z, 2.2 * this.scale, a.c || '#9fb3c2');

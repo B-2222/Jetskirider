@@ -455,6 +455,13 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .cp-radio { max-width: 300px; font-size: 12px; line-height: 1.25; color: #b9c8ff; text-align: center; font-style: italic; }
 .cops-hud.hot { animation: cp-hot 0.32s steps(2) infinite; border-color: #ff2a3a; }
 @keyframes cp-hot { 0% { box-shadow: 0 0 0 2px #ff2a3a, 0 0 22px rgba(255, 42, 58, 0.8); } 50% { box-shadow: 0 0 0 1px #ff2a3a, 0 0 8px rgba(255, 42, 58, 0.35); } }
+/* (phones: no room for the radio, and the bars a little smaller) */
+@media (pointer: coarse) and (max-width: 960px), (pointer: coarse) and (max-height: 520px) {
+  .cops-hud .cp-radio { display: none !important; }
+  .cops-hud { gap: 2px; }
+  .cops-hud .cp-meter .cp-bar { width: 110px; height: 7px; }
+  .cops-hud .cp-meter span { min-width: 0; }
+}
 .level { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 10px; margin-top: 10px; max-width: 460px; }
 .level b { font-family: var(--display); font-weight: 800; letter-spacing: 0.06em; font-size: 16px; color: var(--foam); white-space: nowrap; }
 .level small { color: var(--mist); font-size: 12px; white-space: nowrap; }
@@ -1022,8 +1029,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   #hud :is(.race-hud, .drag-hud, .cops-hud, .mx-hud) :is(.race-main span, .dg-main span, .mx-main span, .cp-what) { font-size: 12px; letter-spacing: 0.06em; white-space: normal; }
   #hud .race-arrow { width: 32px; height: 32px; }
   #hud .cp-bar { width: min(170px, calc(100vw - 186px)); }
-  #hud .cp-meter .cp-bar { width: min(120px, calc(100vw - 240px)); }
-  #hud .cp-radio { max-width: min(240px, calc(100vw - 176px)); font-size: 11px; }
+  #hud .cp-meter .cp-bar { width: min(110px, calc(100vw - 240px)); }
   #hud .dg-res th, #hud .dg-res td { padding: 1px 4px; font-size: 11.5px; letter-spacing: 0; }
   #hud:has(:is(.mx-hud, .race-hud, .drag-hud, .cops-hud, .race-results):not([hidden])) .mst-chip { visibility: hidden; }
   #hud:not(.surfing):has(:is(.mx-hud, .race-hud, .drag-hud, .cops-hud, .race-results):not([hidden])) .hint { top: max(224px, calc(env(safe-area-inset-top, 0px) + 218px)); font-size: 11.5px; padding: 5px 9px; }
