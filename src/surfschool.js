@@ -547,7 +547,7 @@ export class SurfSchool {
         for (let j = 0; j < S.count && clear; j++) {
           const o = S.waves[j];
           if (o.k === w.k || o.sc < w.sc || o.sc > s + 4) continue;
-          const pd = ((s - o.sb) / c) * SURF.vPeel;
+          const pd = ((s - o.sb) / c) * o.vp;
           if (pd >= -2 && Math.abs(l - o.lp) < pd + 12) clear = false;
         }
         if (clear) {
@@ -588,6 +588,8 @@ export class SurfSchool {
     this.t0 = performance.now();
     this.r.easy = true;
     this.surf.calm = 1;
+    // (and every wave is the one plain kind the lessons are written on)
+    this.surf.plainUntil = Infinity;
     // (from behind: left is left and right is right)
     this.cam0 = M.camMode;
     M.camMode = 0;
@@ -850,6 +852,9 @@ export class SurfSchool {
     // (the big sets come back once the lessons are over)
     const S = this.surf;
     if (!this.on && S.calm > 0) S.calm = Math.max(0, S.calm - dt / 6);
+    // (the waves already on their way stay as they are; the map's own kinds
+    // come back with the next ones)
+    if (!this.on && S.plainUntil === Infinity) S.plainUntil = g.phys.time;
     if (!this.offer.hidden) {
       this.offerT -= dt;
       if (this.offerT <= 0 || g.state !== 'ride') this.offer.hidden = true;
@@ -1153,7 +1158,7 @@ export class SurfSchool {
       return `<li class="${clean ? 'clean' : ''}"><span>${Ls.name}</span><b>${clean ? 'CLEAN' : this.skipped[i] ? 'SKIPPED' : 'DONE'}</b></li>`;
     }).join('');
     const K = g.mobile ? { g: '<b>LINE-UP</b>', b: '<b>BOARD</b>', c: '<b>CAM</b>' } : { g: '<kbd>G</kbd>', b: '<kbd>Q</kbd> <kbd>E</kbd>', c: '<kbd>C</kbd>' };
-    u.text.innerHTML = `<ol class="tut-score">${rows}</ol>${first ? `<span class="tut-sum"><b>+$${pay.toLocaleString()}</b> and ${XP} XP${this.skips > 1 ? ' (skipping more than one step pays less)' : ''}</span>` : ''}<span class="tut-sum">${K.g} takes you out to the waves. ${K.b} swaps boards and ${K.c} changes the camera. The Bombie has the giants.</span>`;
+    u.text.innerHTML = `<ol class="tut-score">${rows}</ol>${first ? `<span class="tut-sum"><b>+$${pay.toLocaleString()}</b> and ${XP} XP${this.skips > 1 ? ' (skipping more than one step pays less)' : ''}</span>` : ''}<span class="tut-sum">${K.g} takes you out to the waves. ${K.b} swaps boards and ${K.c} changes the camera.</span><span class="tut-sum">Out there the waves are not all like these. Each one is named as it comes: an <b>A-frame</b> goes left or right, a <b>point break</b> is a long wall one way, a <b>slab</b> a heavy barrel, a <b>wedge</b> a ramp for airs, a <b>roller</b> soft and easy. The Bombie has the giants.</span>`;
     u.live.hidden = u.barWrap.hidden = u.skip.hidden = u.reset.hidden = true;
     this.setCoach(null);
     this.renderActs([{ label: 'KEEP SURFING', main: true, fn: () => (this.closeEnd(), g.surf.lineup()) }]);

@@ -250,7 +250,7 @@ export class SurfRider {
       const w = S.waves[i];
       const sl = s - w.sc;
       if (sl < -95 || sl > 70 || w.amp < 0.05) continue;
-      const env = 1 - smooth(w.half, w.half + 50, Math.abs(l - w.lc));
+      const env = S.env(w, l);
       if (env <= 0) continue;
       const prof = sl > 0 ? Math.exp(-(sl * sl) / (w.faceW * w.faceW)) : Math.exp(-(sl * sl) / (w.backW * w.backW));
       const k = w.amp * env * (0.15 + prof);
@@ -265,7 +265,7 @@ export class SurfRider {
       const w = o.w;
       const al = Math.abs(l - w.lp);
       o.side = l - w.lp >= 0 ? 1 : -1;
-      if (w.pd >= 0 && al < w.pd) o.q = (w.pd - al) / SURF.curl;
+      if (w.pd >= 0 && al < w.pd) o.q = (w.pd - al) / w.curl;
       o.dc = w.pd >= 0 ? al - w.pd : al + 30;
       const e = S.eval(x, z, t, this._e || (this._e = {}));
       o.frac = o.amp > 0.05 ? clamp(e.h / o.amp, -0.3, 1.3) : 0;
@@ -320,7 +320,8 @@ export class SurfRider {
       // you've stalled up there: a fast hit off the lip is a re-entry)
       const prone = m === 'sit' || m === 'lie' || m === 'paddle' || m === 'pop';
       // (lying down only: standing, the board comes round off the top by itself)
-      const atLip = prone && wi.q >= 0 && wi.q < 1.3 && wi.sl > -1.2 && wi.sl < 1.6 && this.vS < SURF.c * 0.7;
+      // (a soft wave has no lip to throw you: its crest crumbles under you)
+      const atLip = prone && wi.w.lip > 0 && wi.q >= 0 && wi.q < 1.3 && wi.sl > -1.2 && wi.sl < 1.6 && this.vS < SURF.c * 0.7;
       if (atLip && wi.amp > 1.0) return this.wipeout('OVER THE FALLS', wi.amp, 1);
       // the section collapsing on you: in the pocket when the tube shuts,
       // or the lip coming down on your head
@@ -334,7 +335,7 @@ export class SurfRider {
       if (m === 'tow' && this.towUp > 0.6 && this.lipLand && this.lipK > 0.35 && !out) return this.wipeout('THE LIP LANDED ON YOU', wi.amp, 1);
       // whitewater rolling over you lying down or sitting: duck under it, or
       // it takes you for a ride
-      const soupH = wi.q >= 1.4 ? wi.amp * 0.48 * Math.exp(-(wi.q * SURF.curl) / SURF.vPeel / 18) : 0;
+      const soupH = wi.q >= 1.4 ? wi.amp * 0.48 * Math.exp(-(wi.q * wi.w.curl) / wi.w.vp / 18) : 0;
       if ((m === 'sit' || m === 'paddle' || m === 'lie') && soupH > 0.95 && wi.sl > -3 && wi.sl < 5 && wi.foam > 0.2)
         return this.wipeout('CAUGHT INSIDE', soupH, 0);
     }
@@ -474,7 +475,10 @@ export class SurfRider {
       if (paddling && wi.w && wi.amp > 0.5 && wi.sl > -1 && wi.sl < wi.w.faceW * 2.2) {
         const S = this.surf;
         const along = fx * S.dx + fz * S.dz;
-        const k = smooth(0.07, 0.26, this.slope) * smooth(0.5, 1.0, wi.amp) * smooth(0.45, 0.85, along) * inp.fwd;
+        // (a soft roller is the easiest wave there is to get onto: it picks
+        // a board up on a gentler slope, and smaller)
+        const soft = wi.w.lip > 0 ? 0 : 1;
+        const k = smooth(0.07 - 0.035 * soft, 0.26 - 0.12 * soft, this.slope) * smooth(0.5 - 0.15 * soft, 1.0 - 0.35 * soft, wi.amp) * smooth(0.45, 0.85, along) * inp.fwd;
         thrust += 5.2 * b.pick * (this.easy ? 1.3 : 1) * k * (1 - smooth(SURF.c * 0.8, SURF.c * 0.98, V));
       }
     }
@@ -683,7 +687,7 @@ export class SurfRider {
         // down on the face you left, not out the back; in the pocket it throws
         // you on down the line, ahead of the curl that is coming)
         let al = U * ca * (fx * S.nx + fz * S.nz);
-        if (al * wi.side > 0) al = wi.side * Math.max(Math.abs(al), (SURF.vPeel + 0.5) * smooth(12, 4, wi.dc));
+        if (al * wi.side > 0) al = wi.side * Math.max(Math.abs(al), (wi.w.vp + 0.5) * smooth(12, 4, wi.dc));
         // (with no pop the face only tips you off the top; the pop turns the
         // speed you came up with, and the throw of the section, into height)
         // (how fast you were climbing the face itself: your speed over the
@@ -759,7 +763,7 @@ export class SurfRider {
     // so), weight forward and you come out, stall and you go deep in a hurry.
     // Right at the back the foam ball has hold of the tail, and weight forward
     // is not enough any more: you have to pump your way out
-    if (tubed) trim = SURF.vPeel * (0.9 - 0.14 * smooth(0.5, 0.9, wi.q) + 0.5 * fwd - 0.34 * back) - 2.2 * smooth(0.95, 1.25, wi.q);
+    if (tubed) trim = wi.w.vp * (0.9 - 0.14 * smooth(0.5, 0.9, wi.q) + 0.5 * fwd - 0.34 * back) - 2.2 * smooth(0.95, 1.25, wi.q);
     // in trim: pointing along the wave, or nearly, the rail holds the line it
     // is on (you do not slide down the face for being a few degrees out; turn
     // down it properly and down you go). Only up on the face: at the bottom
@@ -1899,7 +1903,7 @@ export class TowBot {
           this.wave = w.k;
           // (run toward the side of the peak it's on, or the longer wall)
           const l0 = this.lOf(this.x, this.z);
-          this.side = Math.abs(l0 - w.lp) > 6 ? Math.sign(l0 - w.lp) : Math.sign(w.lc - w.lp) || 1;
+          this.side = w.way || (Math.abs(l0 - w.lp) > 6 ? Math.sign(l0 - w.lp) : Math.sign(w.lc - w.lp) || 1);
           this.setMode('run');
         }
         break;

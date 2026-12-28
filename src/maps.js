@@ -64,7 +64,9 @@ export const MAPS = [
     ],
     sandbars: [{ x: 160, z: 560, r: 120, top: -1.0 }],
     zone: { x: 1050, z: -250, rIn: 230, rOut: 420, dir: 2.6 },
-    surf: { A0: 3.5, c: 10.5, setN: 3, gap: 14, lull: 26, spawnS: -470, endS: 440, sBreak: -40 },
+    // (a reef pass: long hollow walls that peel one way, left one set and
+    // right another, a slab every few sets, now and then a peak)
+    surf: { A0: 3.5, c: 10.5, setN: 3, gap: 14, lull: 26, spawnS: -470, endS: 440, sBreak: -40, mix: ['point', 'slab', 'point', 'aframe', 'point'] },
     setShape: [0.95, 1.07, 1.0],
     spawn: { x: 250, z: 120, yaw: 0.2 },
     ramps: [],
@@ -92,7 +94,8 @@ export const MAPS = [
     sandbars: [],
     zone: { x: 760, z: -620, rIn: 260, rOut: 470, dir: 2.5 },
     // big, fast and long from front to back; they break well out
-    surf: { A0: 7.5, c: 13, setN: 3, gap: 17, lull: 32, spawnS: -470, endS: 430, sBreak: -50, faceK: 2.5 },
+    // (one giant peak, and every third set a slab)
+    surf: { A0: 7.5, c: 13, setN: 3, gap: 17, lull: 32, spawnS: -470, endS: 430, sBreak: -50, faceK: 2.5, mix: ['aframe', 'aframe', 'slab'], lenK: 1.4 },
     setShape: [0.9, 1.08, 1.0],
     sea: 1,
     spawn: { x: 60, z: 140, yaw: -0.6 },
@@ -126,7 +129,8 @@ export const MAPS = [
     })(),
     sandbars: [{ x: -140, z: 180, r: 90, top: -0.8 }],
     zone: { x: 420, z: 330, rIn: 110, rOut: 230, dir: 2.45 },
-    surf: { A0: 1.0, c: 7.5, setN: 6, gap: 6, lull: 8, spawnS: -200, endS: 180, sBreak: 0 },
+    // (a wave pool: each set is one of its programmes)
+    surf: { A0: 1.0, c: 7.5, setN: 6, gap: 6, lull: 8, spawnS: -200, endS: 180, sBreak: 0, mix: ['roller', 'point', 'aframe', 'roller', 'point'] },
     setShape: [0.9, 0.97, 1.03, 1.06, 1.0, 0.94],
     sea: 0, // always glassy
     spawn: { x: 0, z: -150, yaw: -PI / 2 },
@@ -161,7 +165,9 @@ export const MAPS = [
     ],
     sandbars: [],
     zone: { x: 400, z: -380, rIn: 220, rOut: 400, dir: 0.15 },
-    surf: { A0: 2.9, c: 11, setN: 5, gap: 8, lull: 9, spawnS: -380, endS: 360, sBreak: -30 },
+    // (a right-hand point under the cliffs, in a storm: mostly long rights,
+    // but every wave is its own, with wedges, peaks and the odd slab among them)
+    surf: { A0: 2.9, c: 11, setN: 5, gap: 8, lull: 9, spawnS: -380, endS: 360, sBreak: -30, mix: ['point', 'wedge', 'point', 'aframe', 'point', 'slab', 'aframe'], messy: true, way: 1 },
     setShape: [0.9, 1.05, 1.0, 1.1, 0.95],
     sea: 3, // always rough
     spawn: { x: -200, z: 250, yaw: -PI / 2 },
@@ -201,7 +207,9 @@ export const MAPS = [
     land: 'beach', // its own beach and dunes (see beach.js)
     noArch: true,
     zone: { x: 0, z: 470, rIn: 250, rOut: 520, dir: -Math.PI / 2 },
-    surf: { A0: 2.6, c: 8.5, setN: 5, gap: 7, lull: 9, spawnS: -380, endS: 215, sBreak: 75 },
+    // (a beach break: peaks that shift along the sandbar, a set of wedges,
+    // a set of soft rollers)
+    surf: { A0: 2.6, c: 8.5, setN: 5, gap: 7, lull: 9, spawnS: -380, endS: 215, sBreak: 75, mix: ['aframe', 'wedge', 'aframe', 'roller', 'aframe'] },
     setShape: [0.92, 1.0, 1.08, 1.02, 0.95],
     spots: ['The beach', 'Out the back', 'Race circle'],
     zoneSpot: { x: 0, z: 600, yaw: Math.PI / 2 },
@@ -312,7 +320,7 @@ export function applyMap(map) {
   if (map.sandbars) SANDBARS.splice(0, SANDBARS.length, ...map.sandbars.map((o) => ({ ...o })));
   if (map.zone) Object.assign(WAVE_ZONE, map.zone);
   if (map.surf) {
-    Object.assign(SURF, map.surf);
+    Object.assign(SURF, { mix: ['aframe'], messy: false, way: 0, lenK: 1 }, map.surf);
     SURF.period = SURF.setN * SURF.gap + SURF.lull;
     SURF.life = (SURF.endS - SURF.spawnS) / SURF.c;
   }

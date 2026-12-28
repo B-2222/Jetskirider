@@ -77,6 +77,8 @@ const VERT = /* glsl */ `
   attribute vec3 aP; // part of the profile, how far along it, metres behind the peel point
   attribute vec4 iA; // this wave: crest position, height, face width, back width
   attribute vec4 iB; // ... its peak, peel distance, half length, middle
+  attribute vec4 iD; // ... its peel speed, tube length, how hollow, how much lower at its shoulders
+  attribute vec4 iE; // ... whether it throws a lip, its trough's depth
   attribute float iS; // which side of the peak this strip is (1 or -1)
   uniform sampler2D uHeightMap;
   uniform float uWorldSize;
@@ -123,16 +125,17 @@ const VERT = /* glsl */ `
   // back in the tube
   vec2 profile(float seg, float t, float l, out vec4 info, out vec4 more) {
     float fo;
-    float env = 1.0 - smoothstep(iB.z, iB.z + 50.0, abs(l - iB.w));
+    float env = surfEnv(iB, iD, l);
     float al = abs(l - iB.x);
     float d = iB.y - al;
     float k = (al > iB.y ? 1.0 - smoothstep(0.0, 40.0, al - iB.y) : 1.0) * smoothstep(0.0, 7.0, iB.y);
     float Aw = max(iA.y, 0.3);
     float H = iA.y * env;
-    float q = max(d, 0.0) / SURF_CURL;
+    float q = max(d, 0.0) / iD.y;
     // how far the lip has got (as time since it left the crest)
-    float tip = d > 0.0 ? min(d / SURF_VPEEL / sqrt(Aw / ${f(G)}), LAND + 0.1) : 0.0;
-    float lipK = k * smoothstep(SURF_MINA, 2.0 * SURF_MINA, H);
+    float tip = d > 0.0 ? min(d / iD.x / sqrt(Aw / ${f(G)}), LAND + 0.1) : 0.0;
+    // (a soft wave throws no lip: its crest crumbles down its face)
+    float lipK = k * iE.x * smoothstep(SURF_MINA, 2.0 * SURF_MINA, H);
     float fall = smoothstep(${f(SHAPE.fall0)}, ${f(SHAPE.fall1)}, q);
     info = vec4(0.0);
     more = vec4(0.0, 0.0, 0.0, q);
@@ -144,7 +147,7 @@ const VERT = /* glsl */ `
       info.w = sl;
       // (a line of white along a crest that is about to go over)
       more.x = 0.75 * lipK * (1.0 - fall) * smoothstep(-0.12 * Aw, 0.0, sl) * smoothstep(-9.0, -1.0, d) * (1.0 - smoothstep(0.4, 1.2, tip));
-      float y = surfWave(iA, iB, sl, l, fo);
+      float y = surfWave(iA, iB, iD, iE, sl, l, fo);
       more.z = y / Hs;
       return vec2(sl, y);
     }
@@ -161,13 +164,13 @@ const VERT = /* glsl */ `
       }
       float tipX = Aw * VF * tip;
       more.y = lipK * (1.0 - fall) * smoothstep(0.25, 0.7, tip) * (1.0 - smoothstep(tipX - 0.5 * Aw, tipX + 0.05 * Aw, sl));
-      float y = surfWave(iA, iB, sl, l, fo);
+      float y = surfWave(iA, iB, iD, iE, sl, l, fo);
       more.z = y / Hs;
       return vec2(sl, y);
     }
     // the lip: its top, its falling edge, its underside
-    float yc = surfWave(iA, iB, 0.0, l, fo);
-    float y0 = surfWave(iA, iB, XP * Aw, l, fo);
+    float yc = surfWave(iA, iB, iD, iE, 0.0, l, fo);
+    float y0 = surfWave(iA, iB, iD, iE, XP * Aw, l, fo);
     vec2 p, ref;
     float a;
     if (seg < 1.5) {
@@ -181,7 +184,7 @@ const VERT = /* glsl */ `
       vec2 e0 = lipTop(a, yc / Hs), e1 = lipUnder(a, yc / Hs, y0 / Hs);
       p = mix(e0, e1, t) + vec2(e0.y - e1.y, e1.x - e0.x) * 0.3 * sin(3.14159 * t);
       // (with no lip yet this is the top of the face)
-      ref = vec2(t * XP * Aw, surfWave(iA, iB, t * XP * Aw, l, fo));
+      ref = vec2(t * XP * Aw, surfWave(iA, iB, iD, iE, t * XP * Aw, l, fo));
       info.y = t;
     } else {
       float u = 1.0 - t;
@@ -192,7 +195,7 @@ const VERT = /* glsl */ `
     }
     p = mix(ref, vec2(p.x * Aw, p.y * Hs), lipK * smoothstep(0.0, 0.5, tip));
     // the tube falling in: the lip comes down on the white water under it
-    if (fall > 0.0) p.y = mix(p.y, surfWave(iA, iB, p.x, l, fo) + 0.06, fall);
+    if (fall > 0.0) p.y = mix(p.y, surfWave(iA, iB, iD, iE, p.x, l, fo) + 0.06, fall);
     float on = lipK * smoothstep(0.0, 0.5, tip);
     info.x = on;
     info.y *= on;
@@ -214,8 +217,9 @@ const VERT = /* glsl */ `
 
   void main() {
     float seg = aP.x, t = aP.y;
-    // (the two sides of a wave meet at its peak)
-    float dd = min(aP.z, iB.y);
+    // (the strip is cut for one length of tube: stretched to this wave's. And
+    // the two sides of a wave meet at its peak)
+    float dd = min(aP.z > 0.0 ? aP.z * iD.y / SURF_CURL : aP.z, iB.y);
     float l = iB.x + iS * (iB.y - dd);
     vec4 info, i1;
     vec4 more, m1;
@@ -249,7 +253,7 @@ const VERT = /* glsl */ `
     // (this wave's own height from its profile, not from the sea's height
     // there: the lip is not on that, and the rest must meet the lip exactly)
     vec2 r = xz - uSurfC.zw;
-    y += p.y - surfWave(iA, iB, dot(r, uSurfC.xy) - iA.x, dot(r, crest), fo);
+    y += p.y - surfWave(iA, iB, iD, iE, dot(r, uSurfC.xy) - iA.x, dot(r, crest), fo);
     vWorld = vec3(xz.x, y, xz.y);
     vBase = base;
     vAtt = att;
@@ -271,9 +275,13 @@ export class Breakers {
     this.foam = foam;
     this.iA = new Float32Array(STRIPS * 4);
     this.iB = new Float32Array(STRIPS * 4);
+    this.iD = new Float32Array(STRIPS * 4);
+    this.iE = new Float32Array(STRIPS * 4);
     this.iS = new Float32Array(STRIPS);
     this.aA = new THREE.InstancedBufferAttribute(this.iA, 4).setUsage(THREE.DynamicDrawUsage);
     this.aB = new THREE.InstancedBufferAttribute(this.iB, 4).setUsage(THREE.DynamicDrawUsage);
+    this.aD = new THREE.InstancedBufferAttribute(this.iD, 4).setUsage(THREE.DynamicDrawUsage);
+    this.aE = new THREE.InstancedBufferAttribute(this.iE, 4).setUsage(THREE.DynamicDrawUsage);
     this.aS = new THREE.InstancedBufferAttribute(this.iS, 1).setUsage(THREE.DynamicDrawUsage);
     this._lite = false;
     this.material = new THREE.ShaderMaterial({
@@ -308,6 +316,8 @@ export class Breakers {
     const g = makeStrip(lite);
     g.setAttribute('iA', this.aA);
     g.setAttribute('iB', this.aB);
+    g.setAttribute('iD', this.aD);
+    g.setAttribute('iE', this.aE);
     g.setAttribute('iS', this.aS);
     g.instanceCount = 0;
     return g;
@@ -358,11 +368,13 @@ export class Breakers {
         for (let c = 0; c < 4; c++) {
           this.iA[n * 4 + c] = S.uA[i * 4 + c];
           this.iB[n * 4 + c] = S.uB[i * 4 + c];
+          this.iD[n * 4 + c] = S.uD[i * 4 + c];
+          this.iE[n * 4 + c] = S.uE[i * 4 + c];
         }
         this.iS[n++] = side;
       }
     }
-    this.aA.needsUpdate = this.aB.needsUpdate = this.aS.needsUpdate = true;
+    this.aA.needsUpdate = this.aB.needsUpdate = this.aD.needsUpdate = this.aE.needsUpdate = this.aS.needsUpdate = true;
     this.mesh.geometry.instanceCount = n;
     this.mesh.visible = n > 0;
     this.ocean.uniforms.uSurfCut.value = n > 0 ? 1 : 0;
@@ -410,10 +422,13 @@ export class Breakers {
       if (w.pd < 0 || w.amp < SHAPE.minA) continue;
       const Aw = w.amp;
       const tA = Math.sqrt(Aw / G);
-      const dLand = SHAPE.land * tA * SURF.vPeel; // metres behind the peel point where the lip lands
+      const dLand = SHAPE.land * tA * w.vp; // metres behind the peel point where the lip lands
       const reach = SHAPE.vf * SHAPE.land * Aw; // ... and how far in front of the crest
       const big = Math.min(2.6, Math.sqrt(Aw / 2.4));
-      const envAt = (l) => 1 - smooth(w.half, w.half + 50, Math.abs(l - w.lc));
+      const envAt = (l) => S.env(w, l);
+      // (a soft wave throws no lip: nothing lands, there is no tube to boil
+      // or to fall in or to spit, and it is quieter)
+      const lip = w.lip > 0;
       for (const side of [1, -1]) {
         const lf = w.lp + side * w.pd;
         // a point d metres behind the peel point, sl metres in front of the crest
@@ -422,10 +437,10 @@ export class Breakers {
           return [S.cx + S.dx * (w.sc + sl) + S.nx * l, S.cz + S.dz * (w.sc + sl) + S.nz * l, l];
         };
         // how loud: the lip landing, and the tube falling in
-        for (const d of [dLand, SURF.curl * 1.5]) {
+        for (const d of [dLand, w.curl * 1.5]) {
           if (d > w.pd) continue;
           const [x, z, l] = at(d, Aw);
-          roar = Math.max(roar, Math.min(1, (Aw * envAt(l)) / SURF.A0) * (1 - smooth(25, 170, near(x, z))));
+          roar = Math.max(roar, (lip ? 1 : 0.45) * Math.min(1, (Aw * envAt(l)) / SURF.A0) * (1 - smooth(25, 170, near(x, z))));
         }
         if (!cam) continue;
         const [px, pz, pl] = at(Math.min(dLand, w.pd), Aw);
@@ -443,7 +458,7 @@ export class Breakers {
         while (A[0] >= 1) {
           A[0] -= 1;
           const d = -8 + rnd() * (8 + Math.min(w.pd, dLand * 0.8));
-          const a = d > 0 ? d / SURF.vPeel / tA : 0;
+          const a = d > 0 && lip ? d / w.vp / tA : 0;
           const [x, z, l] = at(d, SHAPE.vf * a * Aw);
           const H = Aw * envAt(l);
           if (H < 0.6) continue;
@@ -455,8 +470,8 @@ export class Breakers {
 
         // where the lip lands it explodes: gouts of white water thrown up and
         // forward, and a cloud of mist that hangs over it
-        if (w.pd > dLand) {
-          const span = Math.min(w.pd - dLand, SURF.curl * SHAPE.fall0 - dLand);
+        if (lip && w.pd > dLand) {
+          const span = Math.min(w.pd - dLand, w.curl * SHAPE.fall0 - dLand);
           A[1] += 30 * span * big * dt * lod;
           while (A[1] >= 1) {
             A[1] -= 1;
@@ -479,8 +494,8 @@ export class Breakers {
 
         // the foam ball: white water boiling up the back of the tube, chasing
         // whoever is in it
-        const b0 = SURF.curl * 0.95, b1 = SURF.curl * SHAPE.fall0;
-        if (w.pd > b0) {
+        const b0 = w.curl * 0.95, b1 = w.curl * SHAPE.fall0;
+        if (lip && w.pd > b0) {
           A[2] += 90 * big * dt * lod;
           while (A[2] >= 1) {
             A[2] -= 1;
@@ -490,16 +505,16 @@ export class Breakers {
             if (H < 0.6) continue;
             const y = this.surfaceY(x, z, t);
             // (it keeps up with the tube, never gets ahead of it)
-            const v = SURF.vPeel * (0.7 + rnd() * 0.3);
+            const v = w.vp * (0.7 + rnd() * 0.3);
             sp.emit(x, y + 0.1 + rnd() * 0.3 * H, z, cx + ox * v + rs() * 0.6, 0.3 + rnd() * 1.2, cz + oz * v + rs() * 0.6,
               0.45 + rnd() * 0.5, 0.5 * big, (1.5 + rnd() * 1.0) * big, 0.3, 0.6, 0.5, 0.3);
           }
         }
 
         // where the tube falls in: the biggest burst of all, and a plume over it
-        const d0 = SURF.curl * SHAPE.fall0, d1 = SURF.curl * SHAPE.bore1;
+        const d0 = w.curl * SHAPE.fall0, d1 = w.curl * SHAPE.bore1;
         if (w.pd > d0) {
-          A[3] += 280 * big * dt * lod;
+          A[3] += (lip ? 280 : 70) * big * dt * lod;
           while (A[3] >= 1) {
             A[3] -= 1;
             const d = d0 + rnd() * Math.min(w.pd - d0, d1 - d0);
@@ -526,7 +541,7 @@ export class Breakers {
         let st = this.spits.get(key);
         if (!st) this.spits.set(key, (st = { next: t + 2.5 + rnd() * 3, on: 0 }));
         st.seen = t;
-        const open = w.pd > dLand + 5 && Aw * envAt(lf - side * dLand) > 1.1;
+        const open = lip && w.pd > dLand + 5 && Aw * envAt(lf - side * dLand) > 1.1;
         if (open && (t > st.next || this.spitNow === key)) {
           st.on = 0.6;
           st.next = t + 3.5 + rnd() * 4;
@@ -547,7 +562,7 @@ export class Breakers {
             const [x, z, l] = at(d, Aw * (0.35 + rnd() * 0.6));
             const H = Aw * envAt(l);
             const y = this.surfaceY(x, z, t) + H * (0.12 + rnd() * 0.45);
-            const v = SURF.vPeel + (10 + rnd() * 26) * (0.45 + 0.55 * k);
+            const v = w.vp + (10 + rnd() * 26) * (0.45 + 0.55 * k);
             // (some of it already on its way out: a streak from the first frame)
             const lead = rnd() * 0.1 * v;
             if (rnd() < 0.62) {
@@ -566,10 +581,10 @@ export class Breakers {
       const soupHalf = Math.min(w.pd, w.half + 50);
       for (let l = w.lp - soupHalf; l <= w.lp + soupHalf; l += 4) {
         const al = Math.abs(l - w.lp);
-        const q = (w.pd - al) / SURF.curl;
+        const q = (w.pd - al) / w.curl;
         if (q < 1.5) continue;
         const env = envAt(l);
-        const tl = (w.pd - al) / SURF.vPeel;
+        const tl = (w.pd - al) / w.vp;
         const k = env * Math.exp(-tl / 22) * (w.amp / SURF.A0);
         if (k < 0.05) continue;
         const x = S.cx + S.dx * (w.sc + 2) + S.nx * l;

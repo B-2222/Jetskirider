@@ -279,8 +279,11 @@ export class SurfMode {
       if (v === w || v.sc <= w.sc || v.sc > s + 4) continue;
       if (v.sb < s + 6) s = Math.min(s, v.sb - out - 4);
     }
-    const side = Math.sign(w.lc - w.lp) || 1;
-    const l = w.lp + side * Math.min(12, Math.max(4, w.half - Math.abs(w.lp - w.lc) - 15));
+    const side = w.way || Math.sign(w.lc - w.lp) || 1;
+    // (far enough along that the break does not get to you before you are on
+    // your feet: on some waves it runs faster. And never off the end of the crest)
+    const room = w.half + side * (w.lc - w.lp) - 15;
+    const l = w.lp + side * Math.min(Math.max(12, w.vp * 2.4 - 5), Math.max(4, room));
     return { s, l };
   }
 
@@ -1296,19 +1299,30 @@ export class SurfMode {
       const v = S.waves[i];
       const d = s - v.sc;
       if (d < 1.5 || d > 75 || d > gap) continue;
-      if (v.amp * (1 - smooth(v.half, v.half + 50, Math.abs(l - v.lc))) < 0.6) continue;
+      if (v.amp * S.env(v, l) < 0.6) continue;
       w = v;
       gap = d;
     }
     if (!w) return null;
     // (how long it will have been breaking here when it arrives)
-    const pd = s > w.sb ? ((s - w.sb) / SURF.c) * SURF.vPeel : -1;
+    const pd = s > w.sb ? ((s - w.sb) / SURF.c) * w.vp : -1;
     const al = Math.abs(l - w.lp);
-    const soup = pd > al + SURF.curl * 1.4 && w.amp * 0.48 * Math.exp(-(pd - al) / SURF.vPeel / 18) > 0.9;
+    const soup = pd > al + w.curl * 1.4 && w.amp * 0.48 * Math.exp(-(pd - al) / w.vp / 18) > 0.9;
     const o = this._cue || (this._cue = {});
     o.t = gap / SURF.c;
     o.soup = soup;
     o.w = w;
+    // what kind of wave it is, and which way to go on it from here
+    const K = w.kind;
+    o.name = K.plain ? 'WAVE' : K.name + (w.way > 0 ? ' RIGHT' : w.way < 0 ? ' LEFT' : '');
+    const go = w.way || (Math.abs(l - w.lp) > 6 ? Math.sign(l - w.lp) : 0);
+    const way = go > 0 ? 'go RIGHT' : go < 0 ? 'go LEFT' : 'go LEFT or RIGHT';
+    o.tip = K.plain ? 'get ready to paddle'
+      : K.id === 'point' ? 'a long fast wall, ' + way
+      : K.id === 'slab' ? 'a heavy barrel, ' + way
+      : K.id === 'wedge' ? 'a steep peak for airs, ' + way
+      : K.id === 'roller' ? 'soft and easy, no barrel'
+      : 'a peak, ' + way;
     return o;
   }
 
@@ -1499,6 +1513,8 @@ export class SurfMode {
         state = (tubed ? 'IN THE BARREL ' : r.nose > 0.7 ? 'HANGING TEN ' : 'SURFING ') + kmh + ' km/h';
         if (tubed) prompt = keys ? '<kbd>W</kbd> race out · <kbd>S</kbd> go deeper · <kbd>Space</kbd> pump' : 'GAS races out · BRAKE goes deeper · PUMP';
         else if (atLip) prompt = r.airArm > 0 ? 'LOADED: hold your line up to the lip' : keys ? 'hit <kbd>Space</kbd> right as you reach the lip: the later, the bigger the air' : 'tap AIR right as you reach the lip: the later, the bigger the air';
+        // (a soft roller has no barrel to stall for)
+        else if (r.wi.w && !r.wi.w.lip) prompt = keys ? '<kbd>A</kbd><kbd>D</kbd> carve · <kbd>W</kbd> speed' + (r.board.nose10 ? ' / walk the nose' : '') + ' · <kbd>Space</kbd> pump' : 'steer to carve · PUMP for speed';
         else prompt = keys ? '<kbd>A</kbd><kbd>D</kbd> carve · <kbd>S</kbd> stall for the barrel · <kbd>W</kbd> speed' + (r.board.nose10 ? ' / walk the nose' : '') + ' · <kbd>Space</kbd> pump' : 'steer to carve · BRAKE stalls for the barrel · PUMP for speed';
         btn = atLip ? 'AIR' : 'PUMP';
         break;
@@ -1542,9 +1558,9 @@ export class SurfMode {
           prompt = (keys ? 'WHITEWATER in ' + secs + ' s: paddle at it (<kbd>W</kbd>) and duck dive (<kbd>Space</kbd>)' : 'WHITEWATER in ' + secs + ' s: paddle at it and DUCK DIVE');
           cueHot = cueBtn = c.t < 2.5;
         } else if (toShore < 0.45) {
-          prompt = 'WAVE in ' + secs + ' s: ' + (keys ? 'turn round for it (<kbd>A</kbd><kbd>D</kbd>)' : 'turn round for it');
+          prompt = c.name + ' in ' + secs + ' s: ' + (keys ? 'turn round for it (<kbd>A</kbd><kbd>D</kbd>)' : 'turn round for it');
           cueHot = c.t < 5;
-        } else if (c.t > 3.2) prompt = 'WAVE in ' + secs + ' s: get ready to paddle';
+        } else if (c.t > 3.2) prompt = c.name + ' in ' + secs + ' s: ' + c.tip;
         else {
           prompt = keys ? 'PADDLE! PADDLE! (hold <kbd>W</kbd>)' : 'PADDLE! PADDLE! (hold GAS)';
           cueHot = true;
