@@ -40,12 +40,13 @@ export class TryOn {
     if (!it || !sc || g.state !== 'menu') return false;
     if (this.on) this.stop();
     // (what it can be seen on: an outfit on anyone not in bike gear, a jet
-    // colour on anything with a jet or a prop, the paint on a jet ski)
+    // colour on anything with a jet (a propeller's wash stays white), the
+    // paint on a jet ski)
     const spec = g.spec;
     let why = '';
     if (kind === 'fit') {
       if (spec.car && !g.menuWalker) why = 'Pick a jet ski or a boat in the GARAGE to see the outfit';
-    } else if (kind !== 'tag' && (spec.car || (spec.boat && kind !== 'jet'))) why = 'Pick a jet ski in the GARAGE to see it';
+    } else if (kind !== 'tag' && (spec.car || (spec.boat && (kind !== 'jet' || spec.drive !== 'jet')))) why = 'Pick a jet ski in the GARAGE to see it';
     if (why) {
       g.toast('NOT ON THIS ONE', why, 0);
       return false;
@@ -62,6 +63,12 @@ export class TryOn {
     // (at anchor or on the sand the gas would not take it anywhere)
     if (this.on.moor) m.clear(true);
     this.wear(kind, id);
+    // (the race circle's floating sign would sit over the picture)
+    const cg = g.race && g.race.circleGroup;
+    if (cg) {
+      this.on.sign = cg.visible;
+      cg.visible = false;
+    }
     $('tryKicker').textContent = (o.kicker || 'PREVIEW') + ' · ' + KIND[kind];
     $('tryName').textContent = it.name;
     $('trySub').textContent = o.sub || '';
@@ -115,6 +122,7 @@ export class TryOn {
     const g = this.g;
     this.on = null;
     this.wear(o.kind, null);
+    if (o.sign !== undefined && g.race && g.race.circleGroup) g.race.circleGroup.visible = o.sign;
     if (o.speed && g.state === 'menu') {
       const p = g.phys;
       p.reset(o.x, o.z, o.yaw);
