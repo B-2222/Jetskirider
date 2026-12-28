@@ -316,3 +316,170 @@ test('the monthly wrap needs the riding, not just the word for it', () => {
   const q = judge(s.P, s.M, raw(e), T0 + 60000);
   assert.ok(q.changed && !q.d.cos.includes('wrap:' + m.wrap));
 });
+
+// ------------------------------------------------------------ 4WD tracks
+const { TRAILS, trackMedal, trackPay } = await import('../../src/rangetracks.js');
+const { weekOf } = await import('../../src/daily.js');
+const { TRACK_CLOCK } = await import('../src/save-rules.js');
+const WEEK = weekOf(TODAY);
+const trail = (id) => TRAILS.find((t) => t.id === id);
+// a track run to its finish, as the game does it (src/course.js)
+const finish = (c, id, time, week = WEEK) => {
+  const T = trail(id), medal = trackMedal(T, time);
+  const pay = trackPay(T, medal, c.trackRuns(id, week), 1 + c.data.pr * 0.1);
+  c.finishCourse(id, time, medal, week, pay);
+  return pay;
+};
+// (the save after a step, checked, and taken as the next one's start)
+const step = (s, c, now) => {
+  const r = judge(s.P, s.M, raw(c), now);
+  s.P = read(JSON.parse(Career.pack(r.d)));
+  s.M = r.notes;
+  return r;
+};
+
+test('a week on the 4WD tracks is never touched, and a repeat pays less', () => {
+  const c = rich(), s = start(raw(c));
+  let now = T0;
+  const paid = [];
+  for (let i = 0; i < 12; i++) {
+    // ten minutes a run, saved every minute on the way round
+    for (let k = 0; k < 10; k++) {
+      now += 60000;
+      c.ridden(60, 900);
+      const r = step(s, c, now);
+      assert.deepEqual([r.changed, r.flags], [false, []]);
+    }
+    paid.push(finish(c, 'staircase', i ? 600 : 500));
+    if (i % 3 === 0) finish(c, 'banksia', 440);
+    const r = step(s, c, now + 1000);
+    assert.deepEqual([r.stale, r.changed, r.flags], [undefined, false, []], 'run ' + i);
+  }
+  // gold and in full, then half (silver from here on), a fifth to the ninth, a tenth after
+  assert.deepEqual(paid, [105000, 43750, 17500, 17500, 17500, 17500, 17500, 17500, 17500, 8750, 8750, 8750]);
+  assert.equal(s.P.trk.n.staircase, 12);
+  assert.equal(s.P.src.w, paid.reduce((a, b) => a + b, 0) + 18000 + 9000 + 3600 + 3600);
+});
+
+test('4WD track money with no finish behind it goes back', () => {
+  const c = rich(), s = start(raw(c));
+  c.earn(70000, 'w');
+  const r = judge(s.P, s.M, raw(c), T0 + 600000);
+  assert.equal(r.d.cash, s.P.cash);
+  assert.equal(r.d.earned, s.P.earned);
+  assert.ok(r.changed);
+  assert.equal(r.flags[0][0], 'track');
+  // a finish counted, and paid as if it were the week's first three times over
+  const e = rich(), q = start(raw(e));
+  e.ridden(600, 900);
+  finish(e, 'staircase', 500);
+  e.earn(210000, 'w');
+  const v = judge(q.P, q.M, raw(e), T0 + 600000);
+  assert.equal(v.d.cash, q.P.cash + 105000);
+  assert.equal(v.d.src.w, 105000);
+  assert.equal(v.flags[0][0], 'track');
+});
+
+test('finishes typed in by hand: no faster than a track can be driven', () => {
+  const c = rich(), s = start(raw(c));
+  c.data.races['trk-staircase'] = { best: 500, medal: 2 };
+  c.data.trk = { w: WEEK, n: { staircase: 40 } };
+  let pay = 0;
+  for (let i = 0; i < 40; i++) pay += trackPay(trail('staircase'), 2, i);
+  c.earn(pay, 'w');
+  const r = judge(s.P, s.M, raw(c), T0 + 10000);
+  const could = Math.floor((TRACK_CLOCK + 10) / trail('staircase').min);
+  assert.equal(r.d.trk.n.staircase, could);
+  let most = 0;
+  for (let i = 0; i < could; i++) most += trackPay(trail('staircase'), 2, i);
+  assert.equal(r.d.cash, s.P.cash + most);
+  assert.equal(r.flags[0][0], 'track');
+  // and a count with no time on the board is not a finish
+  const e = rich(), q = start(raw(e));
+  e.data.trk = { w: WEEK, n: { washaway: 1 } };
+  e.earn(30000, 'w');
+  const v = judge(q.P, q.M, raw(e), T0 + 900000);
+  assert.equal(v.d.cash, q.P.cash);
+  assert.equal(v.d.trk.n.washaway, undefined);
+});
+
+test('the week cannot be wound on, or the count wound back, for full pay again', () => {
+  const c = rich(), s = start(raw(c));
+  c.ridden(1200, 900);
+  finish(c, 'washaway', 460);
+  finish(c, 'washaway', 460);
+  assert.deepEqual(step(s, c, T0 + 1200000).flags, []);
+  // next month's week, and the first finish of it
+  c.ridden(600, 900);
+  assert.equal(finish(c, 'washaway', 460, WEEK + 4), 45000);
+  const r = judge(s.P, s.M, raw(c), T0 + 1800000);
+  assert.deepEqual([r.d.trk.w, r.d.trk.n.washaway], [WEEK, 3]);
+  assert.equal(r.d.cash, s.P.cash + trackPay(trail('washaway'), 2, 2));
+  assert.equal(r.flags[0][0], 'track');
+  // the count taken off again: the save says one finish, as it did before,
+  // so there is no new one to pay for
+  const e = rich(), q = start(raw(e));
+  e.ridden(1200, 900);
+  finish(e, 'washaway', 460);
+  step(q, e, T0 + 1200000);
+  e.data.trk.n = {};
+  e.ridden(600, 900);
+  assert.equal(finish(e, 'washaway', 460), 45000);
+  const v = judge(q.P, q.M, raw(e), T0 + 1800000);
+  assert.equal(v.d.trk.n.washaway, 1);
+  assert.equal(v.d.cash, q.P.cash);
+  assert.equal(v.flags[0][0], 'track');
+});
+
+test('a new week pays in full again', () => {
+  const c = rich(), s = start(raw(c));
+  c.ridden(3000, 900);
+  for (let i = 0; i < 5; i++) finish(c, 'banksia', 440, WEEK - 1);
+  // (the clock holds twenty minutes of finishes, and more for time ridden)
+  assert.deepEqual(step(s, c, T0 + 3000000).flags, []);
+  assert.equal(s.P.trk.n.banksia, 5);
+  c.ridden(600, 900);
+  assert.equal(finish(c, 'banksia', 440), 18000);
+  const r = judge(s.P, s.M, raw(c), T0 + 3600000);
+  assert.deepEqual([r.changed, r.flags], [false, []]);
+  assert.deepEqual(r.d.trk, { w: WEEK, n: { banksia: 1 } });
+});
+
+test('a time no car can drive is not kept', () => {
+  const c = rich(), s = start(raw(c));
+  c.ridden(600, 900);
+  finish(c, 'staircase', 700);
+  step(s, c, T0 + 600000);
+  c.data.races['trk-staircase'] = { best: 31.5, medal: 2 };
+  const r = judge(s.P, s.M, raw(c), T0 + 700000);
+  assert.deepEqual(r.d.races['trk-staircase'], { best: 700, medal: 0 });
+  assert.equal(r.flags[0][0], 'track');
+});
+
+test('a game page from before the tracks neither goes stale nor loses them', () => {
+  const c = rich(), s = start(raw(c));
+  c.ridden(600, 900);
+  finish(c, 'staircase', 500);
+  step(s, c, T0 + 600000);
+  // (it knows nothing of the finish counts or of track money as a source)
+  c.earn(3000, 't');
+  const old = raw(c);
+  delete old.trk;
+  delete old.src.w;
+  const r = judge(s.P, s.M, old, T0 + 660000);
+  assert.deepEqual([r.stale, r.changed, r.flags], [undefined, false, []]);
+  assert.equal(r.d.trk.n.staircase, 1);
+});
+
+test('the new 4WDs cost what the garage says', () => {
+  const c = rich(), s = start(raw(c));
+  c.earn(200000, 't');
+  assert.ok(c.buy(ski('goanna')));
+  const r = judge(s.P, s.M, raw(c), T0 + 600000);
+  assert.deepEqual([r.changed, r.flags], [false, []]);
+  assert.ok(r.d.owned.includes('goanna'));
+  const e = rich(), q = start(raw(e));
+  e.data.owned.push('ringer', 'goanna');
+  const v = judge(q.P, q.M, raw(e), T0 + 5000);
+  assert.ok(!v.d.owned.includes('ringer') && !v.d.owned.includes('goanna'));
+});

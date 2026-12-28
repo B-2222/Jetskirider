@@ -8,12 +8,17 @@
 
 import { clock } from './races.js';
 import { GRADES } from './rangeland.js';
+import { trackMedal, trackPay, trackRepeat } from './rangetracks.js';
+import { dayNow, weekOf } from './daily.js';
 
 const RESET_PEN = 15; // seconds added for going back to the last gate
 const OFF_LIMIT = 4; // seconds off the track before you are put back
 const MEDAL = ['BRONZE', 'SILVER', 'GOLD'];
-const BONUS = [1.1, 1.25, 1.5]; // what a medal time multiplies the pay by
 export const COURSE_KEY = (id) => 'trk-' + id;
+const money = (n) => '$' + n.toLocaleString('en-US');
+const nth = (k) => k + (k % 100 >= 11 && k % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][k % 10] || 'th');
+// what a repeat of a track pays, in words (n: finishes of it this week so far)
+const repeatNote = (n) => (n < 1 ? '' : nth(n + 1) + ' finish this week: ' + (trackRepeat(n) === 0.5 ? 'half pay' : trackRepeat(n) === 0.2 ? 'a fifth of the pay' : 'a tenth of the pay') + ', full pay again next week');
 
 const CSS = `
 .course-chip { position: absolute; left: 50%; top: 58px; transform: translateX(-50%); display: grid; grid-template-columns: auto auto auto; align-items: center; gap: 4px 14px; padding: 7px 14px 8px; background: rgba(5, 20, 29, 0.74); border: 1px solid rgba(255, 255, 255, 0.16); border-left: 5px solid var(--cc, #3b82d6); border-radius: 10px; color: #eef6f8; pointer-events: none; z-index: 5; white-space: nowrap; }
@@ -60,6 +65,17 @@ export class Courses {
     return this.game.career.race(COURSE_KEY(id));
   }
 
+  // finishes of this track so far this week (a track pays in full once a
+  // week, less for each repeat), and what the next one pays without a medal
+  runs(id) {
+    return this.game.career.trackRuns(id, weekOf(dayNow()));
+  }
+
+  payNow(C, medal = -1, n = this.runs(C.id)) {
+    const G = this.game;
+    return trackPay(C, medal, n, G.starMult ? G.starMult() : 1);
+  }
+
   // how far past a gate's line the car is (+ = through it), and how far
   // off its middle
   gateAt(g, p, o) {
@@ -89,8 +105,8 @@ export class Courses {
           if (was !== undefined && was < 0 && o.d >= 0) return this.start(C);
           if (!this.hinted[C.id] && o.d < 0) {
             this.hinted[C.id] = true;
-            const b = this.best(C.id);
-            G.showHint(`<b>${C.name.toUpperCase()}</b> · ${GRADES[C.grade].name} · ${(C.L / 1000).toFixed(1)} km · pays <b>$${C.pay.toLocaleString('en-US')}</b>${b ? ' · your best ' + clock(b.best) : ''}. Drive through the START arch to go.`, 5);
+            const b = this.best(C.id), n = this.runs(C.id);
+            G.showHint(`<b>${C.name.toUpperCase()}</b> · ${GRADES[C.grade].name} · ${(C.L / 1000).toFixed(1)} km · this run pays <b>${money(this.payNow(C, -1, n))}</b>${n ? ' (' + repeatNote(n) + ')' : ', more for a medal time'}${b ? ' · your best ' + clock(b.best) : ''}. Drive through the START arch to go.`, n ? 7 : 5);
           }
         }
       }
@@ -154,6 +170,9 @@ export class Courses {
     this.$.name.textContent = C.name.toUpperCase();
     this.scene.gates.show(C.gates[1]);
     G.banner(C.name.toUpperCase() + ' · GO!', 1.6);
+    // (a repeat of a track this week pays less: said again as the clock starts)
+    const n = this.runs(C.id);
+    if (n) G.toast('THIS RUN PAYS ' + money(this.payNow(C, -1, n)), repeatNote(n).replace(/^./, (c) => c.toUpperCase()) + '.', 0);
     // a track with a bog hole deeper than this 4WD can breathe in
     if (C.deep && G.spec.car && !G.spec.car.snorkel) G.toast('DEEP WATER ON THIS TRACK', 'The bog hole is over a metre deep and this 4WD has no snorkel: it will drown there.', 0);
     G.input.rumble?.(0.5, 0.8, 200);
@@ -205,17 +224,19 @@ export class Courses {
   finish() {
     const r = this.run, C = r.c, G = this.game;
     const time = Math.round((r.t + r.pen) * 10) / 10;
-    let medal = -1;
-    if (C.par) for (let k = 0; k < 3; k++) if (time <= C.par[k]) medal = k;
-    const pay = Math.round(C.pay * (medal >= 0 ? BONUS[medal] : 1) * (G.starMult ? G.starMult() : 1));
-    const best = G.career.finishCourse(COURSE_KEY(C.id), time, medal);
-    G.career.earn(pay, 'r');
+    const medal = trackMedal(C, time);
+    // (in full for the week's first finish of this track, less for a repeat)
+    const n = this.runs(C.id), pay = this.payNow(C, medal, n);
+    const best = G.career.finishCourse(C.id, time, medal, weekOf(dayNow()), pay);
     G.banner((medal >= 0 ? MEDAL[medal] : 'FINISHED') + ' · ' + clock(time), 2.8);
     G.toast(C.name.toUpperCase(), (medal >= 0 ? MEDAL[medal].charAt(0) + MEDAL[medal].slice(1).toLowerCase() : 'Finished') + ' in ' + clock(time) + (r.resets ? ' · ' + r.resets + (r.resets === 1 ? ' reset' : ' resets') : ' · clean run') + (best ? ' · new best!' : ''), pay);
     G.gainXp?.(600 + Math.max(0, medal) * 250);
     G.masteryXp?.(500 + Math.max(0, medal) * 250);
     G.input.rumble?.(0.6, 0.9, 300);
     this.end();
+    // what going round again pays (and the arch says so again on the way in)
+    this.hinted[C.id] = false;
+    G.showHint(`Another run of <b>${C.name.toUpperCase()}</b> pays <b>${money(this.payNow(C, -1, n + 1))}</b>: ${repeatNote(n + 1)}.`, 7);
   }
 
   cancel(why) {

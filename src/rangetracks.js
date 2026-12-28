@@ -28,6 +28,7 @@ const WASHAWAY = {
   r: 34,
   pay: 30000,
   par: [640, 550, 470], // seconds: bronze, silver, gold
+  min: 130, // (no car gets round quicker: the server does not believe a faster finish)
   deep: 1.1, // (the bog hole: metres of water. An engine without a snorkel drowns)
   blurb: 'Clay ruts, washouts between the granite, Heartbreak Hill and the Chute into the bog hole.',
   pts: [
@@ -71,6 +72,7 @@ const BANKSIA = {
   r: 42,
   pay: 12000,
   par: [600, 520, 450],
+  min: 100,
   blurb: 'Fast white sand under the gums, whoops, and one long soft hill that needs a run-up.',
   pts: [
     [-49, 302, 0],
@@ -113,6 +115,7 @@ const STAIRCASE = {
   r: 30,
   pay: 70000,
   par: [720, 610, 520],
+  min: 150,
   blurb: 'Boulder fields, ledges and smooth rock shelves split by cracks. Every diff locked.',
   pts: [
     [49, 298, 0],
@@ -139,3 +142,21 @@ const STAIRCASE = {
 };
 
 export const TRAILS = [BANKSIA, WASHAWAY, STAIRCASE];
+
+// ------------------------------------------------------------ what a finish pays
+// (course.js pays it, and the server works the same sum out for itself from
+// the save: server/src/save-rules.js. Change the pay, the medal times or
+// anything below, and the server has to be deployed with the game.)
+// A medal time pays more...
+export const TRACK_BONUS = [1.1, 1.25, 1.5]; // bronze, silver, gold
+// ...and a track pays in full once a week (Monday to Sunday, Perth time, as
+// the leaderboards run). The second finish of the same track that week pays
+// half, the third to the ninth a fifth, and from the tenth on a tenth.
+// n: finishes of it already this week
+export const trackRepeat = (n) => (n < 1 ? 1 : n < 2 ? 0.5 : n < 9 ? 0.2 : 0.1);
+export const trackMedal = (T, time) => {
+  let medal = -1;
+  if (T.par) for (let k = 0; k < 3; k++) if (time <= T.par[k]) medal = k;
+  return medal;
+};
+export const trackPay = (T, medal, n = 0, star = 1) => Math.round(T.pay * (medal >= 0 ? TRACK_BONUS[medal] : 1) * trackRepeat(n) * star);
