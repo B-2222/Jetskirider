@@ -179,6 +179,9 @@ const hip = V(), chest = V(), up = V(), right = V(), fwd = V(), sh = V(), hand =
 const hj = V(), ank = V(), kn = V(), an = V(), gx = V(), gy = V(), gz = V(), tmp = V(), tmp2 = V();
 const m4 = new THREE.Matrix4();
 const q1 = new THREE.Quaternion();
+const q2 = new THREE.Quaternion();
+const hip0 = new THREE.Vector3();
+const piv = new THREE.Vector3();
 const YAX = new THREE.Vector3(0, 1, 0);
 
 // one pose's key points, in the board's frame (x to the nose, y up, z to the
@@ -473,7 +476,16 @@ export class SurfModel {
     st.turn = rs.mode === 'sit' ? (rs._turnIn || 0) : 0;
     const m = rs.mode;
     // the board: heading, then pitch, then roll
-    this.e.set(rs.roll, rs.yaw, rs.pitch, 'YZX');
+    // (leaning down a steep face, the wall already has the board on its
+    // rail: the lean adds less to what you see, and the board never rolls past
+    // standing on its edge with you hanging under it)
+    const bank = rs.roll - rs.lean;
+    let roll = rs.roll;
+    if (m === 'ride') {
+      const same = bank * rs.lean > 0 ? smooth(0.45, 1.15, Math.abs(bank)) : 0;
+      roll = clamp(bank + rs.lean * (1 - 0.65 * same), -1.3, 1.3);
+    }
+    this.e.set(roll, rs.yaw, rs.pitch, 'YZX');
     this.q.setFromEuler(this.e);
     const bg = this.boardGroup;
     const r = this.rider;
@@ -553,6 +565,33 @@ export class SurfModel {
         lieH.lerp(standH, smooth(0.3, 1, this.popK));
         o.hand[i].lerp(lieH, this.towK);
       }
+    }
+    // riding, the body stays more upright than the board. On a steep face
+    // the board lies with the water, banked over or pointing up it, and you
+    // stand over it with your knees taking the difference: not straight out
+    // from the wall (the lean of a turn is yours, and stays)
+    let ax = 0, az = 0;
+    if (m === 'ride' && this.popK > 0.6) {
+      this.e.set(bank, rs.yaw, rs.pitch, 'YZX');
+      q1.setFromEuler(this.e).invert();
+      const u = tmp2.set(0, 1, 0).applyQuaternion(q1);
+      ax = clamp(0.6 * Math.atan2(u.z, u.y), -0.6, 0.6);
+      az = clamp(-0.45 * Math.atan2(u.x, u.y), -0.3, 0.3);
+    }
+    this.upX = damp(this.upX || 0, ax, 0.12, dt);
+    this.upZ = damp(this.upZ || 0, az, 0.12, dt);
+    if (Math.abs(this.upX) + Math.abs(this.upZ) > 0.004) {
+      q1.setFromAxisAngle(tmp.set(1, 0, 0), this.upX);
+      q2.setFromAxisAngle(tmp.set(0, 0, 1), this.upZ);
+      q1.premultiply(q2);
+      // (about the deck under the hips; a little lower as it tips along the
+      // board, so neither leg has to reach)
+      piv.set(o.hip.x, deckY(B, o.hip.x) + 0.05, 0);
+      hip0.copy(o.hip);
+      o.hip.sub(piv).applyQuaternion(q1).multiplyScalar(1 - 0.3 * Math.abs(Math.sin(this.upZ))).add(piv);
+      for (let i = 0; i < 2; i++) o.hand[i].sub(hip0).applyQuaternion(q1).add(o.hip);
+      o.up.applyQuaternion(q1);
+      o.face.applyQuaternion(q1);
     }
     this.hl.copy(o.hand[0]).add(o.hand[1]).multiplyScalar(0.5);
     applyKey(r, o, dt);

@@ -775,8 +775,9 @@ export class SurfMode {
     el.className = 'pop pay';
     el.textContent = text;
     while (pops.children.length > 2) pops.firstChild.remove();
-    for (const c of pops.children) c.style.marginTop = parseFloat(c.style.marginTop || '0') + 44 + 'px';
     pops.appendChild(el);
+    const step = Math.max(44, el.offsetHeight + 2);
+    for (const c of pops.children) if (c !== el) c.style.marginTop = parseFloat(c.style.marginTop || '0') + step + 'px';
     setTimeout(() => el.remove(), 2600);
   }
 
@@ -1320,6 +1321,13 @@ export class SurfMode {
         if (this._airSd == null || (m === 'air' && r.air.t < 0.1)) this._airSd = rx > W * 0.62 ? -1 : 1;
         x = clamp(rx + this._airSd * gap, 70, W - 70);
         y = clamp((-v.y * 0.5 + 0.5) * H, H * 0.34, H * 0.6);
+        // (a phone held sideways has its buttons down the right: over there
+        // it rides above them)
+        if (g.mobile && W > H && x > W * 0.6) {
+          const b = this._gasEl || (this._gasEl = document.querySelector('#touch [data-btn="gas"]'));
+          const top = b ? b.getBoundingClientRect().top : 0;
+          if (top > 80) y = Math.min(y, top - 40);
+        }
       }
     }
     el.style.transform = 'translate(' + x.toFixed(0) + 'px,' + y.toFixed(0) + 'px) translate(-50%, -50%)';

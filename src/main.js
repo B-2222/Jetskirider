@@ -5461,8 +5461,11 @@ class Game {
     }
     const pops = this.ui.pops;
     while (pops.children.length > 2) pops.firstChild.remove();
-    for (const c of pops.children) c.style.marginTop = (parseFloat(c.style.marginTop || '0') + 44) + 'px';
     pops.appendChild(el);
+    // (the older ones step down by the new one's height: one with a cash line
+    // under it is taller, and used to sit over the next)
+    const step = Math.max(44, el.offsetHeight + 2);
+    for (const c of pops.children) if (c !== el) c.style.marginTop = (parseFloat(c.style.marginTop || '0') + step) + 'px';
     setTimeout(() => el.remove(), 2200);
   }
 
