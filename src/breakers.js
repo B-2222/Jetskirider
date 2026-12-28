@@ -438,13 +438,13 @@ export class Breakers {
           A[0] -= 1;
           const d = -8 + rnd() * (8 + Math.min(w.pd, dLand * 0.8));
           const a = d > 0 ? d / SURF.vPeel / tA : 0;
-          const [x, z, l] = at(d, SHAPE.vf * a * Aw * 0.85);
+          const [x, z, l] = at(d, SHAPE.vf * a * Aw);
           const H = Aw * envAt(l);
           if (H < 0.6) continue;
           const y = this.surfaceY(S.cx + S.dx * w.sc + S.nx * l, S.cz + S.dz * w.sc + S.nz * l, t) + H * (SHAPE.vu * a - 0.5 * a * a);
           const v = 0.25 + rnd() * 0.35;
-          sp.emit(x + rs() * 0.2, y + 0.05, z + rs() * 0.2, cx * v + rs() * 0.6, 0.8 + rnd() * 2.2 * big, cz * v + rs() * 0.6,
-            0.8 + rnd() * 1.0, 0.1, (0.45 + rnd() * 0.6) * big, 0.18, 0.7, 0.26, 0.05);
+          sp.emit(x + rs() * 0.2, y + 0.15, z + rs() * 0.2, cx * v + rs() * 0.6, 0.8 + rnd() * 2.2 * big, cz * v + rs() * 0.6,
+            0.7 + rnd() * 0.8, 0.08, (0.3 + rnd() * 0.4) * big, 0.18, 0.7, 0.17, 0.05);
         }
 
         // where the lip lands it explodes: gouts of white water thrown up and

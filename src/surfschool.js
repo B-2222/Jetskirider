@@ -532,7 +532,7 @@ export class SurfSchool {
     this.surf.calm = 1;
     // (from behind: left is left and right is right)
     this.cam0 = M.camMode;
-    M.camMode = 1;
+    M.camMode = 0;
     g.ui.hint.classList.remove('show');
     this.ui.card.classList.remove('end');
     g.schoolChanged();
@@ -551,7 +551,7 @@ export class SurfSchool {
     this.setHl(null);
     this.setCoach(null);
     if (M.rider) M.rider.easy = false;
-    if (M.camMode === 1) M.camMode = this.cam0;
+    if (M.camMode === 0) M.camMode = this.cam0;
     this.g.schoolChanged();
   }
 

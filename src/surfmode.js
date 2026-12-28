@@ -65,7 +65,7 @@ export class SurfMode {
     this.rope = null;
     let cm = 0;
     try {
-      cm = +kv.getItem('surf-cam') || 0;
+      cm = +kv.getItem('surf-cam2') || 0;
     } catch {
       /* storage unavailable */
     }
@@ -911,9 +911,11 @@ export class SurfMode {
   }
 
   // --- the cameras ------------------------------------------------------------
-  // C cycles: the shore view (on a wave, out in front of it looking back at
-  // the face, as if a mate were filming from the beach, just closer; behind
-  // you the rest of the time), the chase cam (always behind), first person
+  // C cycles: the follow cam (on a wave, behind you along the wave looking
+  // down the line, so the face stands up beside you and in the barrel you look
+  // out of it past yourself; behind you the rest of the time), the shore view
+  // (on a wave, out in front of it looking back at the face, as if a mate were
+  // filming from the beach, just closer), first person
   nextCam() {
     this.setCam((this.camMode + 1) % 3);
   }
@@ -921,11 +923,11 @@ export class SurfMode {
   setCam(m) {
     this.camMode = m;
     try {
-      kv.setItem('surf-cam', String(m));
+      kv.setItem('surf-cam2', String(m));
     } catch {
       /* ignore */
     }
-    this.g.showHint(['Camera: <b>SHORE VIEW</b>. Up on a wave, you\'re filmed from in front of it.', 'Camera: <b>CHASE</b>. Always behind you.', 'Camera: <b>FIRST PERSON</b>.'][m], 1.8);
+    this.g.showHint(['Camera: <b>FOLLOW</b>. Behind you, looking down the line.', 'Camera: <b>SHORE VIEW</b>. Up on a wave, you\'re filmed from in front of it.', 'Camera: <b>FIRST PERSON</b>.'][m], 1.8);
   }
 
   camera(dt, snap, look) {
@@ -973,9 +975,9 @@ export class SurfMode {
     const wi = r.wi;
     const upOn = standing || m === 'pop';
     const onWave = !!wi.w && wi.amp > 0.6 && wi.sl > -3 && wi.sl < wi.w.faceW * 2.5;
-    let want = this.camMode === 0 && !look && upOn && onWave ? 1 : 0;
+    let want = this.camMode === 1 && !look && upOn && onWave ? 1 : 0;
     // (and through the start of a wipeout, or a kick-out over the top)
-    if (this.camMode === 0 && !look && this.shoreK > 0.5 && ((m === 'wipe' && r.wipe.t < 1.3) || (m === 'air'))) want = 1;
+    if (this.camMode === 1 && !look && this.shoreK > 0.5 && ((m === 'wipe' && r.wipe.t < 1.3) || (m === 'air'))) want = 1;
     this.shoreK = snap ? want : damp(this.shoreK || 0, want, want ? 0.4 : 0.65, dt);
     const k = smooth(0, 1, this.shoreK);
     // (which way you're going along the wave; heading straight up or down
@@ -998,8 +1000,8 @@ export class SurfMode {
     const az = azC + wrap(azS - azC) * k;
     const dist = distC + (D - distC) * k;
     const tx = r.x + (S.nx * this.vlK * 1.6) * k, tz = r.z + (S.nz * this.vlK * 1.6) * k;
-    const dx = tx + Math.cos(az) * dist + S.dx * 2.4 * this.fK * (1 - k);
-    const dz = tz - Math.sin(az) * dist + S.dz * 2.4 * this.fK * (1 - k);
+    let dx = tx + Math.cos(az) * dist + S.dx * 2.4 * this.fK * (1 - k);
+    let dz = tz - Math.sin(az) * dist + S.dz * 2.4 * this.fK * (1 - k);
     // (the shore view's height: off the water in front of the wave, about
     // level with the middle of the face; lower in a barrel)
     const wc = g.waves.sample(dx, dz, g.phys.time, this._ws).h;
@@ -1008,9 +1010,44 @@ export class SurfMode {
     // face into the tube, so the shoulder and the lip don't hide you)
     const yS = this.wcY + (1.0 + 0.32 * amp) * (1 - 0.35 * this.bK) + (r.y + 0.85 - this.wcY - (1.0 + 0.32 * amp) * (1 - 0.35 * this.bK)) * bb + c.userPitch * 3;
     const yC = c.sty + hC;
-    const dy = yC + (yS - yC) * k + Math.sin(Math.PI * k) * 1.6;
+    let dy = yC + (yS - yC) * k + Math.sin(Math.PI * k) * 1.6;
+    // the follow cam: up on a wave, the camera rides the wave with you, behind
+    // you on the curl's side and a little out from the face, looking down the
+    // line past you. In the barrel it is in the tube behind you, looking out
+    let wantL = this.camMode === 0 && !look && upOn && onWave ? 1 : 0;
+    if (this.camMode === 0 && !look && this.lineK > 0.5 && ((m === 'wipe' && r.wipe.t < 1) || m === 'air')) wantL = 1;
+    this.lineK = snap ? wantL : damp(this.lineK || 0, wantL, wantL ? 0.35 : 0.6, dt);
+    const lk = smooth(0, 1, this.lineK);
+    let lookX = 0, lookZ = 0, lookY = 0;
+    if (lk > 0.001) {
+      if (wi.w && m !== 'wipe') this.lineSd = wi.side || 1;
+      const sdL = this.lineSd || 1;
+      const lx = S.nx * sdL, lz = S.nz * sdL;
+      const tb = this.bK;
+      // (closer in the tube, and closer still right at the back of it, where
+      // the white water is)
+      const L = (5.8 - 2.2 * tb) * (1 - 0.35 * smooth(0.75, 1, r.tube || 0)) + c.userPitch * 2;
+      const outS = 1.7 - 1.3 * tb;
+      const px = r.x - lx * L + S.dx * outS, pz = r.z - lz * L + S.dz * outS;
+      let py = c.sty + 0.75 * (1 - tb) + 0.1 * amp * (1 - tb) + c.userPitch * 3;
+      const wl = g.waves.sample(px, pz, g.phys.time, this._ws).h;
+      const cn = S.canopy(px, pz, g.phys.time, this._cc || (this._cc = {}));
+      if (cn.roof !== Infinity) py = Math.min(py, wl - cn.e.h + cn.roof - 0.3);
+      py = Math.max(py, wl + 0.45);
+      dx += (px - dx) * lk;
+      dy += (py - dy) * lk;
+      dz += (pz - dz) * lk;
+      lookX = lx * 4.5 * lk;
+      lookZ = lz * 4.5 * lk;
+      lookY = (0.15 - 0.25 * tb) * lk;
+    }
     if (snap || !Number.isFinite(c.pos.x + c.pos.y + c.pos.z)) c.pos.set(dx, dy, dz);
     else {
+      // (the follow cam rides the wave with you: only its place beside you is eased)
+      c.pos.x += r.vx * dt * lk;
+      c.pos.z += r.vz * dt * lk;
+      c.look.x += r.vx * dt * lk;
+      c.look.z += r.vz * dt * lk;
       const kk = 1 - Math.exp(-dt * (8 + 4 * k));
       c.pos.x += (dx - c.pos.x) * kk;
       c.pos.y += (dy - c.pos.y) * kk;
@@ -1019,6 +1056,11 @@ export class SurfMode {
     // (always above the water)
     const wy = g.waves.sample(c.pos.x, c.pos.z, g.phys.time, this._ws).h + 0.35;
     if (c.pos.y < wy) c.pos.y = wy;
+    // (and under the lip, where it is overhead)
+    if (lk > 0.5) {
+      const cn = S.canopy(c.pos.x, c.pos.z, g.phys.time, this._cc || (this._cc = {}));
+      if (cn.roof !== Infinity) c.pos.y = Math.max(wy, Math.min(c.pos.y, wy - 0.35 - cn.e.h + cn.roof - 0.25));
+    }
     cam.position.copy(c.pos);
     c.shake = (c.shake || 0) * Math.exp(-dt * 4);
     if (c.shake > 0.01) {
@@ -1028,7 +1070,7 @@ export class SurfMode {
       cam.position.z += (Math.random() - 0.5) * s;
     }
     // looking at you (in the shore view, a bit above you: the face and the lip)
-    const tgt = this._cv.set(tx, c.sty + (r.y + 0.75 + 0.22 * amp * (1 - this.bK) - c.sty) * k, tz);
+    const tgt = this._cv.set(tx + lookX, c.sty + (r.y + 0.75 + 0.22 * amp * (1 - this.bK) - c.sty) * k + lookY, tz + lookZ);
     if (snap) c.look.copy(tgt);
     else c.look.lerp(tgt, 1 - Math.exp(-dt * 12));
     cam.up.set(0, 1, 0);
@@ -1037,7 +1079,7 @@ export class SurfMode {
       cam.near = 0.12;
       cam.updateProjectionMatrix();
     }
-    const fov = (60 + 8 * smooth(5, 12, sp) * st) * (1 - k) + 56 * k;
+    const fov = ((60 + 8 * smooth(5, 12, sp) * st) * (1 - k) + 56 * k) * (1 - lk) + (70 + 8 * this.bK) * lk;
     c.fov = damp(c.fov || 60, fov, 0.4, dt);
     if (Math.abs(cam.fov - c.fov) > 0.02) {
       cam.fov = c.fov;
