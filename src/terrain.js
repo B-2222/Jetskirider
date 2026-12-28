@@ -202,6 +202,12 @@ export class World {
     return this.waves.sample(x, z, t, this._g).h;
   }
 
+  // on the run at one of the jump park's big jumps: the pace it was built
+  // for (m/s), 0 anywhere else (see BikePhysics: the even send)
+  sendAt(x, z) {
+    return this.land && this.land.sendAt ? this.land.sendAt(x, z) : 0;
+  }
+
   // for the 4WDs: the ground with its grip and drag (a land that knows its
   // surfaces says what's under the tyre; anywhere else is dirt)
   carGround(x, z, o) {
