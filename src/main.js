@@ -82,7 +82,7 @@ import { FullScreen } from './fullscreen.js';
 import { Earn } from './earn.js';
 import { FirstRide, SCHOOL_MAP } from './firstride.js';
 import { KeyGuide } from './keyguide.js';
-import { BikeSchool, savedBikeLesson, bikeSchoolDone } from './bikeschool.js';
+import { BikeSchool, savedBikeLesson, bikeSchoolDone, bikeSchoolOwes } from './bikeschool.js';
 import { CG } from './crazy.js';
 import { arrive, welcome } from './arrive.js';
 import { MAKER } from './brand.js';
@@ -1637,10 +1637,12 @@ class Game {
     const surf = !s.car, name = bike ? 'BIKE SCHOOL' : surf ? 'SURF SCHOOL' : '4WD SCHOOL';
     const li = bike ? (store.get('bs-at', '') ? savedBikeLesson(this) : 0) : surf ? savedSurfLesson(this) : savedLesson(this);
     const done = bike ? bikeSchoolDone(this) : this.career.done(surf ? SURF_SCHOOL_ID : SCHOOL_ID);
-    const txt = name + (li > 0 ? ' · LESSON ' + (li + 1) : done ? ' ✓' : '');
+    // (Bike School finished with lessons skipped: it still has its pay to give)
+    const owes = bike ? bikeSchoolOwes(this) : 0;
+    const txt = name + (li > 0 ? ' · LESSON ' + (li + 1) : done ? (owes ? ' · ' + money(owes) : ' ✓') : '');
     if (b.textContent !== txt) b.textContent = txt;
     b.classList.toggle('surf', surf);
-    b.title = bike ? 'Bike School: 7 short lessons at the jump park, from the brakes to a backflip' : surf ? 'Surf School: 5 short lessons, from paddling out to getting barrelled' : '4WD School: 9 short lessons on the garage, trailers and driving a 4WD off road';
+    b.title = bike ? 'Bike School: 7 short lessons at the jump park, from the brakes to a backflip' + (owes ? '. Pass all seven and it pays ' + money(owes) + ', once' : '') : surf ? 'Surf School: 5 short lessons, from paddling out to getting barrelled' : '4WD School: 9 short lessons on the garage, trailers and driving a 4WD off road';
     b.classList.toggle('new', !done && li === 0);
   }
 

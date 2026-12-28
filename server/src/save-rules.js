@@ -16,7 +16,7 @@
 import { Career, HIRE, START_CASH, START_SKI, REFUND_MAX, CASH_PER_POINT } from '../../src/career.js';
 import { SKIS, TRIMX, trimxBase } from '../../src/specs.js';
 import { itemOf } from '../../src/cosmetics.js';
-import { MISSIONS, TRICK_SCHOOL } from '../../src/missions.js';
+import { MISSIONS, TRICK_SCHOOL, BIKE_SCHOOL } from '../../src/missions.js';
 import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_EVERY, CRATE_PRICE, ELITE_PRICE, DUPE_PAY, MASTERY_MAX, masteryOf, masteryPay, masteryCrate, pageDone } from '../../src/progress.js';
 import { MAX_LEVEL, PRESTIGE_BONUS, levelPay, xpFor } from '../../src/levels.js';
 import { dayNow, streakPay, MONTHS, STREAK_DAYS, SWEEP_PAY } from '../../src/daily.js';
@@ -40,6 +40,8 @@ const DAY_MS = 86400000;
 const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
 const added = (from, to) => { const s = new Set(from); return to.filter((x) => !s.has(x)); };
 const union = (a, b) => [...new Set([...a, ...b])];
+// (Bike School, src/bikeschool.js: paid once, when all seven lessons are passed)
+SCHOOLS[BIKE_SCHOOL.id] = BIKE_SCHOOL.pay;
 
 // a save as the server reads it: the game's own clean-up, and for saves from
 // before money was tracked by source, the rest counted as 'old' (as the game does)

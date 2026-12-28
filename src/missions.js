@@ -53,6 +53,10 @@ export const TRICK_SCHOOL = [
   { id: 'tut-ski-flip', pay: 2000 },
 ];
 
+// BIKE SCHOOL (bikeschool.js): paid once, when all seven of its lessons have
+// been passed. Kept with the missions too, so it cannot be earned twice.
+export const BIKE_SCHOOL = { id: 'tut-bike', pay: 2500 };
+
 // ev: what happened; v: its value (a trick label, a speed in km/h, a count...)
 export function checkMissions(career, ev, v) {
   const done = [];

@@ -159,6 +159,27 @@ test('Trick School pays each lesson once, and none of it is riding money', () =>
   assert.equal(judge(again.P, again.M, raw(c), T0 + 65000).notes.bank, BURST - all);
 });
 
+test('Bike School pays once, and none of it is riding money', async () => {
+  const { BIKE_SCHOOL } = await import('../../src/missions.js');
+  const c = new Career(), { P, M } = start(raw(c));
+  assert.ok(c.complete(BIKE_SCHOOL.id));
+  c.earn(BIKE_SCHOOL.pay, 'm');
+  const r = judge(P, M, raw(c), T0 + 60000);
+  assert.equal(r.flags.length, 0);
+  assert.equal(r.d.cash, c.data.cash);
+  assert.equal(r.notes.bank, BURST); // (exact money: the riding bank is as full as it was)
+  // a second time through is not a new one-off...
+  assert.equal(c.complete(BIKE_SCHOOL.id), false);
+  // ...the record of it cannot be taken back off a save to earn it again...
+  const again = start(raw(c));
+  const wiped = raw(c);
+  delete wiped.missions[BIKE_SCHOOL.id];
+  assert.ok(judge(again.P, again.M, wiped, T0 + 62000).d.missions[BIKE_SCHOOL.id]);
+  // ...and the same money again without one comes out of the riding bank
+  c.earn(BIKE_SCHOOL.pay, 'm');
+  assert.equal(judge(again.P, again.M, raw(c), T0 + 65000).notes.bank, BURST - BIKE_SCHOOL.pay);
+});
+
 test('999 crates out of nowhere are cut', () => {
   const c = rich(), { P, M } = start(raw(c));
   c.data.elite = 999;

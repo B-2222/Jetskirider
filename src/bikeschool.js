@@ -19,14 +19,19 @@
 // It is offered the first few times you ride a bike on the coast, and it is
 // in the garage (BIKE SCHOOL, with a bike picked) and in Controls. ✕ leaves
 // it, SKIP THIS ONE skips a lesson, and leaving part-way keeps your place.
-// It pays nothing of its own: the tricks pay what tricks always pay.
+// It pays once (missions.js: BIKE_SCHOOL), when all seven lessons have been
+// passed: a lesson skipped can be come back to, and a second time through
+// pays nothing. The tricks pay what tricks always pay.
 // (Trick School: firstride.js. 4WD School: tutorial.js. Surf School:
 // surfschool.js.)
 import { el } from './tutorial.js';
+import { BIKE_SCHOOL } from './missions.js';
+import { money } from './career.js';
 
 const DONE = 'bs-done'; // finished: not offered again
 const AT = 'bs-at'; // left part-way: the lesson to pick up at
 const ASKED = 'bs-asked'; // how many rides it has been offered on
+const PASS = 'bs-pass'; // the lessons passed so far ('1101000'), until the school has paid
 const OFFERS = 3;
 const KMH = 3.6;
 const FAST = 45 / KMH; // lesson 1: get to this, then stop
@@ -50,6 +55,14 @@ export function savedBikeLesson(g) {
   return clamp(parseInt(g.storeGet(AT, '0'), 10) || 0, 0, LESSONS.length - 1);
 }
 export const bikeSchoolDone = (g) => !!g.storeGet(DONE, '');
+// what the school still pays this rider (it pays once)
+export const bikeSchoolOwes = (g) => (g.career.done(BIKE_SCHOOL.id) ? 0 : BIKE_SCHOOL.pay);
+// the lessons passed so far, and the first one still to pass (-1: none)
+const passedSaved = (g) => {
+  const s = g.storeGet(PASS, '');
+  return LESSONS.map((_, i) => s[i] === '1');
+};
+export const bikeLessonLeft = (g) => (bikeSchoolOwes(g) ? passedSaved(g).indexOf(false) : -1);
 
 export class BikeSchool {
   constructor(game) {
@@ -100,7 +113,10 @@ export class BikeSchool {
     if (this.on || !this.here || !g.isBike || (g.school && g.school.on) || g.afterRide) return false;
     if (this.force) {
       this.force = false;
-      this.start(this.again ? 0 : savedBikeLesson(g));
+      // (finished with lessons skipped, and not paid yet: back for those)
+      const left = bikeLessonLeft(g);
+      if (!this.again && !g.storeGet(AT, '') && bikeSchoolDone(g) && left >= 0) this.start(left, true);
+      else this.start(this.again ? 0 : savedBikeLesson(g));
       this.again = false;
       return true;
     }
@@ -130,7 +146,7 @@ export class BikeSchool {
     this.title(at ? 'CARRY ON AT LESSON ' + (at + 1) + '?' : 'LEARN THE BIKE?');
     u.text.innerHTML = at
       ? 'Next up: <b>' + LESSONS[at].name + '</b>, at the jump park.'
-      : 'Seven short lessons at the jump park: brakes, a wheelie, a slide, big air, a pop, a Superman and a backflip. About three minutes.';
+      : 'Seven short lessons at the jump park: brakes, a wheelie, a slide, big air, a pop, a Superman and a backflip. About three minutes.' + (this.owes ? ' Pass all seven and it pays <b>' + money(this.owes) + '</b>, once.' : '');
     this.acts([
       [at ? 'CARRY ON' : 'START', () => this.start(at), true],
       ['NOT NOW', () => this.notNow()],
@@ -168,12 +184,21 @@ export class BikeSchool {
     return this.g.mobile && !this.g.input.usingGamepad;
   }
 
+  // what the school still pays this rider
+  get owes() {
+    return bikeSchoolOwes(this.g);
+  }
+
   // ------------------------------------------------------- start and stop
-  start(from = 0) {
+  // (only: back for the lessons skipped, so the ones passed are not asked again)
+  start(from = 0, only = false) {
     const g = this.g;
     this.offering = false;
     this.on = true;
-    this.passed = LESSONS.map(() => false);
+    // (until it has paid, a lesson passed on an earlier go still counts)
+    this.passed = this.owes ? passedSaved(g) : LESSONS.map(() => false);
+    this.only = !!only;
+    this.won = 0;
     document.getElementById('hud').classList.add('fr-on');
     this.ui.card.hidden = false;
     this.ui.card.classList.remove('end');
@@ -210,7 +235,7 @@ export class BikeSchool {
     u.bar.hidden = true;
     this.coach('');
     this.title('LEAVE BIKE SCHOOL?');
-    u.text.innerHTML = 'Your place is kept. Pick it up again from the garage (<b>BIKE SCHOOL</b>, with a bike picked) or from Controls.';
+    u.text.innerHTML = (this.owes ? 'Passing all seven lessons pays <b>' + money(this.owes) + '</b>. ' : '') + 'Your place is kept. Pick it up again from the garage (<b>BIKE SCHOOL</b>, with a bike picked) or from Controls.';
     this.acts([
       ['KEEP GOING', () => this.resume(), true],
       ['LEAVE', () => this.quit()],
@@ -413,6 +438,7 @@ export class BikeSchool {
     const u = this.ui;
     const id = LESSONS[this.li].id;
     this.passed[this.li] = true;
+    if (this.owes) g.storeSet(PASS, this.passed.map((x) => (x ? '1' : '0')).join(''));
     this.phase = 'paid';
     this.pt = 0;
     u.card.classList.remove('now');
@@ -444,7 +470,9 @@ export class BikeSchool {
   }
 
   next() {
-    if (this.li + 1 < LESSONS.length) return this.lesson(this.li + 1);
+    let i = this.li + 1;
+    if (this.only) while (i < LESSONS.length && this.passed[i]) i++;
+    if (i < LESSONS.length) return this.lesson(i);
     this.finish();
   }
 
@@ -452,7 +480,20 @@ export class BikeSchool {
     const g = this.g;
     g.storeSet(AT, '');
     g.storeSet(DONE, '1');
+    // the school pays: once, and only with every lesson passed (the career
+    // keeps that it has, as it does a mission, so there is no second time)
+    this.won = 0;
+    if (this.owes && this.passed.every(Boolean) && g.career.complete(BIKE_SCHOOL.id)) {
+      this.won = g.career.earn(BIKE_SCHOOL.pay, 'm');
+      g.storeSet(PASS, '');
+      g.audio.cash?.();
+      if (g.earn) {
+        g.earn.refresh();
+        g.earn.pulse();
+      }
+    }
     if (g.schoolChanged) g.schoolChanged();
+    if (g.keyGuide) g.keyGuide.teach(''); // (the last lesson skipped: its key stops pulsing)
     this.phase = 'end';
     this.pt = 0;
     this.renderEnd();
@@ -469,10 +510,24 @@ export class BikeSchool {
     u.pips.forEach((p, i) => (p.className = this.passed[i] ? 'done' : ''));
     u.bar.hidden = true;
     this.coach('');
-    this.title('YOU CAN RIDE');
-    u.text.innerHTML = this.touch
-      ? 'There is more to find in the air: steer for a <b>WHIP</b>, <b>NO HANDS</b> for a no-hander, and steer then <b>NAC-NAC</b>. Land two tricks in one jump and they pay more. Air tricks pay 2x on this coast.'
-      : 'There is more to find in the air: steer for a <b>WHIP</b>, ' + k('rbrake') + ' for a <b>NO-HANDER</b>, and steer then ' + k('brake') + ' for a <b>NAC-NAC</b>. Two tricks in one jump pay more. Air tricks pay 2x on this coast.';
+    // lessons skipped, and the school has not paid yet: it says which, and offers them
+    const left = this.owes ? LESSONS.filter((_, i) => !this.passed[i]) : [];
+    if (left.length) {
+      this.title(left.length <= 2 ? 'NEARLY THERE' : left.length + ' LESSONS TO GO');
+      const names = left.map((l) => '<b>' + l.name + '</b>');
+      const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
+      u.text.innerHTML = 'Bike School pays <b>' + money(this.owes) + '</b> once every lesson is passed. Still to pass: ' + list + '.';
+      return this.acts([
+        [left.length > 1 ? 'DO THOSE NOW' : 'DO IT NOW', () => this.start(LESSONS.indexOf(left[0]), true), true],
+        ['RIDE THE PARK', () => this.close()],
+      ]);
+    }
+    this.title(this.won ? '+' + money(this.won) : 'YOU CAN RIDE');
+    u.text.innerHTML =
+      (this.won ? '<b>Bike School pays once, and you passed all seven.</b> ' : '') +
+      (this.touch
+        ? 'There is more to find in the air: steer for a <b>WHIP</b>, <b>NO HANDS</b> for a no-hander, and steer then <b>NAC-NAC</b>. Land two tricks in one jump and they pay more. Air tricks pay 2x on this coast.'
+        : 'There is more to find in the air: steer for a <b>WHIP</b>, ' + k('rbrake') + ' for a <b>NO-HANDER</b>, and steer then ' + k('brake') + ' for a <b>NAC-NAC</b>. Two tricks in one jump pay more. Air tricks pay 2x on this coast.');
     this.acts([
       ['RIDE THE PARK', () => this.close(), true],
       ['RACES AND JOBS', () => {
