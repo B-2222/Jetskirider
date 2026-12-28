@@ -462,7 +462,8 @@
           <div class="tag-edit"><span class="tag-lv" id="tagLv">LV 1</span><input id="mpName" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Your name"><svg class="tag-crown" id="tagCrown" viewBox="0 0 24 18" aria-hidden="true" hidden><path d="M2 16 L4 5 L9 10 L12 2 L15 10 L20 5 L22 16 Z" stroke="#04121a" stroke-width="1.2"/></svg></div>
         </div>
         <section class="boards" aria-label="Leaderboards">
-          <div class="row"><span class="lbl" id="boardLbl">WEEKLY</span><div class="seg" id="boardTabs"><button data-b="tricks" title="The biggest single trick">Trick</button><button data-b="race">Race</button><button data-b="mx" title="The fastest lap of the MX track (Turquoise Coast)">MX lap</button></div></div>
+          <div class="row"><span class="lbl" id="boardLbl">WEEKLY</span><div class="seg" id="boardTabs"><button data-b="tricks" title="The biggest single trick">Trick</button><button data-b="race">Race</button><button data-b="mx" title="The fastest lap of the MX track (Turquoise Coast)">MX lap</button><button data-b="surf" title="Surfing: the best wave and the longest barrel">Surf</button></div></div>
+          <div class="row board-mx" id="boardSurfRow" hidden><div class="seg" id="boardSurfCls"><button data-c="surf-wave" title="Your best single wave, scored out of 10">Best wave</button><button data-c="surf-barrel" title="The longest barrel you came out of">Longest barrel</button></div></div>
           <div class="row board-mx" id="boardMxRow" hidden><div class="seg" id="boardMxCls"><button data-c="mx-bike">Bikes</button><button data-c="mx-4wd">4WD</button></div><div class="seg" id="boardSpan"><button data-s="week">This week</button><button data-s="all">All time</button></div></div>
           <ol class="board-list" id="boardList"></ol>
           <p class="mp-status" id="boardNote"></p>

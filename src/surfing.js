@@ -597,11 +597,12 @@ export class SurfRider {
     // face (a bit more on a big wave), less with the tail dug in
     const topV = (b.top || 13) * (0.8 + 0.2 * smooth(1, 3.5, wi.amp));
     let trim = this.carry < 0.15 ? 0 : lerp(3.2, topV, steep) * (1 + 0.08 * fwd) * (1 - 0.6 * back);
-    // in the barrel the wind through it carries you along, not quite as fast
-    // as the tube is running: hands off you slip slowly deeper, weight forward
-    // and you come out, stall and you go deep in a hurry. Right at the back the
-    // foam ball has hold of the tail
-    if (tubed) trim = SURF.vPeel * (0.9 + 0.45 * fwd - 0.4 * back) - 1.5 * smooth(1.0, 1.3, wi.q);
+    // in the barrel the wind through it carries you along, not as fast as the
+    // tube is running: hands off you slip deeper (shut in, in nine seconds or
+    // so), weight forward and you come out, stall and you go deep in a hurry.
+    // Right at the back the foam ball has hold of the tail, and weight forward
+    // is not enough any more: you have to pump your way out
+    if (tubed) trim = SURF.vPeel * (0.74 + 0.5 * fwd - 0.34 * back) - 2.2 * smooth(0.95, 1.25, wi.q);
     // (it gets to that speed quickly, and keeps what it has over it for a while)
     let dU = G * s * ca + (trim - U) / (U < trim ? 0.9 : 2.4) - back * (1.2 + 0.15 * U) - 0.05 * Math.abs(turn) * U;
     // a pump: a push off the face
@@ -656,8 +657,9 @@ export class SurfRider {
       this.lean = 0;
       return;
     }
-    // out of wave and out of speed: lie down and paddle
-    if (U < 1.7 && this.rideT > 0.8) {
+    // out of wave and out of speed: lie down and paddle (stalled on a wave
+    // you are still on it, and it is coming for you)
+    if (U < 1.7 && this.rideT > 0.8 && this.carry < 0.5) {
       this.emit('end', { why: 'flat' });
       this.setMode('paddle');
       this.lean = 0;
@@ -1168,11 +1170,11 @@ export const bandOf = (s) => BANDS.find((b) => s >= b[0])[1];
 // ones, and a bonus for an excellent wave (8 and up) and a bigger one for a
 // near-perfect one (9 and up).
 //   2.0 $40 · 4.0 $160 · 5.0 $250 · 6.0 $360 · 7.0 $490 · 8.0 $840 · 9.0 $1,310
-export const WAVE_PAY = { from: 2, per: 10, excellent: 200, perfect: 500 };
+export const WAVE_PAY = { from: 2, per: 100, pow: 2.6, excellent: 5000, perfect: 15000 };
 export const wavePay = (score) => {
   if (!(score >= WAVE_PAY.from)) return 0;
   const bonus = score >= 9 ? WAVE_PAY.perfect : score >= 8 ? WAVE_PAY.excellent : 0;
-  return Math.round((WAVE_PAY.per * score * score + bonus) / 5) * 5;
+  return Math.round((WAVE_PAY.per * Math.pow(score, WAVE_PAY.pow) + bonus) / 50) * 50;
 };
 
 export class SurfJudge {
@@ -1187,7 +1189,7 @@ export class SurfJudge {
     const wi = rider.wi;
     this.ride = {
       t: 0, amp: Math.max(0.4, wi.amp), moves: [], kinds: {}, maxV: 0, dist: 0, late: !!late,
-      turn: null, lastHead: null, barrel: 0, bestBarrel: 0, floatT: 0, floating: false, noseT: 0, x: rider.x, z: rider.z,
+      turn: null, lastHead: null, barrel: 0, depth: 0, spatT: 0, bestBarrel: 0, floatT: 0, floating: false, noseT: 0, x: rider.x, z: rider.z,
     };
     if (late && wi.amp > 1.4) this.move('LATE DROP', 0.7, rider);
   }
@@ -1251,15 +1253,22 @@ export class SurfJudge {
           R.floating = false;
         }
       }
-      // the barrel: how long you're in it, scored as you come out
-      if (rider.barrel > 0.2) R.barrel += dt;
-      else if (R.barrel > 0 && rider.barrel < 0.05) {
+      // the barrel: how long you're in it and how deep, scored when you come
+      // out of it (one that shuts on you counts for nothing)
+      R.spatT = Math.max(0, R.spatT - dt);
+      if (rider.barrel > 0.2) {
+        R.barrel += dt;
+        R.depth += rider.tube * dt;
+      } else if (R.barrel > 0 && rider.barrel < 0.05) {
         if (R.barrel > 0.6) {
-          const s = R.barrel;
-          this.move(s > 2.5 ? 'DEEP BARREL ' + s.toFixed(1) + ' s' : 'BARREL ' + s.toFixed(1) + ' s', 1.8 + 1.1 * Math.min(s, 4.5), rider, 'BARREL');
+          const s = R.barrel, deep = R.depth / s;
+          this.move((s > 2.5 && deep > 0.5 ? 'DEEP BARREL ' : 'BARREL ') + s.toFixed(1) + ' s', 1.2 + 0.7 * Math.min(s, 6) + 1.2 * deep, rider, 'BARREL');
+          // (the spit went off behind you and blew you out of it)
+          if (R.spatT > 0) this.move('SPAT OUT', 0.9, rider, 'SPIT');
           R.bestBarrel = Math.max(R.bestBarrel, s);
         }
         R.barrel = 0;
+        R.depth = 0;
       }
       // hanging on the nose (a longboard)
       if (rider.nose > 0.9) R.noseT += dt;
@@ -1269,6 +1278,17 @@ export class SurfJudge {
         R.noseT = 0;
       }
     }
+  }
+
+  // the barrel spat with you in it
+  spat() {
+    const R = this.ride;
+    if (R && R.barrel > 0.4) R.spatT = 2.5;
+  }
+
+  // how long you have been in the barrel you are in now, s
+  get tubeT() {
+    return this.ride ? this.ride.barrel : 0;
   }
 
   endTurn(rider) {
@@ -1353,7 +1373,7 @@ export class SurfJudge {
     // (the scale tightens toward the top: a 10 is the wave of the day)
     let score = 10 * (1 - Math.exp(-Math.max(0, raw) / 10));
     score = clamp(Math.round(score * 100) / 100, 0.1, 9.99);
-    const res = { score, band: bandOf(score), moves: R.moves.map((m) => m.name), t: R.t, amp: R.amp, maxV: R.maxV, wiped };
+    const res = { score, band: bandOf(score), moves: R.moves.map((m) => m.name), t: R.t, amp: R.amp, maxV: R.maxV, wiped, barrel: R.bestBarrel };
     this.waves.push(score);
     return res;
   }

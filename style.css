@@ -1620,6 +1620,18 @@ body:has(#hud .tut:not([hidden])) #touch:not(.surfing) .t-mid { visibility: hidd
 }
 .surf-call { position: absolute; left: 50%; top: 66%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; white-space: nowrap; font-family: var(--display); font-weight: 800; font-size: 26px; letter-spacing: 0.04em; color: #1d0500; background: #ff8a5c; border-radius: 10px; padding: 8px 18px 6px; box-shadow: 0 8px 26px rgba(0, 0, 0, 0.4); text-shadow: none; pointer-events: none; animation: sf-pulse 0.4s ease-in-out infinite alternate; }
 .surf-call[hidden] { display: none; }
+/* the barrel meter: under the middle of the screen while you are in the tube */
+.surf-tube { position: absolute; left: 50%; top: 76%; transform: translateX(-50%); display: grid; grid-template-columns: auto auto; align-items: baseline; gap: 2px 10px; width: min(300px, 62vw); padding: 7px 12px 6px; background: var(--panel); border: 1px solid #3fd2ff; border-radius: 10px; pointer-events: none; }
+.surf-tube[hidden] { display: none; }
+.surf-tube b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 17px; letter-spacing: 0.04em; color: #9ff0ff; }
+.surf-tube .st-t { justify-self: end; font-family: var(--display); font-weight: 800; font-size: 20px; color: var(--foam); font-variant-numeric: tabular-nums; }
+.surf-tube .st-bar { grid-column: 1 / -1; position: relative; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #3fd2ff 0%, #3fd2ff 55%, #ffb347 70%, #ff5b3a 100%); }
+.surf-tube .st-bar i { position: absolute; top: -4px; width: 6px; height: 16px; margin-left: -3px; border-radius: 3px; background: var(--foam); box-shadow: 0 0 6px rgba(0, 0, 0, 0.6); }
+.surf-tube small { font-size: 10px; letter-spacing: 0.08em; color: var(--mist); }
+.surf-tube small:last-child { justify-self: end; }
+.surf-tube.hot { border-color: #ff5b3a; }
+.surf-tube.hot small:last-child { color: #ff8a5c; font-weight: 700; }
+@media (max-height: 520px) { .surf-tube { top: auto; bottom: 8px; padding: 4px 10px; width: min(240px, 40vw); } .surf-tube b { font-size: 14px; } .surf-tube .st-t { font-size: 16px; } }
 @media (pointer: coarse) and (max-height: 520px) {
   /* (a phone on its side: the buttons the school doesn't need make way for the
      card, and the calls go up over GAS, clear of your thumbs) */

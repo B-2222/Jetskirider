@@ -153,6 +153,8 @@ export class SurfMode {
     this._fp = false;
     // (what you've made surfing since you got on the board: the card shows it)
     this.cash0 = g.career.data.src.t || 0;
+    this.barrelT = 0;
+    if (g.breakers) g.breakers.onSpit = (x, z, A) => this.spat(x, z, A);
     if (g.rider) g.rider.group.visible = false;
     if (g.model && g.model.setFirstPerson) g.model.setFirstPerson(false);
     if (g.lookBack) g.toggleLookBack();
@@ -188,7 +190,9 @@ export class SurfMode {
     if (g.surfSchool) g.surfSchool.left(bring);
     this.judge.ride = null;
     g.audio.board = null;
-    this.spitN = null;
+    if (g.breakers) g.breakers.onSpit = null;
+    this.meter(null);
+    this.shout('');
     if (bring) {
       // (somewhere deep enough for it, out the back if you're in the shallows)
       const S = this.env.surf;
@@ -633,6 +637,12 @@ export class SurfMode {
         break;
       case 'launch':
         g.audio.slap(0.2);
+        this.airs = (this.airs || 0) + 1;
+        break;
+      case 'top':
+        // (off the top: a hit of spray off the lip)
+        g.audio.slap(0.3);
+        this.splash(r.x, r.y + 0.2, r.z, 0.3, 14);
         break;
       case 'land': {
         this.judge.landed(r, e);
@@ -663,10 +673,10 @@ export class SurfMode {
         break;
       case 'surface':
         if (this.towTip()) break;
-        // (a nose dive: what to do about it, once)
-        if (this.lastWhy === 'PEARLED' && !this.pearlTip && !this.bot) {
-          this.pearlTip = true;
-          this.tip('<b>Nose-dived:</b> the wave was too steep by the time you stood up. Paddle sooner, take the <b>step-up</b> board for big waves (' + (keys ? '<kbd>Q</kbd><kbd>E</kbd>' : 'BOARD') + '), or get a <b>tow-in</b> (' + (keys ? '<kbd>T</kbd>' : g.mobile ? 'TOW-IN' : 'D-pad right') + ').', 7);
+        // (shut in the barrel: how to come out of the next one, a few times)
+        if (this.lastWhy === 'THE BARREL CLOSED' && (this.shutTips || 0) < 3) {
+          this.shutTips = (this.shutTips || 0) + 1;
+          this.tip('<b>The barrel shut on you.</b> ' + (keys ? 'Lean forward (<kbd>W</kbd>) to race out before the foam ball has you, and pump (<kbd>Space</kbd>) if it does.' : 'Hold GAS to race out before the foam ball has you, and PUMP if it does.'), 4.5);
           break;
         }
         if (this.buddyNear(r, 16)) this.tip(this.inSchool() ? (keys ? 'Up for air, and your tow buddy\'s right there: <kbd>Space</kbd> to grab the rope!' : 'Up for air, and your tow buddy\'s right there: GRAB ROPE!') : 'Up for air, and your tow buddy\'s right there with the rope. Hang on!', 2.4);
@@ -718,6 +728,7 @@ export class SurfMode {
     }
     this.last = res;
     const heat = this.judge.heat();
+    if (why === 'soup') this.tip('The white water caught you up. Keep ahead of it: ride along the wave, away from where it is breaking.', 3);
     // the wave pays by its score, on top of what its moves paid (not in Surf
     // School: the lessons pay when you finish them)
     const school = g.surfSchool && g.surfSchool.on;
@@ -732,7 +743,12 @@ export class SurfMode {
     if (cash) this.payPop('WAVE PAY +' + money(cash));
     else g.popTrick(`${res.score.toFixed(2)} ${res.band}`, 0, 'note');
     this.showScore = 4;
-    if (res.score > 0 && heat.n > 1 && res.score >= heat.a) this.tip('Your best wave yet.', 2);
+    // this week's leaderboards: the best wave and the longest barrel (not in
+    // Surf School, where the waves are made easy)
+    const wk = school || this.rider.easy ? null : g.weekSurf(res.score, res.barrel || 0);
+    if (wk && wk.barrel) g.toast('LONGEST BARREL THIS WEEK', res.barrel.toFixed(1) + ' s in the tube' + (g.boards.ok() ? ': it is on the leaderboard' : ''), 0);
+    else if (wk && wk.wave && res.score >= 4) g.toast('BEST WAVE THIS WEEK', res.score.toFixed(2) + ' out of 10' + (g.boards.ok() ? ': it is on the leaderboard' : ''), 0);
+    else if (res.score > 0 && heat.n > 1 && res.score >= heat.a) this.tip('Your best wave yet.', 2);
   }
 
   // what the wave paid, popping up where the moves do (in the cash colour)
@@ -816,59 +832,11 @@ export class SurfMode {
       this.barrelT = (this.barrelT || 0) + dt;
       this.tubeAmp = r.wi.amp;
     }
-    if (inB && this.barrelT > 0.5) {
-      this.mistAcc = (this.mistAcc || 0) + 40 * r.barrel * dt * dens;
-      const vl = Math.hypot(r.vx, r.vz) || 1;
-      while (this.mistAcc >= 1) {
-        this.mistAcc -= 1;
-        const bx = r.x - (r.vx / vl) * 2.5, bz = r.z - (r.vz / vl) * 2.5;
-        g.spray.emit(bx + (rnd() - 0.5), r.y + 0.6 + rnd() * 1.2, bz + (rnd() - 0.5), r.vx * 1.15, 0.3 + rnd(), r.vz * 1.15,
-          0.5 + rnd() * 0.4, 0.15, 0.9 + rnd() * 0.8, 0.2, 0.8, 0.35, 0.1);
-      }
-    }
     if (!inB && r.barrel <= 0.05) {
-      if ((this.barrelT || 0) > 0.8 && (m === 'ride' || m === 'air')) {
-        // (made it: the tube spits. Bigger the wave and the longer you were in)
-        const k = clamp((this.tubeAmp || 2) / 7, 0.25, 1) * clamp(0.55 + 0.2 * this.barrelT, 0.6, 1);
-        this.spitN = { t: 0, T: 0.5 + 0.3 * k, k, acc: 0 };
-        g.audio.spit(k);
-        if (g.wetLens && this.camMode === 2) g.wetLens.splash(0.5 * k);
-        g.cam.shake = Math.max(g.cam.shake || 0, 0.12 + 0.25 * k);
-        g.input.rumble(0.25 + 0.4 * k, 0.5, 220);
-      }
+      // made it out of a proper one: the tube spits after you (the wave's own
+      // spit, breakers.js, asked for now)
+      if ((this.barrelT || 0) > 1.5 && m === 'ride' && r.wi.w && g.breakers) g.breakers.spitNow = g.breakers.spitKey(r.wi.w, r.wi.side);
       this.barrelT = 0;
-    }
-    // the spit going off: a cone of spray and mist blown out of the mouth of
-    // the tube behind you, down the line and past you
-    const Z = this.spitN;
-    if (Z) {
-      Z.t += dt;
-      const u = Z.t / Z.T, S = this.env.surf, wi = r.wi;
-      if (u >= 1 || !wi.w) this.spitN = null;
-      else {
-        Z.acc += (1100 + 1700 * Z.k) * (1 - u) * dt * dens;
-        const side = wi.side, w = wi.w, A = Math.max(1.2, wi.amp);
-        // (the mouth: at the curl, under the lip)
-        const back = clamp(wi.dc + 1, 2.5, 14);
-        const nx = S.nx * side, nz = S.nz * side;
-        const along = (r.vx * nx + r.vz * nz);
-        const ds = clamp(w.sc + A * 0.9 - wi.s, 0.2 * A, 0.8 * A);
-        const mx = r.x - nx * back + S.dx * ds, mz = r.z - nz * back + S.dz * ds, my = r.surfY - 0.12 * A;
-        const dirt = 1 - 0.55 * u;
-        while (Z.acc >= 1) {
-          Z.acc -= 1;
-          const fine = rnd() < 0.6;
-          const v = (Math.max(along, 5) + 6 + (9 + 9 * Z.k) * rnd()) * dirt;
-          const rr = A * 0.26 * Math.sqrt(rnd()), th = rnd() * 6.283;
-          const oy = Math.sin(th) * rr, os = Math.cos(th) * rr;
-          // (carried along with the wave, and the air slows it: it has to
-          // leave a bit quicker than the wave or it's left out the back)
-          const cs = SURF.c * (1.12 + 0.3 * rnd()) + os * 1.3 + 1.5;
-          g.spray.emit(mx + S.dx * os + nx * rnd() * 2, my + A * 0.3 + oy, mz + S.dz * os + nz * rnd() * 2,
-            nx * v + S.dx * cs, 0.3 + oy * 1.3 + rnd() * 1.6, nz * v + S.dz * cs,
-            (fine ? 0.6 : 0.7) + rnd() * 0.55, fine ? 0.14 : 0.05 + rnd() * 0.05, fine ? 0.7 + rnd() * 1.1 * (0.6 + Z.k) : 0.14 + rnd() * 0.2, fine ? 0.15 : 0.7, fine ? 0.6 : 0.35, fine ? 0.13 : 0.75, 0.12);
-        }
-      }
     }
     // what your board sounds like
     const au = this._au || (this._au = { v: 0, on: 0, carve: 0, tube: 0, h: 2, q: 0 });
@@ -1201,6 +1169,49 @@ export class SurfMode {
   }
 
   // a big call in the middle of the screen, where you're looking (LET GO!)
+  // The barrel meter: how long you have been in it, and where you are in it,
+  // from the mouth (left) to the foam ball at the back (right, red)
+  meter(r) {
+    let el = this.tubeEl;
+    if (!el) {
+      if (!r) return;
+      el = this.tubeEl = document.createElement('div');
+      el.className = 'surf-tube';
+      el.hidden = true;
+      el.innerHTML = '<b>BARREL</b><span class="st-t">0.0 s</span><div class="st-bar"><i></i></div><small>MOUTH</small><small>FOAM BALL</small>';
+      $('hud').appendChild(el);
+      this.tubeT = el.querySelector('.st-t');
+      this.tubeI = el.querySelector('i');
+    }
+    if (el.hidden === !!r) el.hidden = !r;
+    if (!r) return;
+    const s = this.judge.tubeT.toFixed(1) + ' s';
+    if (this._tubeS !== s) this.tubeT.textContent = this._tubeS = s;
+    // (the mouth is at a fifth of the way to shut)
+    const u = clamp((r.tube - 0.2) / 0.8, 0, 1);
+    this.tubeI.style.left = (100 * u).toFixed(1) + '%';
+    const hot = u > 0.62;
+    if (this._tubeHot !== hot) el.classList.toggle('hot', (this._tubeHot = hot));
+  }
+
+  // the wave spat (breakers.js). In its barrel at the time: it blows you
+  // along, and out of it if you are near the mouth
+  spat(x, z, A) {
+    const g = this.g, r = this.rider;
+    if (!r) return;
+    const d = Math.hypot(x - r.x, z - r.z);
+    if (d > 90) return;
+    const k = clamp(A / 6, 0.3, 1) * (1 - smooth(25, 90, d));
+    g.audio.spit(k);
+    if (r.mode === 'ride' && r.barrel > 0.2 && d < 30) {
+      r.U += 2.6;
+      this.judge.spat();
+      if (g.wetLens && this.camMode === 2) g.wetLens.splash(0.5 * k);
+      g.cam.shake = Math.max(g.cam.shake || 0, 0.15 + 0.25 * k);
+      g.input.rumble(0.3 + 0.4 * k, 0.5, 220);
+    }
+  }
+
   shout(html) {
     let el = this.callEl;
     if (!el) {
@@ -1222,6 +1233,7 @@ export class SurfMode {
     let state, prompt, btn;
     const kmh = Math.round(r.speed * 3.6);
     const atLip = m === 'ride' && (r.lipNear || r.airArm > 0);
+    const tubed = m === 'ride' && r.barrel > 0.3;
     switch (m) {
       case 'sit':
         state = 'SITTING';
@@ -1240,8 +1252,10 @@ export class SurfMode {
         btn = 'POP UP';
         break;
       case 'ride':
-        state = (r.barrel > 0.3 ? 'IN THE BARREL ' : r.nose > 0.7 ? 'HANGING TEN ' : 'SURFING ') + kmh + ' km/h';
-        prompt = atLip ? K('Space', 'AIR!') : keys ? '<kbd>A</kbd><kbd>D</kbd> carve · <kbd>S</kbd> on the tail · <kbd>W</kbd> trim' + (r.board.nose10 ? ' / walk the nose' : '') + ' · <kbd>Space</kbd> pump' : 'steer to carve · BRAKE on the tail · ' + (atLip ? 'AIR!' : 'PUMP for speed');
+        state = (tubed ? 'IN THE BARREL ' : r.nose > 0.7 ? 'HANGING TEN ' : 'SURFING ') + kmh + ' km/h';
+        if (tubed) prompt = keys ? '<kbd>W</kbd> race out · <kbd>S</kbd> go deeper · <kbd>Space</kbd> pump' : 'GAS races out · BRAKE goes deeper · PUMP';
+        else if (atLip) prompt = keys ? 'OFF THE TOP! <kbd>Space</kbd> for a bigger air' : 'OFF THE TOP! AIR for a bigger one';
+        else prompt = keys ? '<kbd>A</kbd><kbd>D</kbd> carve · <kbd>S</kbd> stall for the barrel · <kbd>W</kbd> speed' + (r.board.nose10 ? ' / walk the nose' : '') + ' · <kbd>Space</kbd> pump' : 'steer to carve · BRAKE stalls for the barrel · PUMP for speed';
         btn = atLip ? 'AIR' : 'PUMP';
         break;
       case 'air':
@@ -1311,8 +1325,20 @@ export class SurfMode {
     if (m !== 'tow') this.towGo = false;
     // the two calls you can't afford to miss, big, where you're looking (Surf
     // School makes its own)
-    const big = this.inSchool() ? '' : this.towGo ? '<b>LET GO!</b>' + (keys ? ' <kbd>Space</kbd>' : '') : r.caught && (m === 'lie' || m === 'paddle') ? '<b>POP UP!</b>' + (keys ? ' <kbd>Space</kbd>' : '') : '';
+    let big = this.inSchool() ? '' : this.towGo ? '<b>LET GO!</b>' + (keys ? ' <kbd>Space</kbd>' : '') : r.caught && (m === 'lie' || m === 'paddle') ? '<b>POP UP!</b>' + (keys ? ' <kbd>Space</kbd>' : '') : '';
+    // (in the air, your first few: what the keys do up there)
+    if (!big && m === 'air' && (this.airs || 0) <= 6 && r.air.t > 0.08) {
+      big = keys ? '<kbd>A</kbd><kbd>D</kbd> <b>SPIN</b>' + (r.board.flip ? ' <kbd>S</kbd> <b>FLIP</b>' : '') + ' <kbd>Space</kbd> <b>GRAB</b>' : '<b>STEER: SPIN</b>' + (r.board.flip ? ' · <b>BRAKE: FLIP</b>' : '') + ' · <b>GRAB</b>';
+    }
     this.shout(big);
+    // in the barrel: how long, how deep, and how close the foam ball is
+    this.meter(tubed || (m === 'ride' && this.judge.tubeT > 0.3) ? r : null);
+    // your first few waves on your feet: how airs and barrels are done
+    if (m === 'ride' && !this.inSchool() && r.rideT > 1.2 && r.rideT < 1.4 && (this.rideTips || 0) < 3 && this.rideTipAt !== this.judge.ride) {
+      this.rideTipAt = this.judge.ride;
+      this.rideTips = (this.rideTips || 0) + 1;
+      this.tip(keys ? '<b>Airs:</b> steer up the face with speed and you fly off the top. <b>Barrels:</b> hold <kbd>S</kbd> to stall until the lip throws over you.' : '<b>Airs:</b> steer up the face with speed and you fly off the top. <b>Barrels:</b> hold BRAKE to stall until the lip throws over you.', 5);
+    }
     // the last wave, or the heat
     this.showScore = Math.max(0, (this.showScore || 0) - dt);
     const heat = this.judge.heat();

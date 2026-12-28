@@ -61,7 +61,7 @@ import { CloudAccounts } from './cloud-accounts.js';
 import { CloudBoards } from './cloud-boards.js';
 import { MAX_LEVEL, xpFor, trickXp, titleFor, PRESTIGE_BONUS } from './levels.js';
 import { dayNow, msToNextDay, monthFor, progText, MONTHS, SWEEP_PAY, STREAK_DAYS, STREAK_WRAP } from './daily.js';
-import { Boards, thisWeek, MX_BOARDS } from './boards.js';
+import { Boards, thisWeek, MX_BOARDS, SURF_BOARDS, possible } from './boards.js';
 import { MISSIONS, checkMissions } from './missions.js';
 import { Race, clock, QUEUE_S } from './races.js';
 import { DragRace, DRAG_PAY, DRAG_MAX_L } from './drag.js';
@@ -2165,17 +2165,55 @@ class Game {
     this.boards.submit('race-' + MAP.id, time, this.mp.nick);
   }
 
-  // the leaderboard in the menu: the best trick, this map's race lap, or the
-  // MX track (bikes or 4WDs, this week or all time)
+  // Surfing: this week's best wave (its score out of 10) and longest barrel
+  // (seconds, one you came out of). Kept in this browser, so only a better one
+  // is ever sent; the server only ever takes a better one too. Which were new
+  // bests for me this week: { wave, barrel }
+  weekSurf(score, barrel) {
+    const out = { wave: false, barrel: false };
+    const w = thisWeek();
+    let wk = null;
+    try {
+      wk = JSON.parse(kv.getItem('surf-week') || 'null');
+    } catch {
+      /* start again */
+    }
+    if (!wk || wk.w !== w) wk = { w, wave: 0, barrel: 0 };
+    if (possible('surf-wave', score) && score > (wk.wave || 0)) {
+      wk.wave = score;
+      out.wave = true;
+    }
+    if (possible('surf-barrel', barrel) && barrel > (wk.barrel || 0)) {
+      wk.barrel = Math.round(barrel * 100) / 100;
+      out.barrel = true;
+    }
+    if (!out.wave && !out.barrel) return out;
+    try {
+      kv.setItem('surf-week', JSON.stringify(wk));
+    } catch {
+      /* ignore */
+    }
+    if (out.wave) this.boards.submit('surf-wave', wk.wave, this.mp.nick);
+    if (out.barrel) this.boards.submit('surf-barrel', wk.barrel, this.mp.nick);
+    return out;
+  }
+
+  // the leaderboard in the menu: the best trick, this map's race lap, the MX
+  // track (bikes or 4WDs, this week or all time), or surfing (the best wave
+  // or the longest barrel)
   async refreshBoardUi() {
     const kind = this.boardKind || 'tricks';
     const mx = kind === 'mx';
+    const surf = kind === 'surf';
+    const sb = this.boardSurf || 'surf-wave';
     const cls = this.boardMx || (this.spec && this.spec.car ? mxBoard(this.spec) : 'mx-bike');
     const all = mx && !!this.boardAll;
-    const board = kind === 'tricks' ? 'tricks' : mx ? cls : 'race-' + MAP.id;
+    const board = kind === 'tricks' ? 'tricks' : mx ? cls : surf ? sb : 'race-' + MAP.id;
     const tok = (this.boardTok = (this.boardTok || 0) + 1);
     for (const b of $('boardTabs').children) b.setAttribute('aria-pressed', b.dataset.b === kind ? 'true' : 'false');
     $('boardMxRow').hidden = !mx;
+    $('boardSurfRow').hidden = !surf;
+    for (const b of $('boardSurfCls').children) b.setAttribute('aria-pressed', b.dataset.c === sb ? 'true' : 'false');
     for (const b of $('boardMxCls').children) b.setAttribute('aria-pressed', b.dataset.c === cls ? 'true' : 'false');
     for (const b of $('boardSpan').children) b.setAttribute('aria-pressed', (b.dataset.s === 'all') === all ? 'true' : 'false');
     $('boardLbl').textContent = all ? 'ALL TIME' : 'WEEKLY';
@@ -2186,10 +2224,10 @@ class Game {
       return;
     }
     const when = all ? 'Your best lap ever. Never resets.' : 'Resets every Monday.';
-    note.textContent = (kind === 'race' ? mapTitle() + ' buoy race. ' : '') + (this.accounts.state === 'in' ? (all ? when : 'Resets every Monday. Top 3 wear a crown online.') : this.accounts.state === 'cg' ? (all ? 'The fastest laps ever.' : 'The top riders this week. Resets every Monday.') : 'Sign up to get on the leaderboard. ' + when);
+    note.textContent = (kind === 'race' ? mapTitle() + ' buoy race. ' : surf ? (sb === 'surf-wave' ? 'Your best single wave, scored out of 10. ' : 'The longest barrel you came out of. ') : '') + (this.accounts.state === 'in' ? (all ? when : 'Resets every Monday. Top 3 wear a crown online.') : this.accounts.state === 'cg' ? (all ? 'The fastest laps ever.' : 'The top riders this week. Resets every Monday.') : 'Sign up to get on the leaderboard. ' + when);
     const rows = await this.boards.top(board, 8000, all);
     if (tok !== this.boardTok) return;
-    const fmt = (v) => (kind === 'tricks' ? Math.round(v).toLocaleString() : mx ? lapClock(v) : clock(v));
+    const fmt = (v) => (kind === 'tricks' ? Math.round(v).toLocaleString() : mx ? lapClock(v) : surf ? (sb === 'surf-wave' ? v.toFixed(2) : v.toFixed(1) + ' s') : clock(v));
     // (an MX lap says what it was ridden on)
     const rode = (k) => {
       const s = mx && k ? SKIS.find((x) => x.id === k) : null;
@@ -2206,7 +2244,7 @@ class Game {
 
   // a crown online if I am top 3 this week (checked now and then)
   async checkCrown() {
-    this.crown = await this.boards.crown(['tricks', 'race-' + MAP.id, ...(MAP.coast && MAP.coast.mx ? MX_BOARDS : [])]);
+    this.crown = await this.boards.crown(['tricks', 'race-' + MAP.id, ...(MAP.coast && MAP.coast.mx ? MX_BOARDS : []), ...(MAP.surf ? SURF_BOARDS : [])]);
     this.refreshTagUi();
   }
 
@@ -3563,6 +3601,12 @@ class Game {
     for (const b of $('boardSpan').children) {
       b.addEventListener('click', () => {
         this.boardAll = b.dataset.s === 'all';
+        this.refreshBoardUi();
+      });
+    }
+    for (const b of $('boardSurfCls').children) {
+      b.addEventListener('click', () => {
+        this.boardSurf = b.dataset.c;
         this.refreshBoardUi();
       });
     }
