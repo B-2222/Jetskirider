@@ -2222,8 +2222,23 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 @media (max-width: 1240px) and (min-width: 761px), (max-width: 1240px) and (max-height: 520px) {
   .tabs button:not([aria-selected="true"]):not(.tab-pass) svg { display: none; }
 }
-@media (max-height: 520px) and (max-width: 900px) {
+/* (nine tabs now, with SHOP: a little tighter again wherever the bar is one
+   row beside SIGN UP) */
+@media (max-width: 1240px) and (min-width: 761px) {
   .tabs button { padding-inline: 5px; }
+}
+@media (max-width: 1060px) and (min-width: 981px) {
+  .tabs button { padding-inline: 4px; letter-spacing: 0.4px; }
+}
+@media (max-height: 520px) and (max-width: 900px) {
+  .tabs button { padding-inline: 3px; letter-spacing: 0.4px; }
+  .tabs button svg { display: none !important; }
+}
+@media (max-height: 520px) and (max-width: 770px) {
+  .tabs button { font-size: 14.5px; }
+}
+@media (min-width: 1641px) and (max-width: 1730px) {
+  .mbar .account span { display: none; }
 }
 /* (ordinary laptops, 1280 and 1366 wide: the same, and the "Guest" note
    beside SIGN UP makes room, as it already does on smaller windows) */
