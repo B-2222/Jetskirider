@@ -59,6 +59,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .nogo-main[hidden], .nogo-alt[hidden], .nogo-try[hidden] { display: none; }
 .nogo-addr { font-family: var(--display); font-weight: 700; font-size: 18px; letter-spacing: 0.04em; color: var(--mist); user-select: all; -webkit-user-select: all; }
 .nogo-try { background: none; border: 0; color: var(--mist); text-decoration: underline; font-size: 14px; padding: 8px; }
+#nogo .nogo-more { font-size: 12px; line-height: 1.35; color: var(--mist); opacity: 0.8; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 @media (max-height: 460px) {
   .nogo-in { gap: 8px; width: min(100%, 620px); }
   .nogo-brand { font-size: 34px; }

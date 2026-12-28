@@ -46,9 +46,11 @@
       <div class="nogo-btns">
         <a class="nogo-main" id="nogoOpen" href="#" hidden>OPEN IN BROWSER</a>
         <button class="nogo-main" id="nogoReload" type="button" hidden>RELOAD</button>
+        <button class="nogo-alt" id="nogoLight" type="button" hidden>USE LIGHT GRAPHICS</button>
         <button class="nogo-alt" id="nogoCopy" type="button">COPY LINK</button>
       </div>
       <p class="nogo-addr" id="nogoAddr"></p>
+      <p class="nogo-more" id="nogoMore" hidden></p>
       <button class="nogo-try" id="nogoTry" type="button" hidden>Try here anyway</button>
     </div>
   </div>
@@ -63,15 +65,49 @@
     var android = /Android/i.test(ua);
     var shown = false;
     var go = null;
+    var LOST = 'jr-gl-lost'; // the game's notes of when its 3D picture was taken away (main.js)
+    var GFX = 'jetski-rider-gfx'; // the graphics the player chose (quality.js)
+    var why3d = ''; // the browser's own words on why it gave no 3D
     function el(id) { return document.getElementById(id); }
     function say(id, text) { el(id).textContent = text; }
     // (the address to show, and the whole one to open)
     var here = location.host + location.pathname.replace(/\/(index\.html)?$/, '');
     var link = location.host + location.pathname + location.search;
+    // (small print, for a screenshot: what the browser said, and when the game
+    // last lost its picture)
+    function more() {
+      var bits = [];
+      if (why3d) bits.push('Browser: ' + why3d);
+      try {
+        var all = JSON.parse(localStorage.getItem(LOST) || '[]'), list = [];
+        for (var i = 0; i < all.length; i++) {
+          var n = all[i], d = new Date(n.t);
+          if (Date.now() - n.t > 86400000) continue;
+          list.push(('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2) + ' after ' + n.up + ' s (' + n.g + ', ' + n.m + ', ' + n.w + (n.vis ? '' : ', tab hidden') + (n.back ? ', came back' : '') + ')');
+        }
+        if (list.length) bits.push('3D stopped: ' + list.join('; '));
+      } catch (e) { /* no notes */ }
+      say('nogoMore', bits.join(' · '));
+      el('nogoMore').hidden = !bits.length;
+    }
     function show(kind) {
-      if (shown || (window.jrStarted && kind !== 'engine')) return;
+      if (shown || (window.jrStarted && kind !== 'engine' && kind !== 'lost')) return;
       shown = true;
-      if (kind === 'app') {
+      // (the browser has 3D, but not for this site just now: it stops a site
+      // whose 3D picture was lost, and lets it back in a couple of minutes later)
+      if (kind === 'webgl' && /context loss|blocked|not allowed/i.test(why3d)) kind = 'blocked';
+      if (kind === 'blocked' || kind === 'lost') {
+        say('nogoTitle', kind === 'lost' ? 'THE 3D PICTURE STOPPED' : '3D IS PAUSED ON THIS SITE');
+        say('nogoWhy', kind === 'lost' ? 'Your browser took the game\'s 3D graphics away and has not given them back. It can happen when the computer\'s graphics are overloaded.' : 'Your browser has stopped 3D graphics on this site for now, because the game lost its 3D picture. It lets the game back in after a couple of minutes.');
+        say('nogoHow', kind === 'lost' ? 'Reload to carry on.' : 'Wait here: the game starts by itself as soon as it can. If this keeps happening, close other tabs and apps that use a lot of graphics, or use the light graphics.');
+        el('nogoReload').hidden = false;
+        el('nogoCopy').hidden = true;
+        // (a way in for a computer the full graphics are too much for; not
+        // inside another site, which keeps the choice somewhere else)
+        var light = false;
+        try { light = alone && localStorage.getItem(GFX) !== 'mobile'; } catch (e) { /* no storage */ }
+        el('nogoLight').hidden = !light;
+      } else if (kind === 'app') {
         say('nogoWhy', 'Jetski Rider can\'t run inside the ' + app + ' app. Open it in your phone\'s own browser to play.');
         say('nogoHow', 'Tap the ••• menu at the top of the screen, then Open in browser (or Open in external browser).');
         el('nogoTry').hidden = false;
@@ -92,13 +128,53 @@
         el('nogoOpen').textContent = ios ? 'OPEN IN SAFARI' : 'OPEN IN BROWSER';
         el('nogoOpen').hidden = false;
       }
-      say('nogoAddr', here);
+      if (kind !== 'blocked' && kind !== 'lost') say('nogoAddr', here);
+      if (kind !== 'app' && kind !== 'old') more();
       el('nogo').hidden = false;
       var l = el('loading');
       if (l) l.style.visibility = 'hidden';
+      if (kind === 'webgl' || kind === 'blocked') again();
+    }
+    function hide() {
+      shown = false;
+      el('nogo').hidden = true;
+      var l = el('loading');
+      if (l) l.style.visibility = '';
+    }
+    // 3D that was not there may come: a browser that stopped it for this site
+    // lets it in again after a few minutes, and one whose graphics had just
+    // restarted has them back in seconds. So look again every few seconds,
+    // and start the game when it is there (by itself once; after that with
+    // the button, so a computer that keeps losing it does not go in circles).
+    var looks = 0;
+    function again() {
+      setTimeout(function () {
+        if (!shown) return;
+        // (the game got its picture anyway: nothing to tell them)
+        if (window.jrStarted) return hide();
+        if (!webgl2()) {
+          more();
+          if (++looks < 160) again();
+          return;
+        }
+        var auto = false;
+        try {
+          auto = Date.now() - (+sessionStorage.getItem('jr-nogo-auto') || 0) > 600000;
+          if (auto) sessionStorage.setItem('jr-nogo-auto', String(Date.now()));
+        } catch (e) { /* no storage */ }
+        if (auto) return location.reload();
+        say('nogoTitle', '3D IS BACK');
+        say('nogoWhy', 'Your browser is letting the game use 3D graphics again.');
+        say('nogoHow', 'Reload to play.');
+        el('nogoReload').hidden = false;
+      }, looks < 40 ? 3000 : 10000);
     }
     window.jrNoGo = show;
     el('nogoReload').onclick = function () { location.reload(); };
+    el('nogoLight').onclick = function () {
+      try { localStorage.setItem(GFX, 'mobile'); } catch (e) { /* no storage */ }
+      location.reload();
+    };
     el('nogoCopy').onclick = function () {
       var b = this, done = function () { b.textContent = 'LINK COPIED'; };
       try {
@@ -114,7 +190,10 @@
     };
     function webgl2() {
       try {
-        var gl = document.createElement('canvas').getContext('webgl2');
+        var c = document.createElement('canvas');
+        why3d = '';
+        c.addEventListener('webglcontextcreationerror', function (e) { why3d = String((e && e.statusMessage) || '').slice(0, 160); });
+        var gl = c.getContext('webgl2');
         if (!gl) return false;
         var x = gl.getExtension('WEBGL_lose_context');
         if (x) x.loseContext();
