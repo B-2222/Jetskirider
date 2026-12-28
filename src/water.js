@@ -509,9 +509,11 @@ export class Ocean {
           vec2 fin = step(vec2(0.0), fuv) * step(fuv, vec2(1.0));
           vec4 wake = texture2D(uFoamMap, fuv) * fin.x * fin.y;
           #ifdef WAVEMESH
-          // (the foam map is of the sea under the lip, not of the lip; and on the
-          // lip the ripples are ribs, running the way the water is thrown)
-          wake *= 1.0 - wLip;
+          // (the foam map is of the sea under the lip, not of the lip, nor of
+          // the wall of the tube: it is a picture from above, and up a wall it
+          // would be one smear that stops in a line where the lip begins. And
+          // on the lip the ripples are ribs, running the way the water is thrown)
+          wake *= (1.0 - wLip) * (1.0 - wTube * smoothstep(0.1, 0.4, vWg.x));
           N = normalize(N + mix(vec3(dn.x, 0.0, dn.y), vec3(-uSurfC.y, 0.0, uSurfC.x) * dn.x * 1.7, wLip) * (rip + min(wake.g, 1.0) * 0.35));
           #else
           // churned water is rougher
