@@ -803,7 +803,11 @@ export class RangeLand {
     // sand country: white sand, grey-green scrub in patches
     if (b.sand > 0) {
       // (heath in clumps with clean edges: half-covered sand reads as grey)
-      const sc = sm(0.04, 0.16, N.fbm(x / 18, z / 18, 2) + 0.12 * N2.noise(x / 2.3, z / 2.3));
+      // (far away the mesh is too coarse to hold a clump's edge, and they
+      // turn to speckle: there the heath is a soft wash over the sand)
+      // (colorCell: the mesh's cell size, set by the range's own ground; the
+      // far scenery beyond the park does not say, and it is coarse)
+      const sc = (this.colorCell ?? 99) > 2.5 ? sm(-0.12, 0.3, N.fbm(x / 18, z / 18, 2)) * 0.8 : sm(0.04, 0.16, N.fbm(x / 18, z / 18, 2) + 0.12 * N2.noise(x / 2.3, z / 2.3));
       col = mix(col, mix(sand, scrub, sc * 0.9), b.sand);
     }
     // rock country: granite, dark with lichen in streaks, dry grass in the hollows

@@ -49,6 +49,25 @@ float lvn(vec2 p) {
   return mix(mix(lh21(i), lh21(i + vec2(1.0, 0.0)), f.x), mix(lh21(i + vec2(0.0, 1.0)), lh21(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 float lfbm(vec2 p) { return lvn(p) * 0.55 + lvn(p * 2.13 + 7.1) * 0.3 + lvn(p * 4.7 + 3.3) * 0.15; }
+// Sandstone: laid down in beds about half a metre thick that dip and roll a
+// little across the country. Each bed has a tone of its own (cream, tan, a few
+// rusty red ones), a dark seam where two meet and fine layers inside. Far
+// away, where a bed is thinner than a pixel, it settles to the average.
+vec3 strata(vec3 p, float k) {
+  float h = p.y * 2.1 + (lvn(p.xz * 0.045) - 0.5) * 5.0 + (lvn(p.xz * 0.4) - 0.5) * 0.7;
+  float w = fwidth(h);
+  float id = floor(h), f = h - id;
+  float tone = lh21(vec2(id * 1.37, 7.0));
+  vec3 c = mix(vec3(0.8, 0.75, 0.7), vec3(1.2, 0.96, 0.75), tone);
+  c = mix(c, vec3(1.34, 0.78, 0.52), step(0.66, tone) * 0.9);
+  c = mix(c, vec3(1.26, 1.13, 0.96), step(tone, 0.14));
+  float near = 1.0 - smoothstep(0.12, 0.5, w);
+  float seam = (1.0 - smoothstep(0.0, 0.05, min(f, 1.0 - f))) * near;
+  float lam = (0.5 + 0.5 * sin(h * 37.7)) * (1.0 - smoothstep(0.03, 0.12, w));
+  c *= (0.96 + 0.07 * lam) * (1.0 - 0.3 * seam);
+  c = mix(vec3(1.02, 0.9, 0.76), c, 1.0 - smoothstep(0.45, 1.4, w));
+  return mix(vec3(1.0), c, k);
+}
 `;
 function landMaterial(lite) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, map: grainTexture() });
@@ -79,7 +98,29 @@ function landMaterial(lite) {
           // granite: speckled, split by cracks, darker in the streaks
           float cr = abs(lfbm(wp * 0.42 + 3.0) - 0.5);
           float crack = 1.0 - smoothstep(0.0, 0.022, cr);
-          vec3 rck = base * (0.8 + 0.3 * n3) * (0.9 + 0.2 * n1) * (1.0 - 0.5 * crack);
+          vec3 rck = base * (0.8 + 0.3 * n3) * (0.9 + 0.2 * n1) * (1.0 - 0.5 * crack * (1.0 - 0.6 * rockK));
+          if (rockK > 0.01) {
+            // the rock country is sandstone: its beds show as bands round every
+            // hill and stripes down every face, with dark water stains on the
+            // steep parts, straight joints across the flat ones and pale sand
+            // blown into the hollows
+            vec3 wn = normalize((vec4(normalize(vNormal), 0.0) * viewMatrix).xyz);
+            float face = 1.0 - smoothstep(0.62, 0.93, wn.y);
+            vec3 sst = rck * strata(vWp, mix(0.72, 1.0, face));
+            #ifdef RANGE_HI
+            float nearK = 1.0 - smoothstep(45.0, 120.0, length(vViewPosition));
+            vec2 dn2 = normalize(wn.xz + vec2(1e-4, 0.0));
+            float stain = lvn(vec2(dot(wp, vec2(-dn2.y, dn2.x)) * 2.4, vWp.y * 0.22));
+            sst *= 1.0 - 0.36 * face * smoothstep(0.42, 0.72, stain);
+            float j1 = abs(fract((wp.x * 0.94 + wp.y * 0.34) / 5.5 + (n1 - 0.5) * 0.22) - 0.5);
+            float j2 = abs(fract((wp.y * 0.91 - wp.x * 0.42) / 8.0 + (lvn(wp * 0.21) - 0.5) * 0.3) - 0.5);
+            float joint = max(1.0 - smoothstep(0.0, 0.011, j1), 1.0 - smoothstep(0.0, 0.008, j2));
+            sst *= 1.0 - 0.5 * joint * nearK * (1.0 - face * 0.5);
+            #endif
+            float drift = smoothstep(0.52, 0.7, lvn(wp * 0.09 + 1.7) * 0.7 + n1 * 0.3) * (1.0 - smoothstep(0.0, 0.5, face));
+            sst = mix(sst, vec3(0.5, 0.4, 0.27) * (0.94 + 0.1 * n2), drift * 0.5);
+            rck = mix(rck, sst, rockK);
+          }
           vec3 g = mix(mix(litter, snd, sandK), rck, max(rockK, steep * (1.0 - sandK)));
           gBump = mix(mix(0.9, 0.35, sandK), 0.6, rockK);
           float tw = vTrk.z;
@@ -252,7 +293,9 @@ class Chunks {
         const nn = N.fbm(x / 40, z / 40, 2) * 0.5 + 0.5;
         // (the slope over a few metres: a rut's wall is not a hillside)
         const slope = Math.hypot(dx, dz);
+        L.colorCell = cell; // (how coarse this mesh is: see the heath clumps)
         L.colorAt(x, z, h, cell < 2 ? Math.min(slope, 0.62) : slope, nn, c, fine);
+        L.colorCell = undefined;
         if (fine) {
           L.trackAttr(x, z, ta, h);
           trk[o * 4] = ta.lat;
@@ -459,7 +502,18 @@ function rockMaterial(opts = {}) {
         float band = 0.5 + 0.5 * sin(p.y * 7.0 + big * 5.0);
         float cr = abs(lfbm(p.xz * 0.9 + p.y * 1.3) - 0.5);
         float crack = 1.0 - smoothstep(0.0, 0.03, cr);
-        diffuseColor.rgb *= (0.8 + 0.3 * sp) * (0.86 + 0.2 * big) * (0.93 + 0.1 * band) * (1.0 - 0.45 * crack);
+        // (a warm tint is sandstone: bedded like the ground it stands on,
+        // stained dark down its faces, dusty and pale on top. Grey is granite.)
+        float warm = smoothstep(0.3, 0.45, (diffuseColor.r - diffuseColor.b) / max(diffuseColor.r, 1e-3));
+        vec3 fn = normalize(cross(dFdx(p), dFdy(p)));
+        float face = 1.0 - smoothstep(0.5, 0.9, abs(fn.y));
+        diffuseColor.rgb *= (0.8 + 0.3 * sp) * (0.86 + 0.2 * big) * (0.93 + 0.1 * band * (1.0 - warm)) * (1.0 - 0.45 * crack * (1.0 - 0.6 * warm));
+        if (warm > 0.01) {
+          diffuseColor.rgb *= strata(p, warm * mix(0.55, 1.0, face));
+          float stain = lvn(vec2(p.x * 2.3 + p.z * 1.7, p.y * 0.3));
+          diffuseColor.rgb *= 1.0 - 0.34 * warm * face * smoothstep(0.42, 0.72, stain);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.16 + vec3(0.02, 0.016, 0.01), warm * (1.0 - face) * 0.6);
+        }
       }`,
     );
   };
