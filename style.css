@@ -2235,7 +2235,7 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
   .tabs button svg { display: none !important; }
 }
 @media (max-height: 520px) and (max-width: 770px) {
-  .tabs button { font-size: 14.5px; }
+  .tabs button { font-size: 13.5px; letter-spacing: 0.2px; }
 }
 @media (min-width: 1641px) and (max-width: 1730px) {
   .mbar .account span { display: none; }
