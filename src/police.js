@@ -42,12 +42,12 @@ import { money } from './career.js';
 import { CG } from './crazy.js';
 
 export const COP_JOBS = [
-  { id: 'getaway', name: 'GETAWAY', stars: 1, pay: 2000, fine: 300, xp: 200, text: 'Clocked flat out past the swimmers. Lose the police and stay out of sight.', won: 'LOST THEM' },
-  { id: 'delivery', name: 'HOT DELIVERY', stars: 2, pay: 4500, fine: 500, xp: 300, text: 'Three crates of party fireworks, three drops. The police want a word on the way.', won: 'DELIVERED' },
-  { id: 'cameras', name: 'SPEED TRAPS', stars: 2, pay: 6000, fine: 600, xp: 350, text: 'Set off all five speed cameras flat out, then lose the police they send.', won: 'GOT AWAY WITH IT' },
-  { id: 'soak', name: 'SOAK THE SQUAD', stars: 3, pay: 8000, fine: 800, xp: 450, text: 'Hose six police skis with your rooster tail before they box you in.', won: 'SQUAD SOAKED' },
-  { id: 'blockade', name: 'ROADBLOCK RUN', stars: 4, pay: 12000, fine: 1000, xp: 600, text: 'Race the checkpoints across the map. The police have roadblocks waiting: thread the gaps.', won: 'THROUGH THE LOT' },
-  { id: 'wanted', name: 'MOST WANTED', stars: 5, pay: 20000, fine: 1500, xp: 900, text: 'Every cop on the water, roadblocks and the helicopter. Stay free for 3 minutes.', won: 'STAYED FREE' },
+  { id: 'getaway', name: 'GETAWAY', stars: 1, pay: 2000, fine: 300, xp: 200, text: 'Lose the police and stay hidden.', radio: 'Dispatch: a NAME just went flat out past the swimmers. All units.', won: 'LOST THEM' },
+  { id: 'delivery', name: 'HOT DELIVERY', stars: 2, pay: 4500, fine: 500, xp: 300, text: 'Three drops with the police on your tail.', radio: 'Dispatch: a NAME is running crates of fireworks. Stop it.', won: 'DELIVERED' },
+  { id: 'cameras', name: 'SPEED TRAPS', stars: 2, pay: 6000, fine: 600, xp: 350, text: 'Set off five speed cameras, then lose the police.', radio: 'Dispatch: the speed cameras are switched on. Nobody gets past them.', won: 'GOT AWAY WITH IT' },
+  { id: 'soak', name: 'SOAK THE SQUAD', stars: 3, pay: 8000, fine: 800, xp: 450, text: 'Hose six police skis with your rooster tail.', radio: 'Dispatch: a NAME is out to soak the squad. Box it in.', won: 'SQUAD SOAKED' },
+  { id: 'blockade', name: 'ROADBLOCK RUN', stars: 4, pay: 12000, fine: 1000, xp: 600, text: 'Six checkpoints. Thread the gaps in the roadblocks.', radio: 'Dispatch: roadblocks are going in ahead of that NAME.', won: 'THROUGH THE LOT' },
+  { id: 'wanted', name: 'MOST WANTED', stars: 5, pay: 20000, fine: 1500, xp: 900, text: 'Skis, boats, roadblocks, the helicopter. Stay free for 3 minutes.', radio: 'Dispatch: every unit on the water, we want that NAME.', won: 'STAYED FREE' },
 ];
 export const FIRST_BONUS = 1.5; // a mission's first time pays this much more
 
@@ -263,7 +263,7 @@ export class Police {
     g.banner(job.name, 1.8);
     g.showHint('<b>POLICE!</b> ' + how + ' Let one sit beside you (worse if you slow down) and you are <b>BUSTED</b>.', 7.5);
     g.input.rumble(0.4, 0.6, 200);
-    this.say('Dispatch: all units, suspect on a ' + this.name + ', heading ' + this.heading() + '.');
+    this.say(job.radio.replace('NAME', this.name), 6);
     return true;
   }
 

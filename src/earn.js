@@ -348,7 +348,7 @@ export class Earn {
         const S = g.salvage.spill;
         way('LOST CARGO', S ? money(Math.round(g.salvage.worth() * mm)) + ' + ' + $$(CLEAR_PAY) : $$(CLEAR_PAY) + ' for the lot', S ? S.left + ' pieces adrift. Ride over them to pick them up, with a bonus for the lot.' : 'Cargo falls off the boats now and then. Ride over the pieces to pick them up, with a bonus for the lot.' + (riding ? ' Nothing adrift just now.' : ''), jobGo('cargo', () => !!g.salvage.spill), riding && !S);
       }
-      if (g.cops.on) way('POLICE JOBS', $$(COP_JOBS[0].pay) + ' to ' + $$(COP_JOBS[COP_JOBS.length - 1].pay), COP_JOBS.map((j) => nice(j.name) + ' ' + $$(j.pay)).join(', ') + '. Get caught and you pay a fine.', () => g.openRaces());
+      if (g.cops.on) way('POLICE MISSIONS', $$(COP_JOBS[0].pay) + ' to ' + $$(COP_JOBS[COP_JOBS.length - 1].pay), 'Six chases, from ' + nice(COP_JOBS[0].name) + ' to ' + nice(COP_JOBS[COP_JOBS.length - 1].name) + ': police skis, patrol boats, roadblocks and the helicopter. Each pays 1.5x the first time. Get busted and you pay a fine.', () => g.openRaces());
       if (!g.taxi.on) line('Taxi fares, lost cargo and police jobs are on every other map (MAP tab in the garage).', '');
     }
     // one-off missions: the next few
