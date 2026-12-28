@@ -150,6 +150,8 @@ export class BikePhysics extends CarPhysics {
     this.cgH = c.cgH;
     this.top = spec.top;
     this.psi = c.psi;
+    // (swapped in the garage while rolling, off a bike with more gears: this one's top gear)
+    if (this.gear > c.gears.length) this.gear = c.gears.length;
     this.awd = false;
     this.low = false;
     this.lock = 0;

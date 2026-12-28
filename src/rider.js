@@ -246,7 +246,7 @@ export class Rider {
     const mo = this.moto, on = !!(mo && mo.on), fp = !!this.fp;
     this.head.visible = this.torso.visible = this.face.visible = !fp;
     this.top.visible = !fp;
-    if (this.pfd) this.pfd.visible = !fp && !on;
+    if (this.pfd) this.pfd.visible = !fp && !on && !this.dry;
     if (!mo) return;
     this.top.material = on ? mo.mJersey : mo.was;
     if (this.fore) this.fore.material = this.top.material;
@@ -782,6 +782,21 @@ export class Rider {
         rollIn = sd * 0.16 * (1 - upK) - clamp(this.tl, -0.6, 0.6) * 0.8 * upK;
       }
     }
+    if (A.car) {
+      // (nobody drives to the beach in a life vest)
+      if (!this.dry) {
+        this.dry = true;
+        this.dress();
+      }
+      // in a 4WD's seat: held by the seat and the belt, hands on the wheel,
+      // thrown about a little by the car (out of a corner, forward under brakes)
+      hip.copy(A.hip);
+      hip.y -= rough * 0.03;
+      this.swayG = damp(this.swayG || 0, clamp(T.gLat || 0, -1, 1), 0.2, dt);
+      this.nodG = damp(this.nodG || 0, clamp(-(T.gLong || 0), -0.6, 1), 0.2, dt);
+      lean = -0.08 + this.nodG * 0.12;
+      rollIn = -this.swayG * 0.1;
+    }
     lean = clamp(lean, -0.1, su || sm > 0.001 ? 1.5 : 1.25);
     const chest = this.chest;
     _c.set(Math.sin(lean), Math.cos(lean) * Math.cos(rollIn), Math.cos(lean) * Math.sin(rollIn));
@@ -803,7 +818,7 @@ export class Rider {
     for (let i = 0; i < 2; i++) wr[i].set(-0.07, 0.035, 0).applyQuaternion(this._barQ).add(i ? hr : hl);
     // the shoulders turn with the bars (or, in a tinny, round toward the hand
     // on the tiller)
-    const tw = A.tiller ? 0.5 : -s.steer * (A.boat ? 0.12 : 0.34);
+    const tw = A.tiller ? 0.5 : -s.steer * (A.car ? 0.05 : A.boat ? 0.12 : 0.34);
     if (!A.tiller) this.reachFor(hip, chest, wr, tw, sm > 0.01 || this.tk > 0.3 ? 0.2 : 0.34);
 
     // torso frame
