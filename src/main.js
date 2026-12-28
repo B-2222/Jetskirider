@@ -3265,8 +3265,9 @@ class Game {
       el._get = get;
     };
     this.spotIndex = 0;
-    // (two more buttons for the 4WD spots: the rock crawl and Red Gully)
-    seg($('segSpot'), [...(MAP.spots || ['Lagoon', 'Wave zone', 'Race circle']), '', ''].map((name) => ({ name })), () => this.spotIndex, (i) => {
+    // (more buttons for the land spots: the rock crawl, Red Gully, the MX
+    // track and the jump park)
+    seg($('segSpot'), [...(MAP.spots || ['Lagoon', 'Wave zone', 'Race circle']), '', '', '', ''].map((name) => ({ name })), () => this.spotIndex, (i) => {
       this.spotIndex = i;
       if (this.isCar && MAP.carSpots && MAP.carSpots[i]) this.teleport(i);
       else this.teleport(['lagoon', 'zone', 'circle', 'drag'][i]);
@@ -5935,6 +5936,9 @@ class Game {
       const back = vx * p.fhx + vz * p.fhz;
       let k = 0.62 * smoothstep(2.5, 9, spd);
       if (back < 0) k = Math.max(k, smoothstep(0.1, -0.5, back));
+      // (a bike in the air: behind the way it's flying, not the way it's
+      // pointing, so a whip is seen side on and a flip doesn't spin the view)
+      if (this.isBike && T.airborne) k = Math.max(k, smoothstep(0.08, 0.3, T.airTime || 0));
       dx = lerp(p.fhx, vx, k);
       dz = lerp(p.fhz, vz, k);
     }
@@ -6093,7 +6097,7 @@ class Game {
       const bk = !!this.isBike && !this.wipe.on;
       c.air = damp(c.air || 0, bk && T.airborne && T.airTime > 0.25 && (T.tLand || 0) > 0.25 ? 1 : 0, 0.45, dt);
       const cp = bk ? clamp(T.pitch, -0.6, 0.9) * (1 - (T.tuck || 0)) : T.pitch;
-      const dist = m.dist + spd * 0.055 + c.userPitch * 2 + rk * 3.5 + tw + c.air * 1.2;
+      const dist = m.dist + spd * 0.055 * (1 - 0.5 * c.air) + c.userPitch * 2 + rk * 3.5 + tw + c.air * 0.3;
       const h = m.h + c.userPitch * 5 + Math.max(0, cp) * 1.2 + rk * 0.6 + tw * 0.3 + c.air * 0.45;
       const des = new THREE.Vector3(target.x - fx * dist, target.y + h, target.z - fz * dist);
       if (snap) c.pos.copy(des);
@@ -6120,10 +6124,12 @@ class Game {
       else c.look.lerp(la, 1 - Math.exp(-dt * 14));
       cam.up.set(-T.roll * 0.12 * fz * 0, 1, 0);
       cam.lookAt(c.look);
-      cam.rotateZ(-T.roll * 0.1);
+      // (a bike laid over in a whip: the horizon stays where it is)
+      cam.rotateZ(-T.roll * 0.1 * (1 - (c.air || 0)));
     }
     // (first person: a natural view, a little wider with speed)
-    const fovT = fp ? (this.isCar && !this.isBike ? 60 : this.spec.boat ? 66 : 72) + smoothstep(8, 32, spd) * (this.isCar ? 5 : 8) : m.fov + smoothstep(8, 32, spd) * 14;
+    const fovT = fp ? (this.isCar && !this.isBike ? 60 : this.spec.boat ? 66 : 72) + smoothstep(8, 32, spd) * (this.isCar ? 5 : 8) : m.fov + smoothstep(8, 32, spd) * 14 - (m.dist > 0 ? (c.air || 0) * 9 : 0);
+    // (up off a jump on a bike the view closes in on the rider: the hang at the top)
     c.fov = damp(c.fov, fovT, 0.4, dt);
     if (Math.abs(cam.fov - c.fov) > 0.02) {
       cam.fov = c.fov;
@@ -7445,6 +7451,11 @@ class Game {
       // the MX race box (Turquoise Coast): bikes and 4WDs race together
       const lb = this.mxLaps && this.mxLaps.best(this.spec.id);
       big('MX RACE', MX_LAPS + ' laps of the MX track against whoever stops in the orange box with you · ' + (lb ? 'best lap ' + lapClock(lb.t) + ' on this one' : 'no lap on this one yet'), () => this.goMxRace(), !!this.walker).classList.add('best');
+      // the jump park (Turquoise Coast): the dirt bikes' big jumps
+      {
+        const ji = (MAP.carSpots || []).findIndex((s) => s.name === 'Jump park');
+        if (ji >= 0) big('JUMP PARK', this.isBike ? 'Four big jumps for big tricks, up to three seconds in the air: hold the gas and they send you' : 'Four big jumps built for the dirt bikes: bring one', () => this.goJumpPark(ji), !this.isBike || !!this.walker).classList.add('best');
+      }
       big('BUOY RACE', 'Races are on the water: Tab back to your ski or boat first', () => {}, true);
     } else if (this.raceTooTall()) big('BUOY RACE', MAP.race.name + ' goes under a bridge only ' + MAP.race.clear + ' m high: bring a ski or a low boat', () => {}, true);
     else big('BUOY RACE', MAP.race.name + (r ? ' · best ' + clock(r.best) + (medal ? ' · ' + medal : '') : ' · no time yet'), () => this.goRace('circle')).classList.add('best');
@@ -7523,6 +7534,14 @@ class Game {
     this.closeRaces();
     if (!this.mxRace) return;
     this.teleport(this.mxRace.boxSpot());
+    if (this.state === 'menu') this.refreshMenu();
+  }
+
+  // the races list: to the jump park's first straight
+  goJumpPark(i) {
+    this.closeRaces();
+    this.spotIndex = i;
+    this.teleport(i);
     if (this.state === 'menu') this.refreshMenu();
   }
 

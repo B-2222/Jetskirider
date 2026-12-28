@@ -7,6 +7,9 @@
 //   BACKFLIP / FRONT FLIP (each time round), DOUBLE ...
 //   SUPERMAN (the front brake in the air), NO-HANDER (the back brake),
 //   ROCK SOLID (both at once): more the longer they're held
+//   SEAT GRAB (a Superman held on: they let go for the back of the seat),
+//   LAZY BOY (a no-hander held on: lying back along it),
+//   NAC-NAC (the front brake with the bike whipped: a leg swung off)
 //   WHIP (steer in the air): more the flatter and the longer
 // Two or more in one jump pay a quarter more each, and stomping the landing
 // a fifth more on top. Come off and the jump is worth nothing (and the
@@ -25,7 +28,7 @@ export class BikeTricks {
   }
 
   reset() {
-    this.air = { on: false, time: 0, maxH: 0, y0: 0, sm: 0, nh: 0, rs: 0, wh: 0, whPeak: 0, rot: 0 };
+    this.air = { on: false, time: 0, maxH: 0, y0: 0, sm: 0, nh: 0, rs: 0, wh: 0, whPeak: 0, rot: 0, sg: 0, lz: 0, nc: 0 };
     this.pend = null; // a jump that's landed, waiting to see it stays up
     this.wh = { on: false, time: 0, grace: 0 };
     this.st = { on: false, time: 0, grace: 0 };
@@ -41,13 +44,24 @@ export class BikeTricks {
       parts.push('ROCK SOLID');
       pts += 1300 + a.rs * 800;
     }
-    if (a.sm > 0.25) {
+    // (the step on from each takes its place, and pays for the lot)
+    if (a.sg > 0.2) {
+      parts.push('SEAT GRAB');
+      pts += 1250 + (a.sm + a.sg) * 650;
+    } else if (a.sm > 0.25) {
       parts.push('SUPERMAN');
       pts += 700 + a.sm * 600;
     }
-    if (a.nh > 0.25) {
+    if (a.lz > 0.2) {
+      parts.push('LAZY BOY');
+      pts += 1050 + (a.nh + a.lz) * 550;
+    } else if (a.nh > 0.25) {
       parts.push('NO-HANDER');
       pts += 500 + a.nh * 500;
+    }
+    if (a.nc > 0.25) {
+      parts.push('NAC-NAC');
+      pts += 800 + a.nc * 600;
     }
     if (a.wh > 0.2) {
       parts.push(a.whPeak > 0.9 && a.wh > 0.45 ? 'BIG WHIP' : 'WHIP');
@@ -136,15 +150,19 @@ export class BikeTricks {
         a.time = 0;
         a.maxH = 0;
         a.y0 = phys.py;
-        a.sm = a.nh = a.rs = a.wh = a.whPeak = a.rot = 0;
+        a.sm = a.nh = a.rs = a.wh = a.whPeak = a.rot = a.sg = a.lz = a.nc = 0;
       }
       a.time += dt;
       a.maxH = Math.max(a.maxH, phys.py - a.y0);
       a.rot = T.rot || 0;
       const sm = (T.sman || 0) > 0.6, nh = (T.nohand || 0) > 0.6;
+      const sg = (T.sgrab || 0) > 0.6, lz = (T.lazy || 0) > 0.6, nc = Math.abs(T.nac || 0) > 0.6;
       if (sm && nh) a.rs += dt;
+      else if (sg) a.sg += dt;
+      else if (lz) a.lz += dt;
       else if (sm) a.sm += dt;
       else if (nh) a.nh += dt;
+      if (nc) a.nc += dt;
       // (a whip: as far over as it's really got, not just asked for)
       const wa = Math.min(Math.abs(T.whip || 0), Math.abs(T.roll) / 0.9);
       if (wa > 0.55) {
@@ -153,7 +171,7 @@ export class BikeTricks {
       }
       if (a.time > 0.45) {
         const sc = this.tally(a, false);
-        const now = sm && nh ? 'ROCK SOLID' : sm ? 'SUPERMAN' : nh ? 'NO-HANDER' : T.flip ? (T.flip > 0 ? 'BACKFLIP' : 'FRONT FLIP') : wa > 0.55 ? 'WHIP' : '';
+        const now = sm && nh ? 'ROCK SOLID' : sg ? 'SEAT GRAB' : lz ? 'LAZY BOY' : nc ? 'NAC-NAC' : sm ? 'SUPERMAN' : nh ? 'NO-HANDER' : T.flip ? (T.flip > 0 ? 'BACKFLIP' : 'FRONT FLIP') : wa > 0.55 ? 'WHIP' : '';
         tr.live = now || (sc.parts.length ? sc.parts[sc.parts.length - 1] : 'AIR');
         tr.livePts = sc.pts;
       }

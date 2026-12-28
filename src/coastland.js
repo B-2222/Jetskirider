@@ -830,6 +830,11 @@ export class CoastLand {
     return o;
   }
 
+  // the pace the jump you're on the run at was built for (jumppark.js)
+  sendAt(x, z) {
+    return this.mx.park ? this.mx.park.sendAt(x, z) : 0;
+  }
+
   // what the land shader needs to draw the MX track's dirt here
   mxAttr(x, z, o) {
     return this.mx.attr(x, z, o);
@@ -866,6 +871,15 @@ export class CoastLand {
     for (let i = 0; i <= M.n; i += 2) (i ? g.lineTo : g.moveTo).call(g, px(M.xs[i % M.n]), px(M.zs[i % M.n]));
     g.closePath();
     g.stroke();
+    // (and the jump park's snake beside it)
+    const J = M.park;
+    if (J) {
+      g.lineWidth = 2.6;
+      g.beginPath();
+      for (let i = 0; i <= J.n; i += 2) (i ? g.lineTo : g.moveTo).call(g, px(J.xs[i % J.n]), px(J.zs[i % J.n]));
+      g.closePath();
+      g.stroke();
+    }
   }
 
   // where a 4WD can be dropped: the car park, below the climbs, before the rocks
@@ -886,6 +900,13 @@ export class CoastLand {
       (() => {
         const p = this.mx.pointAt(this.mx.lineS - 7);
         return { name: 'MX track', x: p.x, z: p.z, yaw: p.yaw };
+      })(),
+      // on the jump park's first straight, facing its first jump
+      ...(() => {
+        const J = this.mx.park;
+        if (!J) return [];
+        const p = J.pointAt(J.sOf(J.def.spawn));
+        return [{ name: 'Jump park', x: p.x, z: p.z, yaw: p.yaw }];
       })(),
     ];
   }

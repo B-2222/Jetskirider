@@ -787,6 +787,11 @@ export class Remote {
       tuck: clamp(+s.tu || 0, 0, 1),
       whip: clamp(+s.wh || 0, -1, 1),
       flip: s.fl > 0 ? 1 : s.fl < 0 ? -1 : 0,
+      // (and the steps on: a seat grab, a Lazy Boy, a Nac-Nac, a whip held flat)
+      sgrab: Array.isArray(s.tv) ? clamp(+s.tv[0] || 0, 0, 1) : 0,
+      lazy: Array.isArray(s.tv) ? clamp(+s.tv[1] || 0, 0, 1) : 0,
+      nac: Array.isArray(s.tv) ? clamp(+s.tv[2] || 0, -1, 1) : 0,
+      whipBig: Array.isArray(s.tv) ? clamp(+s.tv[3] || 0, 0, 1) : 0,
     };
     this.model.update(tele, dt);
     if (this.rider.group.visible && (dist < 90 || this.frame % 4 === 0)) {
@@ -2009,6 +2014,8 @@ export class Multiplayer {
       st.wh = r2(T.whip || 0);
       st.fl = T.flip || 0;
       st.ro = r2(g.carFx ? g.carFx.roostAmt : 0);
+      // (0 when there's none of them: it clears the last one sent)
+      st.tv = (T.sgrab || 0) > 0.02 || (T.lazy || 0) > 0.02 || Math.abs(T.nac || 0) > 0.02 || (T.whipBig || 0) > 0.02 ? [r2(T.sgrab || 0), r2(T.lazy || 0), r2(T.nac || 0), r2(T.whipBig || 0)] : 0;
     }
     // a ski: its rooster tail exactly as I see it (presence merges: null
     // clears it when the jet stops)

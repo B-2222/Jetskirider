@@ -46,7 +46,7 @@
 //    touching down. The rider is thrown off and the bike falls over and
 //    slides along on its bars, pegs and plastics.
 
-import { clamp, damp, wrapAngle } from './util.js';
+import { clamp, damp, smoothstep, wrapAngle } from './util.js';
 import { CarPhysics, HARD } from './carphysics.js';
 
 const G = 9.81;
@@ -91,8 +91,12 @@ const airState = () => ({
   n: 0, base: 0, hold: 0, pre: false,
   out: 0, // just round: stopping it for the landing
   tk: 0, // tucked up
-  wh: 0, whK: 0, // a whip (-1 left .. 1 right), and the strength it takes
+  wh: 0, whK: 0, whT: 0, // a whip (-1 left .. 1 right), the strength it takes, how long it's been held
   nh: 0, sm: 0, // hands off, and stretched out behind
+  // held on, each goes a step further: a Superman lets go of the bars for
+  // the back of the seat, a no-hander lies right back along it
+  smT: 0, nhT: 0, sg: 0, lz: 0,
+  nc: 0, ncOn: 0, // a Nac-Nac (the lever pulled with the bike whipped): -1 left .. 1 right
   lf: false, lr: false, fbWas: false, rbWas: false, // the brakes, pulled in the air
   try: 0,
 });
@@ -434,12 +438,25 @@ export class BikePhysics extends CarPhysics {
       A.fbWas = fP;
       A.rbWas = rP;
       const room = this.airWas > 0.22 && A.tLand > 0.55, late = A.tLand < 0.3;
-      const sm = A.lf && !late && (room || A.sm > 0.1), nh = A.lr && !late && (room || A.nh > 0.1);
+      // (the lever with the bike whipped over: a Nac-Nac, a leg swung off
+      // over the back of it. It's one or the other for as long as it's held.)
+      if (A.lf && !A.ncOn && A.sm < 0.1 && Math.abs(A.wh) > 0.45) A.ncOn = A.wh > 0 ? 1 : -1;
+      if (!A.lf) A.ncOn = 0;
+      const nc = !!A.ncOn && !late && (room || Math.abs(A.nc) > 0.1);
+      const sm = A.lf && !A.ncOn && !late && (room || A.sm > 0.1), nh = A.lr && !late && (room || A.nh > 0.1);
       A.sm = damp(A.sm, sm ? 1 : 0, sm ? 0.09 : 0.07, dt);
       A.nh = damp(A.nh, nh ? 1 : 0, nh ? 0.07 : 0.06, dt);
-      if (sm) fb = 0;
+      A.nc = damp(A.nc, nc ? A.ncOn : 0, nc ? 0.09 : 0.07, dt);
+      // (held: the next step. Not both at once: hands off and stretched out
+      // is a Rock Solid already.)
+      A.smT = sm && A.sm > 0.85 ? A.smT + dt : 0;
+      A.nhT = nh && A.nh > 0.85 ? A.nhT + dt : 0;
+      const sg = sm && !nh && A.smT > 0.45 && A.tLand > 0.5, lz = nh && !sm && A.nhT > 0.45 && A.tLand > 0.5;
+      A.sg = damp(A.sg, sg ? 1 : 0, sg ? 0.1 : 0.07, dt);
+      A.lz = damp(A.lz, lz ? 1 : 0, lz ? 0.11 : 0.07, dt);
+      if (sm || nc) fb = 0;
       if (nh) rb = 0;
-      A.try = air0 && this.airWas > 0.3 && !late && ((A.lf && !sm) || (A.lr && !nh)) ? 1 : 0;
+      A.try = air0 && this.airWas > 0.3 && !late && ((A.lf && !sm && !nc) || (A.lr && !nh)) ? 1 : 0;
       A.tk = damp(A.tk, A.flip ? 1 : 0, A.flip ? 0.12 : 0.1, dt);
     }
     // the rider's wrist: with the front coming up they roll off the gas
@@ -667,7 +684,10 @@ export class BikePhysics extends CarPhysics {
       const on = air0 && !A.flip && A.out <= 0 && Math.abs(st) > 0.35 && this.airWas > 0.18 && A.tLand > (Math.abs(A.wh) > 0.15 ? 0.62 : 0.9);
       A.wh = damp(A.wh, on ? st : 0, on ? 0.12 : 0.08, dt);
       A.whK = air0 ? Math.max(Math.abs(A.wh), damp(A.whK, 0, 0.3, dt)) : 0;
+      // (held, it keeps going over: flat, and right round side on)
+      A.whT = on ? A.whT + dt : Math.max(0, A.whT - dt * 3);
     }
+    const whBig = smoothstep(0.2, 0.75, A.whT);
     const whK = clamp(A.whK * 1.4, 0, 1);
     if (!down) {
       let Kp = 6 * mgh, Kd = 1.1 * mgh;
@@ -696,8 +716,9 @@ export class BikePhysics extends CarPhysics {
       // (in the air they bring it upright for the landing, keeping a little
       // of the lean for the corner they're coming down into)
       // (on its back in a flip the same push tips it the other way)
-      const leanAir = leanT * 0.3 * (1 - Math.min(1, Math.abs(A.wh) * 2)) + A.wh * 1.05;
-      let tq = Kp * ((grounded ? leanT : leanAir) - lean) * (grounded ? 1 : clamp(uy * 2.5, -1, 1)) - Kd * wRoll;
+      const leanAir = leanT * 0.3 * (1 - Math.min(1, Math.abs(A.wh) * 2)) + A.wh * (1.05 + 0.25 * whBig);
+      // (laid flat in a whip they've still got all of it to pull it back with)
+      let tq = Kp * ((grounded ? leanT : leanAir) - lean) * (grounded ? 1 : Math.max(clamp(uy * 2.5, -1, 1), A.flip || A.out > 0 ? -1 : whK)) - Kd * wRoll;
       const cap = (grounded ? 1.6 * Math.max(0.3, this.nK) : 0.25 + 1.1 * whK) * mgh;
       tq = clamp(tq, -cap, cap);
       Tx += fx * tq;
@@ -710,7 +731,7 @@ export class BikePhysics extends CarPhysics {
         if (hv > 4) {
           const crs = fhz * this.vx - fhx * this.vz, dot = fhx * this.vx + fhz * this.vz;
           // (a whip: the nose swung in the way it's laid over)
-          const yb = Math.atan2(crs, dot) - A.wh * 0.8;
+          const yb = Math.atan2(crs, dot) - A.wh * (0.8 + 0.4 * whBig);
           const ty = clamp(yb * (1300 + 1100 * whK) - this.wy * (300 + 160 * whK), -850 - 900 * whK, 850 + 900 * whK);
           turn(0, 1, 0, ty / this.Iy);
         }
@@ -791,7 +812,7 @@ export class BikePhysics extends CarPhysics {
           }
         }
         if (!A.flip) {
-          const e0 = wrapAngle(want - pitch);
+          let e0 = wrapAngle(want - pitch);
           if (A.out > 0) {
             // (just round: they stop it dead at the landing's angle)
             A.out -= dt;
@@ -803,6 +824,14 @@ export class BikePhysics extends CarPhysics {
             // to catch it)
             // (throwing a whip they hold the nose where it was: laying it
             // over and swinging it round would drop it otherwise)
+            // (and on a big jump the bike flies the way it's going: nose up
+            // on the way up, level over the top, and only then down to meet
+            // the landing, not pointed at it from the moment it leaves)
+            {
+              const hv = Math.hypot(this.vx, this.vz);
+              const path = clamp(Math.atan2(this.vy, Math.max(hv, 3)) * 0.8 + 0.06, -0.7, 0.75);
+              e0 = wrapAngle(want + (path - want) * smoothstep(0.35, 1.0, tL) - pitch);
+            }
             const dive = clamp((e0 - 0.12) / 0.3, 0, 1);
             pt = -leanIn * 430 + clamp(e0 * (280 + 260 * dive + 2300 * whK) - pR * (110 + 70 * dive + 550 * whK), -300 - 1300 * whK, 300 + 450 * dive + 1300 * whK);
           } else {
@@ -1258,6 +1287,26 @@ export class BikePhysics extends CarPhysics {
         Fz -= k * this.vz;
       }
     }
+    // --- the jump park's lips: an even send --------------------------------------
+    // On the run at one of its big jumps, on the gas and somewhere near the
+    // pace the jump was built for, the bikes are evened out: a 125 held
+    // flat and a 450 held flat leave the lip at the same speed, and come
+    // down on the same slope. Off the gas, or well short of the pace, it's
+    // all yours (roll it and you'll case it).
+    this.sendV = 0;
+    if (this.world.sendAt && wr.contact && !down && gasIn > 0.5) {
+      const vd = this.world.sendAt(this.px, this.pz);
+      if (vd > 0) {
+        const v = this.vx * fx + this.vy * fy + this.vz * fz;
+        const r = v / vd;
+        const win = clamp((r - 0.78) / 0.06, 0, 1) * clamp((1.3 - r) / 0.06, 0, 1) * clamp((gasIn - 0.5) / 0.3, 0, 1);
+        const a = clamp((vd - v) * 6, -8, 5.5) * win;
+        Fx += fx * m * a;
+        Fy += fy * m * a;
+        Fz += fz * m * a;
+        this.sendV = vd;
+      }
+    }
     if (contacts === 0 && this.fun.lowGrav) Fy += m * G * this.fun.lowGrav;
 
     // --- integrate ------------------------------------------------------------------
@@ -1318,7 +1367,7 @@ export class BikePhysics extends CarPhysics {
         T.landAir = this.airWas;
         if (vIn > 12.5) this.crash('CASED IT');
         // (still stretched out behind it, or with their hands in the air)
-        else if (A.sm > 0.35 || A.nh > 0.5) this.crash('BAILED');
+        else if (A.sm > 0.35 || A.nh > 0.5 || Math.abs(A.nc) > 0.4) this.crash('BAILED');
         else if (Math.abs(lean) > 0.62 && vIn > 3) this.crash('CRASHED');
         else if (rel < -0.62 && wf.contact && !wr.contact) this.crash('OVER THE BARS');
         else if (rel > 0.95) this.crash('LOOPED OUT');
@@ -1328,7 +1377,7 @@ export class BikePhysics extends CarPhysics {
         // (upside down on purpose is not a crash until it touches something)
         else if (pitch > 1.2 && (contacts > 0 || (this.airWas < 0.3 && !A.flip))) this.crash('LOOPED OUT');
         else if (pitch < -1.0 && (contacts > 0 || (this.airWas < 0.3 && !A.flip))) this.crash('OVER THE BARS');
-        else if (uy < 0.15 && (contacts > 0 || scrape > 0 || !(A.flip || A.out > 0))) this.crash('CRASHED');
+        else if (uy < 0.15 && (contacts > 0 || scrape > 0 || !(A.flip || A.out > 0 || (A.whK > 0.25 && uy > -0.2)))) this.crash('CRASHED');
         else if (speed > 6 && slideA > 1.2 && contacts > 0) this.crash('LOWSIDE');
         else if (hit > m * G * (hitWhat === 'rider' ? 0.25 : 0.55)) this.crash(hitWhat === 'bar' ? 'LOWSIDE' : 'CRASHED');
         else if (this.drowned) this.crash('DROWNED IT');
@@ -1394,6 +1443,10 @@ export class BikePhysics extends CarPhysics {
     T.nohand = A.nh;
     T.sman = A.sm;
     T.tuck = A.tk;
+    T.sgrab = A.sg;
+    T.lazy = A.lz;
+    T.nac = A.nc;
+    T.whipBig = whBig;
     T.tLand = air ? A.tLand : 0;
     T.trickTry = A.try;
     T.down = this.down;
