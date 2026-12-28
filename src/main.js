@@ -1667,7 +1667,7 @@ class Game {
     const txt = name + (li > 0 ? ' · LESSON ' + (li + 1) : done ? (owes ? ' · ' + money(owes) : ' ✓') : '');
     if (b.textContent !== txt) b.textContent = txt;
     b.classList.toggle('surf', surf);
-    b.title = bike ? 'Bike School: 7 short lessons at the jump park, from the brakes to a backflip' + (owes ? '. Pass all seven and it pays ' + money(owes) + ', once' : '') : surf ? 'Surf School: 5 short lessons, from paddling out to getting barrelled' : trk ? 'Track School: 4 short lessons on low range, lockers, track runs, rock and soft sand' : '4WD School: 9 short lessons on the garage, trailers and driving a 4WD off road';
+    b.title = bike ? 'Bike School: 7 short lessons at the jump park, from the brakes to a backflip' + (owes ? '. Pass all seven and it pays ' + money(owes) + ', once' : '') : surf ? 'Surf School: 6 short lessons, from paddling out to a barrel and your first air' : trk ? 'Track School: 4 short lessons on low range, lockers, track runs, rock and soft sand' : '4WD School: 9 short lessons on the garage, trailers and driving a 4WD off road';
     b.classList.toggle('new', !done && li === 0);
   }
 
