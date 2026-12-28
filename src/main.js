@@ -73,6 +73,7 @@ import { Police, COP_JOBS } from './police.js';
 import { Taxi, KINDS as TAXI_KINDS } from './taxi.js';
 import { Salvage, CARGO, CLEAR_PAY } from './salvage.js';
 import { CarSchool, SCHOOL_ID, savedLesson } from './tutorial.js';
+import { TrackSchool, TRACK_SCHOOL_ID, savedTrackLesson } from './trackschool.js';
 import { SurfSchool, SURF_SCHOOL_ID, SURF_SCHOOL_MAP, savedSurfLesson } from './surfschool.js';
 import { Rain } from './rain.js';
 import { Traffic } from './traffic.js';
@@ -432,8 +433,9 @@ class Game {
     this.wetLens = new WetLens(document.body);
     this.mp = new Multiplayer(this);
     this.photo = new PhotoMode(this);
-    // 4WD School: the tutorial (it lives on the coast, where the 4WDs drive)
-    this.school = MAP.coast && !MAP.coast.range ? new CarSchool(this) : null;
+    // 4WD School: the tutorial (it lives on the coast, where the 4WDs drive).
+    // The range has its own: Track School (trackschool.js)
+    this.school = MAP.coast ? (MAP.coast.range ? new TrackSchool(this) : new CarSchool(this)) : null;
     // the range's track runs: gates in order, a payout at the finish
     this.courses = MAP.coast && MAP.coast.range ? new Courses(this, MAP.coast, this.coastScene) : null;
     this.crawlHud = MAP.coast ? new CrawlHud(this, !!MAP.coast.range) : null;
@@ -1634,13 +1636,14 @@ class Game {
     const show = !isBike(s) && this.career.owns(s.id);
     if (b.hidden === show) b.hidden = !show;
     if (!show) return;
-    const surf = !s.car, name = surf ? 'SURF SCHOOL' : '4WD SCHOOL';
-    const li = surf ? savedSurfLesson(this) : savedLesson(this);
-    const done = this.career.done(surf ? SURF_SCHOOL_ID : SCHOOL_ID);
+    // (on the range the 4WDs' school is Track School)
+    const surf = !s.car, trk = !surf && !!(MAP.coast && MAP.coast.range), name = surf ? 'SURF SCHOOL' : trk ? 'TRACK SCHOOL' : '4WD SCHOOL';
+    const li = surf ? savedSurfLesson(this) : trk ? savedTrackLesson(this) : savedLesson(this);
+    const done = this.career.done(surf ? SURF_SCHOOL_ID : trk ? TRACK_SCHOOL_ID : SCHOOL_ID);
     const txt = name + (li > 0 ? ' · LESSON ' + (li + 1) : done ? ' ✓' : '');
     if (b.textContent !== txt) b.textContent = txt;
     b.classList.toggle('surf', surf);
-    b.title = surf ? 'Surf School: 5 short lessons, from paddling out to getting barrelled' : '4WD School: 9 short lessons on the garage, trailers and driving a 4WD off road';
+    b.title = surf ? 'Surf School: 5 short lessons, from paddling out to getting barrelled' : trk ? 'Track School: 4 short lessons on low range, lockers, track runs, rock and soft sand' : '4WD School: 9 short lessons on the garage, trailers and driving a 4WD off road';
     b.classList.toggle('new', !done && li === 0);
   }
 
@@ -7373,7 +7376,7 @@ class Game {
   openRaces() {
     if (this.state !== 'ride') return;
     if (this.firstRide && this.firstRide.on) return this.firstRide.note('Races and jobs wait until Trick School is over. ✕ skips the school.');
-    if (this.school && this.school.on) return this.showHint('Teleports are off during 4WD School. ✕ on the card leaves it.', 2.4);
+    if (this.school && this.school.on) return this.showHint('Teleports are off during ' + this.school.cfg.nice + '. ✕ on the card leaves it.', 2.4);
     const car = this.isCar;
     if (car && !MAP.coast) return this.showHint('Races are on the water: <kbd>Tab</kbd> back to your ski or boat first.', 2.6);
     const list = $('raceGoList');
@@ -7550,7 +7553,7 @@ class Game {
   // G / pad up: hop between the first two spots
   jumpSpot() {
     if (this.firstRide && this.firstRide.on) return;
-    if (this.school && this.school.on) return this.showHint('Teleports are off during 4WD School. ✕ on the card leaves it.', 2.4);
+    if (this.school && this.school.on) return this.showHint('Teleports are off during ' + this.school.cfg.nice + '. ✕ on the card leaves it.', 2.4);
     const names = this.spotNames();
     if (this.isCar) {
       const back = this.spotIndex === 1;

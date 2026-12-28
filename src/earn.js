@@ -195,7 +195,7 @@ export class Earn {
 
   open() {
     const g = this.g;
-    if (g.school && g.school.on) return g.showHint('Finish or leave 4WD School first (✕ on the card).', 2.4);
+    if (g.school && g.school.on) return g.showHint('Finish or leave ' + g.school.cfg.nice + ' first (✕ on the card).', 2.4);
     if (g.surfSchool && g.surfSchool.on) return;
     if (g.firstRide && g.firstRide.on) return; // (Trick School: its last card opens this)
     if (g.photo && g.photo.on) return;

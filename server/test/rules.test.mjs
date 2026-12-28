@@ -471,6 +471,20 @@ test('a game page from before the tracks neither goes stale nor loses them', () 
   assert.equal(r.d.trk.n.staircase, 1);
 });
 
+test('Track School pays once, and none of it is riding money', () => {
+  const c = new Career(), { P, M } = start(raw(c));
+  assert.ok(c.complete('tut-trk'));
+  c.earn(2500, 'm');
+  const r = judge(P, M, raw(c), T0 + 60000);
+  assert.deepEqual([r.changed, r.flags], [false, []]);
+  assert.equal(r.notes.bank, BURST); // (exact money: the riding bank is as full as it was)
+  // the same money again, for a school that was already done, comes out of the riding bank
+  assert.equal(c.complete('tut-trk'), false);
+  const s = start(raw(c));
+  c.earn(2500, 'm');
+  assert.equal(judge(s.P, s.M, raw(c), T0 + 65000).notes.bank, BURST - 2500);
+});
+
 test('the new 4WDs cost what the garage says', () => {
   const c = rich(), s = start(raw(c));
   c.earn(200000, 't');

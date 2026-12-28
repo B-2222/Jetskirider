@@ -36,8 +36,8 @@ export const FIRST_MAX = Math.round(3e6 * LIFT); // a guest's progress moving in
 export const XP_RATE = 9000, XP_BURST = 150000; // XP a minute
 export const MAST_RATE = 15000, MAST_BURST = 60000; // mastery XP a minute
 const DAILY_MAX = 3 * 4000 + SWEEP_PAY + streakPay(10);
-// (src/tutorial.js, src/surfschool.js, and Trick School's three lessons: src/firstride.js)
-const SCHOOLS = { 'tut-4wd': 2500, 'tut-surf': 1500, ...Object.fromEntries(TRICK_SCHOOL.map((l) => [l.id, l.pay])) };
+// (src/tutorial.js, src/trackschool.js, src/surfschool.js, and Trick School's three lessons: src/firstride.js)
+const SCHOOLS = { 'tut-4wd': 2500, 'tut-trk': 2500, 'tut-surf': 1500, ...Object.fromEntries(TRICK_SCHOOL.map((l) => [l.id, l.pay])) };
 const DAY_MS = 86400000;
 // 4WD tracks: seconds of driving kept in hand for finishes (a finish takes at
 // least its track's floor time out of it: rangetracks.js min)

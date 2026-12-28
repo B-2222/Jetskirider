@@ -31,8 +31,11 @@ const CSS = `
 .course-chip .cc-warn { grid-column: 1 / -1; font-family: var(--display); font-weight: 900; letter-spacing: 0.08em; font-size: 13px; color: #ff7a66; text-align: center; }
 .course-chip .cc-warn:empty { display: none; }
 .course-chip.off { border-color: #ff5a44; animation: cc-pulse 0.7s ease-in-out infinite; }
+.course-chip.under { top: auto; bottom: 74px; }
 @keyframes cc-pulse { 50% { background: rgba(120, 20, 10, 0.78); } }
-@media (pointer: coarse) { .course-chip { top: 46px; padding: 4px 10px 6px; gap: 2px 10px; } .course-chip .cc-time { font-size: 17px; } .course-chip .cc-name { font-size: 12px; } }
+@media (pointer: coarse) { .course-chip { top: 46px; padding: 4px 10px 6px; gap: 2px 10px; } .course-chip .cc-time { font-size: 17px; } .course-chip .cc-name { font-size: 12px; } .course-chip.under { top: auto; bottom: 8px; } }
+/* (a phone on its side: the school's card has the top left corner, so the clock goes beside it, without the track's name) */
+@media (pointer: coarse) and (max-height: 520px) { .course-chip.under { top: max(6px, env(safe-area-inset-top, 0px)); bottom: auto; left: calc(18px + clamp(250px, 100vw - 346px, 380px)); transform: none; } .course-chip.under .cc-name { display: none; } }
 `;
 
 export class Courses {
@@ -149,6 +152,22 @@ export class Courses {
 
   draw() {
     const r = this.run, C = r.c, $ = this.$;
+    // (Track School's card has the top of the screen: the chip sits low)
+    const under = !!(this.game.school && this.game.school.on);
+    if (this.el._under !== under) this.el.classList.toggle('under', (this.el._under = under));
+    // (a touch screen that is not a phone on its side: right under the card,
+    // wherever that ends. The crawl gauge goes under this: crawlhud.js)
+    if (this.game.mobile && (this._pl = ((this._pl || 0) + 1) % 20) === 1) {
+      const card = under && window.innerHeight > 520 ? document.getElementById('tut') : null;
+      const s = this.el.style;
+      if (card && !card.hidden) {
+        const b = card.getBoundingClientRect();
+        s.left = Math.round(b.left) + 'px';
+        s.top = Math.round(b.bottom + 6) + 'px';
+        s.bottom = 'auto';
+        s.transform = 'none';
+      } else s.left = s.top = s.bottom = s.transform = '';
+    }
     const txt = clock(r.t + r.pen);
     if ($.time._t !== txt) $.time.textContent = $.time._t = txt;
     const gate = 'GATE ' + (r.i - 1) + ' / ' + (C.gates.length - 1);

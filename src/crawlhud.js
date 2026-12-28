@@ -33,6 +33,8 @@ const CSS = `
 .crawl-hud .diff { fill: #2a3a42; stroke: rgba(238, 246, 248, 0.5); stroke-width: 1; }
 .crawl-hud .diff.lk { fill: #ffd23a; stroke: #ffd23a; }
 @media (pointer: coarse) { .crawl-hud { left: 50%; bottom: auto; top: 96px; transform: translateX(-50%) scale(0.82); transform-origin: top center; padding: 5px 8px 4px; } }
+/* (a phone on its side with a school's card up, top left: the gauge goes beside the card) */
+@media (pointer: coarse) and (max-height: 520px) { #hud:has(.tut:not([hidden]):not(.end)) .crawl-hud { left: calc(18px + clamp(250px, 100vw - 346px, 380px)); top: 56px; transform: scale(0.82); transform-origin: top left; } }
 `;
 
 const SVG = (inner) => `<svg viewBox="0 0 52 52" aria-hidden="true">${inner}</svg>`;
@@ -86,6 +88,31 @@ export class CrawlHud {
     if (!on) setTimeout(() => !this.shown && (this.el.hidden = true), 300);
   }
 
+  // A touch screen with a school's card up: the card has the gauge's place.
+  // (A phone on its side: the CSS puts the gauge beside the card.) Anywhere
+  // else it goes under the card, wherever that ends, and under the track
+  // run's clock if that is there too (course.js puts it under the card)
+  place(dt) {
+    if (!this.game.mobile) return;
+    this.placeT = (this.placeT || 0) - dt;
+    if (this.placeT > 0) return;
+    this.placeT = 0.3;
+    const card = window.innerHeight > 520 ? document.getElementById('tut') : null;
+    const s = this.el.style;
+    if (!card || card.hidden || card.classList.contains('end')) {
+      if (this.placed) s.left = s.top = s.transform = s.transformOrigin = '';
+      this.placed = false;
+      return;
+    }
+    const r = card.getBoundingClientRect();
+    const chip = document.querySelector('.course-chip.under:not([hidden])');
+    s.left = Math.round(r.left) + 'px';
+    s.top = Math.round(r.bottom + 6 + (chip ? chip.offsetHeight + 6 : 0)) + 'px';
+    s.transform = 'scale(0.82)';
+    s.transformOrigin = 'top left';
+    this.placed = true;
+  }
+
   update(dt) {
     const G = this.game;
     const ok = G.state === 'ride' && G.isCar && !G.isBike && !G.walker && !(G.photo && G.photo.on);
@@ -101,6 +128,7 @@ export class CrawlHud {
     this.show(!!want);
     if (this.coach) this.advise(dt, T, C);
     if (!want) return;
+    this.place(dt);
     const $ = this.$, was = this.was;
     const level = (deg) => (deg >= 33 ? 'ch-val hot' : deg >= 22 ? 'ch-val warm' : 'ch-val');
     const p = Math.round(T.pitch * DEG), r = Math.round(T.roll * DEG);
