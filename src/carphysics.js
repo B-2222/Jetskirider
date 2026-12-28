@@ -528,6 +528,21 @@ export class CarPhysics {
       const lim = (C.launchSlip ?? 1) + 0.12 * Math.abs(vFwd);
       gas *= 1 - (C.launchHelp ?? 1) * 0.88 * smoothstep(lim, lim + 3, spin) * (1 - into);
     }
+    // And on a steep climb: first gear in low range can put more through the
+    // back wheels than it takes to stand the car on its tail. A driver feels
+    // the nose go light and breathes off; keys can't. So as the front wheels
+    // come off the ground with the car a long way back (or getting there
+    // fast), the gas is eased until they are carrying weight again.
+    // (Only for the cars that ask for it: the old ones drive as they did.)
+    if (!reverse && (C.noseHelp ?? 0) > 0 && gas > 0) {
+      const ws = this.wheels;
+      const light = 1 - clamp((ws[0].fz + ws[1].fz) / (0.16 * this.m * 9.81), 0, 1);
+      if (light > 0 && (ws[2].contact || ws[3].contact)) {
+        const tip = Math.atan2(C.wb * C.frontShare, C.cgH); // where the weight is over the back axle
+        const up = Math.asin(clamp(fy, -1, 1)) + 0.35 * Math.max(0, this.wx * rx + this.wy * ry + this.wz * rz);
+        gas *= 1 - C.noseHelp * 0.97 * light * smoothstep(tip - 0.6, tip - 0.2, up);
+      }
+    }
     const brakeFoot = reverse ? c.throttle : c.brake;
     const hb = c.handbrake || 0; // the handbrake: rear wheels only
     const brakeIn = Math.max(brakeFoot, hb);

@@ -633,6 +633,10 @@ class Game {
     CG.loading(false);
     this.setupCrazy();
     this.renderer.setAnimationLoop((t) => this.frame(t));
+    // On a test build only (a branch's preview link, or this computer):
+    // ?try=<craft id> lends you that craft for the visit, so a new one can be
+    // driven before the server knows its price. Never on the live game.
+    if (params.get('try') && /^(localhost|127\.0\.0\.1)$|^[a-z0-9-]+\.jetskirider\.pages\.dev$/.test(location.hostname)) this.lend(params.get('try'));
     if (params.get('autostart')) this.ride();
     else if (this.jumpHint !== undefined || this.surfSchool.want || tsGo) this.rideClick();
   }
@@ -5978,7 +5982,7 @@ class Game {
       // (in the cockpit: at the driver's eyes, looking a touch down the road
       // so the dash and the gauges are in view; looking back, over the seats)
       const eL = ck ? (look ? ck.eyeBack : ck.eye) : null;
-      const eye = (ck ? eL.clone() : new THREE.Vector3(1.05, 0.42, 0)).applyMatrix4(g.matrixWorld);
+      const eye = (ck ? eL.clone() : new THREE.Vector3(...(this.spec.car.bonnetCam || [1.05, 0.42, 0]))).applyMatrix4(g.matrixWorld);
       const ahead = (ck ? new THREE.Vector3(eL.x + (look ? -10 : 10), eL.y + (look ? -0.5 : -1.0), eL.z) : new THREE.Vector3(12, 0.0, 0)).applyMatrix4(g.matrixWorld);
       cam.position.copy(eye);
       cam.up.set(T.ux, T.uy, T.uz).lerp(new THREE.Vector3(0, 1, 0), 0.4).normalize();

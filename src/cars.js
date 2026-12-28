@@ -328,4 +328,234 @@ TROPHY.car = {
   lockers: 1,
 };
 
-export const CARS = [LC80, GQ, TROPHY];
+// A big V8 diesel: lazy, low revving, a wall of torque from just off idle
+const DIESEL_V8 = [
+  [600, 330],
+  [1000, 440],
+  [1400, 520],
+  [2000, 560],
+  [2800, 540],
+  [3400, 470],
+  [4000, 360],
+];
+
+// a single cab with a steel tray: nothing hangs low behind the back axle
+function uteHull(a, b, cgH) {
+  const g = -cgH;
+  const pts = [];
+  for (const z of [-0.86, 0.86]) {
+    pts.push([a + 0.92, g + 0.62, z]); // bull bar corners
+    pts.push([-b - 1.18, g + 0.9, z * 1.1]); // the tray's back corners
+    pts.push([-b + 0.75, g + 0.86, z * 1.1]); // the tray, ahead of the back wheels
+    pts.push([0.95, g + 0.56, z * 1.04]); // sills
+    pts.push([-0.6, g + 0.56, z * 1.04]);
+    pts.push([1.9, g + 1.24, z * 1.1]); // shoulders
+    pts.push([-0.7, g + 1.3, z * 1.12]);
+    pts.push([0.25, g + 1.96, z * 0.92]); // the cab roof
+    pts.push([-0.7, g + 1.96, z * 0.92]);
+    pts.push([-0.95, g + 2.02, z * 0.9]); // the headboard
+  }
+  pts.push([a + 0.98, g + 0.58, 0]); // bull bar middle
+  pts.push([-b - 1.22, g + 0.62, 0]); // tow bar
+  pts.push([0.15, g + 0.42, -0.42]); // chassis rails and transfer case
+  pts.push([0.15, g + 0.42, 0.42]);
+  pts.push([-1.0, g + 0.46, 0]); // the long-range tank
+  return pts;
+}
+
+const RG_WB = 3.18, RG_FRONT = 0.56, RG_CGH = 1.02;
+
+export const RINGER = {
+  id: 'ringer',
+  car: null, // (set below)
+  style: 'car',
+  price: 55000,
+  name: 'RINGER TRAYBACK',
+  tagline: 'V8 diesel · 35s · snorkel · front and rear lockers',
+  blurb: 'A station ute that has done twenty years on a cattle run: single cab, steel tray, a big lazy V8 diesel and a two inch lift on 35s. Part-time 4WD with low range, and a locker in each axle. It sits higher than the wagons, nothing hangs down behind the back wheels, and the snorkel lets it wade.',
+  L: 5.25,
+  B: 1.95,
+  mass: 2300,
+  thrust: 0,
+  top: 42,
+  idleRpm: 650,
+  maxRpm: 4200,
+  cyl: 8,
+  stats: { speed: 4, accel: 4, grip: 9, tricks: 3 },
+  colorways: [
+    { name: 'Station White', hull: 0xe8e8e2, deck: 0x8d9296, accent: 0x2a2c2e, seat: 0x3a3632, trim: 0x232323 },
+    { name: 'Sandy Taupe', hull: 0xb8a37e, deck: 0x8d9296, accent: 0x2a2c2e, seat: 0x3d332a, trim: 0x232323 },
+    { name: 'Mine Spec', hull: 0xe8e8e2, deck: 0x2b2d30, accent: 0xe3c21f, seat: 0x33332f, trim: 0x202020 },
+    { name: 'Midnight Blue', hull: 0x1f2c44, deck: 0x8d9296, accent: 0x2a2c2e, seat: 0x2a2c30, trim: 0x202020 },
+    { name: 'Red Dirt', hull: 0x8f3a26, deck: 0x2b2d30, accent: 0x2a2c2e, seat: 0x30281f, trim: 0x222222 },
+  ],
+};
+
+RINGER.car = {
+  model: 'ringer',
+  H: 2.0,
+  R: 0.445, // 35 inch muddies
+  tyreW: 0.31,
+  cgH: RG_CGH,
+  wb: RG_WB,
+  frontShare: RG_FRONT, // (nose heavy with nothing on the tray)
+  track: 1.62,
+  springTrack: 1.02, // coils up front, long leaves at the back
+  swayF: 1.1,
+  swayR: 0.55,
+  bump: 0.12,
+  droop: 0.22,
+  abs: true,
+  hz: 1.4, // (the leaves ride firm with the tray empty)
+  zeta: 0.34,
+  brakeF: 3300,
+  brakeR: 2100,
+  Iw: 4.4,
+  Ie: 0.42,
+  steerMax: 0.5,
+  torque: DIESEL_V8,
+  idle: 650,
+  stall: 1900,
+  redline: 4000,
+  conv: 1.9,
+  engineBrake: 150,
+  eff: 0.85,
+  gears: [4.529, 2.464, 1.49, 1.0, 0.75],
+  rev: 4.313,
+  final: 4.3, // (regeared for the 35s)
+  low: 2.488,
+  shiftUp: 3600,
+  shiftDown: 1200,
+  diffDrop: 0.2,
+  hull: uteHull(RG_WB * (1 - RG_FRONT), RG_WB * RG_FRONT, RG_CGH),
+  intake: [1.2, 0.0, -0.85], // (the snorkel takes it up to the roof)
+  hitch: [-3.02, -0.4],
+  bonnetCam: [1.0, 0.5, 0],
+  snorkel: true,
+  Cd: 0.64,
+  A: 3.3,
+  tyreMin: 33,
+  tyreMax: 37,
+  drive: 'part',
+  locks: ['OPEN', 'REAR', 'REAR + FRONT'],
+  lockers: 2,
+  noseHelp: 1, // (eases the gas when it stands up on its back wheels)
+};
+
+// A crate V8 on a mild cam: built to pull from nothing, not to rev
+const CRAWL_V8 = [
+  [800, 360],
+  [1500, 440],
+  [2500, 500],
+  [3500, 520],
+  [4500, 480],
+  [5200, 420],
+  [5800, 330],
+];
+
+// a tube frame: a flat skid plate between the axles, the ends tucked up
+// behind the tyres, rock sliders down each side, a cage over the seats
+function buggyHull(a, b, cgH) {
+  const g = -cgH;
+  const pts = [];
+  for (const z of [-1, 1]) {
+    pts.push([a + 0.42, g + 0.86, z * 0.4]); // the nose, between the front tyres
+    pts.push([-b - 0.5, g + 0.92, z * 0.44]); // the tail
+    pts.push([0.9, g + 0.62, z * 0.74]); // rock sliders
+    pts.push([-0.95, g + 0.62, z * 0.74]);
+    pts.push([0.75, g + 1.2, z * 0.66]); // the dash hoop
+    pts.push([0.2, g + 1.86, z * 0.58]); // the cage
+    pts.push([-0.9, g + 1.88, z * 0.58]);
+    pts.push([0.8, g + 0.58, z * 0.45]); // the belly skid
+    pts.push([-0.9, g + 0.58, z * 0.45]);
+  }
+  pts.push([0, g + 0.57, 0]);
+  return pts;
+}
+
+const GO_WB = 2.95, GO_FRONT = 0.5, GO_CGH = 0.84;
+
+export const GOANNA = {
+  id: 'goanna',
+  car: null, // (set below)
+  style: 'car',
+  price: 120000,
+  name: 'GOANNA BUGGY',
+  tagline: 'Tube frame · V8 · 42s on beadlocks · both diffs locked',
+  blurb: 'A rock buggy: a tube frame with two seats, a V8 behind the front axle and 42 inch tyres aired right down on beadlocks. Solid axles on long links and coilovers, a crawl box under the low range, a locker in each axle. It climbs ledges a wagon cannot get a wheel on to, and it leans a long way before it goes over.',
+  L: 4.4,
+  B: 2.46,
+  mass: 1850,
+  thrust: 0,
+  top: 40,
+  idleRpm: 850,
+  maxRpm: 5800,
+  cyl: 8,
+  stats: { speed: 5, accel: 6, grip: 10, tricks: 6 },
+  colorways: [
+    { name: 'Bone White', hull: 0xe9e7df, deck: 0xe9e7df, accent: 0xe9e7df, seat: 0x242424, trim: 0x1a1a1a },
+    { name: 'Lizard Green', hull: 0x6c9c2e, deck: 0x1d1e20, accent: 0x1d1e20, seat: 0x242424, trim: 0x1a1a1a },
+    { name: 'Ochre', hull: 0xc9792b, deck: 0x1d1e20, accent: 0x2b2d30, seat: 0x242424, trim: 0x1a1a1a },
+    { name: 'Dam Blue', hull: 0x2f6f9c, deck: 0xe9e7df, accent: 0xe9e7df, seat: 0x202020, trim: 0x18191a },
+    { name: 'Raw Steel', hull: 0x7d8286, deck: 0x7d8286, accent: 0xb5482a, seat: 0x242424, trim: 0x1a1a1a },
+  ],
+};
+
+GOANNA.car = {
+  model: 'goanna',
+  H: 1.9,
+  R: 0.535, // 42 inch rock tyres
+  tyreW: 0.37,
+  cgH: GO_CGH, // (the engine and the boxes sit right down between the axles: it climbs very steep rock before the nose comes up)
+  wb: GO_WB,
+  frontShare: GO_FRONT,
+  track: 2.08,
+  springTrack: 1.2, // (coilovers well inboard: the axles twist a long way)
+  swayF: 0.3,
+  swayR: 0.2,
+  bump: 0.2,
+  droop: 0.32, // about 20 inches of travel at each wheel
+  hz: 1.15,
+  zeta: 0.4,
+  bypass: 0.08,
+  brakeF: 4200,
+  brakeR: 3000,
+  hbT: 6000,
+  Iw: 7.5,
+  Ie: 0.26,
+  steerMax: 0.62, // (full hydraulic steering)
+  torque: CRAWL_V8,
+  idle: 850,
+  stall: 2300,
+  redline: 5600,
+  conv: 2.0,
+  engineBrake: 150,
+  eff: 0.85,
+  gears: [3.06, 1.63, 1.0],
+  rev: 2.29,
+  final: 8.6, // (with the reduction in the hubs)
+  low: 2.72, // (a crawl box: about 70 to 1 in first low)
+  shiftUp: 5200,
+  shiftDown: 1900,
+  diffDrop: 0.21,
+  hull: buggyHull(GO_WB * (1 - GO_FRONT), GO_WB * GO_FRONT, GO_CGH),
+  intake: [-0.7, 0.88, -0.4], // (the air filter sits up under the roof)
+  hitch: [-2.0, 0.02],
+  bonnetCam: [1.7, 0.48, 0], // (out past the shock hoops, over the winch)
+  snorkel: true,
+  psi: 14,
+  grip: 1.2, // sticky rock tyres
+  liftMin: -1,
+  liftMax: 3,
+  tyreMin: 40,
+  tyreMax: 44,
+  Cd: 1.05,
+  A: 3.5,
+  drive: 'part',
+  locks: ['OPEN', 'REAR', 'REAR + FRONT'],
+  lockStart: 1,
+  lockers: 2,
+  noseHelp: 1, // (eases the gas when it stands up on its back wheels)
+};
+
+export const CARS = [LC80, GQ, RINGER, GOANNA, TROPHY];
