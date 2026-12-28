@@ -284,6 +284,8 @@ export class Ocean {
       uZone: { value: waves.uZone },
       uSurfA: { value: waves.surf.uA },
       uSurfB: { value: waves.surf.uB },
+      uSurfD: { value: waves.surf.uD },
+      uSurfE: { value: waves.surf.uE },
       uSurfC: { value: waves.surf.uC },
       uTime: { value: 0 },
       uCenter: { value: new THREE.Vector2() },
