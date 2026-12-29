@@ -4,6 +4,7 @@
 import { NEWS_ART } from './newsart.js';
 
 export const NEWS = [
+  { id: 'surf', title: 'SURFING, REBUILT', body: 'New waves with real barrels, five kinds of wave, timed airs and two new leaderboards. Stop, tap SURF (or U) and jump in.', go: { help: true } },
   { id: 'cops', title: 'POLICE MISSIONS', body: 'Six chases, from Getaway to Most Wanted. Soak the police skis, thread the roadblocks, lose the helicopter, get paid.', go: { races: true } },
   { id: 'boats3', title: 'THREE NEW BOATS', body: 'The TAIPAN 185 bullet boat, the SQUALL CAT 420 racing inflatable, and the LUMPY 19: a jet boat with a cam so big it rocks at idle.', go: { ski: 'taipan' } },
   { id: 'tiers', title: 'GOLD, DIAMOND, LEGEND', body: 'Mastered a ski? It goes on now: three new mastery tiers, each with a new edition of its wrap, cash and Elite crates.', go: { tab: 'garage' } },
@@ -11,8 +12,7 @@ export const NEWS = [
   { id: 'tinny', title: 'TINNY BASHING', body: 'Stand a tinny up on its stern, balance it, then slam it down and bounce it up again.', go: { ski: 'tinny' } },
   { id: 'rider', title: 'REAL RIDERS', body: 'Every rider is new: proper faces, spray jackets and life vests. Make yours in the RIDER tab.', go: { tab: 'rider' } },
   { id: 'lights', title: 'PARTY LIGHTS', body: 'Ride 5 days in a row and win the lights for your skis and boats. Plus a free wrap every month.', go: { tab: 'progress' } },
-  { id: 'surf', title: 'SURFING', body: 'Stop, tap SURF (or U) and jump in with a board. Barrels, airs, and tow-ins to the giants.', go: { help: true } },
-  { id: 'surfschool', title: 'SURF SCHOOL', body: 'Never surfed? 5 short lessons, up to your first barrel. Pays $1,500.', go: { surfSchool: true } },
+  { id: 'surfschool', title: 'SURF SCHOOL', body: 'Never surfed? 6 short lessons, up to your first barrel and your first air. Pays $1,500.', go: { surfSchool: true } },
   { id: 'bikes', title: 'DIRT BIKES', body: 'Three motocross bikes on the Turquoise Coast. Wheelies, big jumps, and you can crash.', go: { ski: 'db250' } },
   { id: 'mx', title: 'MX TRACK', body: 'Chase the ghost of your best lap, race your mates, and go for the leaderboard.', go: { races: true } },
   { id: 'motors', title: 'REAL BOAT MOTORS', body: 'Outboards, surface drives and stern legs that steer, tilt and throw their own spray.', go: { ski: 'cat37' } },

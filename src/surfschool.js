@@ -1,5 +1,5 @@
-// Surf School: five short lessons at Breaker Beach, from paddling out to
-// getting barrelled.
+// Surf School: six short lessons at Breaker Beach, from paddling out to
+// getting barrelled and getting air.
 //
 // It watches what the surfer's really doing (surfing.js), so you learn by
 // doing it, and it knows every wave that's coming (surf.js), so each try puts
@@ -35,6 +35,8 @@ const KEYS = {
   pump: ['Space', 'X', 'PUMP'],
   grab: ['Space', 'X', 'GRAB ROPE'],
   go: ['Space', 'X', 'LET GO'],
+  air: ['Space', 'X', 'AIR'],
+  hold: ['Space', 'X', 'GRAB'],
   look: ['B', 'LEFT', 'REAR'],
   tow: ['T', 'RIGHT', 'TOW'],
 };
@@ -44,7 +46,7 @@ const WHY = {
   'OVER THE FALLS': "The lip threw you over. Pop up sooner, before it breaks.",
   'CLOSED OUT ON': 'That one broke all at once. Happens to everyone. Go again.',
   'THE LIP LANDED ON YOU': 'The lip came down on your head. Keep moving along the wave.',
-  'THE BARREL CLOSED': 'So close! It shut on you. Go again.',
+  'THE BARREL CLOSED': 'So close! It shut on you. Let go of the brake once the lip is over you. Go again.',
   'CAUGHT INSIDE': 'The white water got you. Stay put until you see PADDLE.',
   PEARLED: 'The nose of your board dug in. Pop up sooner, before it gets steep.',
   'TOO EARLY': "Too early. Wait until the wave's carrying you, then pop up.",
@@ -136,7 +138,7 @@ export class SurfSchool {
     // the offer, the first time you grab a board
     const o = el('section', 'tut-offer surf');
     o.hidden = true;
-    o.innerHTML = `<b>NEW TO SURFING?</b><p>Surf School gets you from paddling out to riding a barrel in 5 short lessons${this.here ? '' : ', over at Breaker Beach'}. It pays <b>$${PAY.toLocaleString()}</b> the first time.</p><div><button class="tut-go" type="button">START SURF SCHOOL</button><button class="tut-later" type="button">Not now</button></div>`;
+    o.innerHTML = `<b>NEW TO SURFING?</b><p>Surf School gets you from paddling out to riding a barrel and flying off the top in 6 short lessons${this.here ? '' : ', over at Breaker Beach'}. It pays <b>$${PAY.toLocaleString()}</b> the first time.</p><div><button class="tut-go" type="button">START SURF SCHOOL</button><button class="tut-later" type="button">Not now</button></div>`;
     hud.appendChild(o);
     o.querySelector('.tut-go').addEventListener('click', () => this.accept());
     o.querySelector('.tut-later').addEventListener('click', () => this.decline());
@@ -200,6 +202,9 @@ export class SurfSchool {
     const aside = (w) => (this.side > 0 ? 'RIGHT' : 'LEFT') + (w || '');
     // along the wave, a (radians) down the face from dead along it
     const along = (a) => (t) => (t.r.standing ? t.lineYaw(a) : t.aimShore());
+    // along the wave holding a height on its face (h: 0 the bottom, 1 the top):
+    // a little down it when you are above that, a little up it when below
+    const trim = (h) => (t) => (t.r.standing ? t.lineYaw(Math.max(-0.5, Math.min(0.6, (t.r.wi.frac - h) * 2.2))) : t.aimShore());
     const up = (t) => t.r.mode === 'ride' || t.r.mode === 'air';
     // up and down the face: the way to go right now (up: how steeply back up
     // it. Just along it is enough: the wave's coming up under you)
@@ -212,6 +217,23 @@ export class SurfSchool {
       return t.lineYaw(t.d.ph === 'up' ? upA : 1.2);
     };
     const easy = { ds: -16, dl: 12 }; // (just outside the peak, off on the open side)
+    // down to the bottom for speed, then straight up the face and off the top
+    const upOver = (t) => {
+      const r = t.r;
+      if (!r.standing) return t.aimShore();
+      if (r.mode === 'air') return null;
+      if (t.d.ph !== 'up' && r.wi.frac < 0.3) t.d.ph = 'up';
+      return t.lineYaw(t.d.ph === 'up' ? -0.95 : 1.1);
+    };
+    // (what the coach says on the way to an air; said: what to say in the air)
+    const airCoach = (said) => (t) => {
+      if (!up(t)) return null;
+      const r = t.r;
+      if (r.mode === 'air') return said(t, r);
+      if (r.airArm > 0) return 'Loaded! Hold your line to the top…';
+      if (r.lipNear && r.wi.frac > 0.5) return t.call(`<b>POP!</b> ${Tap} ${K('air')}`);
+      return t.d.ph === 'up' ? 'Straight up the wave…' : 'Down to the bottom for speed…';
+    };
     return [
       {
         name: 'Paddle out',
@@ -278,7 +300,7 @@ export class SurfSchool {
             title: 'Stay on it',
             text: () => `Same again. Once you're up, steer <b>${aside()}</b> and follow the arrow along the wave. Short taps, not long ones. Stay up for 5 seconds.`,
             wave: easy,
-            arrow: along(0.85),
+            arrow: trim(0.4),
             check: (t) => {
               if (up(t)) t.status(`${Math.min(5, t.d.up).toFixed(1)} / 5 s`, t.d.up / 5);
               return t.d.up >= 5;
@@ -294,7 +316,7 @@ export class SurfSchool {
             title: 'Pump for speed',
             text: () => `Catch one and follow the arrow. While you ride, ${tap} ${K('pump')} to push off the wave and speed up. Do it 3 times.`,
             wave: easy,
-            arrow: along(0.85),
+            arrow: trim(0.4),
             start: (t) => (t.n.pump = 0),
             check: (t) => {
               if (up(t)) t.status(`${Math.min(3, t.n.pump)} / 3 PUMPS`, t.n.pump / 3);
@@ -316,15 +338,15 @@ export class SurfSchool {
           },
           {
             title: 'Top turn',
-            text: () => `From the bottom, follow the arrow and the wave lifts you. Near the top, turn back down before you go over the back. Down, up, down: that's surfing.`,
+            text: () => `From the bottom, follow the arrow back up the wave. Near the top, turn back down before you go over the back. Down, up, down: that's surfing.`,
             wave: easy,
-            arrow: updown(0.25),
+            arrow: updown(-0.6),
             check: (t) => up(t) && t.d.high && t.rise() < -0.25,
             coach: (t) => {
               if (!up(t)) return null;
               if (t.d.ph === 'up' && t.rise() > 0.3) t.d.climb = true;
               if (t.d.climb && t.r.wi.frac > 0.5) t.d.high = true;
-              if (t.d.ph === 'up') return t.d.climb ? 'Up you go…' : 'Steer along the wave and let it lift you';
+              if (t.d.ph === 'up') return t.d.climb ? 'Up you go…' : 'Steer up the wave';
               return t.d.climb ? t.call('<b>NOW!</b> Turn back down') : 'Down to the bottom first…';
             },
           },
@@ -379,15 +401,51 @@ export class SurfSchool {
         steps: [
           {
             title: 'Ride the barrel',
-            text: () => `You start right where the wave breaks first. Catch it, pop up fast, then steer <b>${aside()}</b> along the arrow with short taps. Hold that line and the wave throws over you.`,
+            text: () => `You start right where the wave breaks first. Catch it, pop up, and steer <b>${aside()}</b> along the arrow. Then hold ${K('sit')} to slow down: the breaking part catches you up and throws over your head. Let go once you're in.`,
             wave: { ds: -10, dl: 5 },
-            arrow: along(0.85),
+            arrow: trim(0.3),
             check: (t) => {
               const b = t.r.mode === 'ride' ? t.r.barrelT || 0 : 0;
               if (b > 0.05) t.status(`IN THE BARREL ${b.toFixed(1)} s`, b / 0.8);
               return b >= 0.8;
             },
-            coach: (t) => (t.r.mode === 'ride' && t.r.barrel > 0.2 ? "You're in it! Hold your line!" : null),
+            coach: (t) => {
+              if (t.r.mode !== 'ride') return null;
+              if (t.r.barrel > 0.2) return "You're in it! Let go and hold your line!";
+              // (slow down until the lip is nearly on you, then let it come)
+              return t.r.rideT > 0.8 && t.r.wi.dc > 1 ? t.call(`Hold ${K('sit')} to slow down`) : 'Here it comes…';
+            },
+          },
+        ],
+      },
+      {
+        name: 'Get air',
+        intro: 'Last one, and the most fun: flying off the top of the wave and landing it.',
+        air: true,
+        steps: [
+          {
+            title: 'Pop off the top',
+            text: () => `Catch one and ride down to the bottom for speed. Then follow the arrow <b>straight up</b> the wave, and ${tap} ${K('air')} on the way up. You fly off the top. Let the board come down by itself.`,
+            wave: easy,
+            arrow: upOver,
+            check: (t) => !!t.d.landed && t.d.landed.pop > 0 && t.d.landed.h >= 0.4,
+            coach: airCoach(() => 'Flying! Hands off, and it lands by itself.'),
+          },
+          {
+            title: 'Time the pop',
+            text: () => `The pop is all timing. ${Tap} ${K('air')} <b>late</b>, just as you reach the top, and you go much higher. Too early and it's a small one. Get a <b>GOOD POP</b> or better.`,
+            wave: easy,
+            arrow: upOver,
+            check: (t) => !!t.d.landed && t.d.landed.pop >= 0.7 && t.d.landed.h >= 0.6,
+            coach: airCoach((t, r) => (r.air.pop >= 1 ? 'Perfect pop!' : r.air.pop >= 0.7 ? 'Good pop! Land it.' : `Too early. Wait for <b>POP!</b>, then ${tap} ${K('air')}.`)),
+          },
+          {
+            title: 'Grab it',
+            text: () => `Pop off the top again. In the air, <b>hold</b> ${K('hold')} to grab your board, and let go before you land. ${mob ? 'Steering' : K('steer')} in the air spins you, and on a short board ${K('sit')} flips you: those score big.`,
+            wave: easy,
+            arrow: upOver,
+            check: (t) => !!t.d.landed && t.d.landed.grab >= 0.25,
+            coach: airCoach((t, r) => (r.air.grab > 0.5 ? 'Got it! Let go before you land.' : t.call(`<b>GRAB!</b> Hold ${K('hold')}`))),
           },
         ],
       },
@@ -489,7 +547,7 @@ export class SurfSchool {
         for (let j = 0; j < S.count && clear; j++) {
           const o = S.waves[j];
           if (o.k === w.k || o.sc < w.sc || o.sc > s + 4) continue;
-          const pd = ((s - o.sb) / c) * SURF.vPeel;
+          const pd = ((s - o.sb) / c) * o.vp;
           if (pd >= -2 && Math.abs(l - o.lp) < pd + 12) clear = false;
         }
         if (clear) {
@@ -530,9 +588,11 @@ export class SurfSchool {
     this.t0 = performance.now();
     this.r.easy = true;
     this.surf.calm = 1;
+    // (and every wave is the one plain kind the lessons are written on)
+    this.surf.plainUntil = Infinity;
     // (from behind: left is left and right is right)
     this.cam0 = M.camMode;
-    M.camMode = 1;
+    M.camMode = 0;
     g.ui.hint.classList.remove('show');
     this.ui.card.classList.remove('end');
     g.schoolChanged();
@@ -550,8 +610,8 @@ export class SurfSchool {
     this.guide.visible = false;
     this.setHl(null);
     this.setCoach(null);
-    if (M.rider) M.rider.easy = false;
-    if (M.camMode === 1) M.camMode = this.cam0;
+    if (M.rider) M.rider.easy = M.rider.airOk = false;
+    if (M.camMode === 0) M.camMode = this.cam0;
     this.g.schoolChanged();
   }
 
@@ -619,6 +679,9 @@ export class SurfSchool {
     this.stepT = 0;
     if (!this.tries) this.readT = 0;
     this.d = { up: 0 };
+    // (airs are off in the lessons, so nobody flies off the top by mistake:
+    // all but the lesson that teaches them)
+    this.r.airOk = !!this.L[this.li].air;
     this.over = null;
     this.gap = 999;
     this.prog = null;
@@ -736,7 +799,10 @@ export class SurfSchool {
       d.towed = true;
       d.up = 0;
     } else if (e.type === 'grab') d.towed = false;
-    else if (e.type === 'wipe' || e.type === 'kick' || e.type === 'end') this.over = { type: e.type, why: e.why };
+    else if (e.type === 'land') {
+      d.landed = e;
+      d.ph = 'down';
+    } else if (e.type === 'wipe' || e.type === 'kick' || e.type === 'end') this.over = { type: e.type, why: e.why };
   }
 
   status(s, v) {
@@ -776,6 +842,7 @@ export class SurfSchool {
     if (this.d.had && !this.d.up && (o.type !== 'wipe' || o.why === 'CAUGHT INSIDE' || o.why === 'PEARLED')) return this.slowPop();
     if (o.type === 'wipe') return own[o.why] || WHY[o.why] || 'Wiped out. Go again.';
     if (o.type === 'kick') return 'You went over the back of the wave. Turn down it a bit sooner.';
+    if (o.why === 'soup') return 'The white water caught you up. Follow the arrow along the wave, away from where it breaks.';
     return 'You ran out of speed. Point down the wave to get going.';
   }
 
@@ -785,6 +852,9 @@ export class SurfSchool {
     // (the big sets come back once the lessons are over)
     const S = this.surf;
     if (!this.on && S.calm > 0) S.calm = Math.max(0, S.calm - dt / 6);
+    // (the waves already on their way stay as they are; the map's own kinds
+    // come back with the next ones)
+    if (!this.on && S.plainUntil === Infinity) S.plainUntil = g.phys.time;
     if (!this.offer.hidden) {
       this.offerT -= dt;
       if (this.offerT <= 0 || g.state !== 'ride') this.offer.hidden = true;
@@ -1088,7 +1158,7 @@ export class SurfSchool {
       return `<li class="${clean ? 'clean' : ''}"><span>${Ls.name}</span><b>${clean ? 'CLEAN' : this.skipped[i] ? 'SKIPPED' : 'DONE'}</b></li>`;
     }).join('');
     const K = g.mobile ? { g: '<b>LINE-UP</b>', b: '<b>BOARD</b>', c: '<b>CAM</b>' } : { g: '<kbd>G</kbd>', b: '<kbd>Q</kbd> <kbd>E</kbd>', c: '<kbd>C</kbd>' };
-    u.text.innerHTML = `<ol class="tut-score">${rows}</ol>${first ? `<span class="tut-sum"><b>+$${pay.toLocaleString()}</b> and ${XP} XP${this.skips > 1 ? ' (skipping more than one step pays less)' : ''}</span>` : ''}<span class="tut-sum">${K.g} takes you out to the waves. ${K.b} swaps boards and ${K.c} changes the camera. The Bombie has the giants.</span>`;
+    u.text.innerHTML = `<ol class="tut-score">${rows}</ol>${first ? `<span class="tut-sum"><b>+$${pay.toLocaleString()}</b> and ${XP} XP${this.skips > 1 ? ' (skipping more than one step pays less)' : ''}</span>` : ''}<span class="tut-sum">${K.g} takes you out to the waves. ${K.b} swaps boards and ${K.c} changes the camera.</span><span class="tut-sum">Out there the waves are not all like these. Each one is named as it comes: an <b>A-frame</b> goes left or right, a <b>point break</b> is a long wall one way, a <b>slab</b> a heavy barrel, a <b>wedge</b> a ramp for airs, a <b>roller</b> soft and easy. The Bombie has the giants.</span>`;
     u.live.hidden = u.barWrap.hidden = u.skip.hidden = u.reset.hidden = true;
     this.setCoach(null);
     this.renderActs([{ label: 'KEEP SURFING', main: true, fn: () => (this.closeEnd(), g.surf.lineup()) }]);
