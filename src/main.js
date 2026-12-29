@@ -5871,6 +5871,9 @@ class Game {
     const touching = T.wet > 0.15 || T.ground > 0.05;
     // (a tinny stood right up on its stern is not a crash)
     const bs = this.phys.bs;
+    // a racing cat with the wind under its floor: over backwards and on to its
+    // back, and nobody is driving it from there
+    if (bs && bs.st === 'over' && (T.uy < -0.3 || bs.t > 1.2)) return this.startWipeout('BLOWN OVER');
     if (T.uy < (bs && bs.st !== 'flat' ? -0.1 : 0.12) && touching) w.flipT += dt;
     else w.flipT = Math.max(0, w.flipT - dt * 2);
     if (w.flipT > 0.3 + 0.5 * a) return this.startWipeout('WIPEOUT');
@@ -6632,6 +6635,11 @@ class Game {
       if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LT') + ' brake (hold when stopped to reverse) · ' + pb('LS') + ' steer · ' + pb('RB') + pb('LB') + ' gears · ' + pb('A') + ' boost · ' + pb('B') + ' handbrake · ' + pb('X') + ' diff locks · ' + pb('VIEW') + ' low range · ' + pb('DOWN') + ' recover';
       return this.mobile ? 'GAS to go, BRAKE to stop (hold it when stopped to reverse). <b>4WD</b>, <b>LOW</b> and <b>LOCKS</b> for the soft and steep stuff.' : '<kbd>W</kbd> gas · <kbd>S</kbd> brake (hold when stopped to reverse) · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>E</kbd><kbd>Q</kbd> gears · <kbd>Shift</kbd> boost · <kbd>Space</kbd> handbrake · <kbd>C</kbd> 2WD/4WD · <kbd>Z</kbd> low range · <kbd>X</kbd> diff locks · <kbd>R</kbd> recover';
     }
+    if (this.spec.tunnel) {
+      // (a racing cat: it stands up from a jog, floats off waves, and must not be stood up flat out)
+      if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LS') + ' steer · hold ' + pb('B') + ' to pop the bow up and steer to balance · let go and it drops · <b>not flat out</b>: above 70 km/h the wind gets under it and blows it over backwards · off a wave ' + pb('B') + ' floats it further, ' + pb('A') + ' puts the nose down';
+      return this.mobile ? 'Hold GAS to get going, then PULL BACK to pop the bow up. STEER to balance, let go and it drops. <b>Not flat out</b>: above 70 km/h the wind gets under it and blows it over backwards. Off a wave PULL BACK floats it further, LEAN FWD puts the nose down.' : '<kbd>W</kbd> gas, then hold <kbd>Space</kbd> to pop the bow up · <kbd>A</kbd><kbd>D</kbd> to balance · let go and it drops · <b>not flat out</b>: above 70 km/h the wind gets under it and blows it over backwards · off a wave <kbd>Space</kbd> floats it further, <kbd>Shift</kbd> puts the nose down (and slides it on the water)';
+    }
     if (this.spec.bash) {
       if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LS') + ' steer · get going, then hold ' + pb('B') + ' to stand it up and steer to balance · let go to slam it down, and hold again on the slam to bash · ' + pb('A') + ' slide';
       return this.mobile ? 'Hold GAS to get going, then move your thumb to PULL BACK to stand it up (it keeps the gas on). STEER to balance. Let go to slam it down, and pull again on the slam to bash.' : '<kbd>W</kbd> gas, then hold <kbd>Space</kbd> to stand it up · <kbd>A</kbd><kbd>D</kbd> to balance · let go to slam it down, and hold it again on the slam to bash · hold <kbd>Shift</kbd> to slide · <kbd>S</kbd> reverse';
@@ -7002,13 +7010,15 @@ class Game {
       }
       if (T.slam > 0) {
         const s = clamp(T.slam, 0.15, 1);
-        this.audio.tinSlam(s);
+        // (a tin belly bangs, an inflatable's tubes whump)
+        if (this.spec.tunnel) this.audio.tubeSlam(s);
+        else this.audio.tinSlam(s);
         this.cam.shake = Math.max(this.cam.shake, s * 0.9);
         this.input.rumble(0.4 + 0.6 * s, 0.6 * s + 0.2, 140 + 160 * s);
         this.effects.impactFlag = this.effects.smallImpact = 0;
       }
       if (T.lost) this.tricks.bashLost = true;
-      T.dig = T.slam = T.lost = 0;
+      T.dig = T.slam = T.lost = T.blown = 0;
     }
     if (this.effects.impactFlag > 2.4) {
       const s = clamp((this.effects.impactFlag - 2) / 9, 0.1, 1);

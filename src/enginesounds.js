@@ -170,6 +170,16 @@ const VOICES = {
     exhaust: 'under', voices: 1, gurgle: 1.25, intake: 0.7, level: 0.85, drive: 1.05,
     gear: { by: 'rpm', k: 14, gain: 0.004 },
   },
+  // the racing cat's 50: a three-cylinder two-stroke in race tune, on a boat
+  // with nothing to deaden it. Sharper and louder than the tinny's 40, a hard
+  // rasp that goes to a scream every time the prop comes out of the water
+  squall: {
+    kind: 'outboard', fires: 6, cylOff: [0, 0.012, -0.01, 0, 0.012, -0.01], cylAmp: [1, 0.9, 0.96, 1, 0.9, 0.96],
+    f: [172, 450, 1080, 2700], bw: [84, 170, 350, 1050], g: [0.8, 0.9, 0.7, 0.38],
+    noise: 1.1, lump: 0.2, thump: 0.5, seed: 59,
+    exhaust: 'under', voices: 1, gurgle: 1.0, intake: 1.35, level: 1.05, drive: 1.3,
+    gear: { by: 'rpm', k: 13, gain: 0.004 },
+  },
   // three V8 outboards: the exhaust goes out through the props, so on the
   // plane you mostly hear the powerheads and the gearcases whining; at rest
   // they burble out of the idle relief
