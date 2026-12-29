@@ -36,7 +36,7 @@ const MASS = 80; // rider and board
 const ROPE_K = 2600; // N per metre of stretch (a little stretch, like poly line)
 const ROPE_C = 340; // N per m/s
 const LATE = 0.22; // s after leaving the wake a late press of the load still gives some spring
-const FLIP_AIR = 0.72; // s of air left that a flip or a roll needs to be thrown
+const FLIP_AIR = 0.85; // s of air left that a flip or a roll needs to be thrown
 const SPIN_AIR = 0.5; // and a half turn of a spin
 const ARM = 1500; // above this the arms give: elbows straighten, the hips get pulled over the board
 const HANDLE_MAX = 2500; // more than this in the hands for a moment and it's pulled out of them
@@ -700,7 +700,24 @@ export class Boarder {
     if (this.hold && E.towYaw !== undefined && E.ropeLen) {
       const lat = (this.pos.x - E.tow.x) * Math.sin(E.towYaw) + (this.pos.z - E.tow.z) * Math.cos(E.towYaw);
       const wide = smoothstep(0.58, 0.78, Math.abs(lat) / E.ropeLen);
-      if (wide > 0 && eT * (rx * Math.sin(E.towYaw) + rz * Math.cos(E.towYaw)) * lat > 0) eT *= 1 - wide;
+      const outK = (rx * Math.sin(E.towYaw) + rz * Math.cos(E.towYaw)) * lat; // + : the toe side is the way out
+      if (wide > 0 && eT * outK > 0) eT *= 1 - wide;
+      // The beach or a shoal close by on the outside: you come off the edge
+      // that is taking you onto it and lean back in towards the boat. (The
+      // driver keeps to open water, but out wide you can find the shallows
+      // it went past.)
+      // (the side you are on, or are heading for)
+      const nx = Math.sin(E.towYaw), nz = Math.cos(E.towYaw);
+      const vl = (this.vel.x - E.towV.x) * nx + (this.vel.z - E.towV.z) * nz;
+      const sg = Math.sign(lat + 0.8 * vl) || 1;
+      const lx = this.pos.x + this.vel.x * 0.6, lz = this.pos.z + this.vel.z * 0.6;
+      const shore = E.ground(lx + nx * sg * 3, lz + nz * sg * 3) > S.h - 0.9 ? 1 : E.ground(lx + nx * sg * 6, lz + nz * sg * 6) > S.h - 0.9 ? 0.6 : 0;
+      this.shore = shore;
+      if (shore > 0 && plan > 0.3) {
+        const toeOut = (rx * nx + rz * nz) * sg; // + : the toe side faces the shallows
+        const inE = -Math.sign(toeOut || 1) * 0.75 * shore; // the edge that takes you away from them
+        if (eT * toeOut > 0 || Math.abs(eT) < Math.abs(inE)) eT = inE;
+      }
     }
     this.edge += clamp(eT - this.edge, -3.0 * h, 3.0 * h);
     // more pull than you can lean against stands you up off your edge, so
@@ -796,7 +813,7 @@ export class Boarder {
     if (hop || (able && ((peak && this.vys > (c > 0 ? 0.5 : 0.8)) || thrown))) {
       const up = Math.max(vys1, this.vys, 0);
       const lip = clamp(up / 2.5, 0, 1);
-      const eff = hop ? 0.75 * c : Math.min(1, 0.4 * cut + 0.75 * c);
+      const eff = hop ? 0.75 * c : Math.min(1, 0.5 * cut + 0.75 * c);
       this.events.push({ type: 'pop', lip, charge: c, cut, held: !!I.load, hop });
       this.charge = 0;
       this.keep = 0;
@@ -937,20 +954,20 @@ export class Boarder {
     A.tRem = tRem;
     // Spins, flips and rolls: one fresh press in the air throws one, and it
     // comes round in time for the landing (a half turn for a spin, right
-    // round for a flip or a roll). It only goes on a jump you loaded your
-    // legs for, with the air left to land it: a press on a hop, or a change
-    // of mind on the steering as the wake bumps you up, does nothing.
+    // round for a flip or a roll). It only goes with the air left to land
+    // it: a press on a hop, or a change of mind on the steering as the wake
+    // bumps you up, does nothing.
     const PI2 = Math.PI * 2;
     if (I.flipHit) {
       if (Math.abs(A.flipT - A.flip) < 1) {
-        if (A.loaded && tRem >= FLIP_AIR) A.flipT += Math.sign(I.flipHit) * PI2;
+        if (tRem >= FLIP_AIR) A.flipT += Math.sign(I.flipHit) * PI2;
         else this.events.push({ type: 'noair', what: 'flip', t: A.t });
       }
       I.flipHit = 0;
     }
     if (I.rollHit) {
       if (Math.abs(A.rollT - A.roll) < 1) {
-        if (A.loaded && tRem >= FLIP_AIR) A.rollT += Math.sign(I.rollHit) * PI2;
+        if (tRem >= FLIP_AIR) A.rollT += Math.sign(I.rollHit) * PI2;
         else this.events.push({ type: 'noair', what: 'roll', t: A.t });
       }
       I.rollHit = 0;
@@ -961,6 +978,8 @@ export class Boarder {
     if (sd && !A.spinGo) {
       // (the first half turn is thrown on the way up, off the wake: a press
       // at the steering on the way down, to line up the next cut, is not one)
+      // (and only on a jump you loaded your legs for: A and D are the
+      // steering too)
       if (A.loaded && tRem >= SPIN_AIR && (A.spinT !== 0 || this.vel.y > -0.5)) {
         A.spinT = Math.round(A.spin / Math.PI) * Math.PI - sd * Math.PI;
         A.spinGo = true;
@@ -1249,7 +1268,7 @@ export function nameTrick(A, ev, wakeW) {
     pts += 260 + 420 * Math.min(1.5, A.grabs[gi]);
   }
   // across both wakes
-  const w2w = wakeW > 0 && Math.sign(A.side) !== Math.sign(ev.side) && Math.abs(A.side) > wakeW * 0.55 && Math.abs(ev.side) > wakeW * 0.55;
+  const w2w = wakeW > 0 && Math.sign(A.side) !== Math.sign(ev.side) && Math.abs(A.side) > wakeW * 0.5 && Math.abs(ev.side) > wakeW * 0.5;
   if (!parts.length) {
     if (A.t < 0.32) return null;
     parts.push(A.popped && A.maxH < 0.45 && !w2w ? 'OLLIE' : A.t > 1.4 ? 'HUGE AIR' : 'WAKE JUMP');

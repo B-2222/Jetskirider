@@ -281,13 +281,13 @@ export class WakeSchool {
       u.text.innerHTML = (t ? 'Push ' + k('steer') + ' left or right' : 'Hold ' + k('steer').replace(' and ', ' or ')) + ' to lean on an edge and cut across behind the boat. Go out past the wake on one side, then cut back through it and out past the other.';
     } else if (id === 'jump') {
       this.title('JUMP THE WAKE');
-      u.text.innerHTML = 'Go out wide, then cut back in hard at the wake' + (t ? '' : ' (keep the steering key held)') + '. Hold ' + k('pop') + ' as you come in: you crouch, and spring off the top of the wake. There is no timing to get right.';
+      u.text.innerHTML = 'Go out wide, then cut back in hard at the wake' + (t ? '' : ' (keep the steering key held)') + ': a hard cut jumps it by itself. Hold ' + k('pop') + ' as you come in to crouch and spring off it much higher. There is no timing to get right.';
     } else if (id === 'grab') {
       this.title('GRAB THE BOARD');
       u.text.innerHTML = 'Jump the wake again. Once you are in the air, hold ' + k('grab') + ' and keep it held until just before you land.';
     } else {
       this.title('SPIN A 180');
-      u.text.innerHTML = 'Jump the wake. Once you are in the air, let go of the steering and ' + (t ? 'push ' + k('steer') + ' to one side' : 'press ' + k('steer').replace(' and ', ' or ')) + ' once: the board turns half way round by itself. You land riding backwards: that is riding switch.';
+      u.text.innerHTML = 'Jump the wake with ' + k('pop') + ' held for a big one. Right as you leave the wake, ' + (t ? 'push ' + k('steer') + ' to one side' : 'press ' + k('steer').replace(' and ', ' or ')) + ' once: the board turns half way round by itself. You land riding backwards: that is riding switch.';
     }
   }
 
@@ -483,7 +483,7 @@ export class WakeSchool {
       if (t && half >= 1) return this.pass(label);
       if (!t) return this.coach('That hop was too small to spin. Cut in harder and hold ' + k('pop') + ' into the wake for more air.');
       if (++this.tries >= 5) return this.pass(label, 'No spin yet, but that will do.');
-      this.coach('Good jump, but no spin. The key you held to cut in does not count: let go of ' + k('steer') + ' as you leave the wake, then press it once.');
+      this.coach('Good jump, but no spin. Hold ' + k('pop') + ' into the wake, then press ' + k('steer').replace(' and ', ' or ') + ' once right as you leave it, while you are still going up. The key you held to cut in does not count.');
     }
     this.popped = false;
   }

@@ -199,7 +199,7 @@ export class WakeMode {
     const pad = g.input.usingGamepad;
     const touch = g.mobile && !pad;
     if (name === 'steer') return pad ? pb('LS') : touch ? 'the <b>STEER</b> stick' : '<kbd>A</kbd> and <kbd>D</kbd>';
-    if (name === 'pop') return pad ? pb('RT') : touch ? '<b>LOAD / POP</b>' : '<kbd>Space</kbd>';
+    if (name === 'pop') return pad ? pb('RT') : touch ? '<b>JUMP</b>' : '<kbd>Space</kbd>';
     if (name === 'flip') return pad ? pb('LS') + ' up or down' : touch ? '<b>FRONT FLIP</b> or <b>BACKFLIP</b>' : '<kbd>W</kbd> or <kbd>S</kbd>';
     if (name === 'back') return pad ? pb('LS') + ' down' : touch ? '<b>BACKFLIP</b>' : '<kbd>S</kbd>';
     if (name === 'roll') return pad ? pb('LB') + ' or ' + pb('RB') : touch ? '<b>ROLL</b>' : '<kbd>Q</kbd> or <kbd>E</kbd>';
@@ -339,7 +339,7 @@ export class WakeMode {
 
   firstTip() {
     const g = this.g;
-    if (g.mobile && !g.input.usingGamepad) g.showHint('<b>WAKEBOARD:</b> hang on, the boat pulls you up. Steer out wide, then cut back in hard at the wake to jump it. Hold <b>LOAD / POP</b> as you cut in to go higher. <b>' + this.craftWord() + '</b> gets you back aboard.', 9);
+    if (g.mobile && !g.input.usingGamepad) g.showHint('<b>WAKEBOARD:</b> hang on, the boat pulls you up. Steer out wide, then cut back in hard at the wake to jump it. Hold <b>JUMP</b> as you cut in to go higher. <b>' + this.craftWord() + '</b> gets you back aboard.', 9);
     else g.showHint('<b>WAKEBOARD:</b> hang on, the boat pulls you up. ' + this.k('steer') + ' carve: go out wide, then cut back in hard at the wake to jump it. Hold ' + this.k('pop') + ' as you cut in to go higher. ' + this.k('wake') + ' gets you back aboard.', 9);
   }
 
@@ -467,7 +467,7 @@ export class WakeMode {
     // (or just after you land, as it comes tight again)
     // (and riding, a hard cut from right out wide is not one either: only a
     // real snatch takes it)
-    if (this.b) this.b.grip = this.ai.state !== 'cruise' ? 1.7 : this.b.mode === MODE.AIR || this.snapT > 0 ? 1.5 : 1.3;
+    if (this.b) this.b.grip = this.ai.state !== 'cruise' ? 1.7 : 1.56;
   }
 
   readInput(ctl) {
@@ -482,7 +482,7 @@ export class WakeMode {
     const pad = !!inp.usingGamepad;
     const touchOnly = inp.touch.active && !pad && !inp.keys.size;
     const kb = !pad && !touchOnly;
-    // Space (RT on a controller, the LOAD / POP button on a phone): crouch
+    // Space (RT on a controller, the JUMP button on a phone): crouch
     // and load the line. (Not W: that is the gas on a ski, and a thumb held
     // on it out of habit must not do anything on the board)
     const loadKey = kb ? ctl.lean < -0.5 : ctl.throttle > 0.3;
@@ -885,7 +885,7 @@ export class WakeMode {
 
   ctlHint() {
     const g = this.g, k = (n) => this.k(n);
-    if (g.mobile && !g.input.usingGamepad) return 'Up! Steer out wide, then cut back in hard at the wake to jump it. Hold <b>LOAD / POP</b> as you cut in to go higher. In a big jump, one press: steer spins, <b>BACKFLIP</b> and <b>FRONT FLIP</b> flip, <b>ROLL</b> rolls. <b>GRAB</b> grabs.';
+    if (g.mobile && !g.input.usingGamepad) return 'Up! Steer out wide, then cut back in hard at the wake to jump it. Hold <b>JUMP</b> as you cut in to go higher. In a big jump, one press: steer spins, <b>BACKFLIP</b> and <b>FRONT FLIP</b> flip, <b>ROLL</b> rolls. <b>GRAB</b> grabs.';
     return 'Up! ' + k('steer') + ' carve: go out wide, then cut back in hard at the wake to jump it. Hold ' + k('pop') + ' as you cut in to go higher. In a big jump, one press: ' + k('steer') + ' spin, ' + k('flip') + ' flip, ' + k('roll') + ' roll. ' + k('grab') + ' grabs. ' + k('letgo') + ' lets go of the rope.';
   }
 
@@ -1000,7 +1000,7 @@ export class WakeMode {
       $('hud').classList.remove('wkg-on');
     }
     // a phone's buttons say what they do on the board
-    const lbl = { gas: 'LOAD / POP', brake: 'LET GO', fwd: 'FRONT FLIP', back: 'BACKFLIP', trimDown: 'ROLL ↺', trimUp: 'ROLL ↻', trick: 'GRAB' };
+    const lbl = { gas: 'JUMP', brake: 'LET GO', fwd: 'FRONT FLIP', back: 'BACKFLIP', trimDown: 'ROLL ↺', trimUp: 'ROLL ↻', trick: 'GRAB' };
     for (const [k, v] of Object.entries(lbl)) {
       const b = document.querySelector('#touch [data-btn="' + k + '"]');
       if (!b) continue;
@@ -1048,7 +1048,7 @@ export class WakeMode {
     if (now && b.charge < 0.05) {
       this.callT = 0.25;
       const pad = g.input.usingGamepad;
-      this.shout('<b>HOLD ' + (pad ? 'RT' : g.mobile ? 'LOAD' : 'SPACE') + '!</b>');
+      this.shout('<b>HOLD ' + (pad ? 'RT' : g.mobile ? 'JUMP' : 'SPACE') + '!</b>');
     } else if ((this.callT = (this.callT || 0) - dt) <= 0) this.shout('');
   }
 
