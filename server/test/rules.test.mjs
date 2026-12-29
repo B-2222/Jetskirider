@@ -522,11 +522,12 @@ test('the new 4WDs cost what the garage says', () => {
 // ------------------------------------------------------------ the tiers past MASTERED
 // (GOLD, DIAMOND, LEGEND: src/progress.js)
 const TIERS = await import('../../src/progress.js');
+const [GOLD, DIAMOND, LEGEND] = TIERS.MASTERY_TIERS;
 
 test('XP ridden before there were tiers is claimed once, paid in full, and none of it is riding money', () => {
   // a save from before the tiers: far past MASTERED on two skis, nothing claimed
   const c = rich();
-  c.data.mast = { rxp: 620000, gti: 140000, trixx: 34000 };
+  c.data.mast = { rxp: LEGEND.xp + 120000, gti: GOLD.xp + 40000, trixx: 34000 };
   const { P, M } = start(raw(c));
   assert.equal(c.mastery('rxp').lv, 10); // (MASTERED, and no more, until it is claimed)
   const cash = c.data.cash, elite = c.data.elite;
@@ -569,11 +570,12 @@ test('riding a ski from MASTERED to LEGEND is never touched', () => {
   c.addMastery('gtr', 33000);
   let { P, M } = start(raw(c));
   let now = T0, tiers = 0;
-  // (four minutes at a time, as fast as the best riders level a ski)
+  // (four minutes at a time, as fast as the best riders level a ski: 8,000
+  // XP a minute, which is LEGEND in a little over five hours)
   for (let i = 0; i < 80; i++) {
     now += 240000;
     c.ridden(240, 900);
-    for (const u of c.addMastery('gtr', 6000)) if (u.tier) tiers++;
+    for (const u of c.addMastery('gtr', 32000)) if (u.tier) tiers++;
     const r = judge(P, M, raw(c), now);
     assert.deepEqual([r.stale, r.changed, r.flags], [undefined, false, []], 'step ' + i);
     P = read(JSON.parse(Career.pack(r.d)));
@@ -586,7 +588,7 @@ test('riding a ski from MASTERED to LEGEND is never touched', () => {
 
 test('a save keeps its claimed tiers through a game page from before them', () => {
   const c = rich();
-  c.data.mast = { rxp: 120000 };
+  c.data.mast = { rxp: GOLD.xp + 20000 };
   c.claimTiers();
   const s = start(raw(c));
   // (the old page cleans the save with its own rules: the claim is a string
@@ -595,6 +597,22 @@ test('a save keeps its claimed tiers through a game page from before them', () =
   assert.ok(old.chal.includes('gold:rxp'));
   const r = judge(s.P, s.M, JSON.parse(Career.pack(old)), T0 + 5000);
   assert.deepEqual([r.stale, r.changed, r.flags], [undefined, false, []]);
+});
+
+test('the top tiers are the long grind, and a save keeps the XP for them', () => {
+  // (DIAMOND and LEGEND are far above the XP a save used to keep: 1,033,000)
+  assert.ok(DIAMOND.xp >= 5 * GOLD.xp && LEGEND.xp >= 3 * DIAMOND.xp);
+  assert.deepEqual([GOLD.pay, DIAMOND.pay, LEGEND.pay], [25000, 50000, 100000]);
+  const c = rich();
+  c.data.mast = { rxp: LEGEND.xp + 5, gti: 9e12 };
+  const kept = Career.clean(JSON.parse(JSON.stringify(raw(c)))).mast;
+  assert.equal(kept.rxp, LEGEND.xp + 5);
+  assert.equal(kept.gti, TIERS.MASTERY_XP_CAP);
+  assert.ok(TIERS.MASTERY_XP_CAP > LEGEND.xp);
+  // a save from before the change, at the most it could hold, is DIAMOND and not LEGEND
+  const o = rich();
+  o.data.mast = { rxp: 1033000 };
+  assert.deepEqual(o.claimTiers().map((u) => u.lv), [11, 12]);
 });
 
 test('every tier claim fits where it is kept', () => {

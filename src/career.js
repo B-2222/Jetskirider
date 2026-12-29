@@ -8,7 +8,7 @@ import { SKIS, TRIMX, trimxBase } from './specs.js';
 import { MAX_LEVEL, MAX_PRESTIGE, xpFor, levelPay, newTitleAt } from './levels.js';
 import { dailyFor, dailyStep, monthFor, SWEEP_PAY, streakPay, STREAK_DAYS, STREAK_WRAP } from './daily.js';
 import { itemOf } from './cosmetics.js';
-import { masteryOf, masteryPay, masteryCrate, masteryElite, tierOf, tierKey, tiersClaimed, MASTERY_XP, MASTERY_MAX, rollCrate, DUPE_PAY, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY } from './progress.js';
+import { masteryOf, masteryPay, masteryCrate, masteryElite, tierOf, tierKey, tiersClaimed, MASTERY_XP_CAP, rollCrate, DUPE_PAY, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY } from './progress.js';
 import { kv } from './storage.js';
 import { cleanChar } from './look.js';
 
@@ -238,7 +238,7 @@ export class Career {
     }
     if (d.eq && typeof d.eq === 'object') for (const k of ['wrap', 'jet', 'dec', 'glow', 'fit', 'tag']) if (typeof d.eq[k] === 'string' && itemOf(k, d.eq[k])) out.eq[k] = d.eq[k];
     out.char = cleanChar(d.char);
-    if (d.mast && typeof d.mast === 'object') for (const [k, v] of Object.entries(d.mast)) if (SKIS.some((sk) => sk.id === k) && Number.isFinite(v)) out.mast[k] = Math.max(0, Math.min(MASTERY_XP[MASTERY_MAX] + 1e6, Math.floor(v)));
+    if (d.mast && typeof d.mast === 'object') for (const [k, v] of Object.entries(d.mast)) if (SKIS.some((sk) => sk.id === k) && Number.isFinite(v)) out.mast[k] = Math.max(0, Math.min(MASTERY_XP_CAP, Math.floor(v)));
     if (Array.isArray(d.book)) out.book = [...new Set(d.book.filter((k) => typeof k === 'string' && k.length < 40))];
     if (Array.isArray(d.chal)) out.chal = [...new Set(d.chal.filter((k) => typeof k === 'string' && k.length < 24))];
     out.crates = int(d.crates, 0, 999, 0);
