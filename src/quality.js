@@ -10,11 +10,20 @@
 // is kept too, so the next visit starts there instead of working down again.
 
 import { kv } from './storage.js';
+import { SAFE_KEY } from './blackbox.js';
 
 const KEY = 'jetski-rider-gfx';
 const SLOW_KEY = 'jetski-rider-gfx-slow'; // when this computer was found too slow
 const TIER_KEY = 'jetski-rider-gfx-tier'; // the step it settled on: "step,when,smooth edges (1) or not (0)"
 const SLOW_DAYS = 14;
+// A SAFE start (blackbox.js): the browser took the 3D picture away in the
+// first seconds of the last start and did not give it back, so for a few days
+// the game starts as plainly as it can: the light graphics from their first
+// plain step down (no shadows, the plainest water), no smoothed edges, no
+// re-baked sky reflection, and nothing asked of the graphics that it can do
+// without. Picking any graphics in Settings ends it.
+const SAFE_DAYS = 3;
+const SAFE_STEP = 3;
 export const GFX_MODES = ['auto', 'mobile', 'full', 'ultra'];
 
 // pr: pixels drawn per screen point; dens: how much spray; shadow: redraw the
@@ -67,7 +76,16 @@ export function weakComputer() {
 // that has had to go down to the third step; it then stays that way, so it
 // does not swing between the two from one visit to the next).
 export function gfxStart(coarse) {
-  let m = 'auto', slow = 0, step = 0, rough = false;
+  let m = 'auto', slow = 0, step = 0, rough = false, safe = false;
+  try {
+    const at = +localStorage.getItem(SAFE_KEY) || 0;
+    safe = at > 0 && Date.now() - at < SAFE_DAYS * 86400000;
+    // (?safe=1 tries it, ?safe=0 goes without for this visit)
+    const ask = new URLSearchParams(location.search).get('safe');
+    if (ask !== null) safe = ask !== '0';
+  } catch {
+    /* storage unavailable */
+  }
   try {
     m = kv.getItem(KEY) || 'auto';
     slow = +kv.getItem(SLOW_KEY) || 0;
@@ -82,9 +100,12 @@ export function gfxStart(coarse) {
   // (ULTRA is for a strong computer: never on a phone)
   const mode = GFX_MODES.includes(m) && !(m === 'ultra' && coarse) ? m : 'auto';
   const slowPC = fresh(slow);
-  const guess = !coarse && mode === 'auto' && !slowPC && weakComputer();
-  const lite = mode === 'mobile' || (mode === 'auto' && (coarse || slowPC || guess));
-  return { mode, slowPC, guess, step, lite, noAA: lite && !coarse && (rough || weakComputer()) };
+  // (a safe start does not look at the graphics chip either: weakComputer
+  // opens a 3D picture of its own to do that)
+  const guess = !safe && !coarse && mode === 'auto' && !slowPC && weakComputer();
+  const lite = safe || mode === 'mobile' || (mode === 'auto' && (coarse || slowPC || guess));
+  if (safe) step = Math.max(step, SAFE_STEP);
+  return { mode, slowPC, guess, step, lite, safe, noAA: safe || (lite && !coarse && (rough || weakComputer())) };
 }
 
 export class Quality {
@@ -97,6 +118,7 @@ export class Quality {
     this.guess = start.guess;
     this.step0 = start.step; // where the light graphics begin (last visit's step)
     this.noAA = start.noAA; // drawn without smoothed edges
+    this.safe = !!start.safe; // a safe start: as plain as it gets, and it stays there
     this.slowRun = 0; // slow stretches in a row (full graphics on a computer)
     this.lite = null;
     this.plain = false; // on one of the plainest steps
@@ -117,7 +139,7 @@ export class Quality {
   }
 
   get wantsLite() {
-    return this.mode === 'mobile' || (this.mode === 'auto' && (this.g.mobile || this.slowPC || this.guess));
+    return this.safe || this.mode === 'mobile' || (this.mode === 'auto' && (this.g.mobile || this.slowPC || this.guess));
   }
 
   // the lowest step this device can go to
@@ -127,7 +149,7 @@ export class Quality {
 
   // ULTRA: only ever because the player picked it
   get wantsUltra() {
-    return this.mode === 'ultra' && !this.g.mobile;
+    return !this.safe && this.mode === 'ultra' && !this.g.mobile;
   }
 
   // AUTO on a computer is watching the frame rate (and may go lighter)
@@ -141,6 +163,17 @@ export class Quality {
     if (mode === 'auto' && this.mode !== 'auto') this.forgetSlow();
     // (a new choice starts from the top step)
     if (mode !== this.mode) this.step0 = 0;
+    // (and ends a safe start: the player has chosen)
+    if (this.safe) {
+      this.safe = false;
+      this.step0 = 0;
+      this.lite = null; // (so apply() sets everything again)
+      try {
+        localStorage.removeItem(SAFE_KEY);
+      } catch {
+        /* ignore */
+      }
+    }
     this.mode = mode;
     try {
       kv.setItem(KEY, mode);
@@ -208,7 +241,8 @@ export class Quality {
     if (on) {
       // (from the step it settled on last visit; it may climb two back up)
       const i = Math.min(this.step0, this.last);
-      this.best = Math.max(0, i - 2);
+      // (a safe start never climbs back to the steps with shadows)
+      this.best = this.safe ? Math.max(SAFE_STEP, i - 2) : Math.max(0, i - 2);
       this.use(i, false);
     } else {
       this.plain = false;
@@ -248,7 +282,9 @@ export class Quality {
     const was = this.plain;
     this.tier = i;
     this.plain = !!T.plain;
-    g.maxPR = g.pr = Math.min(T.pr, window.devicePixelRatio || 1, this.full.pr);
+    // (a safe start is plain, not blurred: a full pixel for each screen point
+    // on its first step)
+    g.maxPR = g.pr = Math.min(this.safe && i === SAFE_STEP ? 1 : T.pr, window.devicePixelRatio || 1, this.full.pr);
     g.effects.density = T.dens;
     g.sun.castShadow = T.shadow > 0;
     g.renderer.shadowMap.autoUpdate = false;
@@ -256,7 +292,8 @@ export class Quality {
     g.ocean.setLite(T.plain ? 2 : 1);
     g.resize();
     if (was !== this.plain) g.onQuality?.();
-    if (!keep) return;
+    // (a safe start's step is not what this device settled on by itself)
+    if (!keep || this.safe) return;
     this.step0 = i;
     try {
       kv.setItem(TIER_KEY, i + ',' + Date.now() + ',' + (this.noAA || i >= ROUGH ? 0 : 1));
@@ -318,6 +355,9 @@ export class Quality {
   // it's struggling, and back up once it has been smooth for a good while
   tick(dt) {
     if (document.hidden || dt > 0.4) return;
+    // (while the drawing is traced, blackbox.js, the frames are slow from the
+    // questions and not from the device)
+    if (this.g.box && this.g.box.tracing) return;
     if (this.calm > 0) {
       this.calm -= dt;
       return;
@@ -343,7 +383,7 @@ export class Quality {
         // still 30, and not from the work: the phone is saving power and
         // runs everything at 30, so have the better picture
         this.capped = true;
-        this.use(1, false);
+        this.use(this.safe ? SAFE_STEP : 1, false);
       } else if (ms > 24) {
         // nothing left to turn down: an even 30 beats a jumpy 40
         this.half = true;

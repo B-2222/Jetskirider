@@ -88,6 +88,7 @@ import { Install } from './install.js';
 import { FullScreen } from './fullscreen.js';
 import { Earn } from './earn.js';
 import { FirstRide, SCHOOL_MAP } from './firstride.js';
+import { BlackBox } from './blackbox.js';
 import { KeyGuide } from './keyguide.js';
 import { BikeSchool, savedBikeLesson, bikeSchoolDone, bikeSchoolOwes } from './bikeschool.js';
 import { CG } from './crazy.js';
@@ -208,8 +209,6 @@ const RIG_LIMIT = 120;
 // a phone held upright: how far up the screen the picture is moved, as a part
 // of its height (more on a tall screen, where the gap over the buttons is higher up)
 const LIFT = (h) => Math.min(0.12, Math.max(0.05, 0.07 + ((h - 664) / 180) * 0.04));
-// notes of when the browser took the 3D picture away (pictureLost)
-const LOST_KEY = 'jr-gl-lost';
 // the garage's kinds of craft
 const SKI_CATS = [['ski', 'JET SKIS'], ['standup', 'STAND-UPS'], ['boat', 'BOATS'], ['car', '4WDS'], ['bike', 'DIRT BIKES']];
 const skiCat = (s) => (isBike(s) ? 'bike' : s.car ? 'car' : s.boat ? 'boat' : s.standup ? 'standup' : 'ski');
@@ -217,65 +216,6 @@ const skiCat = (s) => (isBike(s) ? 'bike' : s.car ? 'car' : s.boat ? 'boat' : s.
 const mapTitle = () => MAP.name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ');
 
 class Game {
-  // The browser has taken the game's 3D picture away (its graphics restarted,
-  // the computer woke up, or they were overloaded). Mostly it hands the picture
-  // straight back and the game carries on. But a browser stops 3D on a site
-  // that loses its picture twice in a couple of minutes, and then nothing
-  // draws until the page is loaded again: so if the picture is not back in a
-  // few seconds the game loads again, where the start page (#nogo in
-  // index.html) waits for the browser to let it in. By itself the first time,
-  // with a button after that, so a computer that keeps losing it is not sent
-  // round in circles. A note of each time is kept for that page to show: it
-  // says what the game was doing, to find what a computer is struggling with.
-  pictureLost() {
-    const q = this.quality;
-    const note = {
-      t: Date.now(),
-      up: Math.round(performance.now() / 1000),
-      vis: document.visibilityState === 'visible' ? 1 : 0,
-      g: q ? (q.wantsUltra ? 'ultra' : q.lite ? 'light ' + q.tier : 'full') : 'starting',
-      m: MAP.id,
-      w: this.surf && this.surf.on ? 'surfing' : $('menu') && !$('menu').hidden ? 'menu' : 'riding',
-    };
-    try {
-      const all = JSON.parse(localStorage.getItem(LOST_KEY) || '[]');
-      all.push(note);
-      localStorage.setItem(LOST_KEY, JSON.stringify(all.slice(-6)));
-    } catch {
-      /* no storage: no note */
-    }
-    clearTimeout(this.lostWait);
-    this.lostWait = setTimeout(() => this.pictureGone(), 6000);
-  }
-
-  // (the browser gave it back: the game draws again by itself)
-  pictureBack() {
-    clearTimeout(this.lostWait);
-    this.lostWait = 0;
-    try {
-      const all = JSON.parse(localStorage.getItem(LOST_KEY) || '[]');
-      if (all.length) {
-        all[all.length - 1].back = 1;
-        localStorage.setItem(LOST_KEY, JSON.stringify(all));
-      }
-    } catch {
-      /* no storage */
-    }
-  }
-
-  // (it did not)
-  pictureGone() {
-    let auto = false;
-    try {
-      auto = Date.now() - (+sessionStorage.getItem(LOST_KEY) || 0) > 180000;
-      if (auto) sessionStorage.setItem(LOST_KEY, String(Date.now()));
-    } catch {
-      /* no storage: the button */
-    }
-    if (auto) location.reload();
-    else if (window.jrNoGo) window.jrNoGo('lost');
-  }
-
   constructor() {
     this.canvas = $('gl');
     const coarse = matchMedia('(pointer: coarse)').matches;
@@ -286,11 +226,14 @@ class Game {
     // (The full graphics smooth their edges in their own pass, so they look
     // the same either way.)
     const gs = gfxStart(coarse);
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: !coarse && !gs.noAA, powerPreference: 'high-performance' });
-    // (the browser can take the 3D picture away, and may not give it back:
-    // then come back by loading again, instead of a frozen screen)
-    this.canvas.addEventListener('webglcontextlost', () => this.pictureLost());
-    this.canvas.addEventListener('webglcontextrestored', () => this.pictureBack());
+    // (what the game was doing if the browser takes the 3D picture away, and
+    // the way back when it does not give it back: blackbox.js)
+    this.box = new BlackBox(this, MAP.id);
+    this.box.stage = 'renderer';
+    // (a SAFE start, after the picture was lost to the last one, asks the
+    // graphics for nothing special: no smoothed edges, no choice of chip)
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: !coarse && !gs.noAA, ...(gs.safe ? {} : { powerPreference: 'high-performance' }) });
+    this.box.attach(this.renderer, this.canvas);
     this.maxPR = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2);
     if (params.get('pr')) this.maxPR = parseFloat(params.get('pr'));
     this.pr = this.maxPR;
@@ -313,6 +256,7 @@ class Game {
     this.setupPost(this.wantPost && !gs.lite);
 
     // --- world -------------------------------------------------------------
+    this.box.stage = 'world';
     this.waves = new Waves();
     this.terrain = new Terrain();
     this.world = new World(this.waves, this.terrain);
@@ -323,9 +267,11 @@ class Game {
     this.heightTex = makeHeightTexture(this.terrain);
 
     this.sky = new Sky(this.noiseTex);
+    this.sky.mesh.name = 'sky';
     this.scene.add(this.sky.mesh);
     this.foam = new FoamField(this.renderer);
     this.ocean = new Ocean({ waves: this.waves, sky: this.sky, noiseTex: this.noiseTex, normalTex: this.normalTex, heightTex: this.heightTex, foam: this.foam });
+    this.ocean.mesh.name = 'sea';
     this.scene.add(this.ocean.mesh);
 
     this.sun = new THREE.DirectionalLight(0xffffff, 3);
@@ -669,6 +615,7 @@ class Game {
       }
     }
 
+    this.box.stage = 'graphics level';
     this.ultra = new Ultra(this);
     this.quality = new Quality(this, gs);
     // (plainer riders on phones, and where the graphics are light)
@@ -718,6 +665,7 @@ class Game {
     $('menu').hidden = false;
     CG.loading(false);
     this.setupCrazy();
+    this.box.stage = 'running';
     this.renderer.setAnimationLoop((t) => this.frame(t));
     // On a test build only (a branch's preview link, or this computer):
     // ?try=<craft id> lends you that craft for the visit, so a new one can be
@@ -3021,7 +2969,9 @@ class Game {
     // (on the light graphics a re-bake is a stutter a slow computer can feel,
     // so there it waits four times as long: the light moves too slowly to tell)
     const step = this.quality && this.quality.lite ? 0.008 : 0.002;
-    if (force || !this.envTex || (now - (this.envT || 0) > 2500 && Math.min(moved, 1 - moved) > step)) {
+    // (a safe start bakes it once and keeps it: blackbox.js)
+    const safe = this.quality && this.quality.safe;
+    if (force || !this.envTex || (!safe && now - (this.envT || 0) > 2500 && Math.min(moved, 1 - moved) > step)) {
       this.envT = now;
       this.envPhase = tod.phase;
       this.envTex = this.sky.makeEnvironment(this.renderer);
@@ -4864,8 +4814,9 @@ class Game {
     this.refreshSettings = () => {
       const q = this.quality;
       show('setGfx', q.mode);
-      $('setGfxNote').textContent =
-        q.mode === 'auto'
+      $('setGfxNote').textContent = q.safe
+        ? 'Safe graphics are on: the 3D picture stopped on this computer the last time the game started, so it is drawing as plainly as it can. Pick any of these to go back (it takes effect when the game is loaded again).'
+        : q.mode === 'auto'
           ? q.lite
             ? this.mobile
               ? 'Light graphics are on, as this is a phone or tablet. They turn themselves down if it gets slow.'
@@ -7954,11 +7905,14 @@ class Game {
     if (this.ultra.on) this.ultra.before();
     if (this.bloomOn && this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
+    this.box.drawn();
   }
 
   adaptQuality(dt) {
     // (the mobile graphics look after themselves: quality.js)
     if (this.quality.lite) return;
+    // (not while the drawing is traced: blackbox.js)
+    if (this.box.tracing) return;
     this.prTimer += dt;
     if (this.prTimer < 2) return;
     this.prTimer = 0;
