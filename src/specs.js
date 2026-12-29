@@ -686,7 +686,7 @@ SKIS.push(
     leanTorque: 330, yawK: 2.2, bankK: 0.5, bankMax: 0.34, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
     hullK: 1.25, drive: 'jet', rooster: 3.0, cgAft: 0.16, trimLift: 0.08, holeLift: 4.4,
     lope: 1.6, lopeRpm: 950, lopeEvery: 0.64, // (the cam: how hard the hull hops at idle, how far the revs jump with each bark, and the seconds between barks)
-    drives: 1, idleRpm: 850, maxRpm: 6800, cyl: 8, supercharged: false,
+    drives: 1, idleRpm: 850, maxRpm: 5200, cyl: 8, supercharged: false,
     stats: { speed: 0.62, accel: 0.82, grip: 0.8, tricks: 0.15 },
     colorways: [
       { name: 'Sunburst / Candy Red', hull: 0xf5c211, deck: 0xa3121d, accent: 0xff8a1e, seat: 0x7b4a2d, trim: 0xf5c211, engine: 0x1767c9 },

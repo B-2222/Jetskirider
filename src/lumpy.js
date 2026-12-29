@@ -147,17 +147,17 @@ function deckTex(cw, h, uF) {
       }, hex(cw.deck), hex(cw.accent), 4.5);
       // the name, in the hull's colour, reading from that side of the boat
       g.save();
-      g.translate(w * 0.34, y(0.19));
+      g.translate(w * 0.3, y(0.172));
       if (s < 0) g.rotate(Math.PI);
       g.rotate(-0.06);
       g.fillStyle = hex(cw.hull);
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.font = 'italic 700 66px "Brush Script MT", "Segoe Script", "Lucida Handwriting", cursive';
+      g.font = 'italic 700 60px "Brush Script MT", "Segoe Script", "Lucida Handwriting", cursive';
       g.fillText('Lumpy', 0, 0);
-      g.font = 'italic 700 22px Georgia, serif';
+      g.font = 'italic 700 20px Georgia, serif';
       g.fillStyle = hex(cw.accent);
-      g.fillText('NINETEEN', 74, 42);
+      g.fillText('NINETEEN', 66, 37);
       g.restore();
     }
   });
@@ -374,7 +374,7 @@ export function buildLumpy(o = {}) {
   const mm = mats();
   const L = 5.8, B = 2.1, F = 0.6, D = 0.3;
   const group = new THREE.Group();
-  const h = hullGeo({ L, B, F, rise: 0.1, D, dead: 14, bs: 0.34, nose: 1.4, keelUp: 0.44, flare: 0.04, top: cw.hull, bottom: 0xf1f1ee, rail: false });
+  const h = hullGeo({ L, B, F, rise: -0.07, D, dead: 12, bs: 0.3, nose: 2.0, keelUp: 0.36, flare: 0.04, top: cw.hull, bottom: 0xf1f1ee, rail: false });
   group.add(mesh(h.geo, MAT.hull));
   const sy = h.sheerY;
 
@@ -484,7 +484,8 @@ export function buildLumpy(o = {}) {
   for (const s of [1, -1]) {
     metal.push(cyl(0.04, 0.04, 0.012, h.x(0.035), F + 0.03, s * 0.5, CHROME, 16));
     metal.push(tube([h.x(0.03) - 0.07, F + 0.05, s * 0.86], [h.x(0.03) + 0.07, F + 0.05, s * 0.86], 0.011, CHROME, 6), box(0.03, 0.04, 0.03, h.x(0.03), F + 0.03, s * 0.86, CHROME));
-    metal.push(tube([h.x(0.84) - 0.06, sy(0.84) + 0.05, s * 0.26], [h.x(0.84) + 0.06, sy(0.84) + 0.05, s * 0.26], 0.01, CHROME, 6), box(0.026, 0.04, 0.026, h.x(0.84), sy(0.84) + 0.03, s * 0.26, CHROME));
+    const zc = s * (h.halfW(0.8) - 0.055); // (on the deck's plain edge, outside the scallop)
+    metal.push(tube([h.x(0.8) - 0.06, sy(0.8) + 0.05, zc + s * 0.03], [h.x(0.8) + 0.06, sy(0.8) + 0.05, zc - s * 0.03], 0.01, CHROME, 6), box(0.026, 0.04, 0.026, h.x(0.8), sy(0.8) + 0.03, zc, CHROME));
   }
   for (const [x, y, r] of [[h.x(0.992), sy(0.992) - 0.14, 0.035], [-L / 2 - 0.012, F - 0.45, 0.04]]) {
     const eye = new THREE.TorusGeometry(r, 0.011, 6, 14).translate(x, y, 0), n = eye.getAttribute('position').count, c = col(CHROME);
@@ -509,8 +510,8 @@ export function buildLumpy(o = {}) {
   {
     const g = new THREE.SphereGeometry(0.035, 8, 6);
     const r = new THREE.Mesh(g, MAT.lightR), gr = new THREE.Mesh(g, MAT.lightG), w = new THREE.Mesh(g, MAT.lightW);
-    r.position.set(h.x(0.93), sy(0.93) + 0.06, -0.05);
-    gr.position.set(h.x(0.93), sy(0.93) + 0.06, 0.05);
+    r.position.set(h.x(0.93), sy(0.93) + 0.045, -0.05);
+    gr.position.set(h.x(0.93), sy(0.93) + 0.045, 0.05);
     w.position.set(h.x(0.03), F + 0.46, -0.72);
     group.add(r, gr, w, mesh(tube([h.x(0.03), F, -0.72], [h.x(0.03), F + 0.43, -0.72], 0.008, CHROME, 6), MAT.metal));
   }

@@ -25,6 +25,10 @@ import { engineVoice } from './enginesounds.js';
 // physics; other turbos work theirs out here)
 const SKI_TURBO = { gain: 0.026, f0: 650, f1: 4150, whoosh: 0.08, lift: 0.35, curve: 1.5, flutter: true };
 
+// a cross-plane V8 fires left-right-right-left-right-left-left-right: the
+// bank on the far side of the boat
+const FAR_BANK = [0, 1, 1, 0, 1, 0, 0, 1];
+
 // One seamless loop of engine sound at roughly `rpm`.
 function synthLoop(sr, rpm, ch, onLoad) {
   const tc = 120 / rpm; // one full four-stroke cycle (two revolutions)
@@ -45,6 +49,8 @@ function synthLoop(sr, rpm, ch, onLoad) {
   const nd = sr * (onLoad ? 0.0032 : 0.0014);
   const nlen = Math.round(nd * 5);
   const camK = ch.cam ? ch.cam * clamp((ch.camRpm[1] - rpm) / (ch.camRpm[1] - ch.camRpm[0]), 0, 1) : 0;
+  // a voice that stays deep on the gas (`deep`): how far in it is at these revs
+  const dp = ch.deep ? smoothstep(ch.deep.rpm[0], ch.deep.rpm[1], rpm) : 0;
   for (let c = 0; c < cycles; c++) {
     for (let k = 0; k < fires; k++) {
       // no two combustion events are the same: vary strength and timing
@@ -57,9 +63,12 @@ function synthLoop(sr, rpm, ch, onLoad) {
       // a big cam low down: the same few cylinders hardly light at all, so the
       // idle comes in lumps (and now and then one of the good ones skips too)
       if (camK) a *= (1 - camK * ch.camFire[k % ch.camFire.length]) * (rng() < 0.12 * camK ? 0.25 : 1);
+      // each bank down its own pipe: the far one drops behind the near one, and
+      // the beat between them is the low burble under the roar
+      if (dp) a *= 1 - dp * ch.deep.bank * FAR_BANK[k % 8];
       const pos = Math.floor((c + (k + cylOff[k] + (rng() - 0.5) * 0.025) / fires) * spc);
       for (let i = 0; i < pw; i++) ex[(pos + i) % len] += a * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / pw));
-      const na = a * ch.noise * (onLoad ? 1 : 0.45);
+      const na = a * ch.noise * (onLoad ? 1 : 0.45) * (dp ? 1 + dp * (ch.deep.noise - 1) : 1);
       for (let i = 0; i < nlen; i++) ex[(pos + i) % len] += na * (rng() * 2 - 1) * Math.exp(-i / nd) * 0.6;
       if (kx) {
         const ka = a * (0.6 + rng() * 0.8);
@@ -91,10 +100,10 @@ function synthLoop(sr, rpm, ch, onLoad) {
   // a two-stroke on the pipe: the chamber's resonances sharpen, rise and
   // ring out (on load most of all)
   const pk = ch.pipe ? clamp((rpm - ch.pipe[0]) / (ch.pipe[1] - ch.pipe[0]), 0, 1) * (onLoad ? 1 : 0.5) : 0;
-  for (let j = 0; j < 4; j++) ring(ex, ch.f[j] * (1 + (j ? 0.12 : 0.04) * pk), ch.bw[j] * (1 - 0.3 * pk), ch.g[j] * loadG[j] * (j >= 1 ? 1 + pk * (ch.pipeG || 1) * (j === 1 ? 0.5 : 1) : 1));
+  for (let j = 0; j < 4; j++) ring(ex, ch.f[j] * (1 + (j ? 0.12 : 0.04) * pk), ch.bw[j] * (1 - 0.3 * pk), ch.g[j] * loadG[j] * (j >= 1 ? 1 + pk * (ch.pipeG || 1) * (j === 1 ? 0.5 : 1) : 1) * (dp ? 1 + dp * (ch.deep.g[j] - 1) : 1));
   // the pressure pulse itself: a soft low thump on every firing. It gives
   // idle its putt-putt but would drone at high rpm, so it fades as revs rise.
-  const thumpG = ch.thump * (onLoad ? 1 : 0.7) * clamp(1.45 - rpm / 6500, 0.3, 1);
+  const thumpG = ch.thump * (onLoad ? 1 : 0.7) * Math.max(clamp(1.45 - rpm / 6500, 0.3, 1), dp ? dp * ch.deep.thump : 0);
   {
     const al = 1 - Math.exp((-2 * Math.PI * 150) / sr);
     let s1 = 0;
@@ -1000,7 +1009,9 @@ export class Audio {
       open = Math.max(air * 0.85, (1 - smoothstep(2, 7, tele.speed)) * 0.4);
       sub = (1 - open) * smoothstep(3, 10, tele.speed);
     } else open = v.open ?? 1;
-    this.tone.frequency.setTargetAtTime((520 + 1500 * L * (0.5 + 0.5 * rn) + 600 * rn + 1700 * open + (v.bright || 0)) * (1 - 0.4 * sub), t, 0.06);
+    // (a voice that stays deep on the gas: the top comes off as the revs rise)
+    const deep = v.deep ? smoothstep(v.deep.rpm[0], v.deep.rpm[1], rpm) : 0;
+    this.tone.frequency.setTargetAtTime((520 + 1500 * L * (0.5 + 0.5 * rn) + 600 * rn + 1700 * open + (v.bright || 0)) * (1 - 0.4 * sub) * (deep ? 1 - deep * v.deep.tone : 1), t, 0.06);
     this.drive.gain.setTargetAtTime((0.75 + 1.1 * L + (sp.turbo ? this.boost * 0.6 : tb ? this.boost * 0.3 : 0)) * (v.drive || 1), t, 0.05);
     let base = (0.2 + 0.24 * L + 0.1 * rn) * (1 + 0.3 * open) * (idle ? 0.45 : 1) * (v.level || 1) * (1 - 0.3 * sub);
     if (sp.turbo) base *= 1 + this.boost * 0.25;
@@ -1020,7 +1031,7 @@ export class Audio {
 
     // intake roar, strongest on load at high rpm
     const fire = (rpm / 60) * ((v.fires || 3) / 2);
-    const ig = base * (0.05 + 0.5 * L * rn * rn) * (1 - lim * 0.5) * (v.intake ?? 1);
+    const ig = base * (0.05 + 0.5 * L * rn * rn) * (1 - lim * 0.5) * (v.intake ?? 1) * (deep ? 1 + deep * (v.deep.intake - 1) : 1);
     this.intake.f.frequency.setTargetAtTime(520 + 900 * rn, t, 0.06);
     this.inLfo.frequency.setTargetAtTime(fire, t, 0.03);
     this.inGain.gain.setTargetAtTime(ig, t, 0.04);
