@@ -641,14 +641,14 @@ export class Career {
     if (!it) return false;
     if (it.admin) return !!this.isAdmin; // the admin's own, with the code only
     if (it.mastery) return this.mastery(it.mastery).max; // master the ski to wear it
-    if (it.crate || it.earn) return this.data.cos.includes(kind + ':' + id); // only from crates, or won
+    if (it.crate || it.earn || it.pass) return this.data.cos.includes(kind + ':' + id); // only from crates, or won
     if (it.lv && (this.data.pr > 0 || this.data.lv >= it.lv)) return true;
     return this.data.cos.includes(kind + ':' + id);
   }
 
   buyCos(kind, id) {
     const it = itemOf(kind, id);
-    if (!it || it.admin || it.mastery || it.crate || it.earn || this.hasCos(kind, id)) return 'owned';
+    if (!it || it.admin || it.mastery || it.crate || it.earn || it.pass || this.hasCos(kind, id)) return 'owned';
     if (!this.spend(it.price)) return 'poor';
     this.data.cos.push(kind + ':' + id);
     this.data.eq[kind] = id;

@@ -2187,14 +2187,17 @@ class Game {
       this.afterStyle('wrap');
       return;
     }
+    const it = itemOf('wrap', id);
+    // (a season pass wrap is paint: jet skis and stand-ups wear it)
+    if (it.pass && (this.spec.car || this.spec.boat)) return this.toast('JET SKIS ONLY', 'Pick a jet ski or a stand-up to see it', 0);
     if (this.spec.car) return this.toast('ON THE WATER ONLY', 'Pick a jet ski or a boat to see it', 0);
     clearTimeout(this.previewT);
-    const it = itemOf('wrap', id);
-    this.showcase(id, { kicker: 'PREVIEW', sub: it.earn === 'streak' ? 'Ride ' + STREAK_DAYS + ' days in a row to win it · jet skis and boats' : 'Finish the ' + this.howEarned(it).toLowerCase().replace(/^./, (c) => c.toUpperCase()) + ' to win it · jet skis and boats' });
+    this.showcase(id, { kicker: 'PREVIEW', sub: it.pass ? 'A season pass reward: win it on the pass · jet skis and stand-ups' : it.earn === 'streak' ? 'Ride ' + STREAK_DAYS + ' days in a row to win it · jet skis and boats' : 'Finish the ' + this.howEarned(it).toLowerCase().replace(/^./, (c) => c.toUpperCase()) + ' to win it · jet skis and boats' });
   }
 
   // how a wrap that is only won is won
   howEarned(it) {
+    if (it.pass) return 'SEASON PASS';
     const m = MONTHS.find((x) => x.id === it.earn);
     return m ? m.name + ' CHALLENGE' : STREAK_DAYS + '-DAY STREAK';
   }
@@ -3698,30 +3701,15 @@ class Game {
       return;
     }
     const it = itemOf(kind, id);
-    if (it.earn) return this.previewEarned(id);
+    // (won, not sold: a look at it on your craft)
+    if (it.earn || it.pass) return this.previewEarned(id);
     if (this.styleArmed !== kind + ':' + id) {
       this.styleArmed = kind + ':' + id;
-      // (an animated wrap: on your craft for a few seconds, to see what you
-      // would be paying for)
-      if (kind === 'wrap' && it.paint) {
-        this.previewWrap = id;
-        this.buildSki();
-        clearTimeout(this.previewT);
-        this.previewT = setTimeout(() => {
-          if (this.previewWrap !== id) return;
-          this.previewWrap = null;
-          this.buildSki();
-        }, 9000);
-      }
       this.refreshStyleUi();
       return;
     }
     const r = C.buyCos(kind, id);
     this.styleArmed = null;
-    if (this.previewWrap === id) {
-      clearTimeout(this.previewT);
-      this.previewWrap = null;
-    }
     if (r === 'poor') this.toast('NOT YET', 'You need ' + money(it.price - C.cash) + ' more for ' + it.name, 0);
     else if (r === 'ok') this.toast('NEW STYLE', it.name + ' is yours', 0);
     this.afterStyle(kind);
@@ -4074,7 +4062,7 @@ class Game {
         const has = !id || C.hasCos(kind, id);
         const armed = this.styleArmed === kind + ':' + id;
         const tagOf = it && it.crate ? RARITY[it.crate].name : it && it.mastery ? 'MASTERY' : it && it.earn ? 'WON' : '';
-        const sub = !id ? '' : armed ? 'BUY ' + money(it.price) + '?' : has ? (worn === id ? 'WEARING' : tagOf || 'OWNED') : it.earn ? this.howEarned(it) : it.lv && C.data.pr === 0 ? money(it.price) + ' · free at LV ' + it.lv : money(it.price);
+        const sub = !id ? '' : armed ? 'BUY ' + money(it.price) + '?' : has ? (worn === id ? 'WEARING' : tagOf || 'OWNED') : it.earn || it.pass ? this.howEarned(it) : it.lv && C.data.pr === 0 ? money(it.price) + ' · free at LV ' + it.lv : money(it.price);
         const chip = it && (it.color !== undefined || it.cw) ? (typeof it.color === 'string' ? it.color : '#' + new THREE.Color(it.color ?? it.cw.deck).getHexString()) : '';
         const key = sub + '|' + (worn === id) + '|' + armed;
         if (b._key === key) continue;
