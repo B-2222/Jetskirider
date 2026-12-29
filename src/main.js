@@ -15,6 +15,7 @@ import { setCockpitNight } from './cockpit.js';
 import { applyTune, cleanTune, stockTune, tuneRange, isStock } from './tune.js';
 import { CarEffects } from './careffects.js';
 import { carChase, NO_CAR_CAM } from './carcam.js';
+import { DroneCam, DRONE_CAM } from './dronecam.js';
 import { CoastScene } from './coastscene.js';
 import { RangeScene } from './rangescene.js';
 import { Courses } from './course.js';
@@ -488,6 +489,7 @@ class Game {
     this.showFps = fpsOn;
     $('fps').hidden = !fpsOn;
     this.cam = { yaw: SPAWN.yaw + Math.PI, pos: new THREE.Vector3(), look: new THREE.Vector3(), orbit: 0.6, shake: 0, userYaw: 0, userPitch: 0, userT: 0, fov: 60 };
+    this.drone = new DroneCam();
     this.wipe = { on: false, t: 0, vel: new THREE.Vector3(), spin: new THREE.Vector3(), flipT: 0 };
     this.safe = { x: SPAWN.x, z: SPAWN.z, yaw: SPAWN.yaw, t: 0 };
     this.frameMs = 16;
@@ -5231,7 +5233,13 @@ class Game {
   }
 
   nextCam() {
-    this.setCam((this.camMode + 1) % 6);
+    this.setCam((this.camMode + 1) % 7);
+  }
+
+  // is the drone the camera right now? (on foot and on a surfboard the
+  // cameras are their own)
+  droneOn() {
+    return this.camMode === DRONE_CAM && this.state === 'ride' && !this.walker && !this.surf.on && !this.photo.on && !this.showcaseOn;
   }
 
   toggleLookBack() {
@@ -5589,6 +5597,12 @@ class Game {
 
   setCam(mode) {
     this.camMode = mode;
+    if (mode === DRONE_CAM) {
+      // (how to fly it further out or closer in, said once each time)
+      this.drone.start();
+      const fly = !this.walker && !this.surf.on;
+      return this.showHint('Drone camera' + (!fly ? '' : this.input.usingGamepad ? ' · right stick up or down flies it closer or further out' : this.mobile ? ' · drag up or down on the picture to fly it closer or further out' : ' · mouse wheel, or <kbd>-</kbd> and <kbd>=</kbd>, flies it further out or closer'), fly ? 4 : 1.6);
+    }
     this.showHint(['Chase camera', 'Wide camera', 'Low action camera', this.isCar && !this.isBike ? 'Bonnet camera' : 'Handlebar camera', this.isCar && !this.isBike ? 'Driver\'s seat' : 'First person', 'Side camera'][mode], 1.6);
   }
 
@@ -5656,7 +5670,9 @@ class Game {
     addEventListener('pointermove', (e) => {
       if (e.pointerId !== id) return;
       this.cam.userYaw -= (e.clientX - lx) * 0.006;
-      this.cam.userPitch = clamp(this.cam.userPitch + (e.clientY - ly) * 0.004, -0.25, 0.7);
+      // (the drone: up and down flies it closer or further out)
+      if (this.droneOn()) this.drone.zoomBy(Math.exp((e.clientY - ly) * 0.006));
+      else this.cam.userPitch = clamp(this.cam.userPitch + (e.clientY - ly) * 0.004, -0.25, 0.7);
       this.cam.userT = 1.8;
       lx = e.clientX;
       ly = e.clientY;
@@ -5666,6 +5682,16 @@ class Game {
     };
     addEventListener('pointerup', up);
     addEventListener('pointercancel', up);
+    // the drone camera: the wheel flies it further out or closer in
+    c.addEventListener(
+      'wheel',
+      (e) => {
+        if (!this.droneOn()) return;
+        e.preventDefault();
+        this.drone.zoomBy(Math.exp(clamp(e.deltaY, -400, 400) * 0.0014));
+      },
+      { passive: false }
+    );
     this._orbiting = () => id !== null;
   }
 
@@ -6101,6 +6127,8 @@ class Game {
       // side on, a little behind, looking back past the craft so the rooster
       // tail is in the picture
       { dist: 8.5, h: 1.6, look: 0, lookH: 0.8, fov: 56, side: 1.32, back: 1.6 },
+      // the drone: far out behind and above (dronecam.js flies it)
+      { dist: 1, h: 0, look: 0, lookH: 0, fov: 44, drone: true },
     ];
     let m = modes[this.camMode];
     // a boat is far bigger than a ski: pull the camera back and up to match
@@ -6144,8 +6172,16 @@ class Game {
     const cs = this.input.camStick;
     if (this.state === 'ride' && (cs.x || cs.y)) {
       c.userYaw -= cs.x * dt * 2.8;
-      c.userPitch = clamp(c.userPitch + cs.y * dt * 1.4, -0.25, 0.7);
+      // (the drone: the stick flies it closer or further out)
+      if (m.drone) this.drone.zoomBy(Math.exp(cs.y * dt * 1.6));
+      else c.userPitch = clamp(c.userPitch + cs.y * dt * 1.4, -0.25, 0.7);
       c.userT = 0.9;
+    }
+    if (m.drone) {
+      // (- and = too, and the square brackets)
+      const ks = this.input.keys;
+      const dz = (ks.has('Minus') || ks.has('NumpadSubtract') || ks.has('BracketLeft') ? 1 : 0) - (ks.has('Equal') || ks.has('NumpadAdd') || ks.has('BracketRight') ? 1 : 0);
+      if (dz) this.drone.zoomBy(Math.exp(dz * dt * 1.6));
     }
     if (c.userT > 0 && !this._orbiting() && !(cs.x || cs.y)) c.userT -= dt;
     if (c.userT <= 0) {
@@ -6186,7 +6222,10 @@ class Game {
       cam.near = near;
       cam.updateProjectionMatrix();
     }
-    if ((fp || this.camMode === 3) && this.isCar && !this.isBike) {
+    if (m.drone) {
+      this._fpWas = false;
+      this.drone.update(this, dt, snap, look, target);
+    } else if ((fp || this.camMode === 3) && this.isCar && !this.isBike) {
       // in the 4WD: the driver's seat (right-hand drive), or on the bonnet
       const g = this.skiGroup;
       const ck = fp && this.model.cockpit;
