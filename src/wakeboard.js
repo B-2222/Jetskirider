@@ -730,24 +730,56 @@ export class Boarder {
     const vys1 = clamp(S1.vy - S1.nx * this.vel.x - S1.nz * this.vel.z, -15, 0.85 * sp + 1);
     const gEff = G - F.y / m;
     // pop: stand tall as you let go of the charge
-    if (!I.load && this.charge > 0.05 && plan > 0.5) {
-      // how hard: the charge you built, standing tall up the wake's face, the
-      // edge you held into it and the pull on the line
-      const lip = clamp(vys1 / 2.5, 0, 1);
+    // how hard: the charge you built, standing tall up the wake's face, the
+    // edge you held into it and the pull on the line
+    // (generous: a full load let go at the top is a second and more of air
+    // behind any ski or boat, room for a flip)
+    const popV = (lip) => {
       const edgeK = 0.6 + 0.4 * smoothstep(0.15, 0.6, Math.abs(this.edge));
       const pullK = 0.8 + 0.4 * smoothstep(150, 900, this.tension);
-      // (generous: a full load let go at the top is a second and more of air
-      // behind any ski or boat, room for a flip)
-      const pv = (1.1 + 1.9 * this.charge + 1.3 * this.charge * lip) * edgeK * pullK;
-      this.events.push({ type: 'pop', lip, charge: this.charge });
+      return (1.1 + 1.9 * this.charge + 1.3 * this.charge * lip) * edgeK * pullK;
+    };
+    // The timing is forgiving, because the face of a wake is over in a tenth
+    // of a second at speed:
+    // - let go on flat water and you hop straight away;
+    // - let go with a wake's face just ahead (or already on it) and your legs
+    //   hold the load for that moment: you spring off the steepest of it;
+    // - keep it held right through and the wake springs you anyway, a
+    //   little lower.
+    const loaded = this.charge > 0.05 && plan > 0.5;
+    // (the rise is easing off: the steepest of the face is right behind you)
+    const peak = vys1 < this.vys - 1e-3;
+    if (I.load) {
+      this.keep = 0;
+      this.kept = false;
+    } else if (loaded && !this.kept && (vys1 > 0.3 || this.faceAhead(E, S1.h))) {
+      this.kept = true;
+      this.keep = 0.35;
+    }
+    const waiting = !I.load && loaded && this.keep > 0;
+    if (waiting) this.keep -= h;
+    let pop = 0;
+    if (loaded) {
+      if (!I.load && !waiting) pop = 1;
+      else if (waiting && peak && this.vys > 0.3) pop = 1;
+      else if (I.load && peak && this.vys > 0.8) pop = 0.85;
+    }
+    const free = this.vel.y - gEff * h;
+    const thrown = free > vys1 + 0.02 && this.vel.y > 1.1 && plan > 0.3;
+    if (!pop && thrown && loaded) pop = waiting ? 1 : 0.85;
+    if (pop) {
+      const up = Math.max(vys1, this.vys, 0);
+      const lip = clamp(up / 2.5, 0, 1);
+      const pv = popV(lip) * pop;
+      this.events.push({ type: 'pop', lip, charge: this.charge, held: !!I.load });
       this.charge = 0;
-      this.vel.y = Math.max(this.vel.y, vys1) + pv;
+      this.keep = 0;
+      this.vel.y = Math.max(this.vel.y, up) + pv;
       this.takeOff(E, S1, true);
       return;
     }
-    if (!I.load) this.charge = 0;
-    const free = this.vel.y - gEff * h;
-    if (free > vys1 + 0.02 && this.vel.y > 1.1 && plan > 0.3) {
+    if (!I.load && !waiting) this.charge = 0;
+    if (thrown) {
       this.vel.y = free;
       this.takeOff(E, S1, false);
       return;
@@ -770,6 +802,17 @@ export class Boarder {
       this.slowT += h;
       if (this.slowT > 0.5) this.sink();
     } else this.slowT = 0;
+  }
+
+  // a wake's face (or any rise worth springing off) within the next third
+  // of a second, the way you are going?
+  faceAhead(E, h0) {
+    const s = this._s2 || (this._s2 = {});
+    for (let k = 1; k <= 3; k++) {
+      const t = 0.12 * k;
+      if (E.sample(this.pos.x + this.vel.x * t, this.pos.z + this.vel.z * t, s).h - h0 > 0.12) return true;
+    }
+    return false;
   }
 
   sink() {

@@ -440,7 +440,9 @@ export class WakeMode {
     this.driver(dt);
     // (while the boat is still getting up to speed the handle stays in your
     // hands through a jerk that would pull it out at full speed)
-    if (this.b) this.b.grip = this.ai.state === 'cruise' ? 1 : 1.7;
+    // (and in the air, where the line snapping tight as you fly out wide is
+    // no fault of yours)
+    if (this.b) this.b.grip = this.ai.state !== 'cruise' ? 1.7 : this.b.mode === MODE.AIR ? 1.5 : 1;
   }
 
   readInput(ctl) {
@@ -934,8 +936,7 @@ export class WakeMode {
     let now = false;
     if (b.mode === MODE.RIDE && b.charge > 0.15 && Math.abs(this.lat) < this.wakeHalf() + 3) {
       const S0 = this.E.sample(b.pos.x, b.pos.z, this._c0 || (this._c0 = {})).h;
-      const S1 = this.E.sample(b.pos.x + b.vel.x * 0.16, b.pos.z + b.vel.z * 0.16, this._c1 || (this._c1 = {})).h;
-      now = b.vys > 0.6 || S1 - S0 > 0.12;
+      now = b.vys > 0.3 || b.faceAhead(this.E, S0);
     }
     this.popNow = now;
     if (!teach) return this.shout('');
