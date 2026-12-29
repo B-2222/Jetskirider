@@ -3447,6 +3447,7 @@ class Game {
     $('hudMore').addEventListener('click', () => setTimeout(() => more(false), 150));
     $('btnFoot').addEventListener('click', () => this.footToggle());
     $('btnSit').addEventListener('click', () => this.aboard.use());
+    $('btnWheel').addEventListener('click', () => this.aboard.useWheel());
     $('btnSurf').addEventListener('click', () => this.surf.toggle());
     $('btnLineup').addEventListener('click', () => this.surf.lineup());
     $('btnTowIn').addEventListener('click', () => this.surf.callTow());
@@ -5631,13 +5632,15 @@ class Game {
     const lbl = ab ? (ab.own ? 'WHEEL' : ab.mode === 2 ? 'LEAVE WHEEL' : 'OFF') : this.aboard.nearR ? 'BOARD' : this.walker ? 'IN' : this.spec.boat ? 'GET UP' : 'OUT';
     if (b.hidden === show) b.hidden = !show;
     if (b.textContent !== lbl) b.textContent = lbl;
-    // (aboard: SIT on a seat, STAND up again, ASK TO DRIVE or DRIVE at a mate's wheel)
-    const sb2 = $('btnSit');
-    if (sb2) {
-      const act = this.state === 'ride' && ab && this.walker ? this.aboard.act : '';
-      const sl = act === 'sit' ? 'SIT' : act === 'stand' ? 'STAND' : act === 'ask' ? 'ASK TO DRIVE' : act === 'wheel' && !ab.own ? 'DRIVE' : '';
-      if (sb2.hidden === !!sl) sb2.hidden = !sl;
-      if (sl && sb2.textContent !== sl) sb2.textContent = sl;
+    // (aboard: SIT down, STAND up again; by a mate's wheel ASK TO DRIVE, or
+    // DRIVE once they've said yes)
+    const on = this.state === 'ride' && ab && this.walker;
+    for (const [id, act] of [['btnSit', on ? this.aboard.act : ''], ['btnWheel', on ? this.aboard.wact : '']]) {
+      const el = $(id);
+      if (!el) continue;
+      const sl = act === 'sit' ? 'SIT' : act === 'stand' ? 'STAND' : act === 'ask' ? 'ASK TO DRIVE' : act === 'wheel' ? 'DRIVE' : '';
+      if (el.hidden === !!sl) el.hidden = !sl;
+      if (sl && el.textContent !== sl) el.textContent = sl;
     }
   }
 
@@ -6580,9 +6583,10 @@ class Game {
       if (inp.was('KeyB')) this.toggleLookBack();
       if (inp.was('KeyR') && !this.wipe.on) this.respawn(true);
       if (inp.was('Tab')) this.swapCraft();
-      // (aboard a boat: sit down, stand up, ask for the wheel. At a mate's
-      // wheel E is the trim, as on your own)
+      // (aboard a boat: E sits you down and stands you up, Q by a mate's
+      // wheel asks for it. At that wheel they are the trim, as on your own)
       if (inp.was('KeyE') && this.aboard.on && !this.aboard.driving) this.aboard.use();
+      if (inp.was('KeyQ') && this.aboard.on && !this.aboard.driving) this.aboard.useWheel();
     } else if (this.state === 'ride') {
       // (in a 4WD, C is 2WD/4WD and F works the cameras)
       if (this.isCar) {
@@ -6649,7 +6653,8 @@ class Game {
         if (inp.padPressed.has(PAD.LEFT)) this.toggleLookBack();
         if (inp.padPressed.has(PAD.DOWN) && !this.wipe.on) this.respawn(true);
         if (inp.padPressed.has(PAD.UP)) this.photo.enter();
-        if (inp.padWas(PAD.X) && this.aboard.on) this.aboard.use();
+        if (inp.padWas(PAD.X) && this.aboard.on) this.aboard.driving ? this.aboard.useWheel() : this.aboard.use();
+        if (inp.padWas(PAD.B) && this.aboard.on && !this.aboard.driving) this.aboard.useWheel();
         return;
       }
       if (inp.padWas(PAD.VIEW)) this.isCar ? this.carLow() : this.toggleAls();

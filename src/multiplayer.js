@@ -73,6 +73,7 @@ const rx0 = (s) => (Number.isFinite(s.rx) ? clamp(s.rx, 1, 2.5) : 1);
 // into the ski's own frame, so on their screen it turns with the ski), its
 // speed and scatter, how big the tail is, how much water, how tall, how
 // heavy, and the mist round it with its speed and lift.
+const NO_CREW = Object.freeze({});
 const _tq = new THREE.Quaternion();
 const _tv = new THREE.Vector3();
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -609,6 +610,12 @@ export class Remote {
     this.surfer = null;
   }
 
+  // what they last said about their boat's crew (bc: see send())
+  get crew() {
+    const c = this.state && this.state.bc;
+    return c && typeof c === 'object' ? c : NO_CREW;
+  }
+
   // out walking: wk = [x, y, z, yaw, speed, mode]
   sampleWalk(a, b, k) {
     const ok = (w) => Array.isArray(w) && w.length === 6 && w.every((v) => Number.isFinite(v)) && Math.abs(w[0]) < 3000 && Math.abs(w[2]) < 3000 && Math.abs(w[1]) < 300;
@@ -669,7 +676,7 @@ export class Remote {
     const o = this.wb || (this.wb = { peer: '', x: 0, y: 0, z: 0, yaw: 0, mode: 0, drop: 0.45 });
     o.peer = a[0];
     o.mode = a.length === 7 ? a[5] : 0;
-    o.drop = a.length === 7 ? clamp(a[6], 0.2, 0.9) : 0.45;
+    o.drop = a.length === 7 ? clamp(a[6], 0, 0.9) : 0.45;
     if (ok(b) && b[0] === a[0] && b.length === a.length) {
       o.x = a[1] + (b[1] - a[1]) * k;
       o.y = a[2] + (b[2] - a[2]) * k;
@@ -699,7 +706,7 @@ export class Remote {
       // (their own boat, up from its wheel, or somebody else's that hasn't
       // put them off it)
       r = mp.remotes.get(o.peer);
-      const bk = r && r.state && r.state.bk;
+      const bk = r && r.state && r.crew.k;
       if (r && r.spec && r.spec.boat && r.group.visible && r.model && !(r !== this && Array.isArray(bk) && bk.includes(this.peer))) host = r.group;
     }
     // (said once, to whoever's boat it is)
@@ -716,7 +723,7 @@ export class Remote {
     }
     // at the wheel, if it has been given to them (the owner's say-so)
     const model = mine ? G.model : r.model;
-    if (o.mode === 2 && model.anchors && (mine ? G.crew.driver : r.state.bw) === this.peer) {
+    if (o.mode === 2 && model.anchors && (mine ? G.crew.driver : r.crew.w) === this.peer) {
       if (g.visible) poseAtWheel(this.walker, host, model, mine ? G.phys.ctrl.steer : r.state.st || 0, mine ? G.phys.tele : r.tele || G.phys.tele, dt);
       const H = model.anchors.seat;
       this.wkPos.set(H.x, H.y, H.z).applyQuaternion(host.quaternion).add(host.position);
@@ -2138,11 +2145,14 @@ export class Multiplayer {
     st.wk = g.walker ? g.walker.pack() : null;
     // ...and aboard a mate's boat: whose, and where on its deck
     st.wb = g.walker && g.aboard && g.aboard.on ? g.aboard.pack() : null;
-    // (at a mate's wheel: what my hands and feet are doing; asking for it)
-    if (st.wb && g.aboard.driving && g.aboard.dv) st.bd = g.aboard.dv;
-    if (st.wb && g.aboard.ask > 0) st.bq = 1;
-    // (my boat: who may drive it, who I've put off it)
-    if (g.crew) g.crew.pack(st);
+    // boat crew, all under one name (presence merges: null clears it). At a
+    // mate's wheel: what my hands and feet are doing (d); asking for it (q).
+    // My boat: who may drive it (w), who I've put off it (k)
+    const bc = {};
+    if (st.wb && g.aboard.driving && g.aboard.dv) bc.d = g.aboard.dv;
+    if (st.wb && g.aboard.ask > 0) bc.q = 1;
+    if (g.crew) g.crew.pack(bc);
+    st.bc = bc.d || bc.q || bc.w || bc.k ? bc : null;
     // surfing: on the board (and whose tow rope they're on)
     st.sf = g.surf && g.surf.on ? g.surf.pack() : null;
     st.tp = g.surf && g.surf.on ? g.surf.towPeer() : null;

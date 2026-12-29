@@ -25,7 +25,7 @@ const yawOf = (q) => {
 const HOP_MAX = 6;
 const r2 = (v) => Math.round(v * 100) / 100;
 // how near the helm you stand to take the wheel (m)
-const HELM_R = 1.3;
+const HELM_R = 1.6;
 // how long an ask for the wheel stays up (s)
 const ASK = 10;
 
@@ -53,11 +53,22 @@ export function poseSeated(rider, rig, host, s, dt) {
   rig.position.set(s.x, s.y, s.z).applyQuaternion(host.quaternion).add(host.position);
   rig.quaternion.copy(host.quaternion).multiply(_q.setFromAxisAngle(YAX, s.yaw));
   rig.updateMatrixWorld(true);
-  const A = rig.fake.anchors, d = clamp(s.drop, 0.22, 0.85);
-  // (a low seat: legs out in front; a high one: feet under the knees)
-  const fx = clamp(0.78 - 0.62 * d, 0.3, 0.64);
-  A.footL.set(fx, 0.02 - d, -0.13);
-  A.footR.set(fx, 0.02 - d, 0.13);
+  const A = rig.fake.anchors, G = rig.fake;
+  if (s.drop < 0.12) {
+    // sat on the deck itself: legs out in front, knees up, hands on them
+    A.footL.set(0.8, 0.03, -0.14);
+    A.footR.set(0.8, 0.03, 0.14);
+    G.gripL.position.set(0.42, 0.37, -0.17);
+    G.gripR.position.set(0.42, 0.37, 0.17);
+  } else {
+    // (a low seat: legs out in front; a high one: feet under the knees.
+    // Hands on the thighs)
+    const d = clamp(s.drop, 0.22, 0.85), fx = clamp(0.78 - 0.62 * d, 0.3, 0.64);
+    A.footL.set(fx, 0.02 - d, -0.13);
+    A.footR.set(fx, 0.02 - d, 0.13);
+    G.gripL.position.set(0.33, 0.17, -0.15);
+    G.gripR.position.set(0.33, 0.17, 0.15);
+  }
   A.footBackL.copy(A.footL);
   A.footBackR.copy(A.footR);
   // (sat upright whichever way the boat is pitching under the seat)
@@ -91,9 +102,11 @@ export class Aboard {
     this.M = new THREE.Matrix4();
     this.Q = new THREE.Quaternion();
     this.t = 0;
-    // what E (or the SIT button) would do here: '', 'sit', 'stand', 'ask',
-    // 'wheel', 'leave'
+    // what E (or the SIT button) would do here: '', 'sit', 'stand'; and Q (or
+    // the DRIVE button) on a mate's boat: '', 'ask', 'wheel'
     this.act = '';
+    this.wact = '';
+    this.seatAt = null; // (the seat in reach, if there is one: else it's the deck you sit on)
     this.ask = 0; // (asking for the wheel: seconds left)
     this.dv = null; // (at a mate's wheel: what my hands and feet are doing)
     this.dt = 0.016;
@@ -144,7 +157,7 @@ export class Aboard {
 
   // kicked off this one, for now
   barred(r) {
-    const bk = r && r.state && r.state.bk;
+    const bk = r && r.crew.k;
     return Array.isArray(bk) && bk.includes(this.g.mp.myId());
   }
 
@@ -176,14 +189,18 @@ export class Aboard {
     this.t = 0.2;
     const g = this.g;
     if (this.on) {
-      const act = g.walker && g.state === 'ride' ? this.what() : '';
-      if (act === this.act) return;
+      const live = g.walker && g.state === 'ride';
+      const had = !!this.seatAt;
+      const act = live ? this.what() : '', wact = live ? this.wheelAct() : '';
+      if (act === this.act && wact === this.wact && had === !!this.seatAt) return;
+      if (wact !== this.wact) this.tip(wact);
+      else if (this.seatAt && !had && act === 'sit') this.tip('sit');
       this.act = act;
-      this.tip(act);
+      this.wact = wact;
       return g.syncFootBtn();
     }
-    if (this.act) {
-      this.act = '';
+    if (this.act || this.wact) {
+      this.act = this.wact = '';
       g.syncFootBtn();
     }
     const can = g.state === 'ride' && !g.surf.on && !g.wipe.on && !g.carPreview && !g.watching && (g.walker ? g.nearestRide().d > 2.2 : !g.isCar && g.phys.tele.speed < 2);
@@ -197,22 +214,27 @@ export class Aboard {
     g.syncFootBtn();
   }
 
-  // what E would do where I am now
+  // what E would do where I am now: down onto the seat in reach (or the
+  // deck, where there is none), or up again
   what() {
-    const A = this.on, g = this.g, w = g.walker;
+    const A = this.on, w = this.g.walker;
+    this.seatAt = null;
     if (A.mode === 1) return 'stand';
-    if (A.mode === 2) return 'leave';
-    if (!w.grounded) return '';
-    const H = this.helm(A);
-    if (H && Math.hypot(A.x - H.x, A.z - H.z) < HELM_R && Math.abs(A.y - H.y) < 1.7) {
-      if (A.own) return 'wheel';
-      // (theirs to give: and nobody else's hands on it already)
-      const r = A.r, d = r.state.bw;
-      if (d === g.mp.myId()) return r.wkOn ? 'wheel' : '';
-      return typeof d === 'string' && d ? '' : 'ask';
-    }
+    if (A.mode === 2 || !w.grounded) return '';
     this.seatAt = A.deck.seat(A.x, A.z, A.y, (x, z) => this.taken(x, z));
-    return this.seatAt ? 'sit' : '';
+    return 'sit';
+  }
+
+  // what Q would do: a mate's wheel, stood by it. It is theirs to give, and
+  // not while somebody else has been given it. (My own wheel: that's O)
+  wheelAct() {
+    const A = this.on, g = this.g;
+    if (A.own || A.mode === 2 || !g.walker.grounded) return '';
+    const H = this.helm(A);
+    const at = A.mode === 1 ? A.seat : A;
+    if (!H || Math.abs(at.y - H.y) > 1.9 || Math.hypot(at.x - H.x, at.z - H.z) > HELM_R) return '';
+    const r = A.r, d = r.crew.w;
+    return d === g.mp.myId() ? (r.wkOn ? 'wheel' : '') : typeof d === 'string' && d ? '' : 'ask';
   }
 
   // where the driver sits, in the boat's frame (or null)
@@ -235,29 +257,40 @@ export class Aboard {
   // said as you come up to a seat or the wheel (the first few times)
   tip(act) {
     const A = this.on, g = this.g;
-    if (!A || !act || act === 'stand' || act === 'leave') return;
+    if (!A || !act || act === 'stand') return;
     A.tips = A.tips || {};
     const n = (A.tips[act] = (A.tips[act] || 0) + 1);
     if (n > (act === 'sit' ? 2 : 3)) return;
-    const key = g.input.usingGamepad ? 'Press <span class="pb pb-X">X</span>' : g.mobile ? null : 'Press <kbd>E</kbd>';
+    const pad = g.input.usingGamepad, key = pad ? 'Press <span class="pb pb-X">X</span>' : g.mobile ? null : 'Press <kbd>E</kbd>';
+    const wkey = pad ? 'Press <span class="pb pb-B">B</span>' : g.mobile ? null : 'Press <kbd>Q</kbd>';
     const who = A.own ? '' : plain(A.r.name);
     if (act === 'sit') g.showHint(key ? `${key} to sit down.` : 'Tap <b>SIT</b> to sit down.', 1.8);
-    else if (act === 'ask') g.showHint(key ? `${key} to ask <b>${who}</b> for the wheel.` : `Tap <b>ASK TO DRIVE</b> to ask <b>${who}</b> for the wheel.`, 2.6);
-    else if (act === 'wheel' && !A.own) g.showHint(key ? `${key} to take the wheel. <b>${who}</b> said you can drive.` : `Tap <b>DRIVE</b> to take the wheel. <b>${who}</b> said you can drive.`, 2.6);
-    else if (act === 'wheel') g.showHint(g.input.usingGamepad ? 'Hold <span class="pb pb-Y">Y</span> to take the wheel again.' : g.mobile ? 'Tap <b>WHEEL</b> to take the wheel again.' : 'Press <kbd>O</kbd> to take the wheel again.', 1.8);
+    else if (act === 'ask') g.showHint(wkey ? `${wkey} to ask <b>${who}</b> for the wheel.` : `Tap <b>ASK TO DRIVE</b> to ask <b>${who}</b> for the wheel.`, 2.6);
+    else if (act === 'wheel') g.showHint(wkey ? `${wkey} to take the wheel. <b>${who}</b> said you can drive.` : `Tap <b>DRIVE</b> to take the wheel. <b>${who}</b> said you can drive.`, 2.6);
   }
 
-  // E, or the SIT button
+  // E, or the SIT button: sit down (on the seat in reach, else on the deck
+  // where I stand), or stand up
   use() {
     const A = this.on, g = this.g;
-    if (!A || !g.walker || g.state !== 'ride') return;
+    if (!A || !g.walker || g.state !== 'ride' || A.mode === 2) return;
     if (A.mode === 1) return this.stand();
+    if (this.what() !== 'sit') return;
+    this.sit(this.seatAt || { x: A.x, y: A.y, z: A.z, ax: Math.cos(A.yaw), az: -Math.sin(A.yaw), drop: 0, sx: A.x, sy: A.y, sz: A.z });
+  }
+
+  // Q, or the DRIVE button, by a mate's wheel: ask for it, or take it if
+  // they've said I can. At the wheel: let go of it
+  useWheel() {
+    const A = this.on, g = this.g;
+    if (!A || A.own || !g.walker || g.state !== 'ride') return;
     if (A.mode === 2) return this.offWheel('self');
-    const act = this.what();
-    if (act === 'wheel') return A.own ? this.o() : this.takeWheel();
+    const act = this.wheelAct();
+    if (act === 'wheel') return this.takeWheel();
     if (act === 'ask') return this.askWheel();
-    if (act === 'sit') return this.sit(this.seatAt);
-    g.showHint('Nothing to sit on right here. Walk up to a seat.', 1.6);
+    const d = A.r.crew.w;
+    if (typeof d === 'string' && d && d !== g.mp.myId()) return g.showHint(`<b>${plain(A.r.name)}</b> has given the wheel to somebody else.`, 2);
+    g.showHint(g.mobile ? 'Walk up to the wheel first.' : 'Walk up to the wheel first, then press <kbd>Q</kbd>.', 1.8);
   }
 
   // O while aboard. My own boat: back at the wheel. A mate's: let go of the
@@ -295,10 +328,10 @@ export class Aboard {
     const way = g.phys.tele.speed > 2 ? ' Nobody is at the wheel, so the boat slows to a stop.' : '';
     g.showHint(
       g.input.usingGamepad
-        ? `<b>ON DECK</b>. Left stick walks, <span class="pb pb-X">X</span> sits you on a seat, <span class="pb pb-A">A</span> jumps (over the side too). Hold <span class="pb pb-Y">Y</span> to take the wheel again.${way}`
+        ? `<b>ON DECK</b>. Left stick walks, <span class="pb pb-X">X</span> sits you down, <span class="pb pb-A">A</span> jumps (over the side too). Hold <span class="pb pb-Y">Y</span> to take the wheel again.${way}`
         : g.mobile
-          ? `<b>ON DECK</b>. Push the stick to walk about, <b>SIT</b> by a seat sits you down. Tap <b>WHEEL</b> to take the wheel again.${way}`
-          : `<b>ON DECK</b>. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk about, <kbd>E</kbd> sits you on a seat, <kbd>Space</kbd> jumps (over the side too). <kbd>O</kbd> takes the wheel again.${way}`,
+          ? `<b>ON DECK</b>. Push the stick to walk about, <b>SIT</b> sits you down. Tap <b>WHEEL</b> to take the wheel again.${way}`
+          : `<b>ON DECK</b>. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk about, <kbd>E</kbd> sits you down, <kbd>Space</kbd> jumps (over the side too). <kbd>O</kbd> takes the wheel again.${way}`,
       6
     );
     return true;
@@ -334,10 +367,10 @@ export class Aboard {
     const back = g.isCar ? 'your ' + g.craftWord() : 'your ' + g.craftWord() + ', and it comes to you';
     g.showHint(
       g.input.usingGamepad
-        ? `<b>ABOARD ${plain(r.name).toUpperCase()}'S BOAT</b>. Left stick walks, <span class="pb pb-X">X</span> sits you on a seat, <span class="pb pb-A">A</span> jumps (over the side too). Hold <span class="pb pb-Y">Y</span> to go back to ${back}.`
+        ? `<b>ABOARD ${plain(r.name).toUpperCase()}'S BOAT</b>. Left stick walks, <span class="pb pb-X">X</span> sits you down, <span class="pb pb-B">B</span> at the wheel asks to drive, <span class="pb pb-A">A</span> jumps (over the side too). Hold <span class="pb pb-Y">Y</span> to go back to ${back}.`
         : g.mobile
-          ? `<b>ABOARD ${plain(r.name).toUpperCase()}'S BOAT</b>. Push the stick to walk about, <b>SIT</b> by a seat sits you down. Tap <b>OFF</b> to go back to ${back}.`
-          : `<b>ABOARD ${plain(r.name).toUpperCase()}'S BOAT</b>. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk about, <kbd>E</kbd> sits you on a seat, <kbd>Space</kbd> jumps (over the side too). <kbd>O</kbd> goes back to ${back}.`,
+          ? `<b>ABOARD ${plain(r.name).toUpperCase()}'S BOAT</b>. Push the stick to walk about, <b>SIT</b> sits you down, <b>ASK TO DRIVE</b> shows up at the wheel. Tap <b>OFF</b> to go back to ${back}.`
+          : `<b>ABOARD ${plain(r.name).toUpperCase()}'S BOAT</b>. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk about, <kbd>E</kbd> sits you down, <kbd>Q</kbd> at the wheel asks to drive, <kbd>Space</kbd> jumps (over the side too). <kbd>O</kbd> goes back to ${back}.`,
       6
     );
     return true;
@@ -349,7 +382,7 @@ export class Aboard {
     this.jump = false;
     this.ask = 0;
     this.dv = null;
-    this.act = '';
+    this.act = this.wact = '';
     this.t = 0;
     this.M.compose(host.position, host.quaternion, ONE);
     this.Q.copy(host.quaternion);
@@ -446,7 +479,7 @@ export class Aboard {
     w.grounded = true;
     this.jump = false;
     this.place();
-    this.act = '';
+    this.act = this.wact = '';
     this.t = 0;
     g.cam.wty = null;
     g.syncFootBtn();
@@ -472,7 +505,7 @@ export class Aboard {
     this.dv = [0, 0, 0, 0];
     this.place();
     this.pose(0.016);
-    this.act = 'leave';
+    this.act = this.wact = '';
     const c = g.cam;
     c.yaw = yawOf(this.Q);
     c.userYaw = c.userPitch = 0;
@@ -583,13 +616,13 @@ export class Aboard {
     if (A.own) return;
     if (g.mp.remotes.get(A.peer) !== r || !this.boatOk(r) || r.spec.id !== A.id) return this.leave('gone');
     if (this.barred(r)) return this.leave('kick');
-    const mine = r.state.bw === g.mp.myId();
+    const mine = r.crew.w === g.mp.myId();
     // (the wheel is theirs to give and to take back, and theirs when they sit at it)
     if (A.mode === 2 && (!mine || !r.wkOn)) this.offWheel('taken');
     else if (this.ask > 0 && mine && r.wkOn && A.mode !== 2) this.takeWheel();
     else if (mine && !A.mine && A.mode !== 2) {
       // (said yes without being asked, or after the ask ran out)
-      const how = g.input.usingGamepad ? 'press <span class="pb pb-X">X</span>' : g.mobile ? 'tap <b>DRIVE</b>' : 'press <kbd>E</kbd>';
+      const how = g.input.usingGamepad ? 'press <span class="pb pb-B">B</span>' : g.mobile ? 'tap <b>DRIVE</b>' : 'press <kbd>Q</kbd>';
       g.showHint(`<b>${plain(r.name)}</b> says you can drive. Go to the wheel and ${how}.`, 3.2);
       this.t = 0;
     }
@@ -608,7 +641,7 @@ export class Aboard {
     this.t = 0;
     this.ask = 0;
     this.dv = null;
-    this.act = '';
+    this.act = this.wact = '';
     if (!w || how === 'quiet') return;
     // (put off it: over the nearer side, not left stood where the deck is)
     if (how === 'kick') w.pos.set(A.x, 0.4, (A.z < 0 ? -1 : 1) * (A.r.spec.B / 2 + 0.9)).applyMatrix4(this.M);
