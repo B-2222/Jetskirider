@@ -731,6 +731,8 @@ export class Remote {
       tuck: clamp(s.tu || 0, 0, 1),
     };
     this.model.update(tele, dt);
+    // (a big cam idling: their boat hops and rocks to its own beat)
+    if (this.model.lope && dist < 260) this.model.lope.pose(this.group);
     // full rider IK up close, every few frames further out
     if (this.rider.group.visible && (dist < 90 || this.frame % 4 === 0)) {
       this.group.updateMatrixWorld(true);
@@ -1004,6 +1006,7 @@ export class Remote {
     T.trimAngle = s.tr || 0;
     T.speed = speed;
     T.wet = flying ? 0 : 1;
+    T.lope = this.model.lope ? this.model.lope.e : 0; // (a cammed motor's bark, for the cough at its jet)
     // the way the water leaves: aft, up with trim, swung with the wheel
     const tr = T.trimAngle, de = (s.st || 0) * (sp.steerMax || 0.4);
     const jlx = -Math.cos(tr) * Math.cos(de), jly = Math.sin(tr), jlz = Math.cos(tr) * Math.sin(de);

@@ -575,7 +575,11 @@ export class SkiEffects {
     // (a prop only kicks the water up once the gas is on: at idle it just
     // boils gently behind the stern)
     const kick = smoothstep(0.02, 0.35, pw);
-    this.acc.jet += (jetDrive ? 420 + 4200 * R : 220 + 1700 * R) * nOff * dn * dt * (jetDrive ? (pw > 0.03 ? 1 : 0.15) : 0.08 + 0.92 * kick) * (sub > 0 || jetDrive ? 1 : 0);
+    // (a cammed motor at idle: the pump coughs a boil of white water out with
+    // each bark and hardly stirs the water between them)
+    const lopes = sp.lope && pw <= 0.03;
+    const cough = lopes ? 0.06 + 0.6 * (T.lope || 0) : 1, coughUp = lopes ? 0.2 + 0.4 * (T.lope || 0) : 1;
+    this.acc.jet += (jetDrive ? 420 + 4200 * R : 220 + 1700 * R) * nOff * dn * dt * (jetDrive ? (pw > 0.03 ? 1 : 0.15 * cough) : 0.08 + 0.92 * kick) * (sub > 0 || jetDrive ? 1 : 0);
     let n = this.acc.jet | 0;
     this.acc.jet -= n;
     if (n > 700) n = 700;
@@ -595,7 +599,7 @@ export class SkiEffects {
       for (let i = 0; i < n; i++) {
         const px = T.nozzle.x, pz = T.nozzle.z;
         const core = rnd() < 0.55;
-        const up = (5 + 20 * R * (0.55 + 0.45 * rnd())) * ((sp.rooster || 3) / 3.2) * (core ? 1 : 0.85);
+        const up = (5 + 20 * R * (0.55 + 0.45 * rnd())) * ((sp.rooster || 3) / 3.2) * (core ? 1 : 0.85) * coughUp;
         const back = jv + 1 + 3 * rnd();
         const side = rs() * (0.3 + (core ? 1.1 : 3.2) * R * rnd());
         const ex = vx + jhx * back + rhx * side, ez = vz + jhz * back + rhz * side;
