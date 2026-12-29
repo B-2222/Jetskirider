@@ -46,6 +46,7 @@
       <div class="nogo-btns">
         <a class="nogo-main" id="nogoOpen" href="#" hidden>OPEN IN BROWSER</a>
         <button class="nogo-main" id="nogoReload" type="button" hidden>RELOAD</button>
+        <button class="nogo-main" id="nogoResults" type="button" hidden>COPY THE RESULTS</button>
         <button class="nogo-alt" id="nogoLight" type="button" hidden>USE LIGHT GRAPHICS</button>
         <button class="nogo-alt" id="nogoCopy" type="button">COPY LINK</button>
       </div>
@@ -118,6 +119,74 @@
         sessionStorage.setItem('jr-tab', tab);
       }
     } catch (e) { /* no storage */ }
+    // A self-running test (?probe=1, on a test link only): the game is started
+    // several times over, each time with one piece of its drawing switched
+    // off (src/probe.js), and what became of each start is kept here. A start
+    // that keeps its 3D picture for 40 seconds is followed by the next at
+    // once; one that loses it, as soon as the browser lets 3D back in (a
+    // couple of minutes). The page after the last start lists them all, to
+    // be copied and sent. ?probe=0 forgets it.
+    var PROBE = 'jr-probe';
+    var STEPS = ['nowaves', 'nomesh', 'nocut', 'meshstill', 'meshplain', 'seaoff', 'small', 'asis'];
+    var STEP_IS = { nowaves: 'no surf waves', nomesh: 'waves without the breaking-wave mesh', nocut: 'the mesh, the sea not cut away under it', meshstill: 'the mesh, its numbers sent only now and then', meshplain: 'the mesh in one plain colour', seaoff: 'no sea drawn', small: 'everything, a quarter of the pixels', asis: 'everything, every draw checked' };
+    var probe = null;
+    function probeSave() { try { localStorage.setItem(PROBE, JSON.stringify(probe)); } catch (e) { /* no storage */ } }
+    function probeGot(n) {
+      for (var i = 0; i < probe.res.length; i++) if (probe.res[i].n === n) return probe.res[i].out;
+      return '';
+    }
+    // (the next start to make: some only tell something after what an earlier
+    // one found. No surf and it holds: is it the mesh, or the cut under it?
+    // The mesh: is it sending its numbers every frame, or how it is shaded?
+    // No surf and it still goes: is it the sea at all, and does it take
+    // longer on fewer pixels?)
+    function probeNext() {
+      for (; probe.i < STEPS.length; probe.i++) {
+        var n = STEPS[probe.i];
+        if (n === 'nomesh' && probeGot('nowaves') !== 'ok') continue;
+        if (n === 'nocut' && probeGot('nomesh') !== 'ok') continue;
+        if ((n === 'meshstill' || n === 'meshplain') && (!probeGot('nocut') || probeGot('nocut') === 'ok')) continue;
+        if (n === 'seaoff' && probeGot('nowaves') === 'ok') continue;
+        if (n === 'small' && probeGot('nomesh') === 'ok') continue;
+        return n;
+      }
+      return '';
+    }
+    try {
+      var pq = /[?&]probe=([^&#]*)/.exec(location.search);
+      if (pq && test && window.Promise) {
+        if (pq[1] === '0') localStorage.removeItem(PROBE);
+        else {
+          probe = JSON.parse(localStorage.getItem(PROBE) || 'null');
+          if (!probe || !probe.res || Date.now() - probe.t0 > 3600000) probe = { t0: Date.now(), i: 0, res: [] };
+          // (a start that never said how it went: the browser ended its page)
+          if (probe.run) {
+            probe.res.push({ n: probe.run.n, out: 'died', f: probe.run.f || 0, s: probe.run.s || 0, at: Date.now() });
+            probe.run = null;
+            probe.i++;
+          }
+          probe.next = probeNext();
+          probeSave();
+        }
+      }
+    } catch (e) { probe = null; }
+    // (the game says how a test start is going, and how it went: blackbox.js)
+    window.jrProbeRun = function (o) {
+      if (!probe || !probe.run) return;
+      probe.run.f = o.f;
+      probe.run.s = o.s;
+      probeSave();
+    };
+    window.jrProbeEnd = function (out, o) {
+      if (!probe || !probe.run) return;
+      o = o || {};
+      probe.res.push({ n: probe.run.n, out: out, f: o.f || 0, s: o.s || 0, px: o.px || '', g: o.g || '', x: String(o.x || '').slice(0, 600), d: o.d || '', h: o.h || 0, at: Date.now() });
+      probe.run = null;
+      probe.i++;
+      probeSave();
+      // (the next start, or the page that waits for 3D to be let back in)
+      setTimeout(function () { location.reload(); }, 400);
+    };
     function crumb(o) {
       if (document.visibilityState === 'hidden') return;
       o.i = tab;
@@ -170,7 +239,8 @@
     function dev() {
       var s = ua.replace(/^Mozilla\/5\.0 /, '').slice(0, 150) + '; screen ' + screen.width + 'x' + screen.height + ' @' + (window.devicePixelRatio || 1);
       if (navigator.deviceMemory) s += ', ' + navigator.deviceMemory + ' GB';
-      return glInfo ? s + '; ' + glInfo : s;
+      var gi = glInfo || (probe && probe.gl) || '';
+      return gi ? s + '; ' + gi : s;
     }
     // (the address to show, and the whole one to open)
     var here = location.host + location.pathname.replace(/\/(index\.html)?$/, '');
@@ -179,6 +249,13 @@
     // last lost its picture)
     function more() {
       var bits = [];
+      if (probe) {
+        bits.push('Test: ' + probe.res.length + ' start' + (probe.res.length === 1 ? '' : 's') + ' made since ' + hms(probe.t0) + (probe.next ? ', next: ' + probe.next : ', finished'));
+        for (var p = 0; p < probe.res.length; p++) {
+          var r = probe.res[p];
+          bits.push('Start ' + (p + 1) + ' ' + r.n + ' (' + STEP_IS[r.n] + '): ' + (r.out === 'ok' ? 'KEPT its picture for ' + r.s + ' s' : r.out === 'lost' ? 'LOST its picture after ' + r.s + ' s' : r.out === 'stuck' ? 'DREW NOTHING for a minute' : 'PAGE ENDED by the browser after ' + r.s + ' s') + ', ' + r.f + ' frames' + (r.px ? ', ' + r.px : '') + (r.g ? ', ' + r.g : '') + (r.d ? ', last frames (ms) ' + r.d : '') + (r.h ? ', heap ' + r.h + ' MB' : '') + (r.x ? ': ' + r.x : ''));
+        }
+      }
       if (kindShown) bits.push('Page: ' + kindShown + (recent > 1 ? ', ' + recent + ' starts in a row ended early' : recent ? ', the last start ended early' : ''));
       if (why3d) bits.push('Browser: ' + why3d);
       for (var e1 = 0; e1 < errs.length; e1++) bits.push('Error: ' + errs[e1]);
@@ -218,11 +295,15 @@
     // (why: the game's own words on what stopped it, for the small print)
     function show(kind, why) {
       if (why) note(why);
+      // (a test start that could not start at all: that is its answer too)
+      if (probe && probe.run && (kind === 'engine' || kind === 'load' || kind === 'lost')) return window.jrProbeEnd('lost', { x: 'could not start (' + kind + ')' + (why ? ': ' + why : '') });
       if (shown || (window.jrStarted && kind !== 'engine' && kind !== 'lost')) return;
       shown = true;
       // (the buttons and the heading as they are for most pages: a page may
       // come up after another one)
-      el('nogoOpen').hidden = el('nogoReload').hidden = el('nogoLight').hidden = el('nogoTry').hidden = true;
+      el('nogoOpen').hidden = el('nogoReload').hidden = el('nogoResults').hidden = el('nogoLight').hidden = el('nogoTry').hidden = true;
+      // (over a game that was running, the page covers the whole window: style.css)
+      el('nogo').className = window.jrStarted ? 'late' : '';
       el('nogoCopy').hidden = false;
       lightSafe = false;
       el('nogoLight').textContent = 'USE LIGHT GRAPHICS';
@@ -231,7 +312,19 @@
       // whose 3D picture was lost, and lets it back in a couple of minutes later)
       if (kind === 'webgl' && /context loss|blocked|not allowed/i.test(why3d)) kind = 'blocked';
       kindShown = kind;
-      if (kind === 'blocked' || kind === 'lost') {
+      if (probe && (kind === 'probe' || kind === 'blocked' || kind === 'webgl')) {
+        // (the self-running test: it is over, or its next start waits for 3D)
+        var fin = kind === 'probe';
+        say('nogoTitle', fin ? 'TEST FINISHED' : 'THE TEST IS WAITING');
+        say('nogoWhy', fin ? 'That was every start. Thank you.' : probe.res.length ? 'The last start lost its 3D picture, which is what this test is looking for. The browser lets the game back in after about two minutes, and the test carries on by itself.' : 'The browser is not letting this site use 3D graphics just now (it does that for a couple of minutes after the game loses its picture). The test starts by itself as soon as it can.');
+        say('nogoHow', fin ? 'Press COPY THE RESULTS and paste them to Claude.' : 'Leave this page open and in front. It says TEST FINISHED when it is done.');
+        el('nogoCopy').hidden = true;
+        el('nogoResults').hidden = !fin;
+        if (fin) {
+          el('nogoTry').textContent = 'Run the test again';
+          el('nogoTry').hidden = false;
+        }
+      } else if (kind === 'blocked' || kind === 'lost') {
         // (the picture went in the game's first seconds: its next start is a safe one)
         var safe = false;
         try { safe = !!localStorage.getItem(SAFE); } catch (e) { /* no storage */ }
@@ -322,7 +415,8 @@
           auto = Date.now() - (+sessionStorage.getItem('jr-nogo-auto') || 0) > 600000;
           if (auto) sessionStorage.setItem('jr-nogo-auto', String(Date.now()));
         } catch (e) { /* no storage */ }
-        if (auto) return location.reload();
+        // (the self-running test goes on by itself every time)
+        if (auto || probe) return location.reload();
         say('nogoTitle', '3D IS BACK');
         say('nogoWhy', 'Your browser is letting the game use 3D graphics again.');
         say('nogoHow', 'Reload to play.');
@@ -345,8 +439,8 @@
       }
       location.reload();
     };
-    el('nogoDetails').onclick = function () {
-      var b = this, text = el('nogoTitle').textContent + '\n' + el('nogoMore').textContent, done = function () { b.textContent = 'Copied'; };
+    el('nogoDetails').onclick = el('nogoResults').onclick = function () {
+      var b = this, text = el('nogoTitle').textContent + '\n' + el('nogoMore').textContent, done = function () { b.textContent = b.id === 'nogoResults' ? 'COPIED' : 'Copied'; };
       try {
         if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).then(done, function () { window.prompt('Copy this:', text); });
       } catch (e) { /* (below) */ }
@@ -360,6 +454,11 @@
       window.prompt('Copy this link:', location.href);
     };
     el('nogoTry').onclick = function () {
+      // (the self-running test, from its first start)
+      if (kindShown === 'probe') {
+        try { localStorage.removeItem(PROBE); } catch (e) { /* no storage */ }
+        return location.reload();
+      }
       // (the page is free again: the game may yet have to say it could not start)
       var g = go;
       go = null;
@@ -393,7 +492,31 @@
       window.jrHold = new Promise(function (r) { go = r; });
       show('app');
     } else if (!('noModule' in document.createElement('script'))) show('old');
+    else if (probe && !probe.next) {
+      // (the self-running test is over: its results, and the game waits)
+      webgl2();
+      window.jrHold = new Promise(function (r) { go = r; });
+      show('probe');
+    }
     else if (!webgl2()) show('webgl');
+    else if (probe) {
+      // (the test's next start: the game reads its switch from here, src/probe.js)
+      window.jrProbe = { on: true, step: probe.next };
+      window.jrProbe[probe.next] = true;
+      // (?probems=5000: a shorter pass mark, for trying the test itself)
+      var pm = /[?&]probems=(\d+)/.exec(location.search);
+      if (pm) window.jrProbe.ms = +pm[1];
+      // (a start that draws nothing for a minute is over as well)
+      setTimeout(function () { if (probe.run && !probe.run.f) window.jrProbeEnd('stuck', {}); }, 60000);
+      probe.run = { n: probe.next, f: 0, s: 0 };
+      if (glInfo) probe.gl = glInfo;
+      probeSave();
+      var pt = document.createElement('div');
+      pt.id = 'probeTag';
+      pt.textContent = 'TEST: START ' + (probe.res.length + 1) + ' (' + probe.next + '). Leave this page open and in front.';
+      pt.style.cssText = 'position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:99999;background:rgba(6,18,26,0.88);color:#fff;font:600 13px/1.2 system-ui,sans-serif;padding:7px 14px;border-radius:999px;pointer-events:none;white-space:nowrap';
+      document.body.appendChild(pt);
+    }
     // (the browser ended the last two starts, or ?why was asked for: the game
     // waits for a tap, and this page says what is known)
     // (on a test link after one such start: there it is being looked for)

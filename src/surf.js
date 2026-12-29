@@ -286,7 +286,8 @@ export class Surf {
       }
       w.pd = sc > sb ? ((sc - sb) / SURF.c) * w.vp : -1;
     }
-    this.count = n;
+    // (SURF.off: a test start with no surf at all: probe.js)
+    this.count = SURF.off ? 0 : n;
   }
 
   pack(t) {

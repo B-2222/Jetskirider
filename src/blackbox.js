@@ -27,6 +27,8 @@
 //   written to a buffer and read back). The first question that gets no
 //   answer names the thing that was being drawn when they stopped.
 
+import { PROBE, PROBE_MS } from './probe.js';
+
 const KEY = 'jr-gl-lost'; // the notes (the start page reads them too)
 const DIED = 'jr-died'; // the starts the browser ended, each with how far it had got (index.html keeps the list, from the trail below)
 export const SAFE_KEY = 'jr-gl-safe'; // when the next starts are to be safe ones (quality.js reads it)
@@ -154,6 +156,11 @@ export class BlackBox {
     const ask = new URLSearchParams(location.search).get('gltrace');
     if (ask !== null) on = ask !== '0';
     this.all = ask === 'all';
+    // (a test start is always traced, and its last one asks after every draw: probe.js)
+    if (PROBE.on) {
+      on = true;
+      this.all = this.all || !!PROBE.asis;
+    }
     // (the question needs WebGL 2, which the game needs anyway)
     this.tracing = on && !!this.gl && typeof this.gl.getBufferSubData === 'function';
   }
@@ -230,6 +237,7 @@ export class BlackBox {
       this.tracing = false;
       // (kept at once: the browser may be slow to say the picture is gone)
       this.keep(false);
+      this.probeEnd('lost');
     }
     return ok;
   }
@@ -252,6 +260,22 @@ export class BlackBox {
     this.frames++;
     this.lastDraws = this.draws;
     this.draws = 0;
+    // (a test start: how long it has been drawing, not counting time it was
+    // not in front, and when it has drawn long enough it has passed: probe.js)
+    if (PROBE.on && !this.probed) {
+      const gap = t - (this.probeAt || t);
+      this.probeT = (this.probeT || 0) + Math.min(gap, 100);
+      this.probeAt = t;
+      // (the last few frames' times: did it stall before the picture went?)
+      const d = this.dts || (this.dts = []);
+      d.push(Math.round(gap));
+      if (d.length > 8) d.shift();
+      if (this.probeT > PROBE_MS) this.probeEnd('ok');
+      else if (this.frames === 1 || t - (this.probeSaid || 0) > 1000) {
+        this.probeSaid = t;
+        window.jrProbeRun?.({ f: this.frames, s: Math.round(this.probeT / 1000) });
+      }
+    }
     // (the trail: every frame at first, then every second, then now and then)
     const up = t - this.first;
     if (this.frames < 6 || t - this.trailed > (up < 60000 ? 1000 : 10000)) this.trail();
@@ -321,8 +345,19 @@ export class BlackBox {
     if (e && e.statusMessage) this.said.push(String(e.statusMessage).slice(0, 150));
     // (the trace has just written a note for this very loss: fill it in)
     this.keep(!(this.noted && Date.now() - this.noted < 15000));
+    // (a test start: that is its answer, and the next one follows: probe.js)
+    if (PROBE.on) return this.probeEnd('lost');
     clearTimeout(this.wait);
     this.wait = setTimeout(() => this.gone(), WAIT);
+  }
+
+  // A test start is over (probe.js): the start page keeps how it went and
+  // loads the next one. out: 'ok' (it kept its picture) or 'lost'.
+  probeEnd(out) {
+    if (!PROBE.on || this.probed) return;
+    this.probed = true;
+    const c = this.canvas, n = this.note();
+    window.jrProbeEnd?.(out, { f: this.frames, s: +((this.probeT || 0) / 1000).toFixed(1), px: c ? c.width + 'x' + c.height : '', g: n.g, x: out === 'lost' ? n.x : '', d: (this.dts || []).join(' '), h: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : 0 });
   }
 
   // (it gave it back: the game draws again by itself)
