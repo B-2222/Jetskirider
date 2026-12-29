@@ -731,6 +731,8 @@ export class Remote {
       tuck: clamp(s.tu || 0, 0, 1),
     };
     this.model.update(tele, dt);
+    // (a big cam idling: their boat hops and rocks to its own beat)
+    if (this.model.lope && dist < 260) this.model.lope.pose(this.group);
     // full rider IK up close, every few frames further out
     if (this.rider.group.visible && (dist < 90 || this.frame % 4 === 0)) {
       this.group.updateMatrixWorld(true);

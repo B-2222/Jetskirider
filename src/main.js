@@ -7008,6 +7008,15 @@ class Game {
 
     this.syncSki();
     this.model.update(T, dt);
+    // a big cam's idle: the hull hops and rocks with each bark, and the engine
+    // sound keeps the same time (src/lope.js)
+    const lope = this.model.lope;
+    T.lope = lope ? lope.e : 0;
+    T.lopeQ = lope ? lope.q : 0;
+    if (lope) {
+      lope.pose(this.skiGroup);
+      if (lope.beat && riding) this.input.rumble(0.2, 0.42, 110, false);
+    }
     if (this.walker) this.updateWalk(dt, wIn, walking);
     if (this.surf.on) this.surf.update(dt, ctl, surfing);
     // (surfing: the effects, the surf and the light follow you, not the craft)

@@ -44,6 +44,7 @@ function synthLoop(sr, rpm, ch, onLoad) {
   const pw = Math.max(2, Math.round(sr * 0.00045));
   const nd = sr * (onLoad ? 0.0032 : 0.0014);
   const nlen = Math.round(nd * 5);
+  const camK = ch.cam ? ch.cam * clamp((ch.camRpm[1] - rpm) / (ch.camRpm[1] - ch.camRpm[0]), 0, 1) : 0;
   for (let c = 0; c < cycles; c++) {
     for (let k = 0; k < fires; k++) {
       // no two combustion events are the same: vary strength and timing
@@ -53,6 +54,9 @@ function synthLoop(sr, rpm, ch, onLoad) {
         if (rng() < 0.07) a *= 0.15; // the odd weak, lazy fire on overrun
       }
       if (ch.miss && rng() < ch.miss) a *= 0.06; // a cylinder that didn't light (nitro)
+      // a big cam low down: the same few cylinders hardly light at all, so the
+      // idle comes in lumps (and now and then one of the good ones skips too)
+      if (camK) a *= (1 - camK * ch.camFire[k % ch.camFire.length]) * (rng() < 0.12 * camK ? 0.25 : 1);
       const pos = Math.floor((c + (k + cylOff[k] + (rng() - 0.5) * 0.025) / fires) * spc);
       for (let i = 0; i < pw; i++) ex[(pos + i) % len] += a * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / pw));
       const na = a * ch.noise * (onLoad ? 1 : 0.45);
@@ -922,12 +926,18 @@ export class Audio {
     // how hard the engine is working (a car's wheels load it unless they
     // are off the ground)
     const pl = car ? (tele.ground > 0 ? 1 : 0.25) : tele.pumpLoad;
-    const load = clamp(thr * (0.35 + 0.65 * pl) + tele.power * 0.25, 0, 1);
+    const load = clamp(Math.max(thr * (0.35 + 0.65 * pl) + tele.power * 0.25, v.lope ? 0.8 * (tele.lope || 0) : 0), 0, 1);
     this.loadS = this.loadS === undefined ? load : this.loadS + (load - this.loadS) * Math.min(1, dt * 10);
     const L = this.loadS;
     let rpm = sp.idleRpm + (sp.maxRpm - sp.idleRpm) * rn;
     // a ship's generators hold their speed and just work harder
     if (v.genRpm) rpm = v.genRpm[0] + (v.genRpm[1] - v.genRpm[0]) * clamp(0.6 * L + 0.4 * rn, 0, 1);
+    // a big cam's idle (src/lope.js keeps the time; the boat rocks to the same
+    // beat): with each bark the revs jump and it gets loud and hard, between
+    // them it drops back to a few lazy thuds
+    const lope = v.lope ? clamp(tele.lope || 0, 0, 1) : 0;
+    const lopeQ = v.lope ? clamp(tele.lopeQ || 0, 0, 1) : 0;
+    if (v.lope) rpm += v.lope.rpm * lope;
     this.rpm = rpm;
 
     // a gear change with your foot in it: the power cuts for a moment (and
@@ -996,6 +1006,7 @@ export class Audio {
     if (sp.turbo) base *= 1 + this.boost * 0.25;
     else if (tb) base *= 1 + this.boost * 0.1;
     if (v.nos && tele.boosting) base *= 1.15;
+    if (v.lope) base *= 1 + lopeQ * (v.lope.lo + (v.lope.hi - v.lope.lo) * lope - 1);
     base *= this.far ?? 1; // (surfing: the engine you hear is off over there)
     // limiter: the ignition cut takes most of the sound away for a moment
     const cutDepth = lim * 0.42;

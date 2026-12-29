@@ -913,6 +913,7 @@ const BOAT_FP = {
   cigarette: {},
   racer: {},
   jetboat: {},
+  lumpy: {},
   // leaning on the bolster: up over the tall black console
   mx37: { eye: [0.08, 0.5, 0], wheel: [0.55, -0.68, 0.62], dashAt: [0.9, 1.45], stand: 0.1, plotZ: -0.4, pitch: -0.24 },
   jethydro: {},

@@ -668,6 +668,33 @@ SKIS.push(
     stats: { speed: 0.7, accel: 0.9, grip: 0.8, tricks: 0.15 },
     colorways: [{ name: 'White / Red Stripe', hull: 0xf6f6f4, deck: 0xe23a1f, accent: 0xff8a1e, seat: 0xf4f1ea, trim: 0xe23a1f }],
   },
+  // ---- the Lumpy: a 19 ft low-profile jet boat from the seventies with a
+  // big block out in the open and a camshaft far too big for it. `lope` turns
+  // on the cam's idle (src/lope.js): it stumbles, catches and barks about
+  // once a second, and the whole boat hops and rocks with it. Off idle it
+  // cleans up and goes like any jet boat. (`engine`: the block's colour.)
+  {
+    id: 'lumpy', boat: 'lumpy', style: 'boat',
+    price: 60000,
+    name: 'LUMPY 19',
+    tagline: 'Jet boat · 600 hp cammed V8, open headers',
+    blurb: 'A 19 ft seventies jet boat, low and flat, in candy paint and pinstripes, with the motor out in the open: a big block V8 with a huge cam, a red air cleaner and eight chrome pipes swept up over the back. The cam is so big it can hardly idle. It stumbles, catches and barks about once a second, and the whole boat hops and rocks every time. Put your foot down and it cleans up into a hard open-pipe roar and 130 km/h, steering like a jet ski.',
+    L: 5.8, B: 2.1, mass: 1250,
+    thrust: 15500, top: 36.1, jet: 42, // ~130 km/h
+    trimUp: 12 * DEG, trimDown: 6 * DEG, steerMax: 30 * DEG,
+    turnR: 4.2, grip: 66, gMax: 2.3, slide: 0.64, sternBias: 1.05, carve: 1.0, unhook: 0.45,
+    leanTorque: 330, yawK: 2.2, bankK: 0.5, bankMax: 0.34, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
+    hullK: 1.25, drive: 'jet', rooster: 3.0, cgAft: 0.16, trimLift: 0.08, holeLift: 4.4,
+    lope: 1,
+    drives: 1, idleRpm: 850, maxRpm: 6800, cyl: 8, supercharged: false,
+    stats: { speed: 0.62, accel: 0.82, grip: 0.8, tricks: 0.15 },
+    colorways: [
+      { name: 'Sunburst / Candy Red', hull: 0xf5c211, deck: 0xa3121d, accent: 0xff8a1e, seat: 0x7b4a2d, trim: 0xf5c211, engine: 0x1767c9 },
+      { name: 'Black / Flame Orange', hull: 0x101114, deck: 0xf0641a, accent: 0xffd23a, seat: 0x1b1c1f, trim: 0xf0641a, engine: 0xe2521a },
+      { name: 'Lagoon Teal / Cream', hull: 0x0f8f8c, deck: 0xf1e7cf, accent: 0x0b4f58, seat: 0xf1e7cf, trim: 0x12b5bd, engine: 0xd9dde1 },
+      { name: 'Candy Purple / Silver', hull: 0x5a1fb8, deck: 0xd5d8dc, accent: 0xff4fb4, seat: 0xeceae4, trim: 0x8a4dff, engine: 0x15171a },
+    ],
+  },
   // ---- the tinny: a light aluminium runabout with a big motor on the back.
   // `bash` turns on the bow-up stand (physics.js: bashStep): how steep it
   // holds, how hard it pops, and how fast the balance gets away from you.
