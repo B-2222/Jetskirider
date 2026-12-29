@@ -77,6 +77,7 @@ export const BOAT_KIND = {
   tinny: { draft: 1, deck: 0.5, A: 0.2, lam: 3.4, tanT: 0.28, len: 80, foam: 0.7, trim: 3, bob: 1.1 },
   larrikin: { draft: 1, deck: 0.55, A: 0.2, lam: 3.5, tanT: 0.28, len: 80, foam: 0.65, trim: 3, bob: 1.1 },
   jetboat: { draft: 1.5, deck: 0.8, A: 0.45, lam: 5, tanT: 0.26, len: 150, foam: 0.95, trim: 3, bob: 1 },
+  lumpy: { draft: 1.4, deck: 0.7, A: 0.4, lam: 4.8, tanT: 0.26, len: 140, foam: 0.95, trim: 3, bob: 1 },
   cruise: { draft: 7, deck: 6.5, A: 1.6, lam: 16, tanT: 0.35, len: 620, foam: 0.85, trim: 0, bob: 0.1 },
   tug: { draft: 4, deck: 2.4, A: 0.8, lam: 8, tanT: 0.33, len: 220, foam: 0.8, trim: 1, bob: 0.5 },
 };
