@@ -738,7 +738,7 @@ SKIS.push(
   //           sting out of the slam
   {
     id: 'squall', boat: 'squall', style: 'boat',
-    price: 12000,
+    price: 80000,
     name: 'SQUALL CAT 420',
     tagline: 'Inflatable racing cat · race-tuned 90 hp two-stroke',
     blurb: 'A 4.2 m inflatable racing catamaran: two fat tubes, a floor between them and a race-tuned 90 hp two-stroke on a tiller. It weighs next to nothing, so it is at 100 km/h in about two seconds and runs 140 flat out. It turns flat and hard on its two tubes and floats off every wave on the air under it. Pull back and the bow pops up from half the speed a tinny needs, and it comes back down quicker too. Above 110 km/h the wind gets under the floor and blows it over backwards, so do not stand it up flat out.',
