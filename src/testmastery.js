@@ -1,4 +1,4 @@
-// TEST MASTERY: a button that gives the craft you are on 50,000 mastery XP,
+// TEST MASTERY: a button that gives the craft you are on 250,000 mastery XP,
 // so that GOLD, DIAMOND and LEGEND (progress.js) can be tried without the
 // hours of riding they take.
 //
@@ -7,7 +7,7 @@
 // or the real game). It lives in the TEST MONEY box, next to TOP UP. On the
 // real game it does nothing at all, and like the test money it is left out
 // of every release: this file and two lines in main.js.
-export const TEST_XP = 50000;
+export const TEST_XP = 250000; // (ten presses from nothing to LEGEND)
 
 export class TestMastery {
   constructor(game) {
