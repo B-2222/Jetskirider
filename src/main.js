@@ -1977,7 +1977,7 @@ class Game {
     const w = tierWrapOf(spec.id, u.lv - MASTERY_MAX);
     this.toast(spec.name + ' · ' + u.tier.name, (w ? w.name + ' (wrap) unlocked · ' : '') + '+' + u.elite + (u.elite > 1 ? ' Elite crates' : ' Elite crate'), u.pay);
     this.audio.cash?.();
-    if (this.ui && this.state === 'ride') this.banner(u.tier.name + ' MASTERY', 2.2);
+    if (this.ui && this.state === 'ride') this.banner(u.tier.name, 2.2);
     this.tierChallenges();
     if (this.ui) this.buildStyleShop();
     if (w && !w.admin) setTimeout(() => this.showcase(w.id, { kicker: spec.name + ' · ' + u.tier.name + ' MASTERY', sub: 'The ' + u.tier.name + ' edition of its wrap is yours', owned: true, color: u.tier.color }), 1200);
@@ -1985,6 +1985,7 @@ class Game {
 
   tierChallenges() {
     const C = this.career;
+    if (C.mastered() >= 3) this.challenge('master3');
     if (C.tierCount(1) >= 5) this.challenge('gold5');
     if (C.tierCount(3) >= 1) this.challenge('legend1');
     if (C.tierCount(3) >= 5) this.challenge('legend5');
@@ -3788,7 +3789,7 @@ class Game {
     $('btnOpenElite').disabled = e < 1;
     $('btnBuyElite').textContent = 'BUY ' + money(ELITE_PRICE);
     $('btnBuyElite').disabled = C.cash < ELITE_PRICE;
-    $('eliteNote').textContent = 'No commons, far better odds, the only real shot at MYTHIC wraps · free when you master a ski, and every ' + ELITE_EVERY + 'th free crate';
+    $('eliteNote').textContent = 'No commons, far better odds, the only real shot at MYTHIC wraps · free when you master a ski or reach GOLD, DIAMOND or LEGEND, and every ' + ELITE_EVERY + 'th free crate';
     $('elitePanel').classList.toggle('has', e > 0);
   }
 
