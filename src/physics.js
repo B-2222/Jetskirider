@@ -240,20 +240,21 @@ export class SkiPhysics {
     return a;
   }
 
-  // A racing cat's crew, saving it. Up to about 65 km/h one of them always
-  // gets forward in time to stop the bow standing on end, however the
-  // button is mashed; by 75 km/h nobody can, and it blows over. (An angular
-  // acceleration, nose down; the speed is the one it had with its nose down.)
+  // A racing cat's crew, saving it. Well below its blow-over speed
+  // (tunnel.blow, m/s) one of them always gets forward in time to stop the bow
+  // standing on end, however the button is mashed; a little above it nobody
+  // can, and it goes over. (An angular acceleration, nose down; the speed is
+  // the one it had with its nose down.)
   crewCatch(th, w) {
     const A = this.spec.tunnel;
-    const can = smoothstep(20.5, 17.5, this.tunV ?? 0) * smoothstep(0.87, 1.15, th);
+    const can = smoothstep(A.blow * 1.08, A.blow * 0.92, this.tunV ?? 0) * smoothstep(0.87, 1.15, th);
     return can > 0 ? A.crew * can * clamp(6 * (th - 0.87) + 5 * w, 0, 14) : 0;
   }
 
   // Where a tunnel hull stood on its stern balances at `v` m/s: its weight
   // pulling the bow down against the wind on its floor and half its motor's
-  // push. Steep when it is slow, lower and lower the faster it goes (58
-  // degrees at 30 km/h, 37 at 60, 24 flat out); above that angle the wind is
+  // push. Steep when it is slow, lower and lower the faster it goes (65
+  // degrees at 30 km/h, 46 at 80, 25 flat out); above that angle the wind is
   // winning, and the crew can only lean against so much of it.
   windBalance(v) {
     const sp = this.spec, A = sp.tunnel, L = sp.L, r = 0.28 * L, h = 0.35;
@@ -759,7 +760,7 @@ export class SkiPhysics {
     // close to the water. Level and fast, the air rammed into the tunnel
     // carries part of the boat (c0), so it runs on less of its tubes. Let the
     // bow come up, or let it fall, and the whole floor meets the wind (c1):
-    // at 80 km/h that is most of the boat's weight, and it pushes ahead of the
+    // flat out that is most of the boat's weight, and it pushes ahead of the
     // middle, so a nose that is rising keeps rising. That is why they float
     // off waves, come down on their tails, and blow over backwards.
     let airN = 0, airSa = 0;
@@ -996,6 +997,11 @@ export class SkiPhysics {
       // climbs to ten degrees or so, a few more trimmed out, not to forty)
       if (sp.bash) {
         if (pitchNow > 0.3 && flat) tp -= this.Iz * 30 * (pitchNow - 0.3) * wetK;
+        // (a racing cat skimming on the tips of its tubes has next to no hull
+        // in the water to hold its bow down, and flat out the wind and the
+        // motor are both lifting it: its crew go forward as the nose comes
+        // up, unless you are pulling back)
+        if (sp.tunnel && flat && c.lean > -0.3 && pitchNow > 0.12 && bs.since > 0.5) tp -= this.Iz * sp.tunnel.crew * Math.min(30 * (pitchNow - 0.12) + 4 * Math.max(wPitch, 0), 10) * (1 - Math.min(1, wet * 3)) * upright;
       } else {
         const lim = (sp.bowMax ?? 0.15) + 0.09 * clamp(this.trim, 0, 1);
         if (pitchNow > lim) tp -= this.Iz * (70 * (pitchNow - lim) + 9 * Math.max(wPitch, 0)) * wetK;
@@ -1194,6 +1200,10 @@ export class SkiPhysics {
       // down: past where they put it, the wind has most of the say)
       else if (sp.tunnel && pitchNow > pitchT) tp += this.Iz * 2.5 * (pitchNow - pitchT) * settle;
       if (sp.tunnel) tp -= this.Iz * this.crewCatch(pitchNow, wPitch) * smoothstep(0.05, 0.3, uy);
+      // (hands off, one of them is always forward before the nose gets away,
+      // at any speed and however short the hop: it floats, it does not go
+      // over. Past about 75 degrees it is too late for anybody.)
+      if (sp.tunnel && c.lean > -0.3 && !(bs && bs.st === 'over')) tp -= this.Iz * sp.tunnel.crew * clamp(20 * (pitchNow - 0.45) + 4 * Math.max(wPitch, 0), 0, 12) * smoothstep(1.5, 1.2, pitchNow);
       // the rider's weight soaks up any roll the ski took off with straight
       // away, so a slide that gets a bit of air does not keep rolling over
       const tr = this.Ix * ((4.5 * -roll - 2.5 * wRoll) * settle - 7 * wRoll * smoothstep(-0.1, 0.3, uy));

@@ -714,8 +714,11 @@ SKIS.push(
     ],
   },
   // ---- the Squall Cat: an inflatable racing catamaran, the kind raced
-  // through the surf two up. Two fat tubes with a floor between them and a 50
-  // on the back, 340 kg with its crew aboard.
+  // through the surf two up. Two fat tubes with a floor between them and a
+  // race-tuned 90 on the back, 340 kg with its crew aboard. A real one runs
+  // about 85 km/h; this one was asked for far quicker, so it does 140, and
+  // everything the air does to it (tunnel.k, tunnel.blow) is moved up to
+  // match: it floats and blows over at 1.65 times the speed a real one would.
   //   tunnel  the air between the tubes (physics.js: the tunnel's air): it
   //           carries part of the boat at speed, floats it off waves, and gets
   //           under it when the bow comes up. half: how far out the tubes are
@@ -737,18 +740,18 @@ SKIS.push(
     id: 'squall', boat: 'squall', style: 'boat',
     price: 12000,
     name: 'SQUALL CAT 420',
-    tagline: 'Inflatable racing cat · 50 hp two-stroke tiller',
-    blurb: 'A 4.2 m inflatable racing catamaran: two fat tubes, a floor between them and a 50 hp two-stroke on a tiller. It weighs next to nothing, so it leaps onto the plane, turns flat and hard on its two tubes and floats off every wave on the air under it. Pull back and the bow pops up from half the speed a tinny needs, and it comes back down quicker too. Above 70 km/h the wind gets under the floor and blows it over backwards, so stand it up at half speed.',
+    tagline: 'Inflatable racing cat · race-tuned 90 hp two-stroke',
+    blurb: 'A 4.2 m inflatable racing catamaran: two fat tubes, a floor between them and a race-tuned 90 hp two-stroke on a tiller. It weighs next to nothing, so it is at 100 km/h in about two seconds and runs 140 flat out. It turns flat and hard on its two tubes and floats off every wave on the air under it. Pull back and the bow pops up from half the speed a tinny needs, and it comes back down quicker too. Above 110 km/h the wind gets under the floor and blows it over backwards, so do not stand it up flat out.',
     L: 4.2, B: 2.0, mass: 340,
-    thrust: 3600, top: 23.6, jet: 21, // ~85 km/h
+    thrust: 6000, top: 38.9, jet: 30, // ~140 km/h
     trimUp: 14 * DEG, trimDown: 6 * DEG, steerMax: 38 * DEG,
     turnR: 2.5, grip: 58, gMax: 2.3, slide: 0.6, sternBias: 1.05, carve: 1.0, unhook: 0.34,
     leanTorque: 1500, yawK: 2.0, bankK: 0.1, bankMax: 0.07, leanRate: 1.6, wheelieMax: 1.1, hop: 0.6, popK: 1,
     hullK: 0.8, drive: 'outboard', propX: 0.42, propY: -0.72, propRise: 0.12, tiltRise: 0.34, trimRate: 0.8, rooster: 0.85, cgAft: 0.2, trimLift: 0.06, holeLift: 1.6, planeV: 3.6,
-    tunnel: { half: 0.375, h: 0.27, k: 0.0148, c0: 0.25, c1: 1.1, arm: 0.2, aft: 0.14, crew: 1 },
-    bash: { hold: 1.0, step: 0.04, max: 1.18, kick: 2.2, goMax: 0.6, push: 0.75, tip: 0.8, back: 2.4, down: 1.7, soft: 0.7 },
-    drives: 1, idleRpm: 950, maxRpm: 6200, cyl: 3, supercharged: false,
-    stats: { speed: 0.3, accel: 0.6, grip: 0.85, tricks: 0.9 },
+    tunnel: { half: 0.375, h: 0.27, k: 0.00546, c0: 0.25, c1: 1.1, arm: 0.2, aft: 0.14, crew: 1, blow: 31.3 },
+    bash: { hold: 1.0, step: 0.04, max: 1.18, kick: 2.2, goMax: 0.6, push: 0.45, tip: 0.8, back: 2.4, down: 1.7, soft: 0.7 },
+    drives: 1, idleRpm: 950, maxRpm: 7000, cyl: 3, supercharged: false,
+    stats: { speed: 0.66, accel: 0.93, grip: 0.85, tricks: 0.9 },
     colorways: [
       { name: 'Blackout / White', hull: 0x111315, deck: 0x2a2d31, accent: 0xf2f4f5, seat: 0x17191c, trim: 0xf2f4f5, cowl: 0x1d3f8f },
       { name: 'Race Red / Black', hull: 0xc8201c, deck: 0x1b1d20, accent: 0xf2f4f5, seat: 0x15171a, trim: 0x111315, cowl: 0x121416 },

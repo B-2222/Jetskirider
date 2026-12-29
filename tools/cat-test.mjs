@@ -1,8 +1,9 @@
 // Headless racing cat:  node tools/cat-test.mjs [test,...] [every]
-// plane: the hole shot and top speed; turn: full lock at speed; stand40/60/80:
+// plane: the hole shot and top speed; turn: full lock at speed; stand<kmh>:
 // pull back at that many km/h and balance it; bash: pull, let go, pull again
-// on the bounce; jump60/80, jumpfwd, jumpback: off a wave, hands off, weight
-// forward, pulling back; coast, rest. SKI=tinny to put a tinny through the same.
+// on the bounce; jump<kmh>, jumpfwd<kmh>, jumpback<kmh>: off a wave, hands
+// off, weight forward, pulling back; coast, rest. SKI=tinny to put a tinny
+// through the same.
 import { SkiPhysics } from '../src/physics.js';
 import { skiById } from '../src/specs.js';
 import { Waves } from '../src/waves.js';
@@ -31,6 +32,7 @@ const world = {
 const deg = (r) => ((r * 180) / Math.PI).toFixed(0).padStart(4);
 const spec = skiById(process.env.SKI || 'squall');
 const every = parseFloat(process.argv[3] || '0.25');
+const MARKS = [60, 100, 130];
 
 function run(name, script, dur, from = 0) {
   const p = new SkiPhysics(spec, world);
@@ -51,7 +53,7 @@ function run(name, script, dur, from = 0) {
     max.chain = Math.max(max.chain, b ? b.chain : 0);
     max.kmh = Math.max(max.kmh, T.speed * 3.6);
     max.g = Math.max(max.g, Math.abs(T.gLat));
-    for (const v of [40, 60, 80]) if (!marks[v] && T.speed * 3.6 >= v) marks[v] = t;
+    for (const v of MARKS) if (!marks[v] && T.speed * 3.6 >= v) marks[v] = t;
     if (T.slam) {
       max.slam = Math.max(max.slam, T.slam);
       console.log(`      SLAM ${T.slam.toFixed(2)} at ${t.toFixed(2)} s, bounce ${b.chain}`);
@@ -70,22 +72,24 @@ function run(name, script, dur, from = 0) {
       console.log(`${t.toFixed(2)} ${(b ? b.st : '').padEnd(4)} ${(T.speed * 3.6).toFixed(0).padStart(3)}km/h pitch${th.toFixed(0).padStart(5)} want${deg(b ? b.want : 0)} lean${deg(b ? b.lean : 0)} roll${deg(T.roll)} y ${p.py.toFixed(2)} uy ${T.uy.toFixed(2)} wet ${T.wet.toFixed(2)} load ${T.pumpLoad.toFixed(2)} pow ${T.power.toFixed(2)} air ${(T.airN / 9.81).toFixed(2)}g yr${deg(T.yawRate)} gLat ${T.gLat.toFixed(2)}${T.airborne ? ' AIR ' + T.airTime.toFixed(2) : ''}`);
     }
   }
-  console.log('   most:', Object.entries(max).map(([k, v]) => k + ' ' + v.toFixed(2)).join('  '), '  0-40/60/80:', [40, 60, 80].map((v) => (marks[v] ? marks[v].toFixed(2) : '-')).join(' / '));
+  console.log('   most:', Object.entries(max).map(([k, v]) => k + ' ' + v.toFixed(2)).join('  '), '  0-' + MARKS.join('/') + ':', MARKS.map((v) => (marks[v] ? marks[v].toFixed(2) : '-')).join(' / '));
   return p;
 }
 // a rider who steers against the way it is falling
 const balance = (p) => (p.ctrl.steer = p.bs && p.bs.st === 'up' ? Math.max(-1, Math.min(1, -4 * p.bs.lean)) : 0);
 // full gas until it is doing `kmh`, then hold that speed
 const cruise = (p, kmh) => (p.ctrl.throttle = Math.max(0, Math.min(1, 0.45 + (kmh - p.tele.speed * 3.6) * 0.25)));
-const want = (process.argv[2] || 'rest,plane,turn,stand40,stand60,stand80,bash,jump80').split(',');
+const want = (process.argv[2] || 'rest,plane,turn,stand40,stand80,stand120,bash,jump100').split(',');
 if (want.includes('rest')) run('rest', () => {}, 4, 0);
 if (want.includes('plane')) run('full gas', (p) => { p.ctrl.throttle = 1; }, 10);
 if (want.includes('turn')) run('full right at 6 s', (p, t) => { p.ctrl.throttle = 1; p.ctrl.steer = t > 6 ? 1 : 0; }, 10, 5.5);
 if (want.includes('turn50')) run('full right at 50 km/h', (p, t) => { cruise(p, 50); p.ctrl.steer = t > 6 ? 1 : 0; if (t > 6) p.ctrl.throttle = 1; }, 10, 5.5);
 if (want.includes('slide')) run('slide right at 6 s', (p, t) => { p.ctrl.throttle = 1; p.ctrl.steer = t > 6 ? 1 : 0; p.ctrl.lean = t > 6 ? 1 : 0; }, 9, 5.5);
 if (want.includes('still')) run('pull back from a standstill', (p, t) => { p.ctrl.throttle = 1; p.ctrl.lean = -1; balance(p); }, 6);
-for (const v of [30, 40, 50, 60, 70, 80]) {
-  if (!want.includes('stand' + v)) continue;
+for (const w of want) {
+  const m = /^stand(\d+)$/.exec(w);
+  if (!m) continue;
+  const v = +m[1];
   const hold = parseFloat(process.env.HOLD || '8');
   run(`stand at ${v} km/h (6 s), balanced, let go ${hold} s later`, (p, t) => {
     if (t < 6) cruise(p, v);
@@ -109,16 +113,19 @@ if (want.includes('bash')) {
     balance(p);
   }, 16, 3.5);
 }
-for (const [key, kmh, lean] of [['jump40', 40, 0], ['jump60', 60, 0], ['jump80', 80, 0], ['jumpfwd', 80, 1], ['jumpback', 80, -1], ['jumpback60', 60, -1]]) {
-  if (!want.includes(key)) continue;
-  X0 = 150;
+// jump<kmh>, jumpfwd<kmh>, jumpback<kmh>
+for (const w of want) {
+  const m = /^jump(fwd|back)?(\d+)$/.exec(w);
+  if (!m) continue;
+  const kmh = +m[2], lean = m[1] === 'fwd' ? 1 : m[1] === 'back' ? -1 : 0;
+  X0 = Math.max(150, kmh * 3);
   let off = false;
   run(`off a ${HUMP} m swell at ${kmh} km/h${lean > 0 ? ', weight forward' : lean < 0 ? ', pulling back in the air' : ''}`, (p, t) => {
     cruise(p, kmh);
     if (off) p.ctrl.throttle = 1;
-    if (p.tele.airborne && p.px > 145) off = true;
+    if (p.tele.airborne && p.px > X0 - 5) off = true;
     p.ctrl.lean = off && p.tele.airborne ? lean : 0;
-  }, 14, 0);
+  }, 22, 0);
   X0 = 1e9;
 }
 // a long run across whatever sea WAVES asks for, weaving, hands off the weight
