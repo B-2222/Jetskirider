@@ -2192,6 +2192,8 @@ class Game {
     if (it.pass && (this.spec.car || this.spec.boat)) return this.toast('JET SKIS ONLY', 'Pick a jet ski or a stand-up to see it', 0);
     if (this.spec.car) return this.toast('ON THE WATER ONLY', 'Pick a jet ski or a boat to see it', 0);
     clearTimeout(this.previewT);
+    // (test links, test money on: WEAR IT puts a season pass wrap on, to ride with it)
+    if (it.pass && this.testMoney && this.testMoney.on) return this.showcase(id, { kicker: 'PREVIEW · TEST LINK', sub: 'A season pass reward. WEAR IT puts it on your ski to try (test money only)', owned: true });
     this.showcase(id, { kicker: 'PREVIEW', sub: it.pass ? 'A season pass reward: win it on the pass · jet skis and stand-ups' : it.earn === 'streak' ? 'Ride ' + STREAK_DAYS + ' days in a row to win it · jet skis and boats' : 'Finish the ' + this.howEarned(it).toLowerCase().replace(/^./, (c) => c.toUpperCase()) + ' to win it · jet skis and boats' });
   }
 
@@ -3911,6 +3913,9 @@ class Game {
     this.previewWrap = null;
     $('showcase').hidden = true;
     document.body.classList.remove('showcasing');
+    // (test links, test money on: a season pass wrap goes into the test save)
+    const tIt = itemOf('wrap', id);
+    if (wear && tIt && tIt.pass && this.testMoney && this.testMoney.on && !this.career.hasCos('wrap', id)) this.career.data.cos.push('wrap:' + id);
     if (wear && this.career.hasCos('wrap', id)) {
       this.career.wear('wrap', id);
       this.afterStyle('wrap');
