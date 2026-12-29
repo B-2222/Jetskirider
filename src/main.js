@@ -5050,8 +5050,9 @@ class Game {
   syncTouch(dt) {
     if (!this.mobile) return;
     const was = this._touch || (this._touch = {});
-    // (on foot the stick walks you any way you push it, and there's JUMP)
-    const foot = !!this.walker;
+    // (on foot the stick walks you any way you push it, and there's JUMP.
+    // At the wheel of a mate's boat it's the driving controls again)
+    const foot = !!this.walker && !this.aboard.driving;
     if (this.input.foot !== foot) {
       this.input.foot = foot;
       $('touch').classList.toggle('foot', foot);
@@ -5677,7 +5678,8 @@ class Game {
       const co = this._wco || (this._wco = { x: 0, z: 0 });
       co.x = c.pos.x;
       co.z = c.pos.z;
-      if (this.boxPush(cb, co, c.pos.y, 0.35)) c.pos.y = Math.max(c.pos.y, cb.top + 0.4);
+      // (not on my own deck: there the view stays behind my shoulder)
+      if (!(this.aboard.on && this.aboard.on.own) && this.boxPush(cb, co, c.pos.y, 0.35)) c.pos.y = Math.max(c.pos.y, cb.top + 0.4);
       cam.position.copy(c.pos);
       if (snap) c.look.copy(tgt);
       else c.look.lerp(tgt, 1 - Math.exp(-dt * 14));
