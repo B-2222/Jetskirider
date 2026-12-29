@@ -5480,8 +5480,8 @@ class Game {
     const n = this.nearestRide();
     if (!n.kind || n.d > 2.2) {
       const d = this.boxDist(this.craftBox(), w.pos.x, w.pos.z);
-      // (a mate's boat took you away from it: it comes to you)
-      if (this.carried && d > 12) return this.callCraft(null);
+      // (you have been on a mate's boat: it comes to you)
+      if (this.carried) return this.callCraft(null);
       return this.showHint(`Your ${this.craftWord()} is ${Math.max(1, Math.round(d))} m away. Walk back to it to get in.`, 2.2);
     }
     if (n.kind === 'rig') return this.intoRig();
@@ -5522,6 +5522,19 @@ class Game {
         if (this.world.depthAt(x, z) > 1.2) {
           spot = { x, z };
           break;
+        }
+      }
+      // (aground, or up a beach: the nearest water further out)
+      if (!spot) {
+        const r0 = Math.max(half[0], half[1]);
+        rings: for (const k of [1.5, 2.5, 4, 6, 9, 14, 20, 30]) {
+          for (let i = 0; i < 16; i++) {
+            const a = (i / 16) * Math.PI * 2, x = o.x + Math.cos(a) * r0 * k, z = o.z + Math.sin(a) * r0 * k;
+            if (this.world.depthAt(x, z) > 1.2) {
+              spot = { x, z };
+              break rings;
+            }
+          }
         }
       }
       // (still on the boat, if you were)
