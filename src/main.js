@@ -106,6 +106,7 @@ import { News } from './news.js';
 import { buildTerrainMesh, buildVegetation, buildRampMesh, buildZoneArch, Buoys } from './scenery.js';
 import { Input, PAD } from './input.js';
 import { Multiplayer, LOBBIES, lobbyMax } from './multiplayer.js';
+import { Aboard } from './aboard.js';
 import { Audio } from './audio.js';
 import { Tricks } from './tricks.js';
 import { BikeTricks } from './biketricks.js';
@@ -438,6 +439,8 @@ class Game {
     this.bikeTricks = new BikeTricks(this.tricks);
     this.wetLens = new WetLens(document.body);
     this.mp = new Multiplayer(this);
+    // (on a mate's boat: aboard.js)
+    this.aboard = new Aboard(this);
     this.photo = new PhotoMode(this);
     // 4WD School: the tutorial (it lives on the coast, where the 4WDs drive).
     // The range has its own: Track School (trackschool.js)
@@ -5280,6 +5283,11 @@ class Game {
   // again next to it to get back on. A controller holds Y.
   footToggle() {
     if (this.surf.on) return this.showHint(this.mobile ? 'Tap ' + this.surf.craftWord() + ' to get back on first.' : 'Press <kbd>U</kbd> to get back on first.', 1.8);
+    // (on a mate's boat: back to your own craft)
+    if (this.aboard.on) return this.aboard.home();
+    // (beside a mate's boat, and not right at your own craft: hop aboard)
+    const mate = this.aboard.near();
+    if (mate && (!this.walker || this.nearestRide().d > 2.2) && this.aboard.board(mate)) return;
     if (this.walker) return this.getIn();
     this.getOut();
   }
@@ -5404,7 +5412,9 @@ class Game {
     return { kind: best, d: bd };
   }
 
-  getOut() {
+  // (onto: a mate's boat to step straight across to; aboard.js stands you on
+  // its deck. True then if you're out)
+  getOut(onto) {
     const p = this.phys, T = p.tele;
     if (this.state !== 'ride' || this.wipe.on || this.watching) return;
     if (this.carPreview) return this.showHint((isBike(this.spec) ? 'Dirt bikes ride' : '4WDs drive') + ' on the Turquoise Coast map: take it there to get out and walk about.', 2.6);
@@ -5416,7 +5426,7 @@ class Game {
     // whichever side is shallowest (the beach, if you're beached)
     const sides = [[rx, rz, b.hw + 0.55], [-rx, -rz, b.hw + 0.55], [-b.fx, -b.fz, b.hl + 0.6], [b.fx, b.fz, b.hl + 0.6]];
     let best = null;
-    for (let i = 0; i < sides.length; i++) {
+    for (let i = 0; i < sides.length && !onto; i++) {
       const [dx, dz, d] = sides[i];
       const x = b.x + dx * d, z = b.z + dz * d;
       const g = this.walkGround(x, z, b.y + 2);
@@ -5426,8 +5436,8 @@ class Game {
       const score = (this.isCar ? i : i >= 2 ? 0.6 : 0) + Math.max(depth, -0.5);
       if (!best || score < best.score) best = { x, z, g, wl, depth, score };
     }
-    if (!best) return this.showHint('No room to get out here.', 1.8);
-    const swim = best.depth > WADE;
+    if (!best && !onto) return this.showHint('No room to get out here.', 1.8);
+    const swim = !onto && best.depth > WADE;
     const w = new Walker(this.scene, this.riderLk);
     if (this.kit && this.isBike) w.rider.setMoto(this.kit);
     // (out of a 4WD you are dressed as you drove: no life vest)
@@ -5437,7 +5447,8 @@ class Game {
     }
     this.walker = w;
     const face = Math.atan2(-b.fz, b.fx);
-    w.place(best.x, swim ? best.wl - FLOAT : best.g, best.z, face);
+    if (onto) w.place(b.x, b.y, b.z, face);
+    else w.place(best.x, swim ? best.wl - FLOAT : best.g, best.z, face);
     w.mode = swim ? 1 : 0;
     const k = this.sky.time.ambient * 1.05;
     w.group.traverse((o) => {
@@ -5449,6 +5460,7 @@ class Game {
     this.cam.yaw = face;
     this.cam.userYaw = this.cam.userPitch = 0;
     this.walkNear = 'craft';
+    if (onto) return true;
     this.updateCamera(1, true);
     this.syncFootBtn();
     const word = this.craftWord();
@@ -5461,6 +5473,8 @@ class Game {
     const n = this.nearestRide();
     if (!n.kind || n.d > 2.2) {
       const d = this.boxDist(this.craftBox(), w.pos.x, w.pos.z);
+      // (a mate's boat took you away from it: it comes to you)
+      if (this.carried && d > 12) return this.callCraft(null);
       return this.showHint(`Your ${this.craftWord()} is ${Math.max(1, Math.round(d))} m away. Walk back to it to get in.`, 2.2);
     }
     if (n.kind === 'rig') return this.intoRig();
@@ -5472,10 +5486,54 @@ class Game {
   // back aboard (wherever you were)
   endWalk() {
     if (!this.walker) return;
+    this.aboard.leave('quiet');
+    this.carried = false;
     this.walker.dispose();
     this.walker = null;
     if (this.rider) this.rider.group.visible = this.riderShown(this.spec);
     this.syncFootBtn();
+  }
+
+  // Back on your own craft after a ride on a mate's boat (from its deck, or
+  // from the water once you're off it): a 4WD is where you parked it, a ski
+  // or a boat comes to you. r: the boat you're stepping off, if you're on one
+  callCraft(r) {
+    const w = this.walker, p = this.phys;
+    if (!w) return;
+    if (!this.isCar && this.boxDist(this.craftBox(), w.pos.x, w.pos.z) > 12) {
+      const sp = this.spec;
+      // (off a boat: astern of it or off either side, clear of its hull; in
+      // the water: beside you)
+      const half = r ? [r.spec.L / 2 + 4 + sp.L / 2, r.spec.B / 2 + 3 + (sp.B || 1.2) / 2] : [2.5 + sp.L / 2, 2 + (sp.B || 1.2) / 2];
+      const o = r ? r.group.position : w.pos;
+      const bow = r ? new THREE.Vector3(1, 0, 0).applyQuaternion(r.group.quaternion) : null;
+      const yaw = r ? Math.atan2(-bow.z, bow.x) : w.yaw;
+      const bx = Math.cos(yaw), bz = -Math.sin(yaw);
+      let spot = null;
+      for (const [a, s] of [[-1, 0], [0, 1], [0, -1], [1, 0], [-2, 0], [0, 2], [0, -2]]) {
+        const x = o.x + bx * a * half[0] - bz * s * half[1], z = o.z + bz * a * half[0] + bx * s * half[1];
+        if (this.world.depthAt(x, z) > 1.2) {
+          spot = { x, z };
+          break;
+        }
+      }
+      // (still on the boat, if you were)
+      if (!spot) return this.showHint(`There's no water right here for your ${this.craftWord()}. Try again in deeper water.`, 2.6);
+      this.resetAt(spot.x, spot.z, yaw);
+      p.trim = 0;
+      p.ctrl.throttle = p.ctrl.brake = p.ctrl.steer = 0;
+      // (settled on the water before you're on it; the clock stays the world's)
+      p.time -= 60 * FIXED;
+      for (let i = 0; i < 60; i++) p.step(FIXED);
+      this.safe.x = p.px;
+      this.safe.z = p.pz;
+      this.safe.yaw = yaw;
+      this.syncSki();
+    }
+    const word = this.craftWord();
+    this.endWalk();
+    this.snapCamera();
+    this.showHint(this.isCar ? `Back in your ${word}.` : `Back on your ${word}.`, 1.8);
   }
 
   updateWalk(dt, inp, walking) {
@@ -5488,7 +5546,10 @@ class Game {
     // (the controls go the way the camera looks)
     const cd = this.camera.getWorldDirection(this._wcd || (this._wcd = new THREE.Vector3()));
     const camYaw = Math.atan2(-cd.z, cd.x);
-    w.update(dt, walking ? inp : (this._wNone || (this._wNone = { fwd: 0, side: 0, run: false, jump: false })), camYaw, env);
+    const wi = walking ? inp : (this._wNone || (this._wNone = { fwd: 0, side: 0, run: false, jump: false }));
+    // (on a mate's boat: walking its deck, in the boat's own frame)
+    if (this.aboard.on) return this.aboard.step(dt, wi, camYaw);
+    w.update(dt, wi, camYaw, env);
     if (this.state !== 'ride') return;
     // back at the craft (or the parked 4WD, or your boat): say how to get in
     // (once each time you come up to it)
@@ -5547,7 +5608,10 @@ class Game {
     if (fp) {
       // at your eyes, looking the way you face: dragging (or the right stick)
       // turns you, like looking round in any first-person game
-      if (c.userYaw) {
+      if (c.userYaw && this.aboard.on) {
+        this.aboard.turn(c.userYaw);
+        c.userYaw = 0;
+      } else if (c.userYaw) {
         w.yaw = wrapAngle(w.yaw + c.userYaw);
         c.userYaw = 0;
         w.group.rotation.y = w.yaw;
@@ -5617,7 +5681,8 @@ class Game {
     const b = $('btnFoot');
     if (!b) return;
     const show = this.state === 'ride' && !this.carPreview && !(this.surf && this.surf.on) && (!!this.walker || this.phys.tele.speed < 2);
-    const lbl = this.walker ? 'IN' : 'OUT';
+    // (BOARD: onto the mate's boat beside you; OFF: back to your own craft)
+    const lbl = this.aboard.on ? 'OFF' : this.aboard.nearR ? 'BOARD' : this.walker ? 'IN' : 'OUT';
     if (b.hidden === show) b.hidden = !show;
     if (b.textContent !== lbl) b.textContent = lbl;
   }
@@ -7378,6 +7443,9 @@ class Game {
 
     // other riders, their name tags and the lobby board
     this.mp.update(dt, this.camera.position);
+    // (on a mate's boat: carried along with it, camera and all)
+    this.aboard.sync();
+    this.aboard.watch(dt);
     if (this.state === 'ride' && !this.wipe.on) this.sprayHits(dt);
     this.wildlife.update(dt, time, p, this.state === 'ride' && !this.wipe.on);
     this.wetLens.update(dt);

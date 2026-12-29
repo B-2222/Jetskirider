@@ -1283,7 +1283,8 @@ export function buildCruise(o = {}) {
     drives.push(pd);
   }
   navLights(group, h, 0, top + deck + 9);
-  return { group, drives, L, B, hull: h, helm: { x: 47.0, y: F + deck * 7, z: 0 }, wheel: { x: 47.5, y: F + deck * 7 + 1.0 }, stand: true, deckY: F + deck * 7, mat: cruiseTex() };
+  // (climbing aboard: up to the pool deck, not just the bow and the stern)
+  return { group, drives, L, B, hull: h, helm: { x: 47.0, y: F + deck * 7, z: 0 }, wheel: { x: 47.5, y: F + deck * 7 + 1.0 }, stand: true, deckY: F + deck * 7, mat: cruiseTex(), boardTop: top + 0.6 };
 }
 
 // a harbour tug: a short, beamy black and red hull ringed with tyre fenders,
@@ -1749,6 +1750,9 @@ export class BoatModel {
       }
     });
     this.drives = b.drives;
+    // somebody climbing aboard is put on a deck no higher than this (not on a
+    // T-top or a cabin roof): just over the bow's sheer, unless the boat says
+    this.boardTop = (b.boardTop ?? b.hull.sheerY(1) + 0.45) + dy;
     this.offsets = b.drives.map((d) => d.group.position.z);
     // how far each drive tilts at the top of the trim range (so the prop you
     // see comes up as far as the physics lifts it), and where the props are
