@@ -429,7 +429,7 @@ export class Aboard {
   pose(dt) {
     const A = this.on, g = this.g, w = g.walker, host = this.group(A);
     if (A.mode === 1) poseSeated(w.rider, this.rig || (this.rig = seatRig()), host, A.seat, dt);
-    else if (A.mode === 2) poseAtWheel(w.rider, host, this.model(A), A.own ? 0 : A.r.state.st || 0, (!A.own && A.r.tele) || STILL, dt);
+    else if (A.mode === 2) poseAtWheel(w.rider, host, this.model(A), A.own ? 0 : g.helm.on ? g.helm.p.ctrl.steer : A.r.state.st || 0, (!A.own && A.r.tele) || STILL, dt);
   }
 
   // turned by hand (first person: dragging turns you; sat down, it's your
@@ -507,7 +507,9 @@ export class Aboard {
     this.ask = 0;
     A.mode = 2;
     A.look = 0;
-    this.dv = [0, 0, 0, 0];
+    this.dv = [0, 0, 0, 0, 0];
+    // (their boat is run here while I hold its wheel, so it answers at once)
+    g.helm.start(A.r);
     this.place();
     this.pose(0.016);
     this.act = this.wact = '';
@@ -520,38 +522,46 @@ export class Aboard {
     const n = plain(A.r.name).toUpperCase();
     g.showHint(
       g.input.usingGamepad
-        ? `<b>YOU HAVE THE WHEEL OF ${n}'S BOAT</b>. It drives like your own, a touch behind your hands. Hold <span class="pb pb-Y">Y</span> to let go of the wheel.`
+        ? `<b>YOU HAVE THE WHEEL OF ${n}'S BOAT</b>. It drives like your own. Hold <span class="pb pb-Y">Y</span> to let go of the wheel.`
         : g.mobile
-          ? `<b>YOU HAVE THE WHEEL OF ${n}'S BOAT</b>. It drives like your own, a touch behind your hands. Tap <b>LEAVE WHEEL</b> to let go.`
-          : `<b>YOU HAVE THE WHEEL OF ${n}'S BOAT</b>. It drives like your own, a touch behind your hands. <kbd>O</kbd> lets go of the wheel.`,
+          ? `<b>YOU HAVE THE WHEEL OF ${n}'S BOAT</b>. It drives like your own. Tap <b>LEAVE WHEEL</b> to let go.`
+          : `<b>YOU HAVE THE WHEEL OF ${n}'S BOAT</b>. It drives like your own. <kbd>O</kbd> lets go of the wheel.`,
       6
     );
   }
 
   // off the wheel, stood beside it again. why: 'self' (I let go), 'taken'
-  // (the owner took it back)
+  // (the owner took it back), 'wipe' (the boat came to grief)
   offWheel(why) {
     const A = this.on, g = this.g;
     if (!A || A.mode !== 2) return;
     A.mode = 0;
     A.look = 0;
     this.dv = null;
+    // (a wipeout: their boat is put back on the water somewhere else, there
+    // is nothing of it to settle onto)
+    if (why === 'wipe') g.helm.drop();
+    else g.helm.stop();
+    // (and what just happened stays up to be read: the tips wait)
+    this.hush = 2.6;
     this.afoot();
     g.cam.yaw = g.walker.yaw;
     g.cam.userYaw = g.cam.userPitch = 0;
     g.updateCamera(1, true);
     const n = plain(A.r.name);
-    g.showHint(why === 'taken' ? `<b>${n}</b> has the wheel again.` : `You let go of the wheel. Nobody is driving, so the boat slows to a stop.`, 2.6);
+    g.showHint(why === 'wipe' ? `That was a wipeout. <b>${n}</b> has the wheel again.` : why === 'taken' ? `<b>${n}</b> has the wheel again.` : `You let go of the wheel. Nobody is driving, so the boat slows to a stop.`, 2.6);
   }
 
   // at a mate's wheel: this frame's controls, to go to them (ctl: input.js)
   drive(ctl) {
     if (!this.driving) return;
-    const d = this.dv || (this.dv = [0, 0, 0, 0]);
+    const d = this.dv || (this.dv = [0, 0, 0, 0, 0]);
     d[0] = r2(clamp(ctl.throttle || 0, 0, 1));
     d[1] = r2(clamp(ctl.brake || 0, 0, 1));
     d[2] = r2(clamp(ctl.steer || 0, -1, 1));
     d[3] = clamp(Math.round(ctl.trimCmd || 0), -1, 1);
+    // (a tinny: the driver's weight is what stands it on its stern)
+    d[4] = this.spec().bash ? r2(clamp(ctl.lean || 0, -1, 1)) : 0;
   }
 
   // the boat has moved on to where host is now: I, and my camera, go with it
@@ -617,13 +627,16 @@ export class Aboard {
     const A = this.on;
     if (!A) return;
     const g = this.g, r = A.r, w = g.walker;
-    if (!w) return void (this.on = null);
+    if (!w) {
+      g.helm.stop();
+      return void (this.on = null);
+    }
     if (A.own) return;
     if (g.mp.remotes.get(A.peer) !== r || !this.boatOk(r) || r.spec.id !== A.id) return this.leave('gone');
     if (this.barred(r)) return this.leave('kick');
     const mine = r.crew.w === g.mp.myId();
     // (the wheel is theirs to give and to take back, and theirs when they sit at it)
-    if (A.mode === 2 && (!mine || !r.wkOn)) this.offWheel('taken');
+    if (A.mode === 2 && (!mine || !r.wkOn || (r.state && r.state.w))) this.offWheel(r.state && r.state.w ? 'wipe' : 'taken');
     else if (this.ask > 0 && mine && r.wkOn && A.mode !== 2) this.takeWheel();
     else if (mine && !A.mine && A.mode !== 2) {
       // (said yes without being asked, or after the ask ran out)
@@ -647,6 +660,9 @@ export class Aboard {
     this.ask = 0;
     this.dv = null;
     this.act = this.wact = '';
+    // (at its wheel: my copy of it stops here. Gone: nothing to settle onto)
+    if (how === 'gone') g.helm.drop();
+    else g.helm.stop();
     if (!w || how === 'quiet') return;
     // (put off it: over the nearer side, not left stood where the deck is)
     if (how === 'kick') w.pos.set(A.x, 0.4, (A.z < 0 ? -1 : 1) * (A.r.spec.B / 2 + 0.9)).applyMatrix4(this.M);

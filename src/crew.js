@@ -1,17 +1,27 @@
 // The owner's side of having mates aboard: who is on my boat, who may drive
-// it, and who has been put off it. The boat stays mine to simulate, so a mate
-// at the wheel sends me what their hands and feet are doing (aboard.js) and
-// my boat does it. I can take the wheel back whenever I like (O, or TAKE
-// WHEEL) and put anybody off the boat (KICK OFF: they are in the water beside
-// it and can't climb back aboard for a minute). It all goes out with my own
-// position: bw (who may drive) and bk (who is barred), which every screen
-// goes by.
+// it, and who has been put off it. A mate at the wheel runs the boat on their
+// own game while they hold it, so it answers their hands at once (helm.js);
+// they send me what their hands and feet are doing and where their copy of
+// the boat is, and my boat does the same and follows theirs (steer, follow).
+// Mine is still the one everybody else is shown. I can take the wheel back
+// whenever I like (O, or TAKE WHEEL) and put anybody off the boat (KICK OFF:
+// they are in the water beside it and can't climb back aboard for a minute).
+// It all goes out with my own position, under bc: w (who may drive) and k
+// (who is barred), which every screen goes by.
 
-import { clamp } from './util.js';
+import { clamp, wrapAngle } from './util.js';
 
 const plain = (s) => String(s || '').replace(/[<>&"'`]/g, '');
 // kicked off: how long before they can climb aboard again (s)
 const BAR = 60;
+// a mate at the wheel: how fast my boat closes on where theirs has it (s),
+// and how old the last I heard of theirs can be and still be followed (s)
+const FOLLOW = 0.25;
+const STALE = 0.3;
+// a wheel just taken: how long my boat takes to settle onto their copy of it
+// (s). And how far apart the two can be and still be the same boat (m)
+const SETTLE = 1.2;
+const FAR = 60;
 
 export class Crew {
   constructor(game) {
@@ -22,6 +32,8 @@ export class Crew {
     this.t = 0;
     this.sig = '';
     this.s = { steer: 0 };
+    // my boat settling onto a driver's copy of it: { r, t, x, z, a }
+    this.fol = null;
     this.el = document.getElementById('crew');
     if (this.el) {
       this.el.addEventListener('click', (e) => {
@@ -155,10 +167,12 @@ export class Crew {
     const d = r.crew.d;
     // (nothing heard from them for a moment: the boat idles)
     const fresh = performance.now() / 1000 - (r.heard || 0) < 1.2;
-    if (!fresh || !Array.isArray(d) || d.length !== 4 || !d.every((v) => Number.isFinite(v))) {
+    if (!fresh || !Array.isArray(d) || d.length < 4 || d.length > 5 || !d.every((v) => Number.isFinite(v))) {
       this.s.steer = 0;
       return true;
     }
+    // (a tinny: the driver's weight is what stands it on its stern)
+    c.lean = this.g.spec.bash && d.length > 4 ? clamp(d[4], -1, 1) : 0;
     c.throttle = clamp(d[0], 0, 1);
     c.brake = clamp(d[1], 0, 1);
     // (what they send comes a dozen times a second: eased, so the wheel
@@ -167,6 +181,58 @@ export class Crew {
     c.steer = this.s.steer;
     c.trimCmd = clamp(Math.round(d[3]), -1, 1);
     return true;
+  }
+
+  // My boat with a mate at the wheel, after it has moved this frame: it goes
+  // where their copy of it goes. The two run the same boat from the same
+  // hands, so they stay close by themselves; this takes up what little they
+  // drift apart (and all of it, when one of them hits something the other
+  // missed), eased, so that nothing on my screen jumps. Only where it is on
+  // the water, which way it points and how fast: how it sits on the waves is
+  // its own.
+  follow(p, dt) {
+    const r = this.driving;
+    if (!r) return;
+    const S = r.crew.s, now = performance.now() / 1000;
+    if (!Array.isArray(S) || S.length !== 6 || !S.every((v) => Number.isFinite(v))) return;
+    if (Math.abs(S[0]) > 3000 || Math.abs(S[1]) > 3000) return;
+    // (on from when it was sent to now, along the way it was going. Nothing
+    // new from them for a moment, a hiccup on the line: my boat carries on by
+    // itself with the last they did, and closes up again when they're back;
+    // held to a place that has stopped coming, it would stall)
+    const last = r.samples[r.samples.length - 1];
+    const age = last ? now - last.t : 9;
+    if (age > STALE) return;
+    const k = 1 - Math.exp(-dt / FOLLOW);
+    const t = Math.max(0, age);
+    const tx = S[0] + S[3] * t, tz = S[1] + S[4] * t, ta = S[2] + S[5] * t;
+    // (a wheel just taken, or picked up again after a gap: their copy starts
+    // from where my boat is DRAWN on their screen, a moment behind where it
+    // is. Going at any speed that is metres: taken up slowly, not in one tug)
+    let F = this.fol;
+    if (!F || F.r !== r || now - F.t > 0.5) F = this.fol = { r, t: now, x: p.px - tx, z: p.pz - tz, a: wrapAngle(p.yaw - ta) };
+    // (nowhere near: not my boat they have. Theirs comes back to mine, helm.js)
+    if (Math.hypot(p.px - tx, p.pz - tz) > FAR) {
+      this.fol = null;
+      return;
+    }
+    const e = Math.exp(-dt / SETTLE);
+    F.x *= e;
+    F.z *= e;
+    F.a *= e;
+    F.t = now;
+    p.px += (tx + F.x - p.px) * k;
+    p.pz += (tz + F.z - p.pz) * k;
+    p.vx += (S[3] - p.vx) * k;
+    p.vz += (S[4] - p.vz) * k;
+    // (turned about straight up, so the trim and the heel stay its own)
+    const a = wrapAngle(ta + F.a - p.yaw) * k * 0.5, s = Math.sin(a), c = Math.cos(a);
+    const qx = p.qx, qy = p.qy, qz = p.qz, qw = p.qw;
+    p.qx = c * qx + s * qz;
+    p.qy = c * qy + s * qw;
+    p.qz = c * qz - s * qx;
+    p.qw = c * qw - s * qy;
+    p.wy += (S[5] - p.wy) * k;
   }
 
   // out with my position: who may drive (w), who is barred (k)
