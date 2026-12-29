@@ -150,27 +150,71 @@ class DeckMap {
   // where somebody coming aboard near (x, z) is put: the nearest floor no
   // higher than maxY with room to stand up on it (and of two about as near,
   // the higher: the deck sooner than the swim step under it)
+  // (it has to be a patch of floor at least a couple of paces across, with
+  // nothing in the way all round: the cockpit or a deck, not the top of the
+  // gunwale or a seat. If the boat has no such place, any floor will do)
   spot(x, z, maxY) {
-    let best = null, bc = 1e9;
-    const c = this.c;
-    for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) {
-      const L = this.tops[j * this.nx + i];
-      if (!L) continue;
-      const cx = this.x0 + (i + 0.5) * c, cz = this.z0 + (j + 0.5) * c;
-      const d = Math.hypot(cx - x, cz - z);
-      for (let q = L.length - 1; q >= 0; q--) {
-        const h = L[q];
-        if (h > maxY) continue;
-        const cost = d - 0.15 * h;
-        if (cost >= bc) continue;
-        // (room to stand: nothing solid from the knees to over the head, here
-        // or right beside)
-        if (this.wall(cx, cz, h + 0.45, h + 1.75) || this.wall(cx + c, cz, h + 0.6, h + 1.6) || this.wall(cx - c, cz, h + 0.6, h + 1.6) || this.wall(cx, cz + c, h + 0.6, h + 1.6) || this.wall(cx, cz - c, h + 0.6, h + 1.6)) continue;
-        bc = cost;
-        best = { x: cx, y: h, z: cz };
+    const c = this.c, nx = this.nx;
+    const R = Math.max(1, Math.round(0.32 / c));
+    const flat = (i, j, h) => {
+      const L = i < 0 || j < 0 || i >= nx || j >= this.nz ? null : this.tops[j * nx + i];
+      if (!L) return false;
+      for (let q = 0; q < L.length; q++) if (Math.abs(L[q] - h) <= 0.22) return true;
+      return false;
+    };
+    for (const roomy of [true, false]) {
+      let best = null, bc = 1e9;
+      for (let j = 0; j < this.nz; j++) for (let i = 0; i < nx; i++) {
+        const L = this.tops[j * nx + i];
+        if (!L) continue;
+        const cx = this.x0 + (i + 0.5) * c, cz = this.z0 + (j + 0.5) * c;
+        const d = Math.hypot(cx - x, cz - z);
+        look: for (let q = L.length - 1; q >= 0; q--) {
+          const h = L[q];
+          if (h > maxY) continue;
+          const cost = d - 0.3 * h;
+          if (cost >= bc) continue;
+          // (room to stand: nothing solid from the knees to over the head)
+          if (this.wall(cx, cz, h + 0.45, h + 1.75)) continue;
+          if (roomy) {
+            for (let dj = -R; dj <= R; dj++) for (let di = -R; di <= R; di++) {
+              if (!flat(i + di, j + dj, h) || this.wall(cx + di * c, cz + dj * c, h + 0.6, h + 1.6)) continue look;
+            }
+          }
+          bc = cost;
+          best = { x: cx, y: h, z: cz };
+        }
       }
+      if (best) return best;
     }
-    return best;
+    return null;
+  }
+
+  // (test only) the deck from above, a character a cell: how high the top
+  // floor no higher than maxY is (0-9 from the lowest to the highest, '.' no
+  // floor), '#' where something is in the way at body height over it
+  dump(maxY = 1e9, step = 1) {
+    let lo = 1e9, hi = -1e9;
+    for (const L of this.tops) if (L) for (const h of L) if (h <= maxY) {
+      lo = Math.min(lo, h);
+      hi = Math.max(hi, h);
+    }
+    const rows = [];
+    for (let j = 0; j < this.nz; j += step) {
+      let s = '';
+      for (let i = 0; i < this.nx; i += step) {
+        const L = this.tops[j * this.nx + i];
+        let h = null;
+        if (L) for (let q = L.length - 1; q >= 0; q--) if (L[q] <= maxY) {
+          h = L[q];
+          break;
+        }
+        const x = this.x0 + (i + 0.5) * this.c, z = this.z0 + (j + 0.5) * this.c;
+        s += h === null ? '.' : this.wall(x, z, h + 0.62, h + 1.25) ? '#' : String(Math.min(9, Math.floor(((h - lo) / Math.max(0.01, hi - lo)) * 10)));
+      }
+      rows.push(s);
+    }
+    return { lo, hi, c: this.c, rows };
   }
 }
 

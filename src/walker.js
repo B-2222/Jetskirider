@@ -313,6 +313,19 @@ export class Walker {
         // slide along whatever's in the way
         if ((g = tryMove(nx, P.z)) !== null) nz = P.z;
         else if ((g = tryMove(P.x, nz)) !== null) nx = P.x;
+        else if (env.blocked) {
+          // (aboard a boat, where nothing runs square: round it to whichever
+          // side is open, a little or a lot)
+          for (const a of [0.7, -0.7, 1.35, -1.35]) {
+            const k = step * Math.cos(a);
+            const tx = P.x + Math.cos(this.yaw + a) * k, tz = P.z - Math.sin(this.yaw + a) * k;
+            if ((g = tryMove(tx, tz)) !== null) {
+              nx = tx;
+              nz = tz;
+              break;
+            }
+          }
+        }
       }
       if (g === null) this.v *= 0.3;
       else {
