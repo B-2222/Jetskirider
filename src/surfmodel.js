@@ -179,9 +179,6 @@ const hip = V(), chest = V(), up = V(), right = V(), fwd = V(), sh = V(), hand =
 const hj = V(), ank = V(), kn = V(), an = V(), gx = V(), gy = V(), gz = V(), tmp = V(), tmp2 = V();
 const m4 = new THREE.Matrix4();
 const q1 = new THREE.Quaternion();
-const q2 = new THREE.Quaternion();
-const hip0 = new THREE.Vector3();
-const piv = new THREE.Vector3();
 const YAX = new THREE.Vector3(0, 1, 0);
 
 // one pose's key points, in the board's frame (x to the nose, y up, z to the
@@ -305,30 +302,8 @@ function standKey(o, B, st) {
   if (st.lean < -0.2) o.hand[1].lerp(tmp.set(hx - 0.55, hy - 0.2, -0.25), smooth(0.2, 0.9, -st.lean));
   // in the tube: the back hand trails in the face
   if (cr > 0.6 && st.barrel > 0.2) o.hand[1].lerp(tmp.set(hx - 0.3, hy - 0.45, 0.5), st.barrel);
-  // in the air: the arms up and out, for balance
-  if (st.air > 0) {
-    o.hand[0].y += 0.24 * st.air;
-    o.hand[0].z += 0.1 * st.air;
-    o.hand[1].y += 0.3 * st.air;
-    o.hand[1].x -= 0.08 * st.air;
-  }
-  // a grab. Indy: the back hand down to the toe-side rail between the feet,
-  // the front arm thrown up. Slob: the front hand on the toe rail ahead of
-  // the front foot, the back arm out behind. Double: a hand on each end
-  if (st.grab > 0) {
-    const rail = (x) => tmp.set(x, deckY(B, x) + 0.02, halfWidth(B, clamp(x / B.L + 0.5, 0, 1)) * 0.95);
-    const gk = st.gk || 1;
-    if (gk === 1) {
-      o.hand[1].lerp(rail(lerp(xb, xf, 0.42)), st.grab);
-      o.hand[0].lerp(tmp.set(hx + 0.42, hy + 0.62, 0.05), st.grab * 0.8);
-    } else if (gk === 2) {
-      o.hand[0].lerp(rail(xf + 0.2), st.grab);
-      o.hand[1].lerp(tmp.set(hx - 0.62, hy + 0.5, -0.12), st.grab * 0.8);
-    } else {
-      o.hand[0].lerp(rail(xf + 0.16), st.grab);
-      o.hand[1].lerp(rail(xb + 0.1), st.grab);
-    }
-  }
+  // a grab: the front hand down to the toe-side rail
+  if (st.grab > 0) o.hand[0].lerp(tmp.set(hx + 0.05, deckY(B, hx) + 0.02, halfWidth(B, clamp(hx / B.L + 0.5, 0, 1)) * 0.95), st.grab);
   // hanging ten: arms back, chest out
   if (nose > 0) {
     o.hand[0].lerp(tmp.set(hx - 0.15, sy - 0.35, -0.05), nose * 0.8);
@@ -438,7 +413,7 @@ export class SurfModel {
     scene.add(this.leash);
     this.q = new THREE.Quaternion();
     this.e = new THREE.Euler(0, 0, 0, 'YZX');
-    this.st = { t: 0, stroke: 0, paddle: 0, crouch: 0, weight: 0, lean: 0, nose: 0, grab: 0, gk: 1, air: 0, barrel: 0, turn: 0 };
+    this.st = { t: 0, stroke: 0, paddle: 0, crouch: 0, weight: 0, lean: 0, nose: 0, grab: 0, barrel: 0, turn: 0 };
     this.popK = 0;
     this.sitK = 1;
     this.tumble = new THREE.Quaternion();
@@ -467,28 +442,14 @@ export class SurfModel {
     st.paddle = damp(st.paddle, rs.stroking, 0.12, dt);
     st.crouch = rs.crouch;
     st.weight = rs.weight;
-    const lean = rs.leanD ?? rs.lean;
-    st.lean = clamp(lean, -1, 1);
+    st.lean = clamp(rs.lean, -1, 1);
     st.nose = damp(st.nose, rs.nose, 0.15, dt);
     st.grab = rs.mode === 'air' ? rs.air.grab : damp(st.grab, 0, 0.1, dt);
-    if (rs.mode === 'air' && rs.air.gk) st.gk = rs.air.gk;
-    st.air = damp(st.air, rs.mode === 'air' ? 1 : 0, 0.09, dt);
     st.barrel = rs.barrel;
     st.turn = rs.mode === 'sit' ? (rs._turnIn || 0) : 0;
     const m = rs.mode;
     // the board: heading, then pitch, then roll
-    // (leaning down a steep face, the wall already has the board on its
-    // rail: the lean adds less to what you see, and the board never rolls past
-    // standing on its edge with you hanging under it)
-    const bank = rs.roll - lean;
-    let roll = rs.roll;
-    if (m === 'ride') {
-      const same = bank * lean > 0 ? smooth(0.45, 1.15, Math.abs(bank)) : 0;
-      roll = clamp(bank + lean * (1 - 0.65 * same), -1.3, 1.3);
-    }
-    // (the heading it is seen at: see the rider's yawOff)
-    const yaw = rs.drawYaw ?? rs.yaw;
-    this.e.set(roll, yaw, rs.pitch, 'YZX');
+    this.e.set(rs.roll, rs.yaw, rs.pitch, 'YZX');
     this.q.setFromEuler(this.e);
     const bg = this.boardGroup;
     const r = this.rider;
@@ -502,14 +463,14 @@ export class SurfModel {
       r.sprawl(W.t, Math.max(0.15, 1 - W.t / Math.max(W.hold, 0.5)));
       this.tumble.setFromAxisAngle(tmp.set(Math.sin(st.t), 0.3, Math.cos(st.t)).normalize(), W.t * W.spin);
       r.group.quaternion.copy(this.q).multiply(this.tumble);
-      r.group.position.set(rs.x, (rs.yD ?? rs.y) + 0.2, rs.z);
+      r.group.position.set(rs.x, rs.y + 0.2, rs.z);
       this.leashFrom(bg, r);
       return;
     }
     bg.quaternion.copy(this.q);
     // (it floats with a little of it under water: a few cm, more sitting)
     const draft = m === 'sit' ? 0.07 : m === 'paddle' || m === 'lie' ? 0.04 : m === 'duck' ? 0 : 0.015;
-    bg.position.set(rs.x, (rs.yD ?? rs.y) - draft, rs.z);
+    bg.position.set(rs.x, rs.y - draft, rs.z);
     // duck dive: nose first under, then up
     if (m === 'duck') {
       const u = clamp(rs.modeT / (B.duck ? 1.05 : 1.45), 0, 1);
@@ -520,14 +481,6 @@ export class SurfModel {
         q1.setFromAxisAngle(tmp.set(1, 0, 0), Math.PI * smooth(0, 0.35, u) * (1 - smooth(0.65, 1, u)));
         bg.quaternion.multiply(q1);
       }
-    }
-    // a flip in the air: end over end, about your middle (not the board's:
-    // it goes round with you on it)
-    if (m === 'air' && rs.air.flip) {
-      const up0 = tmp2.set(0, 0.7, 0).applyQuaternion(bg.quaternion);
-      q1.setFromAxisAngle(tmp.set(0, 0, 1), rs.air.flip);
-      bg.quaternion.multiply(q1);
-      bg.position.add(up0).sub(tmp.set(0, 0.7, 0).applyQuaternion(bg.quaternion));
     }
     r.group.position.copy(bg.position);
     r.group.quaternion.copy(bg.quaternion);
@@ -568,33 +521,6 @@ export class SurfModel {
         lieH.lerp(standH, smooth(0.3, 1, this.popK));
         o.hand[i].lerp(lieH, this.towK);
       }
-    }
-    // riding, the body stays more upright than the board. On a steep face
-    // the board lies with the water, banked over or pointing up it, and you
-    // stand over it with your knees taking the difference: not straight out
-    // from the wall (the lean of a turn is yours, and stays)
-    let ax = 0, az = 0;
-    if (m === 'ride' && this.popK > 0.6) {
-      this.e.set(bank, yaw, rs.pitch, 'YZX');
-      q1.setFromEuler(this.e).invert();
-      const u = tmp2.set(0, 1, 0).applyQuaternion(q1);
-      ax = clamp(0.6 * Math.atan2(u.z, u.y), -0.6, 0.6);
-      az = clamp(-0.45 * Math.atan2(u.x, u.y), -0.3, 0.3);
-    }
-    this.upX = damp(this.upX || 0, ax, 0.12, dt);
-    this.upZ = damp(this.upZ || 0, az, 0.12, dt);
-    if (Math.abs(this.upX) + Math.abs(this.upZ) > 0.004) {
-      q1.setFromAxisAngle(tmp.set(1, 0, 0), this.upX);
-      q2.setFromAxisAngle(tmp.set(0, 0, 1), this.upZ);
-      q1.premultiply(q2);
-      // (about the deck under the hips; a little lower as it tips along the
-      // board, so neither leg has to reach)
-      piv.set(o.hip.x, deckY(B, o.hip.x) + 0.05, 0);
-      hip0.copy(o.hip);
-      o.hip.sub(piv).applyQuaternion(q1).multiplyScalar(1 - 0.3 * Math.abs(Math.sin(this.upZ))).add(piv);
-      for (let i = 0; i < 2; i++) o.hand[i].sub(hip0).applyQuaternion(q1).add(o.hip);
-      o.up.applyQuaternion(q1);
-      o.face.applyQuaternion(q1);
     }
     this.hl.copy(o.hand[0]).add(o.hand[1]).multiplyScalar(0.5);
     applyKey(r, o, dt);
@@ -637,26 +563,6 @@ export class SurfModel {
   }
 
   // the head, in world space (for the camera)
-  // first person: nothing of your own above this height is drawn (your arms
-  // would be across the view), so what you see of yourself is your legs,
-  // your feet and the board. y: the height (world); null: all of you again
-  fpCut(y) {
-    const r = this.rider;
-    if (!this._cut) {
-      this._cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e6);
-      this._cutMats = [r.skin && r.skin.material, r._mHand].filter(Boolean);
-    }
-    const on = y != null;
-    if (on !== !!this._cutOn) {
-      this._cutOn = on;
-      for (const m of this._cutMats) {
-        m.clippingPlanes = on ? [this._cut] : null;
-        m.needsUpdate = true;
-      }
-    }
-    if (on) this._cut.constant = y;
-  }
-
   head(out) {
     this.rider.group.updateMatrixWorld(true);
     return out.copy(this.rider.head.position).applyMatrix4(this.rider.group.matrixWorld);

@@ -89,7 +89,6 @@ function buildSand(B, terrain) {
   };
   const m = new THREE.Mesh(g, mat);
   m.receiveShadow = true;
-  m.userData.seabed = true; // (ULTRA: the sea draws its own floor)
   return m;
 }
 

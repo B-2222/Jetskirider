@@ -505,8 +505,6 @@ export class SkiEffects {
     const trimN = clamp(T.trimAngle / (sp.trimUp || 1), 0, 1);
     const spdK = smoothstep(4, 18, T.speed);
     const pw = T.power;
-    // (ULTRA: an idling motor leaves the water clear, so the prop shows)
-    const idle = F.clearIdle ? Math.min(1, pw * 20) : 1;
     // under way (outboards and inboards alike): the higher the prop runs, the
     // taller the tail, until it comes clear of the water
     const runSub = sub <= 0 ? 0 : sub < 0.5 ? sub * 2 : 1 - (sub - 0.5) * 1.1;
@@ -572,7 +570,7 @@ export class SkiEffects {
     // (a prop only kicks the water up once the gas is on: at idle it just
     // boils gently behind the stern)
     const kick = smoothstep(0.02, 0.35, pw);
-    this.acc.jet += (jetDrive ? 420 + 4200 * R : 220 + 1700 * R) * nOff * dn * dt * (jetDrive ? (pw > 0.03 ? 1 : 0.15) : 0.08 * idle + 0.92 * kick) * (sub > 0 || jetDrive ? 1 : 0);
+    this.acc.jet += (jetDrive ? 420 + 4200 * R : 220 + 1700 * R) * nOff * dn * dt * (jetDrive ? (pw > 0.03 ? 1 : 0.15) : 0.08 + 0.92 * kick) * (sub > 0 || jetDrive ? 1 : 0);
     let n = this.acc.jet | 0;
     this.acc.jet -= n;
     if (n > 700) n = 700;
@@ -676,7 +674,7 @@ export class SkiEffects {
       for (const q of spots) {
         const x = q.x - fhx * 0.35, z = q.z - fhz * 0.35;
         const mv = clamp(1.6 - fwd / 22, 0.5, 1.6);
-        F.stamp(x, z, 0.7 + 0.5 * pw, (0.1 * idle + pw * 1.6) * dt * 2.4 * mv, (0.1 + 0.3 * idle + pw) * dt * 4);
+        F.stamp(x, z, 0.7 + 0.5 * pw, (0.1 + pw * 1.6) * dt * 2.4 * mv, (0.4 + pw) * dt * 4);
       }
     }
     // a hard shot of gas with the prop at the surface: it coughs out a wall of water
