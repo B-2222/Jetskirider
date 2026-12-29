@@ -58,7 +58,7 @@ export class Helm {
     _b.setFromObject(r.model.group);
     this.top = Math.max(1.7, Math.min(_b.max.y - r.group.position.y, r.model.roofTop ?? 99));
     // its engine in my ears, its gauges and its name on my screen
-    g.audio.setSpec(r.spec);
+    this.engine();
     if (!g.isCar) g.setHudLabels(r.spec);
     const nm = document.getElementById('skiName'), br = document.querySelector('#skiChip .chip-brand');
     if (nm && br && !this.hud) {
@@ -198,13 +198,24 @@ export class Helm {
     if (this.p) this.mine();
   }
 
+  // the engine I hear: theirs while I hold their wheel, my own craft's
+  // otherwise. A new engine sound takes a moment to build, so it is put
+  // together between two frames, not in the middle of one (where the boat
+  // on screen would hitch at the very moment of taking or leaving the wheel)
+  engine() {
+    setTimeout(() => {
+      const g = this.g;
+      g.audio.setSpec(this.r ? this.r.spec : g.ownEngine());
+    }, 0);
+  }
+
   // my own craft's engine and gauges again
   mine() {
     const g = this.g;
     this.p = null;
     this.r = null;
     this.st = null;
-    g.audio.setSpec(g.ownEngine());
+    this.engine();
     if (!g.isCar) g.setHudLabels(g.spec);
     const nm = document.getElementById('skiName'), br = document.querySelector('#skiChip .chip-brand');
     if (nm && br && this.hud) {
