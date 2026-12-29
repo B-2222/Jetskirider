@@ -2201,3 +2201,8 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 .style-row .seg button[data-tier="3"] small { color: #ff6ad5; }
 .style-row .seg button[data-tier="2"] { border-color: rgba(159, 232, 255, 0.65); background: linear-gradient(120deg, rgba(159, 232, 255, 0.14), var(--panel) 60%); }
 .style-row .seg button[data-tier="3"] { border-color: rgba(255, 106, 213, 0.7); background: linear-gradient(120deg, rgba(255, 106, 213, 0.16), var(--panel) 60%); box-shadow: 0 0 12px rgba(255, 106, 213, 0.2); }
+/* the LEGEND title (a craft taken all the way up its mastery): over a rider's name tag, by their name in the chat and on your own name card */
+.tag i.ttl, .chat-line i.ttl, .tag-edit i.ttl { font-style: normal; font-family: var(--display); font-weight: 800; font-size: 10px; letter-spacing: 0.14em; line-height: 1; white-space: nowrap; color: #24061c; background: linear-gradient(100deg, #ff6ad5, #ffc531 45%, #5fe1ff 80%, #b48cff); padding: 3px 6px 2px; border-radius: 3px; text-shadow: none; box-shadow: 0 0 10px rgba(255, 106, 213, 0.55); }
+.tag i.ttl { margin-bottom: 2px; font-size: 11px; }
+.chat-line i.ttl { margin-right: 6px; vertical-align: 1px; }
+.tag-edit i.ttl { flex: none; }

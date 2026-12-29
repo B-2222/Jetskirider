@@ -20,13 +20,25 @@ export const MASTERY_MAX = 10; // MASTERED: the craft's own wrap
 // The tiers past MASTERED, for the players who have mastered everything. A
 // tier is far more riding than a level, pays far more, gives Elite crates and
 // a new edition of the craft's mastery wrap (cosmetics.js: TIER_WRAPS).
+// GOLD is an evening on one craft. DIAMOND and LEGEND are the long grind, so
+// that there is always something left to ride for: at the 2,000 XP a minute
+// most riders make, DIAMOND is about 6 hours on one craft and LEGEND about
+// 21 (the best riders make four times that). LEGEND also puts a title on
+// your name tag for everyone to see (multiplayer.js).
 export const MASTERY_TIERS = [
   { id: 'gold', name: 'GOLD', xp: 100000, pay: 25000, elite: 1, color: '#ffc531' },
-  { id: 'diamond', name: 'DIAMOND', xp: 250000, pay: 50000, elite: 2, color: '#9fe8ff' },
-  { id: 'legend', name: 'LEGEND', xp: 500000, pay: 100000, elite: 3, color: '#ff6ad5' },
+  { id: 'diamond', name: 'DIAMOND', xp: 750000, pay: 50000, elite: 2, color: '#9fe8ff' },
+  { id: 'legend', name: 'LEGEND', xp: 2500000, pay: 100000, elite: 3, color: '#ff6ad5' },
 ];
 export const MASTERY_TOP = MASTERY_MAX + MASTERY_TIERS.length;
 export const MASTERY_XP = [0, 1000, 2500, 4500, 7000, 10000, 13500, 17500, 22000, 27000, 33000, ...MASTERY_TIERS.map((t) => t.xp)];
+// the most mastery XP a save keeps for one craft (well past LEGEND)
+export const MASTERY_XP_CAP = MASTERY_XP[MASTERY_TOP] + 1e6;
+// The title a rider with a LEGEND craft carries on their name tag, for
+// everyone in the lobby to see: LEGEND, and how many craft from the second
+// one on (LEGEND ×3). `n`: how many craft they have taken to LEGEND.
+export const LEGEND_COLOR = MASTERY_TIERS[MASTERY_TIERS.length - 1].color;
+export const legendTitle = (n) => (n > 0 ? '★ LEGEND' + (n > 1 ? ' ×' + n : '') : '');
 // the tier a level is (lv 11 is GOLD), or null for M1 to M10
 export const tierOf = (lv) => MASTERY_TIERS[lv - MASTERY_MAX - 1] || null;
 export const masteryPay = (lv) => (tierOf(lv) ? tierOf(lv).pay : 1000 * lv);

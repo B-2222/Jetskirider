@@ -51,7 +51,7 @@ import { PhotoMode } from './photo.js';
 import { addFlair } from './flair.js';
 import { applyPaint, PAINT_T } from './paint.js';
 import { addLights } from './lights.js';
-import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY, MASTERY_MAX, MASTERY_TIERS, bookHits, pageDone, masteryWrapOf } from './progress.js';
+import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY, MASTERY_MAX, MASTERY_TIERS, bookHits, pageDone, masteryWrapOf, legendTitle } from './progress.js';
 import { GorgeScene } from './gorgescene.js';
 import { BeachScene } from './beachscene.js';
 import { HarbourScene } from './harbourscene.js';
@@ -461,7 +461,7 @@ class Game {
       this.surfSchool.want = this.surfSchool.here;
     }
     this.mp.onChange = () => this.refreshMp();
-    this.mp.onChat = (name, text, kind, staff) => this.addChat(name, text, kind, staff);
+    this.mp.onChat = (name, text, kind, staff, lg) => this.addChat(name, text, kind, staff, lg);
     this.input.onPadChange = () => this.refreshPadUi();
     this.input.onPadConnect = (gp) => {
       if (gp && gp.mapping === 'standard') this.showHint('Controller connected. ' + this.ctlHint(), 6);
@@ -1976,12 +1976,28 @@ class Game {
   // past MASTERED: this craft has reached GOLD, DIAMOND or LEGEND
   tierUp(spec, u) {
     const w = tierWrapOf(spec.id, u.lv - MASTERY_MAX);
-    this.toast(spec.name + ' · ' + u.tier.name, (w ? w.name + ' (wrap) unlocked · ' : '') + '+' + u.elite + (u.elite > 1 ? ' Elite crates' : ' Elite crate'), u.pay);
+    // (LEGEND: the title on your name tag, for everyone to see)
+    const top = u.lv === MASTERY_MAX + MASTERY_TIERS.length;
+    this.toast(spec.name + ' · ' + u.tier.name, (top ? 'The LEGEND title is on your name tag · ' : '') + (w ? w.name + ' (wrap) unlocked · ' : '') + '+' + u.elite + (u.elite > 1 ? ' Elite crates' : ' Elite crate'), u.pay);
     this.audio.cash?.();
     if (this.ui && this.state === 'ride') this.banner(u.tier.name, 2.2);
     this.tierChallenges();
     if (this.ui) this.buildStyleShop();
-    if (w && !w.admin) setTimeout(() => this.showcase(w.id, { kicker: spec.name + ' · ' + u.tier.name + ' MASTERY', sub: 'The ' + u.tier.name + ' edition of its wrap is yours', owned: true, color: u.tier.color }), 1200);
+    if (top) this.refreshTagUi();
+    if (w && !w.admin) setTimeout(() => this.showcase(w.id, { kicker: spec.name + ' · ' + u.tier.name + ' MASTERY', sub: top ? 'Its LEGEND wrap is yours, and everyone now sees LEGEND on your name tag' : 'The ' + u.tier.name + ' edition of its wrap is yours', owned: true, color: u.tier.color }), 1200);
+  }
+
+  // how many craft are LEGEND: the title on your name tag (multiplayer.js
+  // sends it many times a second, so it is only counted again when a tier
+  // has been claimed or another save has loaded)
+  legendCount() {
+    const d = this.career.data;
+    if (this._lgD !== d || this._lgN !== d.chal.length) {
+      this._lgD = d;
+      this._lgN = d.chal.length;
+      this._lg = this.career.tierCount(MASTERY_TIERS.length);
+    }
+    return this._lg;
   }
 
   tierChallenges() {
@@ -2129,6 +2145,9 @@ class Game {
     $('tagLv').textContent = (d.pr ? '★' + d.pr + ' ' : '') + 'LV ' + d.lv;
     const tag = d.eq.tag && this.career.hasCos('tag', d.eq.tag) ? itemOf('tag', d.eq.tag) : null;
     $('mpName').style.color = tag ? tag.color : '';
+    const lg = this.legendCount();
+    $('tagTitle').hidden = !lg;
+    $('tagTitle').textContent = legendTitle(lg);
     const cr = $('tagCrown');
     cr.hidden = !this.crown;
     cr.style.fill = ['', '#ffd54a', '#d9e2e8', '#e0a36a'][this.crown || 0] || '';
@@ -4758,7 +4777,7 @@ class Game {
   }
 
   // ------------------------------------------------------------- chat
-  addChat(name, text, kind, staff) {
+  addChat(name, text, kind, staff, lg) {
     if (!text || (this.chatOff && kind !== 'sys')) return;
     const log = $('chatLog');
     const el = document.createElement('div');
@@ -4772,6 +4791,13 @@ class Game {
         const i = document.createElement('i');
         i.className = 'adm';
         i.textContent = 'ADMIN';
+        el.append(i);
+      }
+      // (a LEGEND: a craft taken all the way up its mastery)
+      if (lg) {
+        const i = document.createElement('i');
+        i.className = 'ttl';
+        i.textContent = legendTitle(lg);
         el.append(i);
       }
       el.append(b, document.createTextNode(text));

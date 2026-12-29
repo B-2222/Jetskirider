@@ -40,6 +40,7 @@ import { fingerprint, signAct, verifyAct, HELPER_COOLDOWN, HELPER_BANNER_MAX, AC
 import { cleanWords, setRenames, renamed, sameName, reservedName } from './filter.js';
 import { SEA_STATES } from './waves.js';
 import { kv } from './storage.js';
+import { legendTitle } from './progress.js';
 
 // two big lobbies and three small ones (max: riders it holds)
 export const LOBBIES = [
@@ -319,6 +320,8 @@ export class Remote {
     this.lv = Number.isInteger(s.lv) ? clamp(s.lv, 1, 50) : 0;
     this.pr = Number.isInteger(s.pr) ? clamp(s.pr, 0, 10) : 0;
     this.cr = Number.isInteger(s.cr) ? clamp(s.cr, 0, 3) : 0;
+    // how many craft they have taken to LEGEND: the title on their name tag
+    this.lg = Number.isInteger(s.lg) ? clamp(s.lg, 0, 99) : 0;
     this.name = cleanName(s.n) || this.mp.profileName(p.by) || 'Rider';
     // the admin, as the server checked (never anything they say themselves)
     this.staff = !!p.staff;
@@ -1415,7 +1418,7 @@ export class Multiplayer {
     this.chatOut.push({ i: ++this.chatId, m: t });
     while (this.chatOut.length > 3) this.chatOut.shift();
     this.room.presence({ chat: this.chatOut.slice() }).catch(() => {});
-    if (this.onChat) this.onChat(this.nick, t, 'me');
+    if (this.onChat) this.onChat(this.nick, t, 'me', false, this.game.legendCount ? this.game.legendCount() : 0);
     return null;
   }
 
@@ -1434,7 +1437,7 @@ export class Multiplayer {
       for (const c of list) {
         if (!c || !Number.isFinite(c.i) || typeof c.m !== 'string') continue;
         // on first sight of a rider, what they said before you arrived is old news
-        if (seen !== undefined && c.i > seen) this.onChat(name, cleanChat(c.m), 'them', !!p.staff);
+        if (seen !== undefined && c.i > seen) this.onChat(name, cleanChat(c.m), 'them', !!p.staff, Number.isInteger(pr.lg) ? clamp(pr.lg, 0, 99) : 0);
         if (c.i > top) top = c.i;
       }
       this.chatSeen.set(p.peer, top);
@@ -2015,6 +2018,7 @@ export class Multiplayer {
       cs: g.lookEq ? g.lookEq() : g.career.data.eq,
       ch: packChar(g.career.data.char),
       cr: g.crown || 0,
+      lg: g.legendCount ? g.legendCount() : 0,
       a: T.airborne ? 1 : 0,
       w: g.wipe.on ? 1 : 0,
       f: T.reverse > 0.05 ? 1 : 0,
@@ -2149,8 +2153,9 @@ export class Multiplayer {
       }
       r.tag.hidden = false;
       r.tag.style.transform = `translate(${((v.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-v.y * 0.5 + 0.5) * h).toFixed(1)}px) translate(-50%, -100%)`;
-      // name, level, their tag colour and a crown if they are top 3 this week
-      const key = r.name + '|' + r.lv + '|' + r.pr + '|' + r.tagColor + '|' + r.cr + '|' + r.staff;
+      // name, level, their tag colour, a crown if they are top 3 this week
+      // and the LEGEND title (a craft taken all the way up its mastery)
+      const key = r.name + '|' + r.lv + '|' + r.pr + '|' + r.tagColor + '|' + r.cr + '|' + r.staff + '|' + r.lg;
       if (r.tagKey !== key) {
         r.tagKey = key;
         r.tagName.textContent = r.name;
@@ -2175,6 +2180,15 @@ export class Multiplayer {
           r.tag.insertBefore(r.tagAdm, r.tagName);
         }
         if (r.tagAdm) r.tagAdm.hidden = !r.staff;
+        if (r.lg && !r.tagTtl) {
+          r.tagTtl = document.createElement('i');
+          r.tagTtl.className = 'ttl';
+          r.tag.insertBefore(r.tagTtl, r.tagName);
+        }
+        if (r.tagTtl) {
+          r.tagTtl.hidden = !r.lg;
+          r.tagTtl.textContent = legendTitle(r.lg);
+        }
         if (r.tagCrown) {
           r.tagCrown.style.display = r.cr ? '' : 'none';
           r.tagCrown.style.fill = ['', '#ffd54a', '#d9e2e8', '#e0a36a'][r.cr] || '';
