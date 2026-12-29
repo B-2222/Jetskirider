@@ -8,10 +8,8 @@
 // Data: boards/w<week>/<board>/<uid> = { n: name, v: score or time, t }
 //       boardsAll/<board>/<uid> = { n, v, k, t } (the MX boards only)
 // boards: 'tricks' (higher is better), 'race-<map>', 'mx-bike' and 'mx-4wd'
-// (lower is better), and surfing's two: 'surf-wave' (the best single wave,
-// its score out of 10) and 'surf-barrel' (the longest barrel you came out of,
-// in seconds). An MX entry also says what it was ridden on (k: the bike's or
-// 4WD's id). One entry each: your best.
+// (lower is better). An MX entry also says what it was ridden on (k: the
+// bike's or 4WD's id). One entry each: your best.
 //
 // Cheats: the database rules only take scores the game can really make (a
 // trick up to 500,000, a race lap of 14 s to 6 min, an MX lap of at least
@@ -40,21 +38,12 @@ export const RACE_MAX = 360;
 export const MX_BOARDS = ['mx-bike', 'mx-4wd'];
 export const MX_MIN = { 'mx-bike': 40, 'mx-4wd': 45 };
 export const MX_MAX = 600;
-// Surfing: a wave is scored out of 10 (src/surfing.js: never more than 9.99).
-// A wave breaks along its length for about 22 s (its crest is at most 170 m
-// from the peak to the far end, and the break runs along it at 7.5 m/s), so
-// nobody can be in one barrel for longer than that; half a second is no barrel.
-export const SURF_BOARDS = ['surf-wave', 'surf-barrel'];
-export const WAVE_MAX = 10;
-export const BARREL_MIN = 0.6, BARREL_MAX = 26;
 export const possible = (board, v) => {
   if (!Number.isFinite(v)) return false;
-  if (board === 'surf-wave') return v > 0 && v <= WAVE_MAX;
-  if (board === 'surf-barrel') return v >= BARREL_MIN && v <= BARREL_MAX;
   if (board.startsWith('mx-')) return v >= (MX_MIN[board] || Infinity) && v <= MX_MAX;
   return low(board) ? v >= RACE_MIN && v <= RACE_MAX : v > 0 && v <= TRICK_MAX;
 };
-export const BOARDS = ['tricks', 'race-bay', 'race-reef', 'race-lake', 'race-storm', 'race-gorge', 'race-beach', 'race-harbour', ...MX_BOARDS, ...SURF_BOARDS];
+export const BOARDS = ['tricks', 'race-bay', 'race-reef', 'race-lake', 'race-storm', 'race-gorge', 'race-beach', 'race-harbour', ...MX_BOARDS];
 // (what an MX lap was ridden on: a bike's or 4WD's id)
 const cleanKind = (k) => (typeof k === 'string' && /^[a-z0-9]{1,12}$/.test(k) ? k : '');
 
