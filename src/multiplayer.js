@@ -2094,7 +2094,7 @@ export class Multiplayer {
       c: g.cwIndex[g.spec.id] || 0,
       p: [r2(p.px), r2(p.py), r2(p.pz)],
       q: [r4(p.qx), r4(p.qy), r4(p.qz), r4(p.qw)],
-      u: [r2(p.vx), r2(p.vy), r2(p.vz)],
+      u: [r2(p.vx + g.crew.moved(0)), r2(p.vy), r2(p.vz + g.crew.moved(1))],
       st: r2(p.ctrl.steer),
       tr: r4(T.trimAngle || 0),
       pw: r2(T.power * T.pumpLoad),

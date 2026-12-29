@@ -34,6 +34,10 @@ export class Crew {
     this.s = { steer: 0 };
     // my boat settling onto a driver's copy of it: { r, t, x, z, a }
     this.fol = null;
+    // how fast it is being moved over to theirs, on top of its own speed
+    // (m/s: x, z), and when that was last so
+    this.cv = [0, 0];
+    this.cvAt = -1e9;
     this.el = document.getElementById('crew');
     if (this.el) {
       this.el.addEventListener('click', (e) => {
@@ -221,8 +225,16 @@ export class Crew {
     F.z *= e;
     F.a *= e;
     F.t = now;
-    p.px += (tx + F.x - p.px) * k;
-    p.pz += (tz + F.z - p.pz) * k;
+    const mx = (tx + F.x - p.px) * k, mz = (tz + F.z - p.pz) * k;
+    p.px += mx;
+    p.pz += mz;
+    // (everybody else is told the speed it is really moving at: the ones
+    // whose line is slow draw it on ahead by that, between what they hear)
+    if (dt > 0.001) {
+      this.cv[0] = clamp(mx / dt, -15, 15);
+      this.cv[1] = clamp(mz / dt, -15, 15);
+      this.cvAt = now;
+    }
     p.vx += (S[3] - p.vx) * k;
     p.vz += (S[4] - p.vz) * k;
     // (turned about straight up, so the trim and the heel stay its own)
@@ -233,6 +245,12 @@ export class Crew {
     p.qz = c * qz - s * qx;
     p.qw = c * qw - s * qy;
     p.wy += (S[5] - p.wy) * k;
+  }
+
+  // (multiplayer.js) what following a driver's copy adds to my boat's speed
+  // over the water right now (i: 0 x, 1 z)
+  moved(i) {
+    return performance.now() / 1000 - this.cvAt < 0.1 ? this.cv[i] : 0;
   }
 
   // out with my position: who may drive (w), who is barred (k)
