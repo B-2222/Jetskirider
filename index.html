@@ -51,6 +51,7 @@
       </div>
       <p class="nogo-addr" id="nogoAddr"></p>
       <p class="nogo-more" id="nogoMore" hidden></p>
+      <button class="nogo-try" id="nogoDetails" type="button" hidden>Copy these details</button>
       <button class="nogo-try" id="nogoTry" type="button" hidden>Try here anyway</button>
     </div>
   </div>
@@ -69,8 +70,108 @@
     var SAFE = 'jr-gl-safe'; // set when the next start is to be a safe one (blackbox.js)
     var GFX = 'jetski-rider-gfx'; // the graphics the player chose (quality.js)
     var why3d = ''; // the browser's own words on why it gave no 3D
+    var BOOT = 'jr-boot'; // how far this start has got (blackbox.js keeps it up to date; a page that leaves in good order takes it away)
+    var DIED = 'jr-died'; // the last starts that never left in good order: the browser killed the page
+    var ERRS = 'jr-errs'; // what went wrong lately, in the page's own words
+    var OK = 'jr-ok'; // when a game that had started last left in good order
+    var errs = []; // ... on this visit
+    var kindShown = ''; // which of the pages below is up
+    var glInfo = ''; // what this device's graphics say of themselves
+    var lightSafe = false; // the second button offers the safe graphics, not the light ones
     function el(id) { return document.getElementById(id); }
     function say(id, text) { el(id).textContent = text; }
+    function hms(t) { var d = new Date(t); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2); }
+    // an error in a few words: what it says, and the first steps of where
+    function errText(r) {
+      if (!r) return String(r);
+      var m = r.message ? String(r.message) : String(r);
+      var st = r.stack ? String(r.stack).split('\n').slice(0, 5).join(' < ') : '';
+      return st && st.indexOf(m) < 0 ? m + ' | ' + st : st || m;
+    }
+    // What went wrong, kept for the small print and for the next visit (a
+    // page the browser kills cannot say anything itself)
+    function note(s) {
+      s = String(s || '').split(location.origin).join('').replace(/\s+/g, ' ').slice(0, 1500);
+      if (!s || errs.length >= 6) return;
+      for (var i = 0; i < errs.length; i++) if (errs[i] === s) return;
+      errs.push(s);
+      try {
+        var all = JSON.parse(localStorage.getItem(ERRS) || '[]');
+        all.push({ t: Date.now(), e: s });
+        localStorage.setItem(ERRS, JSON.stringify(all.slice(-8)));
+      } catch (e) { /* no storage */ }
+      if (shown) more();
+    }
+    // The trail: how far this start has got, kept where the next visit can
+    // read it (in this tab's own storage, and in the site's with this tab's
+    // number, in case a browser empties the first when it kills a page). A
+    // page that leaves in good order takes its trail away. One the browser
+    // kills cannot (a phone kills a page that takes too much memory, or whose
+    // graphics crash, and most often loads it again by itself): the next
+    // visit finds the trail, and knows how far that start had got.
+    var test = /^(localhost|127\.0\.0\.1)$|^[a-z0-9-]+\.jetskirider\.pages\.dev$/.test(location.hostname);
+    var tab = '';
+    try {
+      tab = sessionStorage.getItem('jr-tab') || '';
+      if (!tab) {
+        tab = String(Math.floor(Math.random() * 1e9));
+        sessionStorage.setItem('jr-tab', tab);
+      }
+    } catch (e) { /* no storage */ }
+    function crumb(o) {
+      if (document.visibilityState === 'hidden') return;
+      o.i = tab;
+      o.w = Date.now();
+      var s = JSON.stringify(o);
+      try { sessionStorage.setItem(BOOT, s); } catch (e) { /* no storage */ }
+      try { localStorage.setItem(BOOT, s); } catch (e) { /* no storage */ }
+    }
+    // (the game leaves its own: blackbox.js, main.js)
+    window.jrCrumb = crumb;
+    var died = [], recent = 0;
+    try {
+      died = JSON.parse(localStorage.getItem(DIED) || '[]') || [];
+      var was = null;
+      try { was = JSON.parse(sessionStorage.getItem(BOOT) || 'null'); } catch (e) { was = null; }
+      if (!was) {
+        // (another tab's trail is that of a game still running, if it is fresh)
+        var other = JSON.parse(localStorage.getItem(BOOT) || 'null');
+        if (other && (other.i === tab || Date.now() - (other.w || 0) > 2500)) was = other;
+      }
+      if (was && was.t && Date.now() - was.t < 86400000) {
+        died.push(was);
+        died = died.slice(-5);
+        localStorage.setItem(DIED, JSON.stringify(died));
+      }
+      // (in a row: each ended in its first minute and a half, within the last
+      // ten minutes, and no game has run and left in good order since)
+      var ok = +localStorage.getItem(OK) || 0;
+      for (var k = died.length - 1; k >= 0 && Date.now() - died[k].t < 600000 && (died[k].up || 0) < 90 && died[k].t > ok; k--) recent++;
+    } catch (e) { died = []; }
+    window.jrDied = recent;
+    crumb({ t: Date.now() - (window.performance && performance.now ? Math.round(performance.now()) : 0), up: 0, s: 'page' });
+    // (leaving in good order, or going to the background, where a phone may
+    // close a page for no fault of the page's)
+    function bye() {
+      try { sessionStorage.removeItem(BOOT); } catch (e) { /* no storage */ }
+      try {
+        var o = JSON.parse(localStorage.getItem(BOOT) || 'null');
+        if (!o || o.i === tab) localStorage.removeItem(BOOT);
+      } catch (e) { /* no storage */ }
+    }
+    window.addEventListener('pagehide', function () {
+      bye();
+      try { if (window.jrStarted) localStorage.setItem(OK, String(Date.now())); } catch (e) { /* no storage */ }
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') bye();
+      else if (window.jrTrail) window.jrTrail();
+    });
+    function dev() {
+      var s = ua.replace(/^Mozilla\/5\.0 /, '').slice(0, 150) + '; screen ' + screen.width + 'x' + screen.height + ' @' + (window.devicePixelRatio || 1);
+      if (navigator.deviceMemory) s += ', ' + navigator.deviceMemory + ' GB';
+      return glInfo ? s + '; ' + glInfo : s;
+    }
     // (the address to show, and the whole one to open)
     var here = location.host + location.pathname.replace(/\/(index\.html)?$/, '');
     var link = location.host + location.pathname + location.search;
@@ -78,7 +179,24 @@
     // last lost its picture)
     function more() {
       var bits = [];
+      if (kindShown) bits.push('Page: ' + kindShown + (recent > 1 ? ', ' + recent + ' starts in a row ended early' : recent ? ', the last start ended early' : ''));
       if (why3d) bits.push('Browser: ' + why3d);
+      for (var e1 = 0; e1 < errs.length; e1++) bits.push('Error: ' + errs[e1]);
+      try {
+        // (errors of earlier visits today, the newest first)
+        var old = JSON.parse(localStorage.getItem(ERRS) || '[]'), told0 = 0;
+        for (var o = old.length - 1; o >= 0 && told0 < 4; o--) {
+          if (Date.now() - old[o].t > 86400000 || errs.indexOf(old[o].e) >= 0) continue;
+          bits.push('Earlier ' + hms(old[o].t) + ': ' + old[o].e);
+          told0++;
+        }
+      } catch (e2) { /* no notes */ }
+      // (starts the browser ended: how far each had got)
+      for (var j = died.length - 1; j >= 0 && j >= died.length - 3; j--) {
+        var x = died[j];
+        if (!x || Date.now() - x.t > 86400000) continue;
+        bits.push('Ended early ' + hms(x.t) + ' after ' + (x.up || 0) + ' s: ' + (x.s || '?') + (x.f ? ', ' + x.f + ' frames' : '') + (x.d ? ', ' + x.d : '') + (x.g ? ' [' + x.g + ']' : '') + (x.e ? ' said: ' + x.e : ''));
+      }
       try {
         // (the newest first; how far the drawing had got, for the newest two)
         var all = JSON.parse(localStorage.getItem(LOST) || '[]'), told = 0;
@@ -92,15 +210,27 @@
         }
         if (localStorage.getItem(SAFE)) bits.push('Next start: safe graphics');
       } catch (e) { /* no notes */ }
+      bits.push('Device: ' + dev());
       say('nogoMore', bits.join('\n'));
       el('nogoMore').hidden = !bits.length;
+      el('nogoDetails').hidden = !bits.length;
     }
-    function show(kind) {
+    // (why: the game's own words on what stopped it, for the small print)
+    function show(kind, why) {
+      if (why) note(why);
       if (shown || (window.jrStarted && kind !== 'engine' && kind !== 'lost')) return;
       shown = true;
+      // (the buttons and the heading as they are for most pages: a page may
+      // come up after another one)
+      el('nogoOpen').hidden = el('nogoReload').hidden = el('nogoLight').hidden = el('nogoTry').hidden = true;
+      el('nogoCopy').hidden = false;
+      lightSafe = false;
+      el('nogoLight').textContent = 'USE LIGHT GRAPHICS';
+      say('nogoTitle', 'OPEN IN CHROME OR SAFARI');
       // (the browser has 3D, but not for this site just now: it stops a site
       // whose 3D picture was lost, and lets it back in a couple of minutes later)
       if (kind === 'webgl' && /context loss|blocked|not allowed/i.test(why3d)) kind = 'blocked';
+      kindShown = kind;
       if (kind === 'blocked' || kind === 'lost') {
         // (the picture went in the game's first seconds: its next start is a safe one)
         var safe = false;
@@ -125,10 +255,32 @@
       } else if (kind === 'old') {
         say('nogoWhy', 'This browser is too old for Jetski Rider.');
         say('nogoHow', 'Open the game in an up-to-date Chrome or Safari.');
+      } else if (kind === 'died' || kind === 'why') {
+        // (the game is held back: it starts from a button here, and loading
+        // the page again would only bring this page back)
+        var ask = kind === 'why';
+        say('nogoTitle', ask ? 'WHAT HAPPENED HERE' : recent > 1 ? 'THE GAME KEEPS STOPPING' : 'THE GAME STOPPED LAST TIME');
+        say('nogoWhy', ask ? 'What this device and the game\'s last starts on it say.' : 'The game stopped ' + (recent > 1 ? recent + ' times in a row ' : '') + 'while it was starting on this device.');
+        say('nogoHow', ask ? 'Send a screenshot of this page, or copy the details below.' : 'Try the safe graphics. If it stops again, please send a screenshot of this page.');
+        el('nogoCopy').hidden = true;
+        lightSafe = true;
+        el('nogoLight').textContent = 'USE SAFE GRAPHICS';
+        el('nogoLight').hidden = false;
+        el('nogoTry').textContent = ask ? 'Start the game as it is' : 'Try again as it is';
+        el('nogoTry').hidden = false;
       } else {
+        say('nogoTitle', 'THE GAME COULDN\'T START');
         say('nogoWhy', 'The game couldn\'t start in this browser.');
         say('nogoHow', 'Reload to try again, or open the game in Chrome or Safari.');
         el('nogoReload').hidden = false;
+        // (the game itself gave up: its safest graphics may get it going)
+        var safeOn = true;
+        try { safeOn = !!localStorage.getItem(SAFE); } catch (e) { /* no storage */ }
+        if (kind === 'engine' && !safeOn && alone) {
+          lightSafe = true;
+          el('nogoLight').textContent = 'USE SAFE GRAPHICS';
+          el('nogoLight').hidden = false;
+        }
       }
       // (straight to the phone's browser: Safari on an iPhone, the usual one on Android)
       if (kind === 'app' && (ios || android)) {
@@ -178,10 +330,27 @@
       }, looks < 40 ? 3000 : 10000);
     }
     window.jrNoGo = show;
+    // (the game's recorder has more to say: blackbox.js)
+    window.jrMore = function () { if (shown) more(); };
+    window.jrNote = note;
     el('nogoReload').onclick = function () { location.reload(); };
     el('nogoLight').onclick = function () {
-      try { localStorage.setItem(GFX, 'mobile'); } catch (e) { /* no storage */ }
+      try { localStorage.setItem(lightSafe ? SAFE : GFX, lightSafe ? String(Date.now()) : 'mobile'); } catch (e) { /* no storage */ }
+      // (a game that is held back starts from here, on the safe graphics)
+      if (lightSafe && go) {
+        var g = go;
+        go = null;
+        hide();
+        return g();
+      }
       location.reload();
+    };
+    el('nogoDetails').onclick = function () {
+      var b = this, text = el('nogoTitle').textContent + '\n' + el('nogoMore').textContent, done = function () { b.textContent = 'Copied'; };
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).then(done, function () { window.prompt('Copy this:', text); });
+      } catch (e) { /* (below) */ }
+      window.prompt('Copy this:', text);
     };
     el('nogoCopy').onclick = function () {
       var b = this, done = function () { b.textContent = 'LINK COPIED'; };
@@ -191,10 +360,11 @@
       window.prompt('Copy this link:', location.href);
     };
     el('nogoTry').onclick = function () {
-      el('nogo').hidden = true;
-      var l = el('loading');
-      if (l) l.style.visibility = '';
-      if (go) go();
+      // (the page is free again: the game may yet have to say it could not start)
+      var g = go;
+      go = null;
+      hide();
+      if (g) g();
     };
     function webgl2() {
       try {
@@ -203,6 +373,14 @@
         c.addEventListener('webglcontextcreationerror', function (e) { why3d = String((e && e.statusMessage) || '').slice(0, 160); });
         var gl = c.getContext('webgl2');
         if (!gl) return false;
+        // (what the graphics are, and how much they take: a shader that asks
+        // for more than this is one a phone refuses and a computer does not)
+        if (!glInfo) {
+          try {
+            var dbg = gl.getExtension('WEBGL_debug_renderer_info');
+            glInfo = String(dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)).slice(0, 90) + '; limits: texture ' + gl.getParameter(gl.MAX_TEXTURE_SIZE) + ', uniforms ' + gl.getParameter(gl.MAX_VERTEX_UNIFORM_VECTORS) + '/' + gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS) + ', varyings ' + gl.getParameter(gl.MAX_VARYING_VECTORS) + ', textures ' + gl.getParameter(gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS) + '/' + gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) + ', samples ' + gl.getParameter(gl.MAX_SAMPLES);
+          } catch (e) { glInfo = ''; }
+        }
         var x = gl.getExtension('WEBGL_lose_context');
         if (x) x.loseContext();
         return true;
@@ -216,19 +394,32 @@
       show('app');
     } else if (!('noModule' in document.createElement('script'))) show('old');
     else if (!webgl2()) show('webgl');
+    // (the browser ended the last two starts, or ?why was asked for: the game
+    // waits for a tap, and this page says what is known)
+    // (on a test link after one such start: there it is being looked for)
+    else if ((/[?&]why\b/.test(location.search) || recent >= (test ? 1 : 2)) && window.Promise) {
+      window.jrHold = new Promise(function (r) { go = r; });
+      show(/[?&]why\b/.test(location.search) ? 'why' : 'died');
+    }
     // the game's file not loading, or breaking before it starts
     var late = 0;
     window.addEventListener('error', function (e) {
-      if (window.jrStarted || shown) return;
       var t = e && e.target;
       if (t && t.tagName === 'SCRIPT') {
-        if (t.type === 'module' && (!t.src || t.src.indexOf(location.origin) === 0)) show('load');
+        if (t.type !== 'module' || (t.src && t.src.indexOf(location.origin) !== 0)) return;
+        note('The game\'s file did not load: ' + (t.src || 'the one in the page'));
+        if (!window.jrStarted && !shown) show('load');
         return;
       }
-      if (!e.filename || e.filename.indexOf(location.origin) !== 0 || late) return;
+      if (!e.filename || e.filename.indexOf(location.origin) !== 0) return;
+      note(((e.error && errText(e.error)) || e.message || 'error') + ' @ ' + e.filename + ':' + e.lineno + ':' + e.colno);
+      if (window.jrStarted || shown || late) return;
       // (unless the game is still on its way: then it says itself if it can't start)
       late = setTimeout(function () { if (!window.jrStarted && !window.jrBooting) show('load'); }, 12000);
     }, true);
+    window.addEventListener('unhandledrejection', function (e) {
+      note('Promise: ' + errText(e && e.reason));
+    });
   })();
   </script>
 

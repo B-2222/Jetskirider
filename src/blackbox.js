@@ -28,6 +28,7 @@
 //   answer names the thing that was being drawn when they stopped.
 
 const KEY = 'jr-gl-lost'; // the notes (the start page reads them too)
+const DIED = 'jr-died'; // the starts the browser ended, each with how far it had got (index.html keeps the list, from the trail below)
 export const SAFE_KEY = 'jr-gl-safe'; // when the next starts are to be safe ones (quality.js reads it)
 const EARLY = 40; // seconds after the page loads: a picture lost by then was lost to the start
 const WAIT = 6000; // how long the browser gets to hand the picture back
@@ -76,7 +77,12 @@ export class BlackBox {
   constructor(game, map) {
     this.g = game;
     this.map = map; // this map's id
-    this.stage = 'start'; // how far the start has got (main.js sets it)
+    this.t0 = Date.now() - Math.round(performance.now()); // when the page began
+    this._stage = 'start';
+    this.trailed = 0; // when the trail was last written
+    // (the start page can ask for the trail and the note: index.html, main.js)
+    window.jrBox = this;
+    window.jrTrail = () => this.trail();
     this.frames = 0; // frames drawn
     this.draws = 0; // things drawn in this frame so far
     this.lastDraws = 0; // and in the frame before
@@ -88,6 +94,28 @@ export class BlackBox {
     this.err = ''; // the first error the graphics gave, and where
     this.noted = 0; // when this visit's note was last written
     this.safeSaid = false;
+  }
+
+  // how far the start has got (main.js sets it)
+  get stage() {
+    return this._stage;
+  }
+
+  set stage(s) {
+    this._stage = s;
+    this.trail();
+  }
+
+  // The trail: where this start is, kept where the next visit can read it. A
+  // page that leaves in good order takes it away (index.html); one the
+  // browser kills cannot, and that is how the next visit knows, and how far
+  // it had got. (d: the thing about to be drawn, in the first frames)
+  trail(d) {
+    if (document.visibilityState === 'hidden') return;
+    const q = this.g.quality;
+    this.trailed = performance.now();
+    // (the start page keeps it: index.html)
+    window.jrCrumb?.({ t: this.t0, up: Math.round(performance.now() / 1000), s: this._stage, f: this.frames, d: d || '', g: q ? (q.safe ? 'safe ' + q.tier : q.wantsUltra ? 'ultra' : q.lite ? 'light ' + q.tier : 'full') : '', e: this.said.length ? this.said.join(' | ').slice(0, 500) : '' });
   }
 
   // once the renderer is made: listen for the picture going, and trace
@@ -105,11 +133,14 @@ export class BlackBox {
       if (!box.tracing) return draw.call(this, camera, scene, geometry, material, object, group);
       const had = renderer.info.programs ? renderer.info.programs.length : 0;
       box.now = [object, material, geometry];
+      // (in the first frames the trail names each thing before it is drawn)
+      if (box.frames < EVERY) box.trail(box.where(false));
       draw.call(this, camera, scene, geometry, material, object, group);
       // (always in the first frames; after that only where a new shader came in)
       if (box.all || box.frames < EVERY || (renderer.info.programs ? renderer.info.programs.length : 0) !== had) box.ask(false);
     };
-    let on = TEST.test(location.hostname);
+    // (on test links, and where the browser ended the last start)
+    let on = TEST.test(location.hostname) || window.jrDied > 0;
     // (a computer that lost its picture in the last day and did not get it back)
     if (!on) on = read().some((n) => !n.back && Date.now() - n.t < 86400000);
     try {
@@ -132,9 +163,12 @@ export class BlackBox {
       try {
         const s = Array.prototype.map.call(args, (a) => (typeof a === 'string' ? a : a && a.message ? a.message : '')).join(' ').replace(/\s+/g, ' ').trim();
         if (!/THREE|WebGL|shader|GL_/i.test(s)) return;
-        const t = s.slice(0, 150);
-        if (!this.said.includes(t)) this.said.push(t);
+        const t = s.slice(0, 400);
+        if (this.said.includes(t)) return;
+        this.said.push(t);
         if (this.said.length > 4) this.said.shift();
+        // (kept by the start page too, for the next visit: index.html)
+        window.jrNote?.('3D: ' + s.slice(0, 1200));
       } catch {
         /* never in the way of the message itself */
       }
@@ -217,6 +251,18 @@ export class BlackBox {
     this.frames++;
     this.lastDraws = this.draws;
     this.draws = 0;
+    // (the trail: every frame at first, then every second, then now and then)
+    const up = t - this.first;
+    if (this.frames < 6 || t - this.trailed > (up < 60000 ? 1000 : 10000)) this.trail();
+    // (a minute of drawing: this start is a good one, the bad ones are forgotten)
+    if (up > 60000 && !this.held) {
+      this.held = true;
+      try {
+        localStorage.removeItem(DIED);
+      } catch {
+        /* no storage */
+      }
+    }
     // (a safe start that is holding: say so, once, out on the water)
     const g = this.g;
     if (!this.safeSaid && g.quality && g.quality.safe && g.state === 'ride' && t - this.first > 8000) {
@@ -262,6 +308,8 @@ export class BlackBox {
     else all.push(n);
     this.noted = n.t;
     write(all);
+    // (a start page that is up shows it)
+    window.jrMore?.();
   }
 
   // the browser took the picture away

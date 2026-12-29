@@ -270,6 +270,7 @@ class Game {
     this.normalTex = makeWaterNormalTexture();
     this.heightTex = makeHeightTexture(this.terrain);
 
+    this.box.stage = 'world: sky and sea';
     this.sky = new Sky(this.noiseTex);
     this.sky.mesh.name = 'sky';
     this.scene.add(this.sky.mesh);
@@ -295,6 +296,7 @@ class Game {
     this.scene.add(this.hemi);
     this.scene.fog = new THREE.FogExp2(0xffffff, 1 / 7000); // a long way before the haze closes in
 
+    this.box.stage = 'world: land, buoys, weather';
     this.terrainMesh = buildTerrainMesh(this.terrain);
     this.terrainMesh.userData.seabed = true; // (ULTRA: the sea draws its own floor)
     this.scene.add(this.terrainMesh);
@@ -321,13 +323,17 @@ class Game {
       }
     }
 
+    this.box.stage = 'world: spray and breaking waves';
     this.spray = new Spray({ max: coarse ? 11000 : 30000, noiseTex: this.noiseTex });
     this.spray.uniforms.uSunDir = this.sky.uniforms.uSunDir;
     this.spray.uniforms.uSunColor = this.sky.uniforms.uSunColor;
     this.scene.add(this.spray.mesh);
     this.breakers = new Breakers({ waves: this.waves, ocean: this.ocean, sky: this.sky, spray: this.spray, foam: this.foam });
+    this.breakers.mesh.name = 'breaking waves';
+    this.spray.mesh.name = 'spray';
     this.scene.add(this.breakers.mesh);
     this.breakers.camPos = this.camera.position;
+    this.box.stage = 'world: surfing, boats, wildlife';
     // surfing: off the ski or boat onto a surfboard (U)
     this.surf = new SurfMode(this);
     // boats on their loops (wakes you can jump), and the wildlife
@@ -371,6 +377,7 @@ class Game {
     // your progress: cash, skis owned, kits, missions, race times
     this.mapId = MAP.id;
     this.map = MAP;
+    this.box.stage = 'craft and rider';
     this.career = new Career();
     this.career.onChange = () => this.refreshCareerUi();
     // an email account keeps it (on our own server, or Firebase: backend.js)
@@ -454,6 +461,7 @@ class Game {
     // (a dirt bike's: flips, whips, Supermans and wheelies, through the same book)
     this.bikeTricks = new BikeTricks(this.tricks);
     this.wetLens = new WetLens(document.body);
+    this.box.stage = 'online and menus';
     this.mp = new Multiplayer(this);
     // (on a mate's boat: aboard.js)
     this.aboard = new Aboard(this);
@@ -8283,9 +8291,13 @@ async function boot() {
   // (a social app's own browser: only once they choose to try it there; see
   // #nogo in index.html)
   if (window.jrHold) await window.jrHold;
+  // (the trail: the game's file is in and running; index.html)
+  const crumb = (s) => window.jrCrumb?.({ t: Date.now() - Math.round(performance.now()), up: Math.round(performance.now() / 1000), s });
+  crumb('game file running');
   // on CrazyGames their SDK starts first (it brings the saves with it)
   if (window.CrazyGames && (await CG.init())) CG.loading(true);
   else await arrive(); // (from the old address, with their progress)
+  crumb('building the game');
   try {
     const game = new Game();
     window.jrStarted = true;
@@ -8296,8 +8308,22 @@ async function boot() {
     console.error(err);
     const t = document.getElementById('loadText');
     if (t) t.textContent = 'Could not start the 3D engine: ' + (err && err.message ? err.message : err);
+    // (in the start page's small print: what stopped it, where, and how far
+    // the start had got)
+    let why = err && err.message ? String(err.message) : String(err);
+    try {
+      const st = err && err.stack ? String(err.stack).split('\n').slice(0, 5).join(' < ') : '';
+      if (st) why = st.includes(why) ? st : why + ' | ' + st;
+      const b = window.jrBox;
+      if (b) {
+        const n = b.note();
+        why += ' | ' + n.g + '; ' + n.x + (b.gl && b.gl.isContextLost() ? '; the 3D picture is lost' : '');
+      }
+    } catch {
+      /* the message is enough */
+    }
     // (and what to do about it: open it in Chrome or Safari)
-    if (window.jrNoGo) window.jrNoGo('engine');
+    if (window.jrNoGo) window.jrNoGo('engine', why);
   }
 }
 // let the loading screen paint first
