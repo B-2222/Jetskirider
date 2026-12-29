@@ -15,6 +15,7 @@ import { lerp } from './util.js';
 import { BoatHelm } from './cockpit.js';
 import { col, DEG, sm, tint, merge, box, cyl, tube, soft, profile, canvasTex } from './boatgeo.js';
 import { outboard, surfaceDrive, sternLeg, pod, shaftDrive, motorBracket, exhaustTips, engineHatch, spinProp, updateRams, tiltRange, driveAngle } from './boatmotors.js';
+import { buildSquall } from './squallcat.js';
 export { merge, soft };
 
 // ------------------------------------------------------------------ hulls
@@ -1700,6 +1701,7 @@ function profileBracket(x, y, z, c) {
 export const TRAFFIC_BUILDERS = {
   tinny: buildTinny,
   larrikin: buildLarrikin,
+  squall: buildSquall,
   tug: buildTug,
   jetboat: buildJetboat,
   cruise: buildCruise,

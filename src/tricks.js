@@ -128,7 +128,10 @@ export class Tricks {
 
     // --- wheelie -----------------------------------------------------------
     const w = this.wheelie;
-    const tail = bs ? 45 : 52; // (how steep counts as standing on its tail)
+    // (how steep counts as standing on its tail: a racing cat balances lower,
+    // on the wind under its floor)
+    const tail = bs ? (phys.spec.tunnel ? 38 : 45) : 52;
+    const bashName = phys.spec.tunnel ? 'CAT BASH x' : 'TINNY BASH x';
     const pitchDeg = T.pitch * 57.3;
     const wheelieing = onWater && pitchDeg > 24 && T.uy > 0.2;
     if (wheelieing) {
@@ -147,7 +150,7 @@ export class Tricks {
       if (w.time > 0.4) {
         this.live = pitchDeg > tail ? 'TAIL STAND' : 'WHEELIE';
         this.livePts = w.pts;
-        if (bs && bs.chain > 1) this.live = 'TINNY BASH x' + bs.chain;
+        if (bs && bs.chain > 1) this.live = bashName + bs.chain;
       }
     } else if (w.on) {
       w.grace -= dt;
@@ -157,7 +160,7 @@ export class Tricks {
         // more and more (up to a point). Tipped off it: that one is half.
         const chain = bs ? w.chain || 0 : 0;
         const half = this.bashLost ? 0.5 : 1;
-        if (bs && chain > 1 && w.time > 0.3) this.award('TINNY BASH x' + chain, (w.pts * 0.6 + 25 * Math.min(chain, 8)) * half, 'trick', { water: true });
+        if (bs && chain > 1 && w.time > 0.3) this.award(bashName + chain, (w.pts * 0.6 + 25 * Math.min(chain, 8)) * half, 'trick', { water: true });
         else if (bs && w.time > 3 && !this.bashLost) this.award('LONG TAIL STAND', w.pts + 400, 'trick', { water: true });
         else if (w.time > 0.6) this.award(w.max > tail ? 'TAIL STAND' : 'WHEELIE', w.pts + (w.max > tail ? 200 : 0), 'trick', { water: true });
       }

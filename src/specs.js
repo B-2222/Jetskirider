@@ -713,6 +713,49 @@ SKIS.push(
       { name: 'Storm Grey', hull: 0x4a5157, deck: 0xb3b0a8, accent: 0xf0a92b, seat: 0x1c1f22, trim: 0xf0a92b },
     ],
   },
+  // ---- the Squall Cat: an inflatable racing catamaran, the kind raced
+  // through the surf two up. Two fat tubes with a floor between them and a 50
+  // on the back, 340 kg with its crew aboard.
+  //   tunnel  the air between the tubes (physics.js: the tunnel's air): it
+  //           carries part of the boat at speed, floats it off waves, and gets
+  //           under it when the bow comes up. half: how far out the tubes are
+  //           (of the beam), h: how far the floor is above their bottoms,
+  //           k: floor area over twice the mass (x air density), c0: the
+  //           cushion when level, c1: the push with the floor to the wind,
+  //           arm: how far ahead of the middle it pushes (of the length)
+  //           when it is level, aft: the same with the floor square to the
+  //           wind, crew: how hard the two aboard throw their weight about in
+  //           the air
+  //   bash    it stands on its stern like a tinny, but it weighs less up
+  //           front, so it comes up quicker (kick) and the crew put it down
+  //           quicker (down); goMax: the most the gas can add to the kick, so
+  //           it pops the same from half speed as flat out; back: how hard they
+  //           can hold the bow down against the wind (flat out it is not
+  //           enough, and it blows over backwards); soft: its tubes take the
+  //           sting out of the slam
+  {
+    id: 'squall', boat: 'squall', style: 'boat',
+    price: 12000,
+    name: 'SQUALL CAT 420',
+    tagline: 'Inflatable racing cat · 50 hp two-stroke tiller',
+    blurb: 'A 4.2 m inflatable racing catamaran: two fat tubes, a floor between them and a 50 hp two-stroke on a tiller. It weighs next to nothing, so it leaps onto the plane, turns flat and hard on its two tubes and floats off every wave on the air under it. Pull back and the bow pops up from half the speed a tinny needs, and it comes back down quicker too. Above 70 km/h the wind gets under the floor and blows it over backwards, so stand it up at half speed.',
+    L: 4.2, B: 2.0, mass: 340,
+    thrust: 3600, top: 23.6, jet: 21, // ~85 km/h
+    trimUp: 14 * DEG, trimDown: 6 * DEG, steerMax: 38 * DEG,
+    turnR: 2.5, grip: 58, gMax: 2.3, slide: 0.6, sternBias: 1.05, carve: 1.0, unhook: 0.34,
+    leanTorque: 1500, yawK: 2.0, bankK: 0.1, bankMax: 0.07, leanRate: 1.6, wheelieMax: 1.1, hop: 0.6, popK: 1,
+    hullK: 0.8, drive: 'outboard', propX: 0.42, propY: -0.72, propRise: 0.12, tiltRise: 0.34, trimRate: 0.8, rooster: 0.85, cgAft: 0.2, trimLift: 0.06, holeLift: 1.6, planeV: 3.6,
+    tunnel: { half: 0.375, h: 0.27, k: 0.0148, c0: 0.25, c1: 1.1, arm: 0.2, aft: 0.14, crew: 1 },
+    bash: { hold: 1.0, step: 0.04, max: 1.18, kick: 2.2, goMax: 0.6, push: 0.75, tip: 0.8, back: 2.4, down: 1.7, soft: 0.7 },
+    drives: 1, idleRpm: 950, maxRpm: 6200, cyl: 3, supercharged: false,
+    stats: { speed: 0.3, accel: 0.6, grip: 0.85, tricks: 0.9 },
+    colorways: [
+      { name: 'Blackout / White', hull: 0x111315, deck: 0x2a2d31, accent: 0xf2f4f5, seat: 0x17191c, trim: 0xf2f4f5, cowl: 0x1d3f8f },
+      { name: 'Race Red / Black', hull: 0xc8201c, deck: 0x1b1d20, accent: 0xf2f4f5, seat: 0x15171a, trim: 0x111315, cowl: 0x121416 },
+      { name: 'Signal Yellow / Black', hull: 0xf2c21a, deck: 0x1b1d20, accent: 0x111315, seat: 0x15171a, trim: 0x111315, cowl: 0x121416 },
+      { name: 'Surf Rescue Orange', hull: 0xf05a12, deck: 0x24272b, accent: 0xf2f4f5, seat: 0x15171a, trim: 0x1a3a7a, cowl: 0xe9ecee },
+    ],
+  },
   // ---- the really fast ones (and really expensive)
   {
     id: 'mx37', boat: 'mx37', style: 'boat',

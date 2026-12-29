@@ -807,6 +807,16 @@ export class Audio {
     this.oneShotNoise(t + 0.11, 2800, 0.04 + s * 0.08, 0.07);
     this.oneShotNoise(t + 0.08, 2400, 0.08 + s * 0.18, 0.9 + s * 0.5);
   }
+  // an inflatable's tubes coming down flat: a deep rubbery whump, no ring to it
+  tubeSlam(strength) {
+    if (!this.ready || this.silent) return;
+    const t = this.ctx.currentTime;
+    const s = clamp(strength, 0, 1);
+    this.thump(t, 112, 46, 0.4 + s * 0.5, 0.26);
+    this.thump(t + 0.02, 64, 36, 0.3 + s * 0.45, 0.34);
+    this.oneShotNoise(t, 600 + s * 700, 0.2 + s * 0.5, 0.4 + s * 0.4);
+    this.oneShotNoise(t + 0.06, 1500, 0.06 + s * 0.14, 0.7 + s * 0.4);
+  }
   slap(strength) {
     if (!this.ready || this.silent || this.slapCool > 0) return;
     this.slapCool = 0.09;

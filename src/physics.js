@@ -31,17 +31,23 @@ function buildPoints(spec) {
   const L = spec.L;
   const B = spec.B;
   const sb = spec.sternBias;
+  // A tunnel hull (an inflatable racing cat) rides on two tubes set wide
+  // apart, the same distance apart from end to end, with nothing in the water
+  // between them: the three points down the middle sit up under its floor,
+  // carry little and grip nothing, and only touch when it slams.
+  const tn = spec.tunnel;
   const P = [];
   const add = (x, y, z, w, wl, rocker, lift) => P.push({ x: x * L, y, z: z * B, w, wl, rocker, lift, deck: false });
   for (const s of [-1, 1]) {
-    add(-0.35, -0.33, 0.33 * s, 0.11, 0.1 * sb, 0.0, 0.55);
-    add(-0.13, -0.35, 0.36 * s, 0.12, 0.11 * sb, 0.0, 0.9);
-    add(0.11, -0.35, 0.35 * s, 0.11, 0.13, 0.012, 1.5);
-    add(0.34, -0.29, 0.26 * s, 0.08, 0.09, 0.075, 1.6);
+    add(-0.35, -0.33, (tn ? tn.half : 0.33) * s, 0.11, 0.1 * sb, 0.0, 0.55);
+    add(-0.13, -0.35, (tn ? tn.half : 0.36) * s, 0.12, 0.11 * sb, 0.0, 0.9);
+    add(0.11, -0.35, (tn ? tn.half : 0.35) * s, 0.11, 0.13, 0.012, 1.5);
+    add(0.34, -0.29, (tn ? tn.half : 0.26) * s, 0.08, 0.09, 0.075, 1.6);
   }
-  add(0.53, -0.12, 0, 0.06, 0.08, 0.2, 1.6);
-  add(-0.24, -0.42, 0, 0.06, 0.08 * sb, 0.0, 0.8);
-  add(0.18, -0.42, 0, 0.04, 0.16, 0.02, 1.5);
+  const th = tn ? tn.h : 0, tw = tn ? 0.5 : 1, tg = tn ? 0 : 1;
+  add(0.53, -0.12 + th, 0, 0.06 * tw, 0.08 * tg, 0.2, 1.6);
+  add(-0.24, -0.42 + th, 0, 0.06 * tw, 0.08 * sb * tg, 0.0, 0.8);
+  add(0.18, -0.42 + th, 0, 0.04 * tw, 0.16 * tg, 0.02, 1.5);
   let sw = 0;
   let swl = 0;
   for (const p of P) {
@@ -196,7 +202,8 @@ export class SkiPhysics {
   // throws the bow up, harder the faster it is going, and off a slam (it is
   // bouncing up already)
   bashKick(b, th, w) {
-    const rate = this.spec.bash.kick * Math.sqrt(b.go) * (b.popK > 1 ? 1.24 + 0.2 * (b.popK - 1) : 1);
+    // (goMax: past that speed a cat's kick stops growing, the wind does the rest)
+    const rate = this.spec.bash.kick * Math.sqrt(Math.min(b.go, this.spec.bash.goMax ?? 9)) * (b.popK > 1 ? 1.24 + 0.2 * (b.popK - 1) : 1);
     return clamp(16 * (rate - w), 0, 20) * smoothstep(0, 0.06, b.t) * smoothstep(0.7, 0.45, b.t) * smoothstep(0.42, 0.24, th);
   }
 
@@ -213,17 +220,41 @@ export class SkiPhysics {
   //   way     a boat that slows down throws its weight, and its bow, forward
   // (measured off film: up to 65 degrees in a second, over the top and down
   // again in about half of one, the stern in the water all the way)
-  bashSwing(b, th, w, push, slow) {
+  //   wind    (a tunnel hull only) stood up, the whole floor between its tubes
+  //           faces the wind, which pushes on the middle of it: `air`, in
+  //           m/s². Fast enough and that is more than its crew can lean
+  //           against, and it goes over backwards
+  bashSwing(b, th, w, push, slow, air = 0) {
+    const B = this.spec.bash;
     const L = this.spec.L, r = 0.28 * L, h = 0.35, q = r * r + h * h + 0.055 * L * L;
     const s = Math.sin(th), c = Math.cos(th);
-    let a = (-G * (r * c - h * s) + push * (0.25 + 0.12 * Math.max(this.trim, 0))) / q - 0.35 * w;
+    let a = (-G * (r * c - h * s) + push * (0.25 + 0.12 * Math.max(this.trim, 0)) + air * 0.5 * L) / q - 0.35 * w;
     if (b.st === 'up') {
-      a += 2.6 * b.go * (1 - smoothstep(0.2, 1.0, th)) + this.bashKick(b, th, w);
-      a += clamp(9 * (b.want - th) - 4.5 * w, -1.7, 0.7 + 0.7 * b.hold) * smoothstep(0.55, 0.9, th);
+      a += 2.6 * Math.min(b.go, B.goMax ?? 9) * (1 - smoothstep(0.2, 1.0, th)) + this.bashKick(b, th, w);
+      // (a cat's crew are on it from much lower: at speed it balances low)
+      a += clamp(9 * (b.want - th) - 4.5 * w, -(B.back ?? 1.7), 0.7 + 0.7 * b.hold) * (this.spec.tunnel ? smoothstep(0.16, 0.4, th) : smoothstep(0.55, 0.9, th));
       // too slow for the water to carry it: the stern sinks and it is over
       a -= 3 * (1 - b.sup) * smoothstep(0.5, 0.8, th);
-    } else a -= 0.4 + (this.ctrl.lean > 0.3 ? 1.2 : 0) + (slow * (r * s + h * c)) / q;
+    } else if (b.st === 'over') a -= (slow * (r * s + h * c)) / q; // (nobody is holding it now)
+    else a -= (B.down ?? 0.4) + (this.ctrl.lean > 0.3 ? 1.2 : 0) + (slow * (r * s + h * c)) / q;
     return a;
+  }
+
+  // Where a tunnel hull stood on its stern balances at `v` m/s: its weight
+  // pulling the bow down against the wind on its floor and half its motor's
+  // push. Steep when it is slow, lower and lower the faster it goes (58
+  // degrees at 30 km/h, 37 at 60, 24 flat out); above that angle the wind is
+  // winning, and the crew can only lean against so much of it.
+  windBalance(v) {
+    const sp = this.spec, A = sp.tunnel, L = sp.L, r = 0.28 * L, h = 0.35;
+    const kw = A.k * A.c1 * v * v * 0.5 * L, kp = 0.5 * (sp.thrust / sp.mass) * (sp.bash.push ?? 1) * 0.25;
+    let lo = 0.1, hi = 1.25;
+    for (let i = 0; i < 9; i++) {
+      const th = (lo + hi) / 2;
+      if (G * (r * Math.cos(th) - h * Math.sin(th)) > kw * Math.sin(th) + kp) lo = th;
+      else hi = th;
+    }
+    return (lo + hi) / 2;
   }
 
   reset(x, z, yaw = 0) {
@@ -294,6 +325,16 @@ export class SkiPhysics {
     }
     if (pull) b.held += dt;
     b.dry = air && this.pumpLoad < 0.4 ? b.dry + dt : 0; // clean out of the water, motor and all
+    // a cat with the wind under its floor: once it is past straight up nobody
+    // gets it back, and it goes over on to its back
+    if (sp.tunnel && b.st !== 'over' && th > 1.5 && T.fy > 0.6) {
+      b.st = 'over';
+      b.t = 0;
+      b.chain = 0;
+      b.lost = true;
+      T.lost = 1;
+      T.blown = 1;
+    }
     if (b.st === 'up') {
       b.top = Math.max(b.top, th);
       const stood = th > 0.62;
@@ -302,6 +343,8 @@ export class SkiPhysics {
       // (it rocks a little on its stern: nobody holds one dead still)
       const rock = 0.045 * Math.sin(b.t * 3.7) + 0.03 * Math.sin(b.t * 6.1 + 1);
       b.want = (steep + rock) * (0.3 + 0.7 * way) * (0.42 + 0.58 * smoothstep(0.1, 0.8, drive));
+      // (a cat's crew hold it where the wind lets them: lower the faster it goes)
+      if (sp.tunnel) b.want = Math.min(b.want, this.windBalance(spd) - (B.under ?? 0.05) + rock);
       // balance: a boat stood on its transom falls to one side sooner or later,
       // slowly at first; steer against it. (A bigger bounce is harder to hold.)
       if (stood) {
@@ -339,7 +382,7 @@ export class SkiPhysics {
         b.off = 0;
       } else if (th < 0.2 && (wet > 0.35 || b.dropT > 1.4)) {
         // down flat: the slam, harder from higher and with the weight forward
-        const hit = clamp((b.from - 0.3) / 0.8, 0, 1.2) * (0.75 + 0.05 * Math.max(0, -wPitch) * 2) * (c.lean > 0.3 ? 1.3 : 1);
+        const hit = clamp((b.from - 0.3) / 0.8, 0, 1.2) * (0.75 + 0.05 * Math.max(0, -wPitch) * 2) * (c.lean > 0.3 ? 1.3 : 1) * (B.soft ?? 1);
         T.slam = Math.max(T.slam || 0, hit);
         b.slam = hit;
         b.since = 0;
@@ -348,6 +391,15 @@ export class SkiPhysics {
         b.lost = false;
         b.st = 'flat';
         b.t = 0;
+      }
+    } else if (b.st === 'over') {
+      b.lean = damp(b.lean, 0, 0.3, dt);
+      // on its back (the bow now points the other way), or it never went
+      if (th < 0.25 || b.t > 3) {
+        b.lost = false;
+        b.st = 'flat';
+        b.t = 0;
+        b.since = 9;
       }
     }
     T.stand = b.st === 'up' && th > 0.62 ? b.upT : 0;
@@ -692,6 +744,33 @@ export class SkiPhysics {
       Fx += rx * d; Fy += ry * d; Fz += rz * d;
     }
 
+    // --- the air under a tunnel hull -----------------------------------------
+    // An inflatable racing cat is two tubes with a floor between them: a wing,
+    // close to the water. Level and fast, the air rammed into the tunnel
+    // carries part of the boat (c0), so it runs on less of its tubes. Let the
+    // bow come up, or let it fall, and the whole floor meets the wind (c1):
+    // at 80 km/h that is most of the boat's weight, and it pushes ahead of the
+    // middle, so a nose that is rising keeps rising. That is why they float
+    // off waves, come down on their tails, and blow over backwards.
+    let airN = 0, airSa = 0;
+    if (sp.tunnel) {
+      const A = sp.tunnel;
+      const va = Math.hypot(this.vx, this.vy, this.vz);
+      if (va > 2) {
+        // the air coming up into the floor (m/s), and along the hull bow first
+        const vn = -(this.vx * ux + this.vy * uy + this.vz * uz);
+        const vf = this.vx * fx + this.vy * fy + this.vz * fz;
+        const sa = (airSa = vn / va); // the sine of the angle the floor meets it at
+        // (the cushion needs the back of the tunnel shut by the water, and the bow into the wind)
+        const cush = A.c0 * wetStern * smoothstep(1, 6, vf) * upright;
+        airN = clamp(A.k * va * va * (cush + A.c1 * (sa > 0 ? sa : 0.3 * sa)), -0.5 * G, 1.6 * G);
+        // nearly edge on it pushes well ahead of the middle, square on nearer to it
+        const xa = sp.L * (A.arm - (A.arm - (A.aft ?? 0.08)) * Math.min(1, Math.abs(sa) * 1.5));
+        addForce(fx * xa, fy * xa, fz * xa, ux * airN * m, uy * airN * m, uz * airN * m);
+      }
+    }
+    T.airN = airN;
+
     // --- steering ----------------------------------------------------------
     // The deflected jet shoves the stern sideways and the hull hooks up and
     // carves. Hooked up, yaw rate follows the bars up to the grip limit; push
@@ -885,7 +964,8 @@ export class SkiPhysics {
       // (a hull is up on the plane by a speed that goes with its length,
       // however fast it can go flat out: a 300 km/h boat does not ride bow
       // high to 150. The tinnies keep their own.)
-      const pv = sp.bash ? 1e9 : Math.sqrt(G * sp.L);
+      // (planeV: a light hull that is up and running long before that)
+      const pv = sp.planeV ?? (sp.bash ? 1e9 : Math.sqrt(G * sp.L));
       const plane = flat * smoothstep(Math.min(sp.top * 0.28, pv), Math.min(sp.top * 0.5, pv * 1.7), spdB) * wetK;
       const run = Math.max(0, Math.min(this.trim, 0.7)) / 0.7; // the running trim range
       const target = 0.035 + (sp.trimLift ?? 0.09) * run + 0.03 * Math.max(0, this.trim - 0.7) / 0.3 - 0.05 * Math.max(-this.trim, 0);
@@ -1094,6 +1174,12 @@ export class SkiPhysics {
       const settle = smoothstep(0.2, 0.45, T.airTime) * smoothstep(0.12, 0.5, uy) * (1 - 0.6 * this.superman);
       const pitchT = 0.06 - clamp(c.lean, -1, 1) * 0.28;
       tp = this.Iz * (4 * (pitchT - pitchNow) - 2.5 * wPitch) * settle;
+      // (a racing cat's crew: one of them goes forward as the nose comes up,
+      // unless you are pulling back, and both go forward when you lean)
+      if (sp.tunnel && c.lean > -0.3) tp -= this.Iz * sp.tunnel.crew * (5 * smoothstep(0.2, 0.6, pitchNow) + 1.0 * Math.max(c.lean, 0)) * settle * smoothstep(1.5, 1.2, pitchNow);
+      // (pulling back they are both in the stern and nobody is holding the nose
+      // down: past where they put it, the wind has most of the say)
+      else if (sp.tunnel && pitchNow > pitchT) tp += this.Iz * 2.5 * (pitchNow - pitchT) * settle;
       // the rider's weight soaks up any roll the ski took off with straight
       // away, so a slide that gets a bit of air does not keep rolling over
       const tr = this.Ix * ((4.5 * -roll - 2.5 * wRoll) * settle - 7 * wRoll * smoothstep(-0.1, 0.3, uy));
@@ -1146,20 +1232,29 @@ export class SkiPhysics {
         // the hull's weight goes on the water through its sloping bottom, and
         // that pushes back as well as up: it only keeps its speed while the
         // motor pushes about as hard as the boat weighs
-        const slow = clamp((0.8 * (0.85 * G * sth - push)) / Math.max(cth, 0.35), -1.5, 6) * smoothstep(0.15, 0.6, th) * smoothstep(1, 4, ucm);
+        // (a tunnel hull's floor is square to the wind up here: it pushes on
+        // the middle of the floor, holds the boat back and helps carry it)
+        const wind = sp.tunnel ? clamp(sp.tunnel.k * ucm * Math.abs(ucm) * sp.tunnel.c1 * sth, 0, 1.6 * G) : 0;
+        const slow = clamp((0.8 * (0.85 * G * sth - push)) / Math.max(cth, 0.35), -1.5, 6) * smoothstep(0.15, 0.6, th) * smoothstep(1, 4, ucm) + wind * sth;
         const along = Fx * fhx + Fz * fhz;
         const df = (-m * slow - along) * w * smoothstep(0.2, 0.5, th);
         Fx += fhx * df; Fz += fhz * df;
         // the swing itself
         const wp = this.wx * rx + this.wy * ry + this.wz * rz;
-        const alpha = this.bashSwing(bs, th, wp, push, slow);
+        let alpha = this.bashSwing(bs, th, wp, push, slow, wind);
+        // (a cat that has hopped clear of the water on its way down is not
+        // swinging on anything: its crew set it down level, tails first)
+        if (sp.tunnel && bs.st === 'drop') {
+          const fly = smoothstep(-0.05, -0.3, deep);
+          alpha += (clamp(5 * (0.12 - th) - 3.2 * wp, -7, 3) - alpha) * fly;
+        }
         const dt2 = (this.Iz * alpha - (Tx * rx + Ty * ry + Tz * rz) + (up > 0 ? this._bashR : 0)) * w;
         Tx += rx * dt2; Ty += ry * dt2; Tz += rz * dt2;
         // the water carries that edge: it can push it up, never hold it down
         const vEdge = this.vy + this.wz * ex - this.wx * ez;
         const sink = 0.1 + 0.25 * (1 - bs.sup);
         const carry = alpha * (r0 * cth - h0 * sth) - wp * wp * (r0 * sth + h0 * cth) + 130 * (deep - sink) - 21 * (vEdge - (S.vy || 0));
-        const want = m * Math.max(carry, -G + push * sth);
+        const want = m * Math.max(carry, -G + push * sth + wind * cth);
         Fy += (want - Fy) * w;
       }
     }
