@@ -475,13 +475,17 @@ export class WakeSchool {
       let held = 0;
       for (let i = 1; i < A.grabs.length; i++) held = Math.max(held, A.grabs[i]);
       if (t && held > 0.12) return this.pass(label);
-      if (!t) return this.coach('That hop was too small to grab. Cut in harder and hold ' + k('pop') + ' into the wake for more air.');
+      // (a bump you only rode over is not a try at it)
+      if (!t || A.t < 0.5) return this.coach('That hop was too small to grab. Cut in harder and hold ' + k('pop') + ' into the wake for more air.');
       if (++this.tries >= 5) return this.pass(label, 'No grab yet, but that will do.');
       this.coach('Good jump, but no grab. Press ' + k('grab') + ' as soon as you leave the water and keep it held.');
     } else if (id === 'spin') {
       const half = Math.round(Math.abs(A.spin) / Math.PI);
       if (t && half >= 1) return this.pass(label);
-      if (!t) return this.coach('That hop was too small to spin. Cut in harder and hold ' + k('pop') + ' into the wake for more air.');
+      // (a spin wants a jump loaded with the jump key, and the air to come
+      // round in: anything less is not a try at it)
+      if (t && !A.loaded && A.t >= 0.6) return this.coach('Good air, but a spin wants ' + k('pop') + ' held as you come in to the wake. Then press ' + k('steer').replace(' and ', ' or ') + ' once right as you leave it.');
+      if (!t || A.t < 0.6) return this.coach('That hop was too small to spin. Cut in harder and hold ' + k('pop') + ' into the wake for more air.');
       if (++this.tries >= 5) return this.pass(label, 'No spin yet, but that will do.');
       this.coach('Good jump, but no spin. Hold ' + k('pop') + ' into the wake, then press ' + k('steer').replace(' and ', ' or ') + ' once right as you leave it, while you are still going up. The key you held to cut in does not count.');
     }
