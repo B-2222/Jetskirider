@@ -194,11 +194,28 @@ export class Police {
     return a;
   }
 
+  // is there open water near (x, z) for a police craft to come in on? (as
+  // send() looks for it, all round you)
+  room(x, z) {
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4;
+      if (this.spot(x, z, a, 150) || this.spot(x, z, a, 90, 15)) return true;
+    }
+    return false;
+  }
+
+  noRoom() {
+    this.g.showHint('<b>No room for a chase in here.</b> Head out to open water and start the police mission there.', 3.5);
+    return false;
+  }
+
   // start a job where you are (p: your physics)
   start(id, p, spec) {
     const job = COP_JOBS.find((j) => j.id === id);
     if (!job || !this.on) return false;
     this.ready();
+    // (a canal too narrow to bring a police craft in: no chase to be had there)
+    if (!this.room(p.px, p.pz)) return this.noRoom();
     this.clearAll();
     this.job = job;
     this.state = 'run';
@@ -256,6 +273,12 @@ export class Police {
       how = 'Get a police ski right behind you and hose it with your <b>rooster tail</b>. Six soakings wins it.';
     } else if (id === 'blockade') {
       this.route(p, spec);
+      // (hemmed in: not one checkpoint could be laid from here)
+      if (!this.gates.length) {
+        this.state = 'idle';
+        this.clearAll();
+        return this.noRoom();
+      }
       this.setHeat(3, true);
       this.spawnT = 4;
       how = 'Follow the arrow through every checkpoint. At a <b>roadblock</b>, ride through a <b>green gap</b>: going round does not count.';
