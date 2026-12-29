@@ -165,6 +165,32 @@ function deckTex(cw, h, uF) {
   return t;
 }
 
+// across the transom: a candy panel in a pinstripe with the name on it
+const STERNS = new Map();
+function sternTex(cw) {
+  const key = [cw.hull, cw.deck, cw.accent].join('|');
+  if (STERNS.has(key)) return STERNS.get(key);
+  const t = canvasTex(1024, 256, (g, w, hh) => {
+    g.clearRect(0, 0, w, hh);
+    panel(g, () => {
+      g.beginPath();
+      g.moveTo(w * 0.06, hh * 0.14);
+      g.lineTo(w * 0.94, hh * 0.14);
+      g.quadraticCurveTo(w * 0.985, hh * 0.5, w * 0.94, hh * 0.86);
+      g.lineTo(w * 0.06, hh * 0.86);
+      g.quadraticCurveTo(w * 0.015, hh * 0.5, w * 0.06, hh * 0.14);
+      g.closePath();
+    }, hex(cw.deck), hex(cw.accent), 6);
+    g.fillStyle = hex(cw.hull);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = 'italic 700 150px "Brush Script MT", "Segoe Script", "Lucida Handwriting", cursive';
+    g.fillText('Lumpy', w * 0.5, hh * 0.5);
+  });
+  STERNS.set(key, t);
+  return t;
+}
+
 // the air cleaner's pleated paper, in red
 let PLEATS = null;
 function pleatTex() {
@@ -189,8 +215,8 @@ function puffTex() {
   if (PUFF) return PUFF;
   PUFF = canvasTex(64, 64, (g, w) => {
     const gr = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
-    gr.addColorStop(0, 'rgba(255,255,255,0.9)');
-    gr.addColorStop(0.45, 'rgba(255,255,255,0.4)');
+    gr.addColorStop(0, 'rgba(255,255,255,1)');
+    gr.addColorStop(0.5, 'rgba(255,255,255,0.62)');
     gr.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = gr;
     g.fillRect(0, 0, w, w);
@@ -359,6 +385,13 @@ export function buildLumpy(o = {}) {
     false
   ));
   group.add(mesh(sideBand(h, 0.0, 0.996, (u) => sy(u) - 0.045, (u) => sy(u) - 0.004, 0.016, CHROME, 48, 1), MAT.metal, false));
+  {
+    // the name across the transom (the plane faces aft, starboard to its right)
+    const plate = new THREE.PlaneGeometry(1.36, 0.34).rotateY(-Math.PI / 2).translate(-L / 2 - 0.006, F - 0.23, 0);
+    const n = plate.getAttribute('position').count;
+    plate.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+    group.add(mesh(plate, new THREE.MeshPhysicalMaterial({ map: sternTex(cw), vertexColors: true, alphaTest: 0.5, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.08, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), false));
+  }
 
   // ---- the decks: the long foredeck with its scallops, a short one aft
   const uA = 0.065, uF = 0.56; // the open part of the boat, from the transom deck to the dash
@@ -453,7 +486,7 @@ export function buildLumpy(o = {}) {
     metal.push(tube([h.x(0.03) - 0.07, F + 0.05, s * 0.86], [h.x(0.03) + 0.07, F + 0.05, s * 0.86], 0.011, CHROME, 6), box(0.03, 0.04, 0.03, h.x(0.03), F + 0.03, s * 0.86, CHROME));
     metal.push(tube([h.x(0.84) - 0.06, sy(0.84) + 0.05, s * 0.26], [h.x(0.84) + 0.06, sy(0.84) + 0.05, s * 0.26], 0.01, CHROME, 6), box(0.026, 0.04, 0.026, h.x(0.84), sy(0.84) + 0.03, s * 0.26, CHROME));
   }
-  for (const [x, y, r] of [[h.x(0.992), sy(0.992) - 0.14, 0.035], [-L / 2 - 0.012, F - 0.12, 0.04]]) {
+  for (const [x, y, r] of [[h.x(0.992), sy(0.992) - 0.14, 0.035], [-L / 2 - 0.012, F - 0.45, 0.04]]) {
     const eye = new THREE.TorusGeometry(r, 0.011, 6, 14).translate(x, y, 0), n = eye.getAttribute('position').count, c = col(CHROME);
     const cs = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) cs.set([c.r, c.g, c.b], i * 3);
@@ -485,7 +518,7 @@ export function buildLumpy(o = {}) {
   // ---- the idle: the motor over on its mounts with each bark, and a puff
   // of exhaust out of each megaphone (left in the air where it came out)
   const puffs = [];
-  let root = null;
+  let root = null, sky = null;
   const _p = new THREE.Vector3(), _q = new THREE.Quaternion();
   const idle = (lp, dt, T) => {
     motor.group.rotation.x = lp.rock;
@@ -494,13 +527,14 @@ export function buildLumpy(o = {}) {
       if (!root) {
         root = group;
         while (root.parent) root = root.parent;
+        sky = root.children.find((o) => o.isHemisphereLight) || null; // (the daylight: a puff is as bright as the day is)
       }
       for (const tip of motor.ends) {
-        for (let k = 0; k < 2; k++) {
+        for (let k = 0; k < 3; k++) {
           let s = puffs.find((p) => p.userData.t >= p.userData.life);
           if (!s) {
-            if (puffs.length >= 14) break;
-            s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex(), color: 0xd4d6d8, transparent: true, opacity: 0, depthWrite: false }));
+            if (puffs.length >= 18) break;
+            s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex(), color: 0xe4e6e8, transparent: true, opacity: 0, depthWrite: false }));
             s.userData.t = s.userData.life = 1;
             s.renderOrder = 3;
             puffs.push(s);
@@ -509,7 +543,7 @@ export function buildLumpy(o = {}) {
           tip.getWorldPosition(_p);
           tip.getWorldQuaternion(_q);
           const d = s.userData.v || (s.userData.v = new THREE.Vector3());
-          d.copy(tip.userData.dir).applyQuaternion(_q).multiplyScalar(1.5 + k * 1.3 + Math.random() * 0.7);
+          d.copy(tip.userData.dir).applyQuaternion(_q).multiplyScalar(1.2 + k * 1.1 + Math.random() * 0.7);
           d.x += (Math.random() - 0.5) * 0.4;
           d.z += (Math.random() - 0.5) * 0.4;
           s.position.copy(_p);
@@ -520,9 +554,11 @@ export function buildLumpy(o = {}) {
         }
       }
     }
+    const lit = sky ? Math.min(1, sky.intensity / 0.9) * 0.9 : 0.9;
     for (const s of puffs) {
       const u = s.userData;
       if (u.t >= u.life) continue;
+      if (sky) s.material.color.copy(sky.color).multiplyScalar(lit);
       u.t += dt;
       if (u.t >= u.life) {
         s.visible = false;
@@ -532,9 +568,9 @@ export function buildLumpy(o = {}) {
       u.v.multiplyScalar(Math.exp(-dt * 3.2));
       u.v.y += dt * 0.5;
       s.position.addScaledVector(u.v, dt);
-      const sc = 0.16 + 0.75 * Math.pow(f, 0.6);
+      const sc = 0.2 + 0.85 * Math.pow(f, 0.6);
       s.scale.set(sc, sc, 1);
-      s.material.opacity = 0.34 * u.k * Math.min(1, f * 9) * (1 - f) * (1 - f);
+      s.material.opacity = u.k * Math.min(1, f * 14) * Math.pow(1 - f, 1.6);
     }
   };
   // (when the boat is taken away, so are its puffs)
