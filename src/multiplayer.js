@@ -378,6 +378,7 @@ export class Remote {
       this.quat.slerp(qb, k);
       if (sa.u && sb.u) this.vel.set(sa.u[0] + (sb.u[0] - sa.u[0]) * k, sa.u[1] + (sb.u[1] - sa.u[1]) * k, sa.u[2] + (sb.u[2] - sa.u[2]) * k);
       this.sampleWalk(sa.wk, sb.wk, k);
+      this.sampleAboard(sa.wb, sb.wb, k);
       this.sampleSurf(sa.sf, sb.sf, k, sa.tp);
       this.sampleBuddy(sa.sb, sb.sb, k, 0);
     } else {
@@ -389,6 +390,7 @@ export class Remote {
       this.pos.set(sa.p[0] + u[0] * ex, sa.p[1] + u[1] * ex * 0.5, sa.p[2] + u[2] * ex);
       this.quat.set(sa.q[0], sa.q[1], sa.q[2], sa.q[3]).normalize();
       this.sampleWalk(sa.wk, null, 0);
+      this.sampleAboard(sa.wb, null, 0);
       this.sampleSurf(sa.sf, null, 0, sa.tp, ex);
       this.sampleBuddy(sa.sb, null, 0, ex);
     }
@@ -653,6 +655,54 @@ export class Remote {
     this.walker.group.removeFromParent();
     this.walker.dispose();
     this.walker = null;
+  }
+
+  // aboard somebody's boat: wb = [whose, x, y, z, yaw], where they stand in
+  // that boat's own frame (aboard.js). Their walker goes wherever that boat is
+  // drawn here, so they stay planted on its deck however fast it's going.
+  sampleAboard(a, b, k) {
+    const ok = (w) => Array.isArray(w) && w.length === 5 && typeof w[0] === 'string' && w[0].length < 80 && Number.isFinite(w[1]) && Number.isFinite(w[2]) && Number.isFinite(w[3]) && Number.isFinite(w[4]) && Math.abs(w[1]) < 200 && Math.abs(w[2]) < 120 && Math.abs(w[3]) < 200;
+    this.wbOn = !!this.wkOn && ok(a);
+    if (!this.wbOn) return;
+    const o = this.wb || (this.wb = { peer: '', x: 0, y: 0, z: 0, yaw: 0 });
+    o.peer = a[0];
+    if (ok(b) && b[0] === a[0]) {
+      o.x = a[1] + (b[1] - a[1]) * k;
+      o.y = a[2] + (b[2] - a[2]) * k;
+      o.z = a[3] + (b[3] - a[3]) * k;
+      let d = b[4] - a[4];
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      o.yaw = a[4] + d * k;
+    } else {
+      o.x = a[1];
+      o.y = a[2];
+      o.z = a[3];
+      o.yaw = a[4];
+    }
+  }
+
+  // ...and once every boat has been moved for this frame, onto the deck (me:
+  // my own label in the lobby, for somebody on my boat)
+  rideAlong(me) {
+    if (!this.wbOn || !this.walker) return void (this.wbWith = null);
+    const mp = this.mp, G = mp.game, o = this.wb;
+    let host = null, mine = false;
+    if (o.peer === me) {
+      mine = true;
+      if (G.spec.boat && G.state === 'ride') host = G.skiGroup;
+    } else {
+      const r = mp.remotes.get(o.peer);
+      if (r && r !== this && r.spec && r.spec.boat && r.group.visible) host = r.group;
+    }
+    // (said once, to whoever's boat it is)
+    if (mine && host && this.wbWith !== o.peer) G.showHint('<b>' + this.name.replace(/[<>&"'`]/g, '') + '</b> hopped aboard your boat.', 2.6);
+    this.wbWith = host ? o.peer : null;
+    // (their boat isn't drawn here: they stay where they say they are)
+    if (!host) return;
+    const g = this.walker.group;
+    g.position.set(o.x, o.y, o.z).applyQuaternion(host.quaternion).add(host.position);
+    g.quaternion.copy(host.quaternion).multiply(_tq.setFromAxisAngle(_tv.set(0, 1, 0), o.yaw));
+    this.wkPos.copy(g.position);
   }
 
   update(dt, now, camPos, budget) {
@@ -2059,6 +2109,8 @@ export class Multiplayer {
     st.pb = g.parkedBoat ? g.parkedBoatLook() : null;
     // out walking: where, which way, how fast, walking / swimming / in the air
     st.wk = g.walker ? g.walker.pack() : null;
+    // ...and aboard a mate's boat: whose, and where on its deck
+    st.wb = g.walker && g.aboard && g.aboard.on ? g.aboard.pack() : null;
     // surfing: on the board (and whose tow rope they're on)
     st.sf = g.surf && g.surf.on ? g.surf.pack() : null;
     st.tp = g.surf && g.surf.on ? g.surf.towPeer() : null;
@@ -2101,6 +2153,9 @@ export class Multiplayer {
       r.setShadow(i < 2 && r._d < 45);
       r.update(dt, now, camPos, budget);
     });
+    // (anyone standing on somebody's boat goes where that boat was just put)
+    let me = null;
+    for (const r of list) if (r.wbOn) r.rideAlong(me ?? (me = this.myId()));
     this.collide();
   }
 
