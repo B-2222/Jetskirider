@@ -490,7 +490,8 @@ export class PhotoMode {
     for (const j of g.effects.jets || [g.effects.jet]) j.build(cam.position, cd);
     g.effects.wash.build(cam.position, cd);
     g.mp.buildJets(cam.position, cd);
-    g.drawScene(dt);
+    if (g.bloomOn && g.composer) g.composer.render(dt);
+    else g.renderer.render(g.scene, cam);
   }
 
   // --------------------------------------------------------------- shoot

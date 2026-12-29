@@ -65,7 +65,7 @@ import { CloudAccounts } from './cloud-accounts.js';
 import { CloudBoards } from './cloud-boards.js';
 import { MAX_LEVEL, xpFor, trickXp, titleFor, PRESTIGE_BONUS } from './levels.js';
 import { dayNow, msToNextDay, monthFor, progText, MONTHS, SWEEP_PAY, STREAK_DAYS, STREAK_WRAP } from './daily.js';
-import { Boards, thisWeek, MX_BOARDS, SURF_BOARDS, possible } from './boards.js';
+import { Boards, thisWeek, MX_BOARDS } from './boards.js';
 import { MISSIONS, checkMissions } from './missions.js';
 import { Race, clock, QUEUE_S } from './races.js';
 import { DragRace, DRAG_PAY, DRAG_MAX_L } from './drag.js';
@@ -81,7 +81,6 @@ import { MiniMap } from './minimap.js';
 import { Wildlife } from './wildlife.js';
 import { kv } from './storage.js';
 import { Quality, gfxStart } from './quality.js';
-import { Ultra } from './ultra.js';
 import { FarDetail } from './fardetail.js';
 import { Install } from './install.js';
 import { FullScreen } from './fullscreen.js';
@@ -280,7 +279,6 @@ class Game {
     this.scene.fog = new THREE.FogExp2(0xffffff, 1 / 7000); // a long way before the haze closes in
 
     this.terrainMesh = buildTerrainMesh(this.terrain);
-    this.terrainMesh.userData.seabed = true; // (ULTRA: the sea draws its own floor)
     this.scene.add(this.terrainMesh);
     this.scene.add(buildVegetation(this.terrain, MAP.veg));
     for (const r of this.world.ramps) this.scene.add(buildRampMesh(this.world, r));
@@ -340,7 +338,7 @@ class Game {
     }
     if (MAP.gorge) {
       this.ocean.mesh.visible = false;
-      this.breakers.hide();
+      this.breakers.mesh.visible = false;
       this.gorge = new GorgeScene({ gorge: MAP.gorge, terrain: this.terrain, scene: this.scene, sky: this.sky, normalTex: this.normalTex, noiseTex: this.noiseTex, foam: this.foam, spray: this.spray });
     }
     // TURQUOISE COAST: the land in fine detail, the tracks, rocks and heath,
@@ -602,7 +600,6 @@ class Game {
       }
     }
 
-    this.ultra = new Ultra(this);
     this.quality = new Quality(this, gs);
     // (plainer riders on phones, and where the graphics are light)
     if (this.mobile || this.quality.wantsLite) {
@@ -1665,7 +1662,7 @@ class Game {
     const txt = name + (li > 0 ? ' · LESSON ' + (li + 1) : done ? (owes ? ' · ' + money(owes) : ' ✓') : '');
     if (b.textContent !== txt) b.textContent = txt;
     b.classList.toggle('surf', surf);
-    b.title = bike ? 'Bike School: 7 short lessons at the jump park, from the brakes to a backflip' + (owes ? '. Pass all seven and it pays ' + money(owes) + ', once' : '') : surf ? 'Surf School: 6 short lessons, from paddling out to a barrel and your first air' : trk ? 'Track School: 4 short lessons on low range, lockers, track runs, rock and soft sand' : '4WD School: 9 short lessons on the garage, trailers and driving a 4WD off road';
+    b.title = bike ? 'Bike School: 7 short lessons at the jump park, from the brakes to a backflip' + (owes ? '. Pass all seven and it pays ' + money(owes) + ', once' : '') : surf ? 'Surf School: 5 short lessons, from paddling out to getting barrelled' : trk ? 'Track School: 4 short lessons on low range, lockers, track runs, rock and soft sand' : '4WD School: 9 short lessons on the garage, trailers and driving a 4WD off road';
     b.classList.toggle('new', !done && li === 0);
   }
 
@@ -2232,55 +2229,17 @@ class Game {
     this.boards.submit('race-' + MAP.id, time, this.mp.nick);
   }
 
-  // Surfing: this week's best wave (its score out of 10) and longest barrel
-  // (seconds, one you came out of). Kept in this browser, so only a better one
-  // is ever sent; the server only ever takes a better one too. Which were new
-  // bests for me this week: { wave, barrel }
-  weekSurf(score, barrel) {
-    const out = { wave: false, barrel: false };
-    const w = thisWeek();
-    let wk = null;
-    try {
-      wk = JSON.parse(kv.getItem('surf-week') || 'null');
-    } catch {
-      /* start again */
-    }
-    if (!wk || wk.w !== w) wk = { w, wave: 0, barrel: 0 };
-    if (possible('surf-wave', score) && score > (wk.wave || 0)) {
-      wk.wave = score;
-      out.wave = true;
-    }
-    if (possible('surf-barrel', barrel) && barrel > (wk.barrel || 0)) {
-      wk.barrel = Math.round(barrel * 100) / 100;
-      out.barrel = true;
-    }
-    if (!out.wave && !out.barrel) return out;
-    try {
-      kv.setItem('surf-week', JSON.stringify(wk));
-    } catch {
-      /* ignore */
-    }
-    if (out.wave) this.boards.submit('surf-wave', wk.wave, this.mp.nick);
-    if (out.barrel) this.boards.submit('surf-barrel', wk.barrel, this.mp.nick);
-    return out;
-  }
-
-  // the leaderboard in the menu: the best trick, this map's race lap, the MX
-  // track (bikes or 4WDs, this week or all time), or surfing (the best wave
-  // or the longest barrel)
+  // the leaderboard in the menu: the best trick, this map's race lap, or the
+  // MX track (bikes or 4WDs, this week or all time)
   async refreshBoardUi() {
     const kind = this.boardKind || 'tricks';
     const mx = kind === 'mx';
-    const surf = kind === 'surf';
-    const sb = this.boardSurf || 'surf-wave';
     const cls = this.boardMx || (this.spec && this.spec.car ? mxBoard(this.spec) : 'mx-bike');
     const all = mx && !!this.boardAll;
-    const board = kind === 'tricks' ? 'tricks' : mx ? cls : surf ? sb : 'race-' + MAP.id;
+    const board = kind === 'tricks' ? 'tricks' : mx ? cls : 'race-' + MAP.id;
     const tok = (this.boardTok = (this.boardTok || 0) + 1);
     for (const b of $('boardTabs').children) b.setAttribute('aria-pressed', b.dataset.b === kind ? 'true' : 'false');
     $('boardMxRow').hidden = !mx;
-    $('boardSurfRow').hidden = !surf;
-    for (const b of $('boardSurfCls').children) b.setAttribute('aria-pressed', b.dataset.c === sb ? 'true' : 'false');
     for (const b of $('boardMxCls').children) b.setAttribute('aria-pressed', b.dataset.c === cls ? 'true' : 'false');
     for (const b of $('boardSpan').children) b.setAttribute('aria-pressed', (b.dataset.s === 'all') === all ? 'true' : 'false');
     $('boardLbl').textContent = all ? 'ALL TIME' : 'WEEKLY';
@@ -2291,10 +2250,10 @@ class Game {
       return;
     }
     const when = all ? 'Your best lap ever. Never resets.' : 'Resets every Monday.';
-    note.textContent = (kind === 'race' ? mapTitle() + ' buoy race. ' : surf ? (sb === 'surf-wave' ? 'Your best single wave, scored out of 10. ' : 'The longest barrel you came out of. ') : '') + (this.accounts.state === 'in' ? (all ? when : 'Resets every Monday. Top 3 wear a crown online.') : this.accounts.state === 'cg' ? (all ? 'The fastest laps ever.' : 'The top riders this week. Resets every Monday.') : 'Sign up to get on the leaderboard. ' + when);
+    note.textContent = (kind === 'race' ? mapTitle() + ' buoy race. ' : '') + (this.accounts.state === 'in' ? (all ? when : 'Resets every Monday. Top 3 wear a crown online.') : this.accounts.state === 'cg' ? (all ? 'The fastest laps ever.' : 'The top riders this week. Resets every Monday.') : 'Sign up to get on the leaderboard. ' + when);
     const rows = await this.boards.top(board, 8000, all);
     if (tok !== this.boardTok) return;
-    const fmt = (v) => (kind === 'tricks' ? Math.round(v).toLocaleString() : mx ? lapClock(v) : surf ? (sb === 'surf-wave' ? v.toFixed(2) : v.toFixed(1) + ' s') : clock(v));
+    const fmt = (v) => (kind === 'tricks' ? Math.round(v).toLocaleString() : mx ? lapClock(v) : clock(v));
     // (an MX lap says what it was ridden on)
     const rode = (k) => {
       const s = mx && k ? SKIS.find((x) => x.id === k) : null;
@@ -2311,7 +2270,7 @@ class Game {
 
   // a crown online if I am top 3 this week (checked now and then)
   async checkCrown() {
-    this.crown = await this.boards.crown(['tricks', 'race-' + MAP.id, ...(MAP.coast && MAP.coast.mx ? MX_BOARDS : []), ...(MAP.surf ? SURF_BOARDS : [])]);
+    this.crown = await this.boards.crown(['tricks', 'race-' + MAP.id, ...(MAP.coast && MAP.coast.mx ? MX_BOARDS : [])]);
     this.refreshTagUi();
   }
 
@@ -3291,7 +3250,6 @@ class Game {
       this.composer.setPixelRatio(this.pr);
       this.composer.setSize(w, h);
     }
-    this.ultra?.resize();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -3670,12 +3628,6 @@ class Game {
     for (const b of $('boardSpan').children) {
       b.addEventListener('click', () => {
         this.boardAll = b.dataset.s === 'all';
-        this.refreshBoardUi();
-      });
-    }
-    for (const b of $('boardSurfCls').children) {
-      b.addEventListener('click', () => {
-        this.boardSurf = b.dataset.c;
         this.refreshBoardUi();
       });
     }
@@ -4788,9 +4740,6 @@ class Game {
     const show = (id, v) => {
       for (const b of $(id).children) b.setAttribute('aria-pressed', String((b.dataset.g || b.dataset.v) === v));
     };
-    // (ULTRA is for a strong computer: phones and tablets aren't offered it)
-    const ub = $('setGfx').querySelector('[data-g="ultra"]');
-    if (ub) ub.hidden = this.mobile;
     const buzz = this.mobile && !!navigator.vibrate;
     $('setBuzzRow').hidden = !buzz;
     this.input.haptics = store.get('buzz', '1') !== '0';
@@ -4810,9 +4759,7 @@ class Game {
               : 'Full graphics on this computer. If it runs slow, light ones turn on by themselves.'
           : q.mode === 'mobile'
             ? 'Light: lower resolution, less spray, simpler water and shadows. Smoother on slow computers and phones, and it turns itself down further if it needs to.'
-            : q.mode === 'ultra'
-              ? 'Ultra: for a strong gaming PC. See-through water (the hull, the prop and the sea floor show under the surface), the land and the boats mirrored in the sea, a sharper picture and sharper shadows. Too slow? Go back to Full.'
-              : 'Everything on. On a phone or a slow computer this can be choppy and use more battery.';
+            : 'Everything on. On a phone or a slow computer this can be choppy and use more battery.';
       show('setFps', this.showFps ? '1' : '0');
       show('setSnd', this.audio.muted ? '0' : '1');
       show('setBuzz', this.input.haptics ? '1' : '0');
@@ -5627,11 +5574,8 @@ class Game {
     }
     const pops = this.ui.pops;
     while (pops.children.length > 2) pops.firstChild.remove();
+    for (const c of pops.children) c.style.marginTop = (parseFloat(c.style.marginTop || '0') + 44) + 'px';
     pops.appendChild(el);
-    // (the older ones step down by the new one's height: one with a cash line
-    // under it is taller, and used to sit over the next)
-    const step = Math.max(44, el.offsetHeight + 2);
-    for (const c of pops.children) if (c !== el) c.style.marginTop = (parseFloat(c.style.marginTop || '0') + step) + 'px';
     setTimeout(() => el.remove(), 2200);
   }
 
@@ -7120,7 +7064,10 @@ class Game {
       this.breakers.update(dt, time, this.surf.on ? this.surf.proxy : p, this.effects.density);
       if (this.surf.on) this.surf.lip(this.breakers);
       else if (this.breakers.lipHit > 0.06 && this.state === 'ride' && !this.wipe.on) this.lipHit(dt);
-    } else this.breakers.hide();
+    } else {
+      this.breakers.mesh.visible = false;
+      this.breakers.roar = 0;
+    }
     this.audio.surfLevel = this.breakers.roar;
     if (this.beachScene) this.beachScene.update(dt, time);
     if (this.harbourScene) this.harbourScene.update(dt, time, this.camera.position);
@@ -7350,7 +7297,8 @@ class Game {
       this.effects.wash.build(this.camera.position, cd);
       this.mp.buildJets(this.camera.position, cd);
       this.far.update(dt, this.camera, this.renderer.domElement.height);
-      this.drawScene(dt);
+      if (this.bloomOn && this.composer) this.composer.render(dt);
+      else this.renderer.render(this.scene, this.camera);
     }
     this.quality.frame(t0);
     if (!this.fixedQuality) this.adaptQuality(dt);
@@ -7892,13 +7840,6 @@ class Game {
         this.ui.zoneDist.textContent = txt;
       }
     }
-  }
-
-  // the picture itself (ULTRA first draws what is under the water: ultra.js)
-  drawScene(dt) {
-    if (this.ultra.on) this.ultra.before();
-    if (this.bloomOn && this.composer) this.composer.render(dt);
-    else this.renderer.render(this.scene, this.camera);
   }
 
   adaptQuality(dt) {
