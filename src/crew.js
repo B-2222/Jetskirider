@@ -66,7 +66,7 @@ export class Crew {
     // somebody asking for the wheel: said once each time they ask
     const now = new Set();
     for (const r of list) {
-      if (!r.state.bq || r.peer === this.driver) continue;
+      if (!r.crew.q || r.peer === this.driver) continue;
       now.add(r.peer);
       if (this.asking.has(r.peer)) continue;
       const how = g.input.usingGamepad || !g.mobile ? 'Press <kbd>Y</kbd> to hand over the wheel' : 'Tap <b>LET DRIVE</b> to hand over the wheel';
@@ -104,7 +104,7 @@ export class Crew {
     else if (what === 'take') this.take(true);
     else if (what === 'kick') this.kick(r);
     this.t = 0;
-    this.sig = '';
+    this.sig = null;
   }
 
   // Y: yes to whoever is asking
@@ -152,7 +152,7 @@ export class Crew {
   steer(c, dt) {
     const r = this.driving;
     if (!r) return false;
-    const d = r.state.bd;
+    const d = r.crew.d;
     // (nothing heard from them for a moment: the boat idles)
     const fresh = performance.now() / 1000 - (r.heard || 0) < 1.2;
     if (!fresh || !Array.isArray(d) || d.length !== 4 || !d.every((v) => Number.isFinite(v))) {
@@ -169,9 +169,9 @@ export class Crew {
     return true;
   }
 
-  // out with my position: who may drive, who is barred
-  pack(st) {
-    if (this.driver) st.bw = this.driver;
-    if (this.barred.size) st.bk = [...this.barred.keys()].slice(0, 6);
+  // out with my position: who may drive (w), who is barred (k)
+  pack(bc) {
+    if (this.driver) bc.w = this.driver;
+    if (this.barred.size) bc.k = [...this.barred.keys()].slice(0, 6);
   }
 }
