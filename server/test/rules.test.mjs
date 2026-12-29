@@ -615,6 +615,33 @@ test('the top tiers are the long grind, and a save keeps the XP for them', () =>
   assert.deepEqual(o.claimTiers().map((u) => u.lv), [11, 12]);
 });
 
+test('XP ridden toward LEGEND is not cut back by a game page from before the tiers', () => {
+  const c = rich();
+  c.data.mast = { rxp: 0, gti: 5000 };
+  const s = start(raw(c));
+  // (ridden up over a good while, so that the XP itself is believable)
+  c.data.mast.rxp = LEGEND.xp - 40000;
+  c.claimTiers();
+  const P = read(raw(c));
+  const M = notesFor(P, T0);
+  // an old page keeps at most 1,033,000 for a craft, and rides a little more
+  const old = JSON.parse(JSON.stringify(raw(c)));
+  delete old.z;
+  old.mast.rxp = 1033000;
+  old.mast.gti = 5600;
+  const r = judge(P, M, JSON.parse(Career.pack(old)), T0 + 60000);
+  assert.deepEqual([r.stale, r.flags], [undefined, []]);
+  // (put back, and sent back to that page so that the save kept is the whole one)
+  assert.equal(r.changed, true);
+  assert.equal(r.d.mast.rxp, LEGEND.xp - 40000);
+  assert.equal(r.d.mast.gti, 5600);
+  assert.equal(r.d.cash, P.cash);
+  // and a save that follows on in the ordinary way is not touched
+  c.data.mast.rxp += 900;
+  const r2 = judge(P, M, raw(c), T0 + 60000);
+  assert.deepEqual([r2.stale, r2.changed, r2.flags], [undefined, false, []]);
+});
+
 test('every tier claim fits where it is kept', () => {
   for (const s of SKIS) for (let lv = 11; lv <= TIERS.MASTERY_TOP; lv++) assert.ok(TIERS.tierKey(lv, s.id).length < 24, s.id);
   // (and no challenge is named like one)
