@@ -1,7 +1,7 @@
 // The Taipan 185: an 18 ft 6 pad-bottom speedboat, the kind built low and
 // pointed for one job, going fast on flat water. Hardly any freeboard, a long
 // closed foredeck that runs to a needle of a bow, a small cockpit sunk into
-// the deck with two bucket seats, and a 2.5 litre race outboard hung well aft
+// the deck with two bucket seats, and a V8 race outboard hung well aft
 // on a jack plate, so high that at speed only the bottom half of its prop is
 // in the water. Colours: the deck, the topsides, a pinstripe under a bright
 // rub rail and a slash of graphics down each side.
@@ -172,7 +172,7 @@ export function buildTaipan(o = {}) {
 
   // ---- the jack plate: two side plates off the transom and the plate the
   // motor bolts to, a quarter of a metre aft
-  const sz = 0.74, shaft = 0.78, set = 0.26;
+  const sz = 0.8, shaft = 0.78, set = 0.26;
   const ty = F + 0.05; // the motor's tilt tube
   const jx = -L / 2;
   for (const s of [1, -1]) metal.push(box(set, 0.3, 0.02, jx - set / 2, ty - 0.2, s * 0.2, 0x1b1e22));
@@ -181,9 +181,9 @@ export function buildTaipan(o = {}) {
   group.add(mesh(merge(metal), MAT.metal));
   group.add(mesh(well, MAT.soft));
 
-  // ---- the motor: a black 2.5 litre race outboard, the plate over its prop
+  // ---- the motor: a black V8 race outboard, the plate over its prop
   // a hand above the bottom of the boat
-  const ob = outboard({ size: sz, shaft, cowl: 0x0c0d0f, lower: 0x0c0d0f, hp: '2.5', type: 'EFI', accent: hex(cw.accent), ink: '#e9edf0', pin: '#e9edf0', blades: 3 });
+  const ob = outboard({ size: sz, shaft, cowl: 0x0c0d0f, lower: 0x0c0d0f, hp: '450', type: 'V8', accent: hex(cw.accent), ink: '#e9edf0', pin: '#e9edf0', blades: 3 });
   ob.group.position.set(jx - set - 0.03 - 0.09 * sz, ty, 0);
   group.add(ob.group);
 

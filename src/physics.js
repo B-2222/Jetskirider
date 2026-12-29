@@ -985,6 +985,11 @@ export class SkiPhysics {
       const spdB = Math.abs(ucm);
       const wetK = Math.min(1, wet * 3) * upright;
       tp = m * G * (sp.cgAft ?? 0.17) * wetK;
+      // a big motor hung off the back of a very light hull: sat still it
+      // settles back on the motor with its bow in the air (craft that ask for
+      // it; the buoyancy gives about two thirds of the angle asked for). Gone
+      // as soon as it is moving and the hull takes over
+      if (sp.restPitch) tp += this.Iz * (90 * (sp.restPitch - pitchNow) - 12 * wPitch) * (1 - smoothstep(1.5, 6, spdB)) * wetK;
       const flat = bs && bs.st !== 'flat' ? 0 : 1; // (bashing: the hull no longer has the say)
       // (a hull is up on the plane by a speed that goes with its length,
       // however fast it can go flat out: a 300 km/h boat does not ride bow
@@ -995,6 +1000,11 @@ export class SkiPhysics {
       const run = Math.max(0, Math.min(this.trim, 0.7)) / 0.7; // the running trim range
       const target = 0.035 + (sp.trimLift ?? 0.09) * run + 0.03 * Math.max(0, this.trim - 0.7) / 0.3 - 0.05 * Math.max(-this.trim, 0);
       tp += this.Iz * ((sp.pitchK ?? 60) * (target - pitchNow) - 11 * wPitch) * plane;
+      // a very light hull that rides on its last metre skips from chop to
+      // chop: the air packed under it and the weight of the motor hold it
+      // near its running attitude between touches, so the bow does not kite
+      // (craft that ask for it)
+      if (sp.airHold) tp += this.Iz * sp.airHold * (16 * (target - pitchNow) - 6 * wPitch) * (1 - wetK) * flat * smoothstep(14, 30, spdB) * upright;
       // over-trimmed at speed: a rhythmic bounce of the bow (porpoising)
       const over = smoothstep(0.62, 1, this.trim) * smoothstep(sp.top * 0.6, sp.top * 0.9, spdB) * plane;
       this.porp = (this.porp || 0) + dt * 8.2;

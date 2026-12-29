@@ -675,19 +675,19 @@ SKIS.push(
   // physics.js) until you bring the trim back in a touch.
   {
     id: 'taipan', boat: 'taipan', style: 'boat',
-    price: 140000,
+    price: 280000,
     name: 'TAIPAN 185',
-    tagline: 'Bullet boat · 300 hp race outboard, pad hull',
-    blurb: 'An 18 ft 6 bullet of a speedboat: hardly any freeboard, a long pointed foredeck, two bucket seats sunk into the deck and a 300 hp 2.5 litre race outboard hung out the back on a jack plate. It weighs next to nothing, so it jumps out of the hole and runs 160 km/h on the last metre of its hull. Trim it out for speed and a tall rooster tail; trim it too far flat out and it starts to rock from side to side, so ease it back in.',
-    L: 5.64, B: 2.06, mass: 720,
-    thrust: 8200, top: 44.5, jet: 42, // ~160 km/h trimmed out
+    tagline: 'Bullet boat · 450 hp V8 race outboard, pad hull',
+    blurb: 'An 18 ft 6 bullet of a speedboat: hardly any freeboard, a long pointed foredeck, two bucket seats sunk into the deck and a 450 hp V8 race outboard hung out the back on a jack plate. The motor is so big for the boat that it sits back on it at rest with its bow in the air. It jumps out of the hole and runs 187 km/h. Trim it out and the bow climbs until only the last metre of the hull is in the water, with a tall rooster tail behind; trim it too far flat out and it starts to rock from side to side, so ease it back in.',
+    L: 5.64, B: 2.06, mass: 800,
+    thrust: 11800, top: 52, jet: 48, // ~187 km/h trimmed out
     trimUp: 14 * DEG, trimDown: 5 * DEG, steerMax: 30 * DEG,
     turnR: 6.5, grip: 58, gMax: 1.75, slide: 0.55, sternBias: 1.08, carve: 0.95, unhook: 0.4,
     leanTorque: 330, yawK: 2.2, bankK: 0.55, bankMax: 0.4, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
-    hullK: 0.75, drive: 'outboard', propX: 0.86, propY: -0.57, propRise: 0.13, tiltRise: 0.3, rooster: 1.7, cgAft: 0.2, trimLift: 0.065, holeLift: 4.2, bowMax: 0.19,
+    hullK: 0.75, drive: 'outboard', propX: 0.86, propY: -0.57, propRise: 0.5, tiltRise: 0.2, rooster: 2, surface: true, cgAft: 0.2, trimLift: 0.24, holeLift: 3.4, bowMax: 0.24, restPitch: 0.13, airHold: 3,
     chineWalk: 1,
-    drives: 1, idleRpm: 900, maxRpm: 7800, cyl: 6, supercharged: false,
-    stats: { speed: 0.76, accel: 0.8, grip: 0.5, tricks: 0.1 },
+    drives: 1, idleRpm: 700, maxRpm: 6400, cyl: 8, supercharged: false,
+    stats: { speed: 0.82, accel: 0.9, grip: 0.5, tricks: 0.1 },
     colorways: [
       { name: 'Reef Blue / Black', hull: 0x0b0d10, deck: 0x1273d6, accent: 0xe0261c, seat: 0x15171a, trim: 0xe9edf0 },
       { name: 'Signal Red / White', hull: 0xf2f3f1, deck: 0xd1201c, accent: 0x15171a, seat: 0x1a1c1f, trim: 0x15171a },
