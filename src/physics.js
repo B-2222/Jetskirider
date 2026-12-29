@@ -240,6 +240,16 @@ export class SkiPhysics {
     return a;
   }
 
+  // A racing cat's crew, saving it. Up to about 65 km/h one of them always
+  // gets forward in time to stop the bow standing on end, however the
+  // button is mashed; by 75 km/h nobody can, and it blows over. (An angular
+  // acceleration, nose down; the speed is the one it had with its nose down.)
+  crewCatch(th, w) {
+    const A = this.spec.tunnel;
+    const can = smoothstep(20.5, 17.5, this.tunV ?? 0) * smoothstep(0.87, 1.15, th);
+    return can > 0 ? A.crew * can * clamp(6 * (th - 0.87) + 5 * w, 0, 14) : 0;
+  }
+
   // Where a tunnel hull stood on its stern balances at `v` m/s: its weight
   // pulling the bow down against the wind on its floor and half its motor's
   // push. Steep when it is slow, lower and lower the faster it goes (58
@@ -756,6 +766,9 @@ export class SkiPhysics {
     if (sp.tunnel) {
       const A = sp.tunnel;
       const va = Math.hypot(this.vx, this.vy, this.vz);
+      // (how fast it was going the last time its nose was down: that decides
+      // whether the crew can still save it, see crewCatch)
+      if (fy < 0.5) this.tunV = va;
       if (va > 2) {
         // the air coming up into the floor (m/s), and along the hull bow first
         const vn = -(this.vx * ux + this.vy * uy + this.vz * uz);
@@ -1180,6 +1193,7 @@ export class SkiPhysics {
       // (pulling back they are both in the stern and nobody is holding the nose
       // down: past where they put it, the wind has most of the say)
       else if (sp.tunnel && pitchNow > pitchT) tp += this.Iz * 2.5 * (pitchNow - pitchT) * settle;
+      if (sp.tunnel) tp -= this.Iz * this.crewCatch(pitchNow, wPitch) * smoothstep(0.05, 0.3, uy);
       // the rider's weight soaks up any roll the ski took off with straight
       // away, so a slide that gets a bit of air does not keep rolling over
       const tr = this.Ix * ((4.5 * -roll - 2.5 * wRoll) * settle - 7 * wRoll * smoothstep(-0.1, 0.3, uy));
@@ -1248,6 +1262,7 @@ export class SkiPhysics {
           const fly = smoothstep(-0.05, -0.3, deep);
           alpha += (clamp(5 * (0.12 - th) - 3.2 * wp, -7, 3) - alpha) * fly;
         }
+        if (sp.tunnel && bs.st !== 'over') alpha -= this.crewCatch(th, wp);
         const dt2 = (this.Iz * alpha - (Tx * rx + Ty * ry + Tz * rz) + (up > 0 ? this._bashR : 0)) * w;
         Tx += rx * dt2; Ty += ry * dt2; Tz += rz * dt2;
         // the water carries that edge: it can push it up, never hold it down
