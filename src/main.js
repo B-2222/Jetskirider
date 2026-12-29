@@ -3699,11 +3699,27 @@ class Game {
     if (it.earn) return this.previewEarned(id);
     if (this.styleArmed !== kind + ':' + id) {
       this.styleArmed = kind + ':' + id;
+      // (an animated wrap: on your craft for a few seconds, to see what you
+      // would be paying for)
+      if (kind === 'wrap' && it.paint) {
+        this.previewWrap = id;
+        this.buildSki();
+        clearTimeout(this.previewT);
+        this.previewT = setTimeout(() => {
+          if (this.previewWrap !== id) return;
+          this.previewWrap = null;
+          this.buildSki();
+        }, 9000);
+      }
       this.refreshStyleUi();
       return;
     }
     const r = C.buyCos(kind, id);
     this.styleArmed = null;
+    if (this.previewWrap === id) {
+      clearTimeout(this.previewT);
+      this.previewWrap = null;
+    }
     if (r === 'poor') this.toast('NOT YET', 'You need ' + money(it.price - C.cash) + ' more for ' + it.name, 0);
     else if (r === 'ok') this.toast('NEW STYLE', it.name + ' is yours', 0);
     this.afterStyle(kind);
