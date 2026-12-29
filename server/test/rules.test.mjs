@@ -356,22 +356,24 @@ const passDay = (c, day, mins, dailies) => {
 };
 
 test('pass: the tiers add up, and every tier gives something', () => {
-  assert.equal(TIER_AT.length, 31);
-  assert.equal(PASS_TOTAL, 2400);
+  assert.equal(TIER_AT.length, 51);
+  assert.equal(PASS_TOTAL, 4000);
   assert.equal(PASS_DAY_MAX, 130);
   assert.equal(tierOf(39), 0);
   assert.equal(tierOf(40), 1);
-  assert.equal(tierOf(PASS_TOTAL + 5000), 30);
+  assert.equal(tierOf(PASS_TOTAL + 5000), 50);
   for (const s of SEASONS) {
-    assert.equal(s.tiers.length, 30);
+    assert.equal(s.tiers.length, 50);
     for (const rs of s.tiers) {
       assert.ok(rs.length >= 1);
       for (const r of rs) assert.ok(r.p > 0 || r.c > 0 || r.e > 0 || (r.i && itemOfTest(r.i)), JSON.stringify(r));
     }
     // (every pass item in the shop is on a tier of its season, and the other way round)
-    const all = tierLoot(s, 0, 30);
+    const all = tierLoot(s, 0, 50);
     assert.equal(new Set(all.items).size, all.items.length);
-    assert.equal(all.pearls, 800);
+    assert.equal(all.pearls, 1740);
+    // (the Galaxy wrap is the last thing on the pass)
+    assert.ok(s.tiers[49].some((r) => r.i === 'wrap:galaxy'));
   }
 });
 
@@ -439,7 +441,7 @@ test('pass: a whole honest season is never touched, and finishes the pass', { sk
   let now = T0;
   const realNow = Date.now;
   try {
-    for (let day = TODAY; day <= Math.min(S1.to, TODAY + 40); day++) {
+    for (let day = TODAY; day <= Math.min(S1.to, TODAY + 55); day++) {
       // (the server's clock moves on with the days)
       now = T0 + (day - TODAY) * 86400000 + 30 * 60000;
       Date.now = () => now;
@@ -452,9 +454,12 @@ test('pass: a whole honest season is never touched, and finishes the pass', { sk
   } finally {
     Date.now = realNow;
   }
-  assert.equal(c.data.pass.t, 30);
+  // (the pass takes about six weeks of days like these: not once the season is nearly over)
+  if (S1.to - TODAY < 45) return;
+  assert.equal(c.data.pass.t, 50);
   assert.ok(c.data.cos.includes('wrap:s1-swell'));
-  assert.ok(c.data.prl.e >= 800);
+  assert.ok(c.data.cos.includes('wrap:galaxy'));
+  assert.ok(c.data.prl.e >= 1740);
 });
 
 test('Pearls: the shop takes Pearls, never cash, and the server checks the sums', { skip: !inSeason }, () => {

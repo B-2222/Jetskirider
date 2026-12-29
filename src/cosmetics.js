@@ -163,18 +163,20 @@ export const PASS_ITEMS = {
   wrap: [
     { id: 's1-swell', name: 'Summer Swell', pass: 's01', price: 0, color: 0x1fb6d8, cw: CW(0x06283a, 0x0a4a66, 0xffc04a, 0x7fe8ff), paint: { fx: 7, a: 0x05303f, b: 0x1290b0, c: 0xffd98a } },
     // deep space inside the hull: a turning spiral galaxy, gas and stars
-    // (paint.js, fx 11). Never sold: tier 25 of the pass
+    // (paint.js, fx 11). Never sold: the last tier of the pass
     { id: 'galaxy', name: 'Galaxy', pass: 's01', price: 0, color: 0x5a2cc8, cw: { hull: 0x05050d, deck: 0x0b0a1a, accent: 0xb48cff, seat: 0x0b0b12, trim: 0x8fdcff }, paint: { fx: 11, a: 0x03030a, b: 0x5a2cc8, c: 0xcfe6ff } },
     { id: 'q-mother', name: 'Mother of Pearl', pearls: 500, rar: 'legendary', feat: true, price: 0, color: 0xe9e2ff, cw: CW(0xf1ecf7, 0xe4def0, 0xb9a8e8, 0xbff4ff), paint: { fx: 0, a: 0xf3eef8, b: 0xb7a2f0, c: 0xbff7ff } },
   ],
   jet: [
     { id: 's1-coral', name: 'Coral Spray', pass: 's01', price: 0, color: 0xff7a5a },
     { id: 's1-golden', name: 'Golden Hour', pass: 's01', price: 0, color: 0xffc04a },
+    { id: 's1-dusk', name: 'Dusk Fade', pass: 's01', price: 0, color: 0xff5f8a, cycle: [0xffb347, 0xff5f8a, 0x8a5cff], secs: 4 },
     { id: 'q-mist', name: 'Pearl Mist', pearls: 150, rar: 'rare', price: 0, color: 0xe2d8ff },
   ],
   dec: [{ id: 's1-swell', name: 'Swell Line', pass: 's01', price: 0, fx: 3, color: 0x3fc8ff, c2: 0xfff0c0 }],
   glow: [
     { id: 's1-lagoon', name: 'Lagoon', pass: 's01', price: 0, color: 0x2de2c8, mode: 'breathe' },
+    { id: 's1-dawn', name: 'Daybreak', pass: 's01', price: 0, color: 0xff9a3d, mode: 'chase' },
     { id: 'q-moon', name: 'Moonlight', pearls: 200, rar: 'rare', price: 0, color: 0xdcd4ff, mode: 'breathe' },
   ],
   fit: [
@@ -183,13 +185,24 @@ export const PASS_ITEMS = {
     { id: 's1-sunset', name: 'Sunset Session', pass: 's01', price: 0, color: 0xff8a3d, kit: KIT('sunset', '#2a1440', '#ff8a3d', '#ffe9c2', 0x2a1440, '#2a1440', '#ff4f7a', '#ffcf5a', 0xff8a3d, 0xffcf5a, 0x2a1440, 0x2a1440, ['#7a3bb8', '#ff4f7a', '#ff8a3d', '#ffcf5a']) },
     { id: 's1-night', name: 'Night Surf', pass: 's01', price: 0, color: 0x39e6ff, kit: KIT('swell', '#070b14', '#39e6ff', '#39e6ff', 0x070b14, '#070b14', '#ff3fd0', '#39e6ff', 0x070b14, 0x39e6ff, 0x39e6ff, 0x070b14, ['#1b2a6a', '#ff3fd0', '#39e6ff']) },
     { id: 's1-patrol', name: 'Beach Patrol', pass: 's01', price: 0, color: 0xe8261f, kit: KIT('split', '#e8261f', '#ffd21f', '#ffffff', 0xffd21f, '#e8261f', '#ffd21f', '#ffffff', 0xe8261f, 0xffd21f, 0xffd21f, 0xe8261f) },
-    { id: 's1-champ', name: 'Swell Champion', pass: 's01', price: 0, color: 0xffc04a, kit: KIT('swell', '#0b0c0f', '#ffc04a', '#ffc04a', 0x0b0c0f, '#0b0c0f', '#ffc04a', '#7fe8ff', 0x0b0c0f, 0xffc04a, 0xffc04a, 0x0b0c0f, ['#0a4a66', '#7fe8ff', '#ffc04a']) },
+    // THE LATE TIERS: outfits that move (kit.fx: light sliding over the cloth,
+    // riderkit.js). art the light's picture, c its colours, vx and vy how
+    // fast it slides (round the body, up it), mode how its strength changes,
+    // lit where on the outfit it shows (0 to 1 for each of the kit's colours)
+    { id: 's1-neon', name: 'Neon Tide', pass: 's01', price: 0, color: 0x19e3ff, kit: { ...KIT('wave', '#06080f', '#0e5e70', '#19e3ff', 0x06080f, '#06080f', '#0e5e70', '#19e3ff', 0x06080f, 0x19e3ff, 0x06080f, 0x06080f), fx: { art: 'flow', c: ['#3dff8a', '#19e3ff', '#b05cff'], vx: 0.12, mode: 'breathe', gain: 1.25, lit: { panel: 1, text: 1, shortsPanel: 1, stripe: 1 } } } },
+    { id: 's1-circuit', name: 'Circuit Breaker', pass: 's01', price: 0, color: 0x5dff8a, kit: { ...KIT('circuit', '#111418', '#1f7a3a', '#5dff8a', 0x111418, '#111418', '#1f7a3a', '#5dff8a', 0x111418, 0x5dff8a, 0x111418, 0x111418), sleeve: '#171b21', fx: { art: 'packets', c: ['#5dff8a', '#eafff0'], vx: 0.3, mode: 'steady', gain: 1.5, lit: { panel: 1, text: 0.6, shortsPanel: 1, stripe: 1 } } } },
+    { id: 's1-fire', name: 'Wildfire', pass: 's01', price: 0, color: 0xff6a1a, kit: { ...KIT('flame', '#0d0a0a', '#ff6a1a', '#ffd23a', 0x0d0a0a, '#0d0a0a', '#c8200f', '#ffd23a', 0x0d0a0a, 0xff6a1a, 0x0d0a0a, 0x0d0a0a, ['#a3150a', '#f2590c', '#ffc21a']), sleeve: '#140d0c', fx: { art: 'fire', c: ['#ff5a0a', '#ffd84a'], vx: 0.02, vy: 0.3, mode: 'flicker', gain: 1.3, lit: { camo: [0.45, 0.8, 1], shortsPanel: 0.8, stripe: 1 } } } },
+    { id: 's1-storm', name: 'Storm Front', pass: 's01', price: 0, color: 0x9fd0ff, kit: { ...KIT('bolt', '#161d2b', '#6fb4ff', '#f2fbff', 0x161d2b, '#10151f', '#2c3a52', '#6fb4ff', 0x161d2b, 0x6fb4ff, 0x10151f, 0x10151f, ['#33435e', '#0b0f17']), sleeve: '#1f2838', fx: { art: 'flash', c: ['#cfe8ff'], mode: 'flash', gain: 1.1, lit: { panel: 1, text: 1, shortsPanel: 0.5, stripe: 1 } } } },
+    { id: 's1-champ', name: 'Swell Champion', pass: 's01', price: 0, color: 0xffc04a, kit: { ...KIT('swell', '#0b0c0f', '#ffc04a', '#ffc04a', 0x0b0c0f, '#0b0c0f', '#ffc04a', '#7fe8ff', 0x0b0c0f, 0xffc04a, 0xffc04a, 0x0b0c0f, ['#0a4a66', '#7fe8ff', '#ffc04a']), fx: { art: 'glint', c: ['#ffc04a', '#fff3c8'], vx: 0.2, mode: 'steady', gain: 1.25, lit: { panel: 1, camo: [0, 0.35, 1], text: 1, shortsPanel: 1, stripe: 0.5 } } } },
+    // (goes with the Galaxy wrap, on the last tier)
+    { id: 's1-star', name: 'Stargazer', pass: 's01', price: 0, color: 0x5a2cc8, kit: { ...KIT('space', '#070616', '#5a2cc8', '#eaf2ff', 0x070616, '#070616', '#5a2cc8', '#cfe6ff', 0x0b0a1a, 0xb48cff, 0x070616, 0x070616, ['#5a2cc8', '#c23fd0', '#1f4fd6']), whole: true, fx: { art: 'stars', c: ['#ffffff', '#cfe6ff', '#d9b8ff'], vx: 0.03, vy: 0.012, mode: 'breathe', gain: 1.7, lit: { vest: 1, tee: 1, panel: 1, camo: [1, 1, 1], text: 1, shorts: 1, shortsPanel: 1, stripe: 1 } } } },
     { id: 'q-diver', name: 'Pearl Diver', pearls: 300, rar: 'epic', price: 0, color: 0xf1ecf7, kit: KIT('wave', '#f1ecf7', '#b7a2f0', '#3a2f55', 0x3a2f55, '#3a2f55', '#f1ecf7', '#bff7ff', 0xf1ecf7, 0xbff7ff, 0x3a2f55, 0xf1ecf7) },
     { id: 'q-coral', name: 'Coral Camo', pearls: 250, rar: 'rare', price: 0, color: 0xff6f91, kit: KIT('camo', '#c8385e', '#5a1230', '#ffe3ea', 0x5a1230, '#5a1230', '#ff6f91', '#ffb3c4', 0xc8385e, 0xffb3c4, 0x5a1230, 0x5a1230, ['#ff6f91', '#5a1230', '#ffb3c4']) },
   ],
   tag: [
     { id: 's1-seafoam', name: 'Seafoam', pass: 's01', price: 0, color: '#8ff0d0' },
     { id: 's1-sunset', name: 'Sunset', pass: 's01', price: 0, color: '#ff8a5a' },
+    { id: 's1-heat', name: 'Heatwave', pass: 's01', price: 0, color: '#ff9a3d', fx: 'fire' },
     { id: 'q-pearl', name: 'Pearl', pearls: 120, rar: 'rare', price: 0, color: '#efe6ff' },
   ],
 };

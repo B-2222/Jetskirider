@@ -19,7 +19,7 @@ const swatchBg = (it) => {
   const cs = it.cycle || (it.lights && it.lights.c) || (it.paint && [it.paint.a, it.paint.b, it.paint.c]) || (it.fx === 'rainbow' && [0xff5f5f, 0xffe95a, 0x5dff7a, 0x5fc8ff, 0xb88cff]);
   return cs ? 'linear-gradient(135deg, ' + cs.map(css).join(', ') + ')' : swatch(it);
 };
-const animated = (kind, it) => !!(it.paint || it.lights || it.cycle || kind === 'dec' || (kind === 'tag' && it.fx) || (kind === 'glow' && it.mode !== 'steady'));
+const animated = (kind, it) => !!(it.paint || it.lights || it.cycle || kind === 'dec' || (kind === 'tag' && it.fx) || (kind === 'glow' && it.mode !== 'steady') || (it.kit && it.kit.fx));
 // "2d 4h", "5h 12m", "9m"
 const left = (ms) => {
   const m = Math.max(1, Math.ceil(ms / 60000));
@@ -166,7 +166,7 @@ export class Pass {
     if (!it) return '';
     const worn = C.data.eq[kind] === id;
     const btn = done ? `<button type="button" data-k="${r.i}" class="${worn ? 'on' : ''}">${worn ? 'WEARING' : 'WEAR'}</button>` : `<button type="button" data-k="${r.i}">PREVIEW</button>`;
-    return `<span class="pt-rew item"><i class="pt-sw" style="background:${swatch(it)}"></i><b>${esc(it.name)}</b><small>${KIND[kind]}</small>${btn}</span>`;
+    return `<span class="pt-rew item"><i class="pt-sw" style="background:${swatch(it)}"></i><b>${esc(it.name)}</b><small>${KIND[kind]}${kind === 'fit' && animated(kind, it) ? ' · moves' : ''}</small>${btn}</span>`;
   }
 
   refresh() {

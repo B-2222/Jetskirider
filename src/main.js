@@ -103,7 +103,7 @@ import { JetskiModel } from './jetski.js';
 import { BoatModel } from './boatmodels.js';
 import { Rider } from './rider.js';
 import { setRiderDetail } from './riderbody.js';
-import { setKitSize } from './riderkit.js';
+import { setKitSize, tickKits } from './riderkit.js';
 import { cleanChar } from './look.js';
 import { RiderUI } from './riderui.js';
 import { News } from './news.js';
@@ -7029,6 +7029,7 @@ class Game {
     this.mooring.update(dt, riding);
 
     PAINT_T.value = now / 1000;
+    tickKits(PAINT_T.value);
     if (this.jetCycle) this.effects.jet.setTint(jetAt(this.jetCycle, PAINT_T.value));
     if (this.ui) this.tickTrial();
     // --- simulate ----------------------------------------------------------

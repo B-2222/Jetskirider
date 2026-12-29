@@ -19,9 +19,10 @@ const DAY_MS = 86400000;
 const D = (y, m, d) => Date.UTC(y, m - 1, d) / DAY_MS;
 
 export const PEARLS = 'Pearls';
-export const TIERS = 30;
-// the first five tiers come quickly (a new player gets one in a first ride)
-const COST = (n) => (n <= 5 ? 40 : 88);
+export const TIERS = 50;
+// the first five tiers come quickly (a new player gets one in a first ride),
+// the last twenty take the longest: 4,000 points in all, a month of full days
+const COST = (n) => (n <= 5 ? 40 : n <= 30 ? 80 : 90);
 // TIER_AT[n]: the points that reach tier n
 export const TIER_AT = [0];
 for (let n = 1; n <= TIERS; n++) TIER_AT.push(TIER_AT[n - 1] + COST(n));
@@ -49,8 +50,13 @@ export const SEASONS = [
       P(50), I('jet:s1-coral'), P(50), [{ c: 1 }], I('fit:s1-reef'),
       P(60), I('glow:s1-lagoon'), P(60), [{ c: 1 }], I('fit:s1-sunset'),
       P(70), I('dec:s1-swell'), P(70), [{ e: 1 }], I('fit:s1-night'),
-      P(80), I('tag:s1-sunset'), P(80), I('fit:s1-patrol'), I('wrap:galaxy'),
-      P(100), I('jet:s1-golden'), P(100), [{ e: 1 }], [{ i: 'wrap:s1-swell' }, { i: 'fit:s1-champ' }],
+      P(80), I('tag:s1-sunset'), P(80), [{ c: 1 }], I('fit:s1-patrol'),
+      P(90), I('jet:s1-golden'), P(90), [{ c: 1 }], I('fit:s1-neon'),
+      // from here the outfits move
+      P(100), I('glow:s1-dawn'), P(100), [{ e: 1 }], I('fit:s1-circuit'),
+      P(110), I('tag:s1-heat'), P(110), [{ c: 1 }], I('fit:s1-fire'),
+      P(120), I('jet:s1-dusk'), P(120), [{ e: 1 }], I('wrap:s1-swell'),
+      P(150), I('fit:s1-storm'), P(150), I('fit:s1-champ'), [{ i: 'wrap:galaxy' }, { i: 'fit:s1-star' }],
     ],
   },
 ];

@@ -13,7 +13,7 @@ export function setKitSize(k) {
 
 function canvas(w, h, draw, o = {}) {
   const c = document.createElement('canvas');
-  const k = o.full ? 1 : SIZE;
+  const k = o.full ? 1 : SIZE * (o.scale || 1);
   c.width = Math.round(w * k);
   c.height = Math.round(h * k);
   const g = c.getContext('2d');
@@ -32,6 +32,11 @@ const lum = (c) => {
   return 0.3 * q.r + 0.59 * q.g + 0.11 * q.b;
 };
 const mix = (a, b, k) => '#' + new THREE.Color(a).lerp(new THREE.Color(b), k).getHexString();
+// (a colour, see-through)
+const al = (c, a) => {
+  const h = new THREE.Color(c).getHexString();
+  return 'rgba(' + [0, 2, 4].map((i) => parseInt(h.substr(i, 2), 16)) + ',' + a + ')';
+};
 
 // a little deterministic noise
 function rnd(seed) {
@@ -54,11 +59,276 @@ export function give(key) {
   KEPT.delete(key);
 }
 
+// ------------------------------------------------------------------ the prints
+// The season pass's later outfits: a print over a rectangle of cloth (the
+// trunk, a sleeve, the shorts), top to bottom the way the cloth hangs. Each
+// one repeats round the body, so there is no join at the zip.
+const ART = {
+  // traces round the body with a step here and there, a solder pad at each
+  circuit(g, k, x0, y0, ww, hh) {
+    const r = rnd(31), step = ww / 16;
+    g.strokeStyle = g.fillStyle = k.panel;
+    g.lineWidth = 5;
+    g.lineJoin = 'round';
+    for (let j = 0; j < 6; j++) {
+      const base = y0 + hh * (0.14 + j * 0.135), pads = [];
+      let lv = 0;
+      g.beginPath();
+      g.moveTo(x0, base);
+      for (let i = 1; i <= 16; i++) {
+        const x = x0 + i * step;
+        const nl = i >= 15 ? 0 : r() < 0.4 ? Math.round(r() * 2 - 1) : lv;
+        if (nl !== lv) {
+          g.lineTo(x - step * 0.3, base + lv * hh * 0.04);
+          pads.push([x - step * 0.3, base + lv * hh * 0.04]);
+          lv = nl;
+        }
+        g.lineTo(x, base + lv * hh * 0.04);
+      }
+      g.stroke();
+      for (const [x, y] of pads) {
+        g.beginPath();
+        g.arc(x, y, 7, 0, 7);
+        g.fill();
+      }
+    }
+  },
+  // three layers of flame rising from the hem (or the cuff)
+  flame(g, k, x0, y0, ww, hh) {
+    const cols = k.camo || [k.panel], n = 10, bot = y0 + hh;
+    cols.forEach((c, i) => {
+      const r = rnd(41 + i * 7);
+      g.fillStyle = c;
+      g.fillRect(x0, bot - hh * (0.1 - i * 0.025), ww, hh * 0.1);
+      for (let j = 0; j < n; j++) {
+        const cx = x0 + ((j + 0.5 + (r() - 0.5) * 0.6) * ww) / n, wd = (ww / n) * (1.15 + r() * 0.6);
+        const ht = hh * (0.64 - i * 0.17) * (0.5 + 0.5 * r()), lean = (r() - 0.5) * wd * 0.9;
+        for (const dx of [0, -ww, ww]) {
+          g.beginPath();
+          g.moveTo(cx + dx - wd / 2, bot);
+          g.quadraticCurveTo(cx + dx - wd * 0.42, bot - ht * 0.5, cx + dx + lean, bot - ht);
+          g.quadraticCurveTo(cx + dx + wd * 0.12 + lean * 0.3, bot - ht * 0.38, cx + dx + wd / 2, bot);
+          g.fill();
+        }
+      }
+    });
+  },
+  // storm cloud, and forked lightning down through it
+  bolt(g, k, x0, y0, ww, hh, sleeve) {
+    const r = rnd(53 + (sleeve ? 9 : 0)), cols = k.camo || [];
+    g.save();
+    g.beginPath();
+    g.rect(x0, y0, ww, hh);
+    g.clip();
+    for (let i = 0; i < 18 && cols.length; i++) {
+      g.fillStyle = al(cols[i % cols.length], 0.4);
+      const x = x0 + r() * ww, y = y0 + r() * hh, rx = ww * (0.06 + r() * 0.09), ry = hh * (0.05 + r() * 0.07);
+      for (const dx of [0, -ww, ww]) {
+        g.beginPath();
+        g.ellipse(x + dx, y, rx, ry, 0, 0, 7);
+        g.fill();
+      }
+    }
+    const run = (pts, c, lw) => {
+      g.strokeStyle = c;
+      g.lineWidth = lw;
+      g.lineJoin = 'miter';
+      g.beginPath();
+      pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+      g.stroke();
+    };
+    for (const [fx, t0, t1] of sleeve ? [[0.28, 0.04, 0.9]] : [[0.5, 0.1, 0.88], [0.3, 0.3, 0.9], [0.7, 0.3, 0.9], [0.12, 0.16, 0.8], [0.88, 0.16, 0.8]]) {
+      const pts = [], n = 9, sw = ww * (sleeve ? 0.04 : 0.05);
+      let x = x0 + ww * fx;
+      for (let i = 0; i <= n; i++) {
+        pts.push([x, y0 + hh * (t0 + ((t1 - t0) * i) / n)]);
+        x += (i % 2 ? 1 : -1) * sw * (0.5 + r());
+      }
+      const b = 3 + Math.floor(r() * 3), s = r() < 0.5 ? -1 : 1, fork = [pts[b]];
+      let [bx, by] = pts[b];
+      for (let i = 0; i < 4; i++) {
+        bx += s * sw * (0.5 + r());
+        by += hh * 0.05 * (0.6 + r());
+        fork.push([bx, by]);
+      }
+      run(fork, k.panel, 7);
+      run(pts, k.panel, 15);
+      run(pts, k.text, 5);
+    }
+    g.restore();
+  },
+  // deep space: drifts of coloured gas, and far stars
+  space(g, k, x0, y0, ww, hh) {
+    const r = rnd(67 + y0), cols = k.camo || [k.panel];
+    g.save();
+    g.beginPath();
+    g.rect(x0, y0, ww, hh);
+    g.clip();
+    for (let i = 0; i < 18; i++) {
+      const x = x0 + r() * ww, y = y0 + r() * hh, rad = hh * (0.16 + r() * 0.22), c = cols[i % cols.length];
+      for (const dx of [0, -ww, ww]) {
+        const gr = g.createRadialGradient(x + dx, y, 0, x + dx, y, rad);
+        gr.addColorStop(0, al(c, 0.75));
+        gr.addColorStop(1, al(c, 0));
+        g.fillStyle = gr;
+        g.fillRect(x + dx - rad, y - rad, rad * 2, rad * 2);
+      }
+    }
+    for (let i = 0; i < 120; i++) {
+      g.fillStyle = al(k.text, 0.3 + r() * 0.5);
+      g.beginPath();
+      g.arc(x0 + r() * ww, y0 + r() * hh, 0.9 + r() * 1.6, 0, 7);
+      g.fill();
+    }
+    g.restore();
+  },
+};
+
+// ------------------------------------------------------------------ outfits that move
+// (kit.fx) Light over the cloth. glow is a small picture of the light (a tile
+// that repeats, so it can slide for ever); the mask is the outfit drawn again
+// in greys, white where the light shows. The light slides and its strength
+// changes: two numbers a frame, so it costs a phone next to nothing.
+const GREY = (v) => {
+  const n = Math.round(255 * Math.max(0, Math.min(1, v || 0)));
+  return 'rgb(' + n + ',' + n + ',' + n + ')';
+};
+// the outfit in mask colours
+export function maskKit(k) {
+  const l = k.fx.lit || {};
+  return { ...k, vest: GREY(l.vest), panel: GREY(l.panel), sleeve: GREY(l.sleeve ?? (k.sleeve ? 0 : l.panel)), text: GREY(l.text), chest: GREY(l.text), tee: GREY(l.tee), camo: (k.camo || []).map((_, i) => GREY((l.camo || [])[i])), shorts: GREY(l.shorts), shortsPanel: GREY(l.shortsPanel), stripe: GREY(l.stripe) };
+}
+export function glowTex(fx) {
+  const W = 512, H = 256, c = fx.c;
+  const t = canvas(W, H, (g) => {
+    const r = rnd(97);
+    // (everything is drawn nine times over, so the tile's edges meet)
+    const all = (f) => {
+      for (const dx of [0, -W, W]) for (const dy of [0, -H, H]) f(dx, dy);
+    };
+    g.fillStyle = '#000000';
+    g.fillRect(0, 0, W, H);
+    if (fx.art === 'flow') {
+      // colours running into one another round the body
+      const gr = g.createLinearGradient(0, 0, W, 0);
+      c.forEach((col, i) => gr.addColorStop(i / c.length, col));
+      gr.addColorStop(1, c[0]);
+      g.fillStyle = gr;
+      g.fillRect(0, 0, W, H);
+    } else if (fx.art === 'packets') {
+      // a faint glow everywhere, and bright packets with a tail behind them
+      g.fillStyle = al(c[0], 0.22);
+      g.fillRect(0, 0, W, H);
+      const rows = 12;
+      for (let j = 0; j < rows; j++) for (let i = 0; i < 2; i++) {
+        const x = r() * W, len = 46 + r() * 60, y = (j * H) / rows;
+        for (const dx of [0, -W, W]) {
+          const gr = g.createLinearGradient(x + dx - len, 0, x + dx, 0);
+          gr.addColorStop(0, al(c[0], 0));
+          gr.addColorStop(0.8, c[0]);
+          gr.addColorStop(1, c[1] || '#ffffff');
+          g.fillStyle = gr;
+          g.fillRect(x + dx - len, y, len, H / rows);
+        }
+      }
+    } else if (fx.art === 'fire') {
+      // tongues of flame, hotter in the middle
+      g.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 80; i++) {
+        const x = r() * W, y = r() * H, rx = 9 + r() * 15, ry = 24 + r() * 40, hot = r() < 0.4;
+        all((dx, dy) => {
+          g.save();
+          g.translate(x + dx, y + dy);
+          g.scale(1, ry / rx);
+          const gr = g.createRadialGradient(0, 0, 0, 0, 0, rx);
+          gr.addColorStop(0, al(hot ? c[1] : c[0], 0.8));
+          gr.addColorStop(1, al(c[0], 0));
+          g.fillStyle = gr;
+          g.fillRect(-rx, -rx, rx * 2, rx * 2);
+          g.restore();
+        });
+      }
+    } else if (fx.art === 'flash') {
+      // lightning: all one light (the strength does the flashing)
+      g.fillStyle = c[0];
+      g.fillRect(0, 0, W, H);
+    } else if (fx.art === 'glint') {
+      // a soft shine, and two bright bars leaning across it
+      g.fillStyle = al(c[0], 0.2);
+      g.fillRect(0, 0, W, H);
+      for (const [x, wd] of [[110, 64], [372, 34]]) for (const dx of [0, -W, W]) {
+        g.save();
+        g.transform(1, 0, -0.45, 1, x + dx + H * 0.22, 0);
+        const gr = g.createLinearGradient(-wd, 0, wd, 0);
+        gr.addColorStop(0, al(c[1], 0));
+        gr.addColorStop(0.5, c[1]);
+        gr.addColorStop(1, al(c[1], 0));
+        g.fillStyle = gr;
+        g.fillRect(-wd, 0, wd * 2, H);
+        g.restore();
+      }
+    } else if (fx.art === 'stars') {
+      // stars, a few of them bright enough to flare
+      for (let i = 0; i < 95; i++) {
+        const x = r() * W, y = r() * H, big = r() < 0.12, rad = big ? 2.4 + r() * 1.4 : 0.9 + r() * 1.3, col = c[i % c.length];
+        all((dx, dy) => {
+          g.fillStyle = al(col, big ? 1 : 0.55 + r() * 0.45);
+          g.beginPath();
+          g.arc(x + dx, y + dy, rad, 0, 7);
+          g.fill();
+          if (big) {
+            g.fillStyle = al(col, 0.5);
+            g.fillRect(x + dx - rad * 4, y + dy - 0.6, rad * 8, 1.2);
+            g.fillRect(x + dx - 0.6, y + dy - rad * 4, 1.2, rad * 8);
+          }
+        });
+      }
+    }
+  }, { tile: true });
+  // (the tile covers the trunk and, again, a sleeve: the jacket's two halves)
+  t.repeat.set(1, 2);
+  return t;
+}
+// lights a material: the glow where the mask says
+export function lightUp(mat, glow, mask) {
+  mat.emissive.set(0xffffff);
+  mat.emissiveMap = glow;
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uKitMask = { value: mask };
+    sh.fragmentShader = 'uniform sampler2D uKitMask;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= texture2D( uKitMask, vMapUv ).g;');
+  };
+  mat.customProgramCacheKey = () => 'kitfx';
+}
+// what is lit just now: { fx, glow, mats }
+const LIT = new Set();
+export function glowOn(fx, glow, mats) {
+  const e = { fx, glow, mats };
+  LIT.add(e);
+  return e;
+}
+export const glowOff = (e) => LIT.delete(e);
+// lightning: a low glow, then a flicker and a long flash, every few seconds
+const FLASH = 3.7;
+const flash = (t) => {
+  const c = t % FLASH, f = (a, d) => (c >= a && c < a + d ? 1 - (c - a) / d : 0);
+  return 0.32 + 1.8 * Math.max(f(0, 0.12), 0.7 * f(0.2, 0.1), f(0.34, 0.55));
+};
+// once a frame, for every lit outfit in the game (t: seconds)
+export function tickKits(t) {
+  for (const { fx, glow, mats } of LIT) {
+    const m = fx.mode;
+    const k = m === 'breathe' ? 0.78 + 0.22 * Math.sin(t * 1.7) : m === 'flicker' ? 0.8 + 0.13 * Math.sin(t * 9.1) + 0.07 * Math.sin(t * 23.7) : m === 'flash' ? flash(t) : 1;
+    glow.offset.set(((fx.vx || 0) * t) % 1, ((fx.vy || 0) * t) % 1);
+    for (const mat of mats) mat.emissiveIntensity = (fx.gain || 1) * k;
+  }
+}
+
 // ------------------------------------------------------------------ the jacket
 // The top half is the trunk: x runs round it (the middle of the front at both
 // edges, the middle of the back at the centre), y 0 the collar to 512 the hem.
 // The bottom half is a sleeve: x round it (0 the inside of the elbow, 256 the
 // outside of the arm, 512 the point of the elbow), y down to the cuff at 1024.
+// o.mask: the greys that say where an outfit's light shows (maskKit)
 export function jacketTex(k, o = {}) {
   return canvas(1024, 1024, (g, w) => {
     const H = 512;
@@ -184,6 +454,8 @@ export function jacketTex(k, o = {}) {
           g.fill();
         }
       }
+    } else if (ART[k.pattern]) {
+      ART[k.pattern](g, k, 0, 0, w, H, false);
     } else if (!o.plain) {
       // plain: a panel under each arm, shaped to the waist
       g.fillStyle = mix(k.vest, lum(k.vest) > 0.2 ? '#000000' : '#ffffff', 0.07);
@@ -197,7 +469,7 @@ export function jacketTex(k, o = {}) {
       }
     }
     // the sleeves' panel runs on up over the shoulder to a point by the collar
-    if (!o.jersey || k.panel !== k.vest) for (const [cx, s] of [[0.25, 1], [0.75, -1]]) {
+    if (!k.whole && (!o.jersey || k.panel !== k.vest)) for (const [cx, s] of [[0.25, 1], [0.75, -1]]) {
       // (s: which way is the front)
       g.beginPath();
       g.moveTo(w * (cx - s * 0.03), Y(0.7));
@@ -233,7 +505,7 @@ export function jacketTex(k, o = {}) {
     }
     stitch([[w * 0.31, Y(0.76)], [w * 0.5, Y(0.72)], [w * 0.69, Y(0.76)]]);
     // the zip, its flap and pull
-    if (!o.jersey) {
+    if (!o.jersey && !o.mask) {
       const zip = lum(k.vest) < 0.05 ? '#2b2f36' : '#0c0e12';
       g.fillStyle = zip;
       g.fillRect(0, 0, 6, H);
@@ -271,7 +543,8 @@ export function jacketTex(k, o = {}) {
     const tee = hex(k.tee);
     g.fillStyle = tee;
     g.fillRect(0, H, w, H);
-    if (!o.jersey || k.panel !== k.vest) {
+    if (k.whole) ART[k.pattern](g, k, 0, H, w, H, true);
+    else if (!o.jersey || k.panel !== k.vest) {
       const L = (y) => w * (0.075 + 0.05 * y), R = (y) => w * (0.5 - 0.07 * y);
       const shape = () => {
         g.beginPath();
@@ -292,7 +565,7 @@ export function jacketTex(k, o = {}) {
           g.ellipse(r() * w, H + r() * H, 30 + r() * 50, 12 + r() * 20, r() * 3, 0, 7);
           g.fill();
         }
-      }
+      } else if (ART[k.pattern]) ART[k.pattern](g, k, 0, H, w, H, true);
       g.restore();
       shape();
       g.strokeStyle = seam;
@@ -304,7 +577,7 @@ export function jacketTex(k, o = {}) {
     g.fillRect(0, 988, w, 36);
     g.fillStyle = mix(tee, '#000000', 0.7);
     g.fillRect(w * 0.2, 992, w * 0.24, 26);
-  });
+  }, o.mask ? { data: true, scale: 0.5 } : {});
 }
 
 // ------------------------------------------------------------------ the life vest
@@ -357,25 +630,31 @@ export function pfdTex(k) {
 // ------------------------------------------------------------------ the shorts
 // top half: the seat, with its waistband; bottom half: a leg (x round it from
 // the back: 128 the inside of the leg, 256 the front, 384 the outside)
-export function shortsTex(k) {
+export function shortsTex(k, o = {}) {
   return canvas(512, 512, (g, w, h) => {
     g.fillStyle = k.shorts;
     g.fillRect(0, 0, w, h);
     const dark = lum(k.shorts) < 0.3;
-    // the panel up the outside of each leg, its stripe
-    g.fillStyle = k.shortsPanel;
-    g.beginPath();
-    g.moveTo(w * 0.81, 256);
-    g.lineTo(w * 0.72, 256);
-    g.quadraticCurveTo(w * 0.69, 400, w * 0.62, h);
-    g.lineTo(w * 0.81, h);
-    g.fill();
-    g.strokeStyle = k.stripe;
-    g.lineWidth = 5;
-    g.beginPath();
-    g.moveTo(w * 0.72, 256);
-    g.quadraticCurveTo(w * 0.69, 400, w * 0.62, h);
-    g.stroke();
+    if (k.whole) {
+      // (the outfit's print, all over)
+      ART[k.pattern](g, k, 0, 0, w, 256, false);
+      ART[k.pattern](g, k, 0, 256, w, 256, true);
+    } else {
+      // the panel up the outside of each leg, its stripe
+      g.fillStyle = k.shortsPanel;
+      g.beginPath();
+      g.moveTo(w * 0.81, 256);
+      g.lineTo(w * 0.72, 256);
+      g.quadraticCurveTo(w * 0.69, 400, w * 0.62, h);
+      g.lineTo(w * 0.81, h);
+      g.fill();
+      g.strokeStyle = k.stripe;
+      g.lineWidth = 5;
+      g.beginPath();
+      g.moveTo(w * 0.72, 256);
+      g.quadraticCurveTo(w * 0.69, 400, w * 0.62, h);
+      g.stroke();
+    }
     // the inside and outside seams, the hem
     g.strokeStyle = dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.25)';
     g.lineWidth = 2.5;
@@ -391,7 +670,7 @@ export function shortsTex(k) {
     g.stroke();
     g.fillStyle = 'rgba(0,0,0,0.35)';
     g.fillRect(0, 0, w, 46);
-  });
+  }, o.mask ? { data: true, scale: 0.5 } : {});
 }
 
 // ------------------------------------------------------------------ the shoes
