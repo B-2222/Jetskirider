@@ -6362,8 +6362,11 @@ class Game {
     u.rpmFill.style.transform = `scaleX(${clamp(0.08 + rn * 0.92, 0, 1).toFixed(3)})`;
     const lim = this.audio.limiter || (T.rpmN > 1.02 && this.phys.ctrl.throttle > 0.5 ? 1 : 0);
     const rpmTop = T.lcArmed ? this.spec.idleRpm + (this.spec.maxRpm - this.spec.idleRpm) * (((this.spec.launchRpm ?? 0.62) - 0.11) / 0.89) : this.spec.maxRpm;
-    const rpmShow = lim > 0.5 ? rpmTop - (Math.sin(performance.now() * 0.069) > 0 ? 0 : 350) : this.spec.idleRpm + (this.spec.maxRpm - this.spec.idleRpm) * Math.min(rn, 1);
+    // (a cammed motor at idle: the revs jump with every bark)
+    const lopeRpm = (this.spec.lopeRpm || 0) * (T.lope || 0) * (T.lopeQ || 0);
+    const rpmShow = lim > 0.5 ? rpmTop - (Math.sin(performance.now() * 0.069) > 0 ? 0 : 350) : this.spec.idleRpm + (this.spec.maxRpm - this.spec.idleRpm) * Math.min(rn, 1) + lopeRpm;
     set('rpm', u.rpmVal, String(Math.round(rpmShow / 50) * 50));
+    if (lopeRpm) u.rpmFill.style.transform = `scaleX(${clamp(0.08 + (rn + lopeRpm / (this.spec.maxRpm - this.spec.idleRpm)) * 0.92, 0, 1).toFixed(3)})`;
     u.rpmFill.classList.toggle('lim', lim > 0.5);
     const trim = this.phys.trim;
     const lit = Math.round(trim * 4);

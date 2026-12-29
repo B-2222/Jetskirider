@@ -575,7 +575,7 @@ export class SkiEffects {
     // (a cammed motor at idle: the pump coughs a boil of white water out with
     // each bark and hardly stirs the water between them)
     const lopes = sp.lope && pw <= 0.03;
-    const cough = lopes ? 0.12 + 1.1 * (T.lope || 0) : 1, coughUp = lopes ? 0.25 + 0.45 * (T.lope || 0) : 1;
+    const cough = lopes ? 0.06 + 0.6 * (T.lope || 0) : 1, coughUp = lopes ? 0.2 + 0.4 * (T.lope || 0) : 1;
     this.acc.jet += (jetDrive ? 420 + 4200 * R : 220 + 1700 * R) * nOff * dn * dt * (jetDrive ? (pw > 0.03 ? 1 : 0.15 * cough) : 0.08 * idle + 0.92 * kick) * (sub > 0 || jetDrive ? 1 : 0);
     let n = this.acc.jet | 0;
     this.acc.jet -= n;

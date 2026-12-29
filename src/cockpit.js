@@ -1108,8 +1108,8 @@ export class BoatHelm {
     this.driver.update(-(T.steerAngle || 0) * 5, dt);
     const sp = this.spec;
     this.speed = damp(this.speed, (T.speed || 0) * 3.6, 8, dt);
-    const rpm = (sp.idleRpm || 700) + ((sp.maxRpm || 6000) - (sp.idleRpm || 700)) * clamp(((T.rpmN || 0) - 0.11) / 0.89, 0, 1.03);
-    this.rpm = damp(this.rpm, rpm / 1000, 10, dt);
+    const rpm = (sp.idleRpm || 700) + ((sp.maxRpm || 6000) - (sp.idleRpm || 700)) * clamp(((T.rpmN || 0) - 0.11) / 0.89, 0, 1.03) + (sp.lopeRpm || 0) * (T.lope || 0) * (T.lopeQ || 0); // (a cammed motor's revs jump with each bark)
+    this.rpm = damp(this.rpm, rpm / 1000, sp.lopeRpm ? 22 : 10, dt);
     const tu = sp.trimUp || 0.3, td = sp.trimDown || 0.1;
     this.trim = damp(this.trim, clamp(((T.trimAngle || 0) + td) / (tu + td), 0, 1), 6, dt);
     for (const g of this.dials) g.set(g.kind === 'speed' ? this.speed : g.kind === 'rpm' ? this.rpm : this.trim);

@@ -685,7 +685,7 @@ SKIS.push(
     turnR: 4.2, grip: 66, gMax: 2.3, slide: 0.64, sternBias: 1.05, carve: 1.0, unhook: 0.45,
     leanTorque: 330, yawK: 2.2, bankK: 0.5, bankMax: 0.34, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
     hullK: 1.25, drive: 'jet', rooster: 3.0, cgAft: 0.16, trimLift: 0.08, holeLift: 4.4,
-    lope: 1,
+    lope: 1.35, lopeRpm: 950, // (the cam: how hard the hull hops at idle, and how far the revs jump with each bark)
     drives: 1, idleRpm: 850, maxRpm: 6800, cyl: 8, supercharged: false,
     stats: { speed: 0.62, accel: 0.82, grip: 0.8, tricks: 0.15 },
     colorways: [
