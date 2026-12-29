@@ -638,6 +638,7 @@ class Game {
     this.box.stage = 'graphics level';
     this.ultra = new Ultra(this);
     this.quality = new Quality(this, gs);
+    this.breakers.noCut = !!gs.safe; // (see where breakers.js uses it)
     // (plainer riders on phones, and where the graphics are light)
     if (this.mobile || this.quality.wantsLite) {
       setRiderDetail(0.72);

@@ -46,6 +46,7 @@
       <div class="nogo-btns">
         <a class="nogo-main" id="nogoOpen" href="#" hidden>OPEN IN BROWSER</a>
         <button class="nogo-main" id="nogoReload" type="button" hidden>RELOAD</button>
+        <button class="nogo-main" id="nogoPlay" type="button" hidden>PLAY</button>
         <button class="nogo-main" id="nogoResults" type="button" hidden>COPY THE RESULTS</button>
         <button class="nogo-alt" id="nogoLight" type="button" hidden>USE LIGHT GRAPHICS</button>
         <button class="nogo-alt" id="nogoCopy" type="button">COPY LINK</button>
@@ -68,7 +69,7 @@
     var shown = false;
     var go = null;
     var LOST = 'jr-gl-lost'; // the game's notes of when its 3D picture was taken away (blackbox.js)
-    var SAFE = 'jr-gl-safe'; // set when the next start is to be a safe one (blackbox.js)
+    var SAFE = 'jr-gl-safe2'; // set when the next start is to be a safe one (blackbox.js)
     var GFX = 'jetski-rider-gfx'; // the graphics the player chose (quality.js)
     var why3d = ''; // the browser's own words on why it gave no 3D
     var BOOT = 'jr-boot'; // how far this start has got (blackbox.js keeps it up to date; a page that leaves in good order takes it away)
@@ -127,8 +128,13 @@
     // couple of minutes). The page after the last start lists them all, to
     // be copied and sent. ?probe=0 forgets it.
     var PROBE = 'jr-probe';
-    var STEPS = ['nowaves', 'nomesh', 'nocut', 'meshstill', 'meshplain', 'seaoff', 'small', 'asis'];
-    var STEP_IS = { nowaves: 'no surf waves', nomesh: 'waves without the breaking-wave mesh', nocut: 'the mesh, the sea not cut away under it', meshstill: 'the mesh, its numbers sent only now and then', meshplain: 'the mesh in one plain colour', seaoff: 'no sea drawn', small: 'everything, a quarter of the pixels', asis: 'everything, every draw checked' };
+    // (the first test, 2026-12-29: nowaves, nomesh, nocut, meshstill, meshplain,
+    // seaoff, small, asis. It found the sea's cut under a breaking wave. This
+    // one tries the fix, and other ways of cutting only if the fix loses its
+    // picture too; ?probe=why tells which half of the fix does it)
+    var STEPS = ['fix', 'cutvary', 'cuta2c', 'nocut'];
+    var STEPS_WHY = ['cuttop', 'cutoldfn'];
+    var STEP_IS = { fix: 'the game as it is now, with the fix', cutvary: 'the cut worked out at the corners of the sea\'s triangles', cuta2c: 'the cut with nothing thrown away', cuttop: 'the new cut, thrown away first as before', cutoldfn: 'the cut worked out as at first, thrown away last', nowaves: 'no surf waves', nomesh: 'waves without the breaking-wave mesh', nocut: 'the mesh, the sea not cut away under it', meshstill: 'the mesh, its numbers sent only now and then', meshplain: 'the mesh in one plain colour', seaoff: 'no sea drawn', small: 'everything, a quarter of the pixels', asis: 'everything, every draw checked' };
     var probe = null;
     function probeSave() { try { localStorage.setItem(PROBE, JSON.stringify(probe)); } catch (e) { /* no storage */ } }
     function probeGot(n) {
@@ -141,17 +147,17 @@
     // No surf and it still goes: is it the sea at all, and does it take
     // longer on fewer pixels?)
     function probeNext() {
-      for (; probe.i < STEPS.length; probe.i++) {
-        var n = STEPS[probe.i];
-        if (n === 'nomesh' && probeGot('nowaves') !== 'ok') continue;
-        if (n === 'nocut' && probeGot('nomesh') !== 'ok') continue;
-        if ((n === 'meshstill' || n === 'meshplain') && (!probeGot('nocut') || probeGot('nocut') === 'ok')) continue;
-        if (n === 'seaoff' && probeGot('nowaves') === 'ok') continue;
-        if (n === 'small' && probeGot('nomesh') === 'ok') continue;
+      var list = probe.why ? STEPS_WHY : STEPS;
+      for (; probe.i < list.length; probe.i++) {
+        var n = list[probe.i];
+        // (the fix kept its picture: that is the whole test)
+        if (!probe.why && n !== 'fix' && probeGot('fix') === 'ok') continue;
         return n;
       }
       return '';
     }
+    // (the fix kept its picture)
+    function probePass() { return !!probe && !probe.why && !probe.next && probeGot('fix') === 'ok'; }
     try {
       var pq = /[?&]probe=([^&#]*)/.exec(location.search);
       if (pq && test && window.Promise) {
@@ -159,12 +165,14 @@
         else {
           // (?probe=new: from its first start again. The address becomes
           // ?probe=1, so the loads that follow carry on with it)
-          if (pq[1] === 'new') {
-            history.replaceState(null, '', location.pathname + location.search.replace(/([?&]probe=)new/, function (m, a) { return a + '1'; }) + location.hash);
+          var fresh = pq[1] === 'new' || pq[1] === 'why';
+          if (fresh) {
+            history.replaceState(null, '', location.pathname + location.search.replace(/([?&]probe=)(new|why)/, function (m, a) { return a + '1'; }) + location.hash);
             localStorage.removeItem(PROBE);
           }
           probe = JSON.parse(localStorage.getItem(PROBE) || 'null');
-          if (!probe || !probe.res || Date.now() - probe.t0 > 3600000) probe = { t0: Date.now(), i: 0, res: [] };
+          // (v: which test this is. One kept from the first test is not carried on with)
+          if (!probe || !probe.res || probe.v !== 2 || Date.now() - probe.t0 > 3600000) probe = { v: 2, why: pq[1] === 'why' ? 1 : 0, t0: Date.now(), i: 0, res: [] };
           // (a start that never said how it went: the browser ended its page.
           // Not one they left themselves, by loading the page again or closing
           // it: the page says so as it goes, below, and that start is made again)
@@ -316,7 +324,7 @@
       shown = true;
       // (the buttons and the heading as they are for most pages: a page may
       // come up after another one)
-      el('nogoOpen').hidden = el('nogoReload').hidden = el('nogoResults').hidden = el('nogoLight').hidden = el('nogoTry').hidden = true;
+      el('nogoOpen').hidden = el('nogoReload').hidden = el('nogoPlay').hidden = el('nogoResults').hidden = el('nogoLight').hidden = el('nogoTry').hidden = true;
       // (over a game that was running, the page covers the whole window: style.css)
       el('nogo').className = window.jrStarted ? 'late' : '';
       el('nogoCopy').hidden = false;
@@ -329,12 +337,14 @@
       kindShown = kind;
       if (probe && (kind === 'probe' || kind === 'blocked' || kind === 'webgl')) {
         // (the self-running test: it is over, or its next start waits for 3D)
-        var fin = kind === 'probe';
-        say('nogoTitle', fin ? 'TEST FINISHED' : 'THE TEST IS WAITING');
-        say('nogoWhy', fin ? 'That was every start. Thank you.' : probe.res.length ? 'The last start lost its 3D picture, which is what this test is looking for. The browser lets the game back in after about two minutes, and the test carries on by itself.' : 'The browser is not letting this site use 3D graphics just now (it does that for a couple of minutes after the game loses its picture). The test starts by itself as soon as it can.');
-        say('nogoHow', fin ? 'Press COPY THE RESULTS and paste them to Claude.' : 'Leave this page open and in front. It says TEST FINISHED when it is done.');
+        var fin = kind === 'probe', pass = fin && probePass();
+        say('nogoTitle', pass ? 'TEST PASSED' : fin ? 'TEST FINISHED' : 'THE TEST IS WAITING');
+        say('nogoWhy', pass ? 'The game kept its 3D picture for the whole test, with the new surf in it.' : fin ? 'That was every start. Thank you.' : probe.res.length ? 'The last start lost its 3D picture, which is what this test is looking for. The browser lets the game back in after about two minutes, and the test carries on by itself.' : 'The browser is not letting this site use 3D graphics just now (it does that for a couple of minutes after the game loses its picture). The test starts by itself as soon as it can.');
+        say('nogoHow', pass ? 'Press PLAY and go for a surf. If the picture ever goes again, send Claude a screenshot of the page that comes up.' : fin ? 'Press COPY THE RESULTS and paste them to Claude.' : 'Leave this page open and in front. It says TEST FINISHED when it is done.');
         el('nogoCopy').hidden = true;
         el('nogoResults').hidden = !fin;
+        el('nogoResults').className = pass ? 'nogo-alt' : 'nogo-main';
+        el('nogoPlay').hidden = !pass;
         if (fin) {
           el('nogoTry').textContent = 'Run the test again';
           el('nogoTry').hidden = false;
@@ -453,6 +463,15 @@
         return g();
       }
       location.reload();
+    };
+    // (the test passed: on with the game itself, and not on the safe graphics
+    // that the lost pictures before the fix had set for its next starts)
+    el('nogoPlay').onclick = function () {
+      try {
+        localStorage.removeItem(PROBE);
+        localStorage.removeItem(SAFE);
+      } catch (e) { /* no storage */ }
+      location.href = location.pathname;
     };
     el('nogoDetails').onclick = el('nogoResults').onclick = function () {
       var b = this, text = el('nogoTitle').textContent + '\n' + el('nogoMore').textContent, done = function () { b.textContent = b.id === 'nogoResults' ? 'COPIED' : 'Copied'; };

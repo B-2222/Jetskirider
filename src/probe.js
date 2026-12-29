@@ -17,6 +17,19 @@
 //   seaoff   no sea drawn at all (main.js)
 //   small    everything, on a quarter of the pixels (main.js)
 //   asis     everything, and every single thing drawn asked after (blackbox.js)
+// What those found on an M5 MacBook (2026-12-29): the picture is lost only
+// when the sea is cut away under a breaking wave (nocut kept it, asis lost it
+// while the sea was being drawn). The second test tries the fix, and other
+// ways of cutting the sea away only if the fix loses its picture too:
+//   fix      the game as it is now: the cut pixels thrown away as the last
+//            thing the sea's shader does (water.js)
+//   cutvary  the cut worked out at each corner of the sea's triangles, not at
+//            each pixel (water.js)
+//   cuta2c   nothing thrown away: the cut pixels drawn with no cover, which
+//            needs smoothed edges to be on (water.js)
+// and, to tell which half of the fix does it (?probe=why):
+//   cuttop   the new cut, thrown away first as it used to be (water.js)
+//   cutoldfn the cut worked out as it was at first, thrown away last (surf.js)
 // Every test start is on the same graphics (the light ones from their first
 // step: quality.js), so the starts differ in the switch alone.
 export const PROBE = (typeof window !== 'undefined' && window.jrProbe) || {};

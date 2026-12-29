@@ -292,6 +292,7 @@ export class Breakers {
       // (a test start may draw it in one plain colour: probe.js)
       fragmentShader: PROBE.meshplain ? 'void main() { gl_FragColor = vec4(0.1, 0.45, 0.55, 1.0); }' : ocean.material.fragmentShader,
     });
+    this.material.alphaToCoverage = !!PROBE.cuta2c; // (a test start: probe.js)
     this._n = this._tick = 0; // (for a test start that leaves the strips' numbers be: probe.js)
     this.mesh = new THREE.Mesh(this.strip(false), this.material);
     this.mesh.frustumCulled = false;
@@ -389,7 +390,10 @@ export class Breakers {
     if (PROBE.nomesh) n = 0;
     this.mesh.geometry.instanceCount = n;
     this.mesh.visible = n > 0;
-    this.ocean.uniforms.uSurfCut.value = n > 0 && !PROBE.nocut ? 1 : 0;
+    // (noCut: a safe start leaves the sea whole. It shows through the wave's
+    // mesh in places, but the cut is the one thing in the surf that has lost
+    // a device its whole 3D picture: main.js sets it)
+    this.ocean.uniforms.uSurfCut.value = n > 0 && !PROBE.nocut && !this.noCut ? 1 : 0;
 
     this.effects(dt, t, ski, density);
     this.rider(t, ski);
