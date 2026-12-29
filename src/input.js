@@ -500,9 +500,6 @@ export class Input {
       this.steerSmooth += clamp(diff, -rate * dt, rate * dt);
     }
     s.steer = clamp(this.steerSmooth, -1, 1);
-    // (what is being asked for right now, not ramped: for anything that
-    // does its own easing)
-    s.steerRaw = clamp(steerT, -1, 1);
     s.throttle = throttle;
     s.brake = brake;
     s.lean = lean;

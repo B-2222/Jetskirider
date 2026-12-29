@@ -452,9 +452,7 @@ export class Remote {
     o.crouch = clamp(a[9], 0, 1.6);
     o.k = clamp(a[10], 0, 2);
     o.nose = clamp(a[11], 0, 1);
-    // (the grab, with which grab it is in its third decimal place)
-    o.gk = clamp(Math.round(a[12] * 1000) % 10, 0, 3);
-    o.grab = clamp(Math.floor(a[12] * 100 + 0.01) / 100, 0, 1);
+    o.grab = clamp(a[12], 0, 1);
     o.tp = typeof tp === 'string' ? tp.slice(0, 64) : null;
   }
 
@@ -546,7 +544,6 @@ export class Remote {
     rs.crouch = o.crouch;
     rs.nose = o.nose;
     rs.air.grab = o.grab;
-    rs.air.gk = o.gk || 1;
     rs.towUp = o.mode === 'tow' ? clamp(o.k, 0, 1) : 0;
     if (o.mode === 'pop') rs.modeT = clamp(o.k, 0, 1) * rs.popT;
     if (o.mode === 'wipe') rs.wipe.t = clamp(o.k, 0, 1) * rs.wipe.hold;

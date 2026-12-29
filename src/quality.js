@@ -15,7 +15,7 @@ const KEY = 'jetski-rider-gfx';
 const SLOW_KEY = 'jetski-rider-gfx-slow'; // when this computer was found too slow
 const TIER_KEY = 'jetski-rider-gfx-tier'; // the step it settled on: "step,when,smooth edges (1) or not (0)"
 const SLOW_DAYS = 14;
-export const GFX_MODES = ['auto', 'mobile', 'full', 'ultra'];
+export const GFX_MODES = ['auto', 'mobile', 'full'];
 
 // pr: pixels drawn per screen point; dens: how much spray; shadow: redraw the
 // shadow every so many frames (0: none at all); plain: the plainest water, and
@@ -79,8 +79,7 @@ export function gfxStart(coarse) {
   } catch {
     /* storage unavailable */
   }
-  // (ULTRA is for a strong computer: never on a phone)
-  const mode = GFX_MODES.includes(m) && !(m === 'ultra' && coarse) ? m : 'auto';
+  const mode = GFX_MODES.includes(m) ? m : 'auto';
   const slowPC = fresh(slow);
   const guess = !coarse && mode === 'auto' && !slowPC && weakComputer();
   const lite = mode === 'mobile' || (mode === 'auto' && (coarse || slowPC || guess));
@@ -125,11 +124,6 @@ export class Quality {
     return TIERS.length - (this.g.mobile ? 2 : 1);
   }
 
-  // ULTRA: only ever because the player picked it
-  get wantsUltra() {
-    return this.mode === 'ultra' && !this.g.mobile;
-  }
-
   // AUTO on a computer is watching the frame rate (and may go lighter)
   get watching() {
     return this.mode === 'auto' && !this.g.mobile && !this.lite;
@@ -165,9 +159,7 @@ export class Quality {
   apply() {
     const g = this.g;
     const on = this.wantsLite;
-    // (ULTRA comes off before anything else changes, and goes on last)
-    if (!this.wantsUltra) this.applyUltra(false);
-    if (on === this.lite) return this.applyUltra(this.wantsUltra);
+    if (on === this.lite) return;
     // (the glow is only set up once the full graphics are asked for)
     if (!on && g.wantPost && !g.composer) g.setupPost(true);
     if (!this.full) this.full = { pr: g.maxPR, dens: g.effects.density, spray: g.spray.max, shadow: g.sun.shadow.mapSize.x, bloom: g.wantPost === undefined ? g.bloomOn : g.wantPost };
@@ -219,28 +211,6 @@ export class Quality {
       g.resize();
     }
     g.onQuality?.();
-    this.applyUltra(this.wantsUltra);
-  }
-
-  // ULTRA, on top of FULL: see-through water (ultra.js), a sharper picture
-  // (more pixels than the screen has, up to twice), sharper shadows, finer foam
-  applyUltra(on) {
-    const g = this.g, F = this.full;
-    if (!F || !g.ultra || on === !!this.ultra) return;
-    this.ultra = on;
-    g.maxPR = g.pr = on ? Math.min(2, Math.max(F.pr, (window.devicePixelRatio || 1) * 1.25)) : F.pr;
-    g.foam.setRes(on ? 2048 : 1024);
-    const sh = g.sun.shadow;
-    const size = on ? 4096 : F.shadow;
-    if (sh.mapSize.x !== size) {
-      sh.mapSize.set(size, size);
-      if (sh.map) {
-        sh.map.dispose();
-        sh.map = null;
-      }
-    }
-    g.ultra.set(on);
-    g.resize();
   }
 
   use(i, keep = true) {
