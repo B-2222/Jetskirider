@@ -35,7 +35,7 @@ const G = 9.81;
 const MASS = 80; // rider and board
 const ROPE_K = 2600; // N per metre of stretch (a little stretch, like poly line)
 const ROPE_C = 340; // N per m/s
-const LATE = 0.2; // s after leaving the wake you can still pop
+const LATE = 0.3; // s after leaving the wake you can still pop
 const ARM = 1500; // above this the arms give: elbows straighten, the hips get pulled over the board
 const HANDLE_MAX = 2500; // more than this in the hands for a moment and it's pulled out of them
 const HIP = 0.8; // the handle's height over the board
@@ -654,7 +654,7 @@ export class Boarder {
     else this.handle.copy(this.pos).addScaledVector(_f, HIP).addScaledVector(this.ropeDir, 0.3);
     const F = this.rope(E);
     // pulled out of your hands
-    if (this.hold && this.tension > HANDLE_MAX) {
+    if (this.hold && this.tension > HANDLE_MAX * (this.grip || 1)) {
       this.yankT += h;
       if (this.yankT > 0.2) this.letGo('yanked');
     } else this.yankT = 0;
@@ -736,7 +736,9 @@ export class Boarder {
       const lip = clamp(vys1 / 2.5, 0, 1);
       const edgeK = 0.6 + 0.4 * smoothstep(0.15, 0.6, Math.abs(this.edge));
       const pullK = 0.8 + 0.4 * smoothstep(150, 900, this.tension);
-      const pv = (0.8 + 1.2 * this.charge + 0.9 * this.charge * lip) * edgeK * pullK;
+      // (generous: a full load let go at the top is a second and more of air
+      // behind any ski or boat, room for a flip)
+      const pv = (1.1 + 1.9 * this.charge + 1.3 * this.charge * lip) * edgeK * pullK;
       this.events.push({ type: 'pop', lip, charge: this.charge });
       this.charge = 0;
       this.vel.y = Math.max(this.vel.y, vys1) + pv;
@@ -823,7 +825,7 @@ export class Boarder {
     // moment and you still get some pop out of it (less the later it is)
     if (A.late > 0.05) {
       if (!I.load && A.t < LATE) {
-        const pv = (0.5 + 0.9 * A.late) * (1 - A.t / LATE);
+        const pv = (0.7 + 1.3 * A.late) * (1 - A.t / LATE);
         this.vel.y += pv;
         A.popped = true;
         this.events.push({ type: 'pop', lip: 0, charge: A.late, late: true });
@@ -1115,7 +1117,8 @@ export function nameTrick(A, ev, wakeW) {
   if (parts.length > 1) pts *= 1.25;
   let label = parts.join(' + ');
   if (w2w) {
-    label = 'WAKE TO WAKE ' + label;
+    // (a plain jump right across is just WAKE TO WAKE)
+    label = label === 'WAKE JUMP' ? 'WAKE TO WAKE' : 'WAKE TO WAKE ' + label;
     pts *= 1.35;
   }
   if (ev.sw !== A.sw && spins % 2 === 1) pts += 80; // landed switch

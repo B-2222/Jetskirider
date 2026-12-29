@@ -221,7 +221,7 @@ export class WakeMode {
     if (g.spec.L > 40) return 'A ship is too big to tow you. Take a ski or a smaller boat.';
     if (g.race.state === 'run' || g.race.state === 'grid' || g.raceQ) return 'Not in the middle of a race.';
     if (g.cops.active || g.taxi.carrying || g.drag.state !== 'idle' || g.schooling || (g.surfSchool && g.surfSchool.on)) return 'Finish what you are doing first.';
-    if (T.speed > 4) return 'Slow right down first, then ' + (g.mobile ? 'tap <b>WAKE</b>.' : 'press ' + this.k('wake') + '.');
+    if (T.speed > 6) return 'Slow down first, then ' + (g.mobile && !g.input.usingGamepad ? 'tap <b>WAKE</b>.' : 'press ' + this.k('wake') + '.');
     if (g.world.depthAt(p.px, p.pz) < 2.5) return 'Too shallow here. Head out to deeper water first.';
     return '';
   }
@@ -427,7 +427,7 @@ export class WakeMode {
     g.storeSet('wake-kmh', String(P.kmh));
     g.storeSet('wake-rope', String(P.m));
     if (this.rope) this.rope.len = P.m - BRIDLE;
-    this.tip('Tow speed <b>' + P.kmh + ' km/h</b> · rope <b>' + P.m + ' m</b>.' + (dv > 0 ? ' Faster is bigger air, and harder landings.' : dl ? ' A longer rope puts you where the wake is wider.' : ''), 2.2);
+    this.tip('Tow speed <b>' + P.kmh + ' km/h</b> · rope <b>' + P.m + ' m</b>.' + (dv ? ' A slower boat leaves a bigger wake. A faster one gives you more speed across it.' : dl ? ' A longer rope puts you where the wake is wider.' : ''), 2.2);
     this.hudKey = '';
   }
 
@@ -438,6 +438,9 @@ export class WakeMode {
     if (!this.on) return;
     this.readInput(ctl);
     this.driver(dt);
+    // (while the boat is still getting up to speed the handle stays in your
+    // hands through a jerk that would pull it out at full speed)
+    if (this.b) this.b.grip = this.ai.state === 'cruise' ? 1 : 1.7;
   }
 
   readInput(ctl) {
@@ -454,7 +457,10 @@ export class WakeMode {
     // Space or W (RT on a controller, the LOAD / POP button on a phone):
     // crouch and load the line
     const loadKey = ctl.throttle > 0.3 || (kb && ctl.lean < -0.5);
-    I.steer = ctl.steer;
+    // (easy on the edges until the boat is up to speed: a hard cut while it
+    // is still pulling you up only rips the handle out of your hands)
+    this.ease = damp(this.ease === undefined ? 0.35 : this.ease, this.ai.state === 'cruise' ? 1 : 0.35, 0.5, 1 / 60);
+    I.steer = ctl.steer * this.ease;
     // (a spin starts from a fresh press in the air: the carve you held into
     // the wake doesn't throw one by itself. The raw key or stick, so a quick
     // press counts)
@@ -636,7 +642,9 @@ export class WakeMode {
     b.step(h, this.E, this.I);
     if (b.tension > 0) {
       const p = this.g.phys;
-      const k = (b.tension / (p.m || this.g.spec.mass || 400)) * h;
+      // (the driver leans on the throttle as you cut: a light ski is not
+      // hauled back as if nobody were driving it)
+      const k = (b.tension / Math.max((p.m || this.g.spec.mass || 400) + 150, 800)) * h;
       p.vx -= b.ropeDir.x * k;
       p.vz -= b.ropeDir.z * k;
     }
@@ -921,7 +929,14 @@ export class WakeMode {
     const g = this.g, b = this.b;
     const S = g.wakeSchool;
     const teach = (S && S.on && S.wantsCall()) || (this.stats.landed < 3 && !(S && S.on));
-    const now = b.mode === MODE.RIDE && b.charge > 0.25 && b.vys > 0.7;
+    // (called a moment early, as the wake's face comes up ahead of you: by
+    // the time you have let go you are at the top)
+    let now = false;
+    if (b.mode === MODE.RIDE && b.charge > 0.15 && Math.abs(this.lat) < this.wakeHalf() + 3) {
+      const S0 = this.E.sample(b.pos.x, b.pos.z, this._c0 || (this._c0 = {})).h;
+      const S1 = this.E.sample(b.pos.x + b.vel.x * 0.16, b.pos.z + b.vel.z * 0.16, this._c1 || (this._c1 = {})).h;
+      now = b.vys > 0.6 || S1 - S0 > 0.12;
+    }
     this.popNow = now;
     if (!teach) return this.shout('');
     if (now) {

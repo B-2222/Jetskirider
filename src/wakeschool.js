@@ -278,7 +278,7 @@ export class WakeSchool {
       u.text.innerHTML = 'You start in the water, holding the handle. Do nothing: the boat takes up the rope and pulls you up onto the board. Ride for a moment once you are up.';
     } else if (id === 'carve') {
       this.title('CARVE OUT WIDE');
-      u.text.innerHTML = (t ? 'Push ' + k('steer') + ' left or right' : 'Hold ' + k('steer')) + ' to lean on an edge and cut across behind the boat. Go out past the wake on one side, then cut back through it and out past the other.';
+      u.text.innerHTML = (t ? 'Push ' + k('steer') + ' left or right' : 'Hold ' + k('steer').replace(' and ', ' or ')) + ' to lean on an edge and cut across behind the boat. Go out past the wake on one side, then cut back through it and out past the other.';
     } else if (id === 'jump') {
       this.title('JUMP THE WAKE');
       u.text.innerHTML = 'Go out wide, then cut back in hard at the wake. As you come up to it, hold ' + k('pop') + ' to crouch, and let go right at the top. Land with the board pointing the way you are going.';
@@ -433,7 +433,7 @@ export class WakeSchool {
       (this.won ? '<b>Wake School pays once, and you passed all five.</b> ' : '') +
       'There is more in the air: ' + k('flip') + ' for flips and ' + k('roll') + ' for rolls. ' +
       (this.touch ? 'The card sets the tow speed and the rope.' : '<kbd>[</kbd> and <kbd>]</kbd> set the tow speed, <kbd>,</kbd> and <kbd>.</kbd> the rope.') +
-      ' A faster boat and a longer rope make for bigger air.';
+      ' A slower boat leaves a bigger wake.';
     this.acts([['KEEP RIDING', () => this.close(), true]]);
   }
 
