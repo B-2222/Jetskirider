@@ -42,8 +42,11 @@ export class Aboard {
       water: () => -1e4,
       // (a hand's width ahead of you, so you stop at a wall, not in it)
       blocked: (x, z, y, dx, dz) => {
-        const l = Math.hypot(dx, dz) || 1;
-        return this.on.deck.wall(x + (dx / l) * 0.2, z + (dz / l) * 0.2, y + 0.62, y + 1.25);
+        const l = Math.hypot(dx, dz) || 1, d = this.on.deck;
+        if (d.wall(x + (dx / l) * 0.2, z + (dz / l) * 0.2, y + 0.62, y + 1.25)) return true;
+        // (the edge of the deck holds you: over the side takes a jump)
+        // (where you would stand, and a little further: no stepping into a gap)
+        return !this.jump && (d.top(x, z, y + 0.7) === NO_DECK || d.top(x + (dx / l) * 0.12, z + (dz / l) * 0.12, y + 0.7) === NO_DECK);
       },
     };
   }
@@ -111,6 +114,7 @@ export class Aboard {
       return true;
     }
     this.on = { r, peer: r.peer, id: r.spec.id, deck, x: s.x, y: s.y, z: s.z, yaw: 0 };
+    this.jump = false;
     this.M.compose(r.group.position, r.group.quaternion, ONE);
     this.Q.copy(r.group.quaternion);
     w.v = w.vy = w.lift = w.turnV = 0;
@@ -158,7 +162,10 @@ export class Aboard {
     const A = this.on, g = this.g, w = g.walker;
     w.pos.set(A.x, A.y, A.z);
     w.yaw = A.yaw;
+    // (in the air from a jump, not from stepping down off something)
+    if (inp.jump && w.grounded) this.jump = true;
     w.update(dt, inp, camYaw - yawOf(this.Q), this.env);
+    if (w.grounded) this.jump = false;
     A.x = w.pos.x;
     A.y = w.pos.y;
     A.z = w.pos.z;
