@@ -2245,6 +2245,8 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 /* (a narrow window: the card sits above the key guide) */
 @media (pointer: fine) and (max-width: 1040px) {
   .wake-hud { bottom: max(76px, calc(env(safe-area-inset-bottom, 0px) + 72px)); }
+  /* (and the tips keep to the right of it) */
+  #hud.waking .hint { left: 268px; right: 16px; width: fit-content; max-width: 560px; margin: 0 auto; transform: none; }
 }
 /* LET GO! */
 .wk-call { position: absolute; left: 50%; top: 31%; transform: translateX(-50%); font-family: var(--display); font-style: italic; font-weight: 900; font-size: clamp(34px, 6vw, 76px); line-height: 1; letter-spacing: 0.02em; color: var(--accent); text-shadow: 0 3px 18px rgba(0, 0, 0, 0.55); white-space: nowrap; pointer-events: none; animation: wk-call 0.18s ease-out; }
@@ -2266,6 +2268,7 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
   .wk-row button { height: 30px; }
   .wk-cash { display: none; }
   .wk-acts button { min-height: 32px; }
+  #hud.waking .fps { visibility: hidden; }
   /* (a school card is up: it has the room) */
   #hud:has(.fr.ws:not([hidden])) .wake-hud { display: none; }
   #touch.waking .t-small, #touch.waking .t-brake { font-size: 12.5px; letter-spacing: 0.03em; padding: 4px; line-height: 1.1; }
@@ -2275,7 +2278,18 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 @media (pointer: coarse) and (max-height: 520px) {
   #hud.waking .score, #hud.waking .chip-col { display: none; }
   #hud.waking .hud-btns { margin-left: auto; }
-  .wake-hud { top: max(10px, env(safe-area-inset-top, 0px)); }
+  /* (on its side there is no height to spare: the speed and the rope sit
+     side by side and the buttons in one row, clear of the steering stick) */
+  .wake-hud { top: max(10px, env(safe-area-inset-top, 0px)); width: 286px; grid-template-columns: 1fr 1fr; column-gap: 8px; }
+  .wake-hud > .wk-top, .wake-hud > .wk-pull, .wake-hud > .wk-acts { grid-column: 1 / -1; }
+  .wk-row { grid-template-columns: 30px 1fr 30px; }
+  .wk-row > span { display: none; }
+  .wk-acts { flex-wrap: nowrap; }
+  .wk-acts button { padding: 0 6px; font-size: 11px; letter-spacing: 0.03em; }
+}
+/* (a phone held upright: the tips go above the buttons, clear of the card) */
+@media (pointer: coarse) and (max-width: 720px) and (min-height: 521px) {
+  #hud.waking:not(.surfing) .hint { top: auto; left: 16px; right: 16px; width: fit-content; max-width: none; margin: 0 auto; transform: none; bottom: calc(var(--ctl-b) + 236px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .wk-call { animation: none; }

@@ -7168,7 +7168,8 @@ class Game {
     if (this.beachScene) this.beachScene.update(dt, time);
     if (this.harbourScene) this.harbourScene.update(dt, time, this.camera.position);
     if (this.patrol) {
-      const ride = this.state === 'ride' && !this.watching;
+      // (nor does it book you for your driver's speed while you are towed)
+      const ride = this.state === 'ride' && !this.watching && !this.wake.on;
       // (the patrol stays moored while you're on a police job)
       this.patrol.update(dt, time, { x: p.px, z: p.pz, vx: p.vx, vz: p.vz, speed: p.tele.speed }, ride && !this.wipe.on && !(this.cops.active && this.patrol.state === 'moor'));
       // the no-wake zone: a word on the way in

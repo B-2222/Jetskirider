@@ -223,6 +223,8 @@ export class WakeMode {
     if (g.cops.active || g.taxi.carrying || g.drag.state !== 'idle' || g.schooling || (g.surfSchool && g.surfSchool.on)) return 'Finish what you are doing first.';
     if (T.speed > 6) return 'Slow down first, then ' + (g.mobile && !g.input.usingGamepad ? 'tap <b>WAKE</b>.' : 'press ' + this.k('wake') + '.');
     if (g.world.depthAt(p.px, p.pz) < 2.5) return 'Too shallow here. Head out to deeper water first.';
+    if (g.patrol && g.patrol.state === 'chase') return 'Not with the Harbour Patrol after you.';
+    if (g.patrol && g.patrol.inZone(p.px, p.pz)) return 'Not in the marina: it is a no-wake zone. Head out to open water first.';
     return '';
   }
 
@@ -242,6 +244,8 @@ export class WakeMode {
       const qx = x + dx * d, qz = z + dz * d;
       if (W.depthAt(qx, qz) < 3.2) return d - 12;
       if (this.inSurf(qx, qz)) return d - 12;
+      // (the marina's no-wake zone: the driver keeps out of it)
+      if (g.patrol && g.patrol.inZone(qx, qz)) return d - 12;
       for (const r of ramps) if (Math.abs(r.x - qx) < 30 && Math.abs(r.z - qz) < 30) return d - 12;
       if (this.hardGround && this.hardGround(qx, qz) > -0.5) return d - 12;
     }
@@ -736,7 +740,15 @@ export class WakeMode {
         g.audio.slap?.(0.35 + 0.5 * s);
         this.splash(1 + 1.4 * s, false);
         g.input.rumble?.(0.2 + 0.5 * s, 0.4 * s, 90 + 120 * s);
-        if (t) {
+        // (a bump you were only carried over is no trick: it is the jumps
+        // you sprang for, and what you do in the air, that pay)
+        const idle = t && !A.popped && /^(WAKE JUMP|WAKE TO WAKE|HUGE AIR)$/.test(t.label);
+        if (idle) {
+          if (!this.idleTip && A.t > 0.4) {
+            this.idleTip = true;
+            this.tip('That one just carried you over. Hold ' + this.k('pop') + ' as you come in at the wake and let go at the top: a jump you spring for pays.', 6);
+          }
+        } else if (t) {
           this.fallsInRow = 0;
           this.stats.landed++;
           this.stats.best = Math.max(this.stats.best, t.pts);
@@ -956,7 +968,7 @@ export class WakeMode {
     this.hudT = 0.2;
     const earned = Math.max(0, (g.career.data.src.t || 0) - this.cash0);
     const kbd = !g.mobile && !g.input.usingGamepad;
-    const st = b.mode === MODE.START ? (b.rise > 0.05 ? 'GETTING UP' : 'HANG ON') : b.mode === MODE.SWIM || b.mode === MODE.FALL ? 'IN THE WATER' : b.mode === MODE.AIR ? 'AIR' : b.sw < 0 ? 'RIDING SWITCH' : 'RIDING';
+    const st = b.mode === MODE.START ? (b.rise > 0.05 ? 'GETTING UP' : 'HANG ON') : b.mode === MODE.SWIM || b.mode === MODE.FALL ? 'IN THE WATER' : b.mode === MODE.AIR ? 'AIR' : !b.hold ? 'LET GO' : b.sw < 0 ? 'RIDING SWITCH' : 'RIDING';
     const key = [st, P.kmh, P.m, earned, kbd, g.spec.boat ? 1 : 0, g.wakeSchool && g.wakeSchool.on ? 1 : 0].join('|');
     if (key === this.hudKey) return;
     this.hudKey = key;

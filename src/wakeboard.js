@@ -797,8 +797,8 @@ export class Boarder {
     this.q.setFromEuler(_eu);
     // ran out of water: aground
     if (E.ground(this.pos.x, this.pos.z) > S1.h - 0.12) return this.fall(3, 'AGROUND');
-    // too slow to stay up: you sink
-    if (sp < 2.3) {
+    // too slow to stay up: you sink (sooner with no rope to hold you up)
+    if (sp < (this.hold ? 2.3 : 4)) {
       this.slowT += h;
       if (this.slowT > 0.5) this.sink();
     } else this.slowT = 0;
