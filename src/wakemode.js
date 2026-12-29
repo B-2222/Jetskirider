@@ -359,6 +359,9 @@ export class WakeMode {
     c.throttle = c.brake = c.steer = c.trimCmd = 0;
     if (g.rider) g.rider.group.visible = g.riderShown(g.spec);
     g.tricks.live = '';
+    // (the craft's own tricks start afresh: the driver's turns are not yours)
+    g.tricks.slide.on = g.tricks.wheelie.on = g.tricks.air.on = false;
+    g.tricks.lastYaw = null;
     this.shout('');
     this.syncUi(false);
     g.syncFootBtn();
