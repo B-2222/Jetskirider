@@ -1957,7 +1957,7 @@ class Game {
         this.toast(spec.name + ' MASTERED', (w ? w.name + ' (animated wrap) unlocked · ' : '') + '+1 mystery crate · next: ' + MASTERY_TIERS[0].name, u.pay);
         this.audio.cash?.();
         if (this.career.mastered() >= 3) this.challenge('master3');
-        if (w) setTimeout(() => this.showcase(w.id, { kicker: spec.name + ' MASTERED', sub: 'Its own animated wrap is yours', owned: true }), 1200);
+        if (w) this.showcaseSoon(w.id, { kicker: spec.name + ' MASTERED', sub: 'Its own animated wrap is yours', owned: true });
       } else {
         this.toast('MASTERY ' + u.lv + ' · ' + spec.name, u.crate ? '+1 mystery crate' : masteryWrapOf(spec.id) ? 'Keep riding it: M' + MASTERY_MAX + ' unlocks its own wrap' : 'Keep riding it: every level pays more', u.pay);
         if (this.ui && this.state === 'ride') this.banner('MASTERY ' + u.lv, 1.8);
@@ -1981,7 +1981,7 @@ class Game {
     this.tierChallenges();
     if (this.ui) this.buildStyleShop();
     if (top) this.refreshTagUi();
-    if (w && !w.admin) setTimeout(() => this.showcase(w.id, { kicker: spec.name + ' · ' + u.tier.name + ' MASTERY', sub: top ? 'Its LEGEND wrap is yours, and everyone now sees LEGEND on your name tag' : 'The ' + u.tier.name + ' edition of its wrap is yours', owned: true, color: u.tier.color }), 1200);
+    if (w && !w.admin) this.showcaseSoon(w.id, { kicker: spec.name + ' · ' + u.tier.name + ' MASTERY', sub: top ? 'Its LEGEND wrap is yours, and everyone now sees LEGEND on your name tag' : 'The ' + u.tier.name + ' edition of its wrap is yours', owned: true, color: u.tier.color });
   }
 
   // how many craft are LEGEND: the title on your name tag (multiplayer.js
@@ -3905,6 +3905,17 @@ class Game {
     $('showcase').hidden = false;
     document.body.classList.add('showcasing');
     this.cam.scOrbit = this.cam.orbit;
+  }
+
+  // A wrap won out on the water is shown off once you are free: the reveal
+  // holds your controls, so it waits out a police chase, a race or a drag
+  // run, where the police and the clock would carry on without you.
+  showcaseSoon(id, o, wait = 1200) {
+    setTimeout(() => {
+      const held = this.state === 'ride' && (this.cops.active || this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || !!(this.mxRace && this.mxRace.busy()));
+      if (held) this.showcaseSoon(id, o, 1000);
+      else this.showcase(id, o);
+    }, wait);
   }
 
   closeShowcase(wear) {
