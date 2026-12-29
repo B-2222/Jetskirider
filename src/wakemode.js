@@ -14,6 +14,7 @@ import { Boarder, BoarderView, TowRope, MODE, nameTrick, GRAB_NAMES, ROPE_LEN } 
 import { Rider } from './rider.js';
 import { clamp, damp, wrapAngle, smoothstep } from './util.js';
 import { PAD } from './input.js';
+import { wakeOne, wakeAcross } from './wakes.js';
 import { money } from './career.js';
 
 const KMH = 1 / 3.6;
@@ -86,13 +87,17 @@ export class WakeMode {
       ropeLen: this.prefs.m,
       towYaw: 0,
       sample: (x, z, o) => game.waves.sample(x, z, game.phys.time, o, true),
+      // (the tow craft's own wake alone)
+      wakeAt: (x, z) => (this.slot && this.slot.A > 0.01 ? wakeOne(this.slot, x, z) : 0),
+      // (and where a point is across it, along the path it lies on)
+      across: (x, z, o) => !!this.slot && this.slot.A > 0.01 && wakeAcross(this.slot, x, z, o),
       ground: (x, z) => {
         const gr = game.world.groundAt(x, z);
         return this.hardGround ? Math.max(gr, this.hardGround(x, z)) : gr;
       },
     };
     this.ai = { state: 'slack', vT: 0, thrI: 0.2, steerI: 0, planT: 0, wish: 0, turn: 0, turned: 0, home: new THREE.Vector3(), lastYaw: null, wAct: 0, stuck: 0 };
-    this.stats = { best: 0, landed: 0, falls: 0 };
+    this.stats = { best: 0, landed: 0, loaded: 0, falls: 0 };
     this.buildUi();
   }
 
@@ -142,7 +147,7 @@ export class WakeMode {
       this.caps[c.id] = { chip, k, b: l, txt: '', hot: false, down: false, teach: false };
     }
     hud.appendChild(box);
-    // the big call in the middle of the screen (LET GO!)
+    // the big call in the middle of the screen (HOLD SPACE!)
     const call = document.createElement('div');
     call.className = 'wk-call';
     call.id = 'wakeCall';
@@ -248,6 +253,11 @@ export class WakeMode {
       if (g.patrol && g.patrol.inZone(qx, qz)) return d - 12;
       for (const r of ramps) if (Math.abs(r.x - qx) < 30 && Math.abs(r.z - qz) < 30) return d - 12;
       if (this.hardGround && this.hardGround(qx, qz) > -0.5) return d - 12;
+      // (and room out to both sides for the rider to cut out wide)
+      for (const s of [-16, 16]) {
+        const sx = qx - dz * s, sz = qz + dx * s;
+        if (W.depthAt(sx, sz) < 1.6 || (this.hardGround && this.hardGround(sx, sz) > -0.5)) return d - 12;
+      }
     }
     return max;
   }
@@ -314,7 +324,7 @@ export class WakeMode {
     this.lastTow = null;
     this.armS = this.armF = false;
     this.cash0 = g.career.data.src.t || 0;
-    this.stats = { best: 0, landed: 0, falls: 0 };
+    this.stats = { best: 0, landed: 0, loaded: 0, falls: 0 };
     this.findTow();
     this.restart(true);
     this.syncUi(true);
@@ -329,8 +339,8 @@ export class WakeMode {
 
   firstTip() {
     const g = this.g;
-    if (g.mobile && !g.input.usingGamepad) g.showHint('<b>WAKEBOARD:</b> hang on, the boat pulls you up. Steer to carve. Hold <b>LOAD / POP</b> as you cut in at the wake and let go at the top to jump. <b>' + this.craftWord() + '</b> gets you back aboard.', 9);
-    else g.showHint('<b>WAKEBOARD:</b> hang on, the boat pulls you up. ' + this.k('steer') + ' carve. Hold ' + this.k('pop') + ' as you cut in at the wake and let go at the top to jump. ' + this.k('wake') + ' gets you back aboard.', 9);
+    if (g.mobile && !g.input.usingGamepad) g.showHint('<b>WAKEBOARD:</b> hang on, the boat pulls you up. Steer out wide, then cut back in hard at the wake to jump it. Hold <b>LOAD / POP</b> as you cut in to go higher. <b>' + this.craftWord() + '</b> gets you back aboard.', 9);
+    else g.showHint('<b>WAKEBOARD:</b> hang on, the boat pulls you up. ' + this.k('steer') + ' carve: go out wide, then cut back in hard at the wake to jump it. Hold ' + this.k('pop') + ' as you cut in to go higher. ' + this.k('wake') + ' gets you back aboard.', 9);
   }
 
   craftWord() {
@@ -386,6 +396,10 @@ export class WakeMode {
     this.towYaw = p.yaw;
     this.E.towYaw = this.towYaw;
     this.E.ropeLen = this.prefs.m;
+    this.E.wakeHalf = this.wakeHalf0();
+    // (about how high its wake stands where you ride)
+    const s = this.slot;
+    this.E.wakeTop = s && s.A > 0.01 ? s.A / Math.sqrt(1 + (this.prefs.m + s.L * 0.5) / (1.5 * s.L)) : 0;
     this.E.towing = true;
   }
 
@@ -402,6 +416,7 @@ export class WakeMode {
       g.syncSki();
     }
     this.findTow();
+    g.clearMyWake();
     const hx = Math.cos(this.towYaw), hz = -Math.sin(this.towYaw);
     const L = this.prefs.m * 0.97;
     const x = this.towW.x - hx * L, z = this.towW.z - hz * L;
@@ -450,13 +465,16 @@ export class WakeMode {
     // (and in the air, where the line snapping tight as you fly out wide is
     // no fault of yours)
     // (or just after you land, as it comes tight again)
-    if (this.b) this.b.grip = this.ai.state !== 'cruise' ? 1.7 : this.b.mode === MODE.AIR || this.snapT > 0 ? 1.5 : 1;
+    // (and riding, a hard cut from right out wide is not one either: only a
+    // real snatch takes it)
+    if (this.b) this.b.grip = this.ai.state !== 'cruise' ? 1.7 : this.b.mode === MODE.AIR || this.snapT > 0 ? 1.5 : 1.3;
   }
 
   readInput(ctl) {
     const g = this.g, inp = g.input, b = this.b, I = this.I;
     if (!ctl) {
       I.steer = I.spin = I.flip = I.roll = I.grab = 0;
+      I.flipHit = I.rollHit = I.spinHit = 0;
       I.load = false;
       return;
     }
@@ -464,43 +482,92 @@ export class WakeMode {
     const pad = !!inp.usingGamepad;
     const touchOnly = inp.touch.active && !pad && !inp.keys.size;
     const kb = !pad && !touchOnly;
-    // Space or W (RT on a controller, the LOAD / POP button on a phone):
-    // crouch and load the line
-    const loadKey = ctl.throttle > 0.3 || (kb && ctl.lean < -0.5);
+    // Space (RT on a controller, the LOAD / POP button on a phone): crouch
+    // and load the line. (Not W: that is the gas on a ski, and a thumb held
+    // on it out of habit must not do anything on the board)
+    const loadKey = kb ? ctl.lean < -0.5 : ctl.throttle > 0.3;
     // (easy on the edges until the boat is up to speed: a hard cut while it
     // is still pulling you up only rips the handle out of your hands)
     this.ease = damp(this.ease === undefined ? 0.35 : this.ease, this.ai.state === 'cruise' ? 1 : 0.35, 0.5, 1 / 60);
     I.steer = ctl.steer * this.ease;
-    // (a spin starts from a fresh press in the air: the carve you held into
-    // the wake doesn't throw one by itself. The raw key or stick, so a quick
-    // press counts)
+    // A spin, a flip or a roll is thrown by a fresh press in the air: a key
+    // or the stick held into the wake (the carve, or W out of habit) throws
+    // nothing till it has been let go and pressed again. (The raw key or
+    // stick, so a quick press counts)
     const raw = ctl.steerRaw || 0;
+    const sDir = Math.abs(raw) > 0.5 ? Math.sign(raw) : 0;
     if (!air) this.armS = Math.abs(raw) < 0.3;
     else if (Math.abs(raw) < 0.3) this.armS = true;
     I.spin = air && this.armS ? raw : 0;
-    // (still held just after leaving the wake it can give a late pop)
+    // (pressed just after leaving the wake it still gives a late pop)
     I.load = loadKey && b.hold;
-    // (W flips in the air too, but only once you have let it go and pressed
-    // again: holding it through the pop is not a flip)
-    if (!air) this.armF = false;
-    else if (!loadKey) this.armF = true;
     // which way a flip is asked for (+ front): the FRONT FLIP and BACKFLIP
     // buttons on a phone, the stick up or down on a controller, W and S
     const sy = ctl.walkY || 0;
     const want = touchOnly ? (ctl.lean > 0.5 ? 1 : ctl.lean < -0.5 ? -1 : 0) : pad ? (Math.abs(sy) > 0.5 ? Math.sign(sy) : 0) : (ctl.throttle > 0.3 ? 1 : 0) - (ctl.brake > 0.3 ? 1 : 0);
-    const fy = kb && want > 0 && !this.armF ? 0 : want;
-    if (ctl.trick > 0 && air) {
+    const rDir = Math.abs(ctl.trimCmd) > 0.5 ? Math.sign(ctl.trimCmd) : 0;
+    const grabbing = ctl.trick > 0 && air;
+    // (on the keys it is the key going down that counts: with A still held
+    // from the cut, a press of D spins that way)
+    const hit = (a, b) => (inp.was(a) || inp.was(b) ? 1 : 0);
+    const sH = kb ? hit('KeyD', 'ArrowRight') - hit('KeyA', 'ArrowLeft') : sDir && sDir !== this.pS ? sDir : 0;
+    const fH = kb ? hit('KeyW', 'ArrowUp') - hit('KeyS', 'ArrowDown') : want && want !== this.pF ? want : 0;
+    const rH = kb ? hit('KeyE', 'PageUp') - hit('KeyQ', 'PageDown') : rDir && rDir !== this.pR ? rDir : 0;
+    if (!air) {
+      // (a flip or a roll pressed in the last moment before the wake is
+      // thrown as you leave it)
+      if (fH) {
+        this.bufF = -fH;
+        this.bufFT = this.t;
+      }
+      if (rH) {
+        this.bufR = rH;
+        this.bufRT = this.t;
+      }
+      I.flipHit = I.rollHit = I.spinHit = this.sPend = 0;
+    } else if (!this.wasAir) {
+      const ld = !!(b.air && b.air.loaded);
+      I.flipHit = ld && this.bufF && this.t - this.bufFT < 0.3 ? this.bufF : 0;
+      I.rollHit = ld && this.bufR && this.t - this.bufRT < 0.3 ? this.bufR : 0;
+      I.spinHit = this.sPend = 0;
+      this.bufF = this.bufR = 0;
+    } else {
+      // (a spin wants the press held a moment: a dab at the steering to
+      // straighten up in the air is not one)
+      if (sH) {
+        this.sPend = sH;
+        this.sPendT = 0;
+      }
+      if (this.sPend) {
+        const k = inp.keys;
+        const still = kb ? (this.sPend > 0 ? k.has('KeyD') || k.has('ArrowRight') : k.has('KeyA') || k.has('ArrowLeft')) : sDir === this.sPend;
+        if (!still) this.sPend = 0;
+        else if ((this.sPendT += 1 / 60) >= 0.1) {
+          I.spinHit = this.sPend;
+          this.sPend = 0;
+        }
+      }
+      // (with X held the same keys pick the grab instead)
+      if (!grabbing) {
+        // (+ flip is a backflip)
+        if (fH) I.flipHit = -fH;
+        if (rH) I.rollHit = rH;
+      }
+    }
+    this.wasAir = air;
+    this.pS = sDir;
+    this.pF = want;
+    this.pR = rDir;
+    if (grabbing) {
       // X grabs; with another key held it is a different grab
       const k = inp.keys;
       const shift = k.has('ShiftLeft') || k.has('ShiftRight');
-      I.grab = want > 0 ? 5 : want < 0 ? 6 : ctl.trimCmd < -0.5 ? 3 : ctl.trimCmd > 0.5 ? 2 : shift ? 4 : 1;
-      I.flip = I.roll = 0;
-    } else {
-      I.grab = 0;
-      // (+ flip is a backflip)
-      I.flip = air ? -fy : 0;
-      I.roll = air ? clamp(ctl.trimCmd, -1, 1) : 0;
-    }
+      I.grab = want > 0 ? 5 : want < 0 ? 6 : rDir < 0 ? 3 : rDir > 0 ? 2 : shift ? 4 : 1;
+    } else I.grab = 0;
+    // (what is turning now, for the key guide)
+    const A = b.air;
+    I.flip = air && A && Math.abs(A.flipT - A.flip) > 0.3 ? 1 : 0;
+    I.roll = air && A && Math.abs(A.rollT - A.roll) > 0.3 ? 1 : 0;
     // let go: G, B on a controller, LET GO on the touch screen
     const can = b.mode === MODE.RIDE || b.mode === MODE.START;
     const tb = inp.touch.brake > 0.5;
@@ -665,6 +732,12 @@ export class WakeMode {
 
   // half the width of the wake at the rider (out to where the crest is)
   wakeHalf() {
+    if (this.b && this.slot && this.slot.A > 0.01) return this.b.across(this.E).half;
+    return this.wakeHalf0();
+  }
+
+  // (the same, worked out straight back from the craft)
+  wakeHalf0() {
     const spec = this.g.spec;
     const d = this.prefs.m + spec.L * 0.5;
     const s = this.slot;
@@ -684,6 +757,7 @@ export class WakeMode {
     this.t += dt;
     if (this.landT > 0) this.landT -= dt;
     if (this.snapT > 0) this.snapT -= dt;
+    if (this.noAirT > 0) this.noAirT -= dt;
     g.tricks.live = '';
     g.tricks.livePts = 0;
     // the tow point jumped (the craft was reset): start again behind it
@@ -755,7 +829,7 @@ export class WakeMode {
         if (idle) {
           if (!this.idleTip && A.t > 0.4) {
             this.idleTip = true;
-            this.tip('That one just carried you over. Hold ' + this.k('pop') + ' as you come in at the wake and let go at the top: a jump you spring for pays.', 6);
+            this.tip('That one just carried you over. Go out wide and cut back in hard at the wake, with ' + this.k('pop') + ' held as you come in: a jump you spring for pays.', 6);
           }
         } else if (t) {
           this.fallsInRow = 0;
@@ -777,7 +851,7 @@ export class WakeMode {
         g.cam.shake = Math.max(g.cam.shake || 0, 0.5);
         g.input.rumble?.(0.6, 0.7, 260);
         if (S) S.onFall(ev.why);
-        if (this.fallsInRow === 3) this.tip('Tip: come in at the wake on an edge, hold ' + this.k('pop') + ' and let go right at the top. Land with the board flat, pointing the way you are going.', 6);
+        if (this.fallsInRow === 3) this.tip('Tip: one press in the air throws a spin, a flip or a roll, and it comes round by itself. Press once, early in a big jump, then leave the keys alone until you land.', 7);
       } else if (ev.type === 'letgo') {
         // the line snaps back toward the boat as hard as it was pulling
         const sp = clamp(ev.tension / 55, 0, 28);
@@ -793,15 +867,26 @@ export class WakeMode {
         }
       } else if (ev.type === 'sink') g.popTrick('SANK', 0, 'note');
       else if (ev.type === 'skip') g.audio.slap?.(0.4);
-      else if (ev.type === 'pop' && S) S.onPop(ev);
+      else if (ev.type === 'noair') {
+        // (a flip asked for on a hop: nothing thrown, and a word why)
+        if (!(this.noAirT > 0) && ev.t > 0.06) {
+          this.noAirT = 2.5;
+          g.popTrick('NOT ENOUGH AIR', 0, 'note');
+          if (!this.noAirTip) {
+            this.noAirTip = true;
+            this.tip('Not enough air for a ' + ev.what + '. It takes a big jump: go out wide, cut back in hard at the wake and hold ' + this.k('pop') + ' as you come in. Then press it once, early in the jump.', 8);
+          }
+        }
+        if (S) S.onNoAir?.(ev.what);
+      } else if (ev.type === 'pop' && S) S.onPop(ev);
       else if (ev.type === 'takeoff' && S) S.onTakeoff(ev);
     }
   }
 
   ctlHint() {
     const g = this.g, k = (n) => this.k(n);
-    if (g.mobile && !g.input.usingGamepad) return 'Up! Steer to carve. Hold <b>LOAD / POP</b> and let go at the top of the wake to jump. In the air: steer spins, <b>BACKFLIP</b> and <b>FRONT FLIP</b> flip, <b>ROLL</b> rolls, <b>GRAB</b> grabs.';
-    return 'Up! ' + k('steer') + ' carve. Hold ' + k('pop') + ' and let go at the top of the wake to jump. In the air: ' + k('steer') + ' spin, ' + k('flip') + ' flip, ' + k('roll') + ' roll, ' + k('grab') + ' grab. ' + k('letgo') + ' lets go of the rope.';
+    if (g.mobile && !g.input.usingGamepad) return 'Up! Steer out wide, then cut back in hard at the wake to jump it. Hold <b>LOAD / POP</b> as you cut in to go higher. In a big jump, one press: steer spins, <b>BACKFLIP</b> and <b>FRONT FLIP</b> flip, <b>ROLL</b> rolls. <b>GRAB</b> grabs.';
+    return 'Up! ' + k('steer') + ' carve: go out wide, then cut back in hard at the wake to jump it. Hold ' + k('pop') + ' as you cut in to go higher. In a big jump, one press: ' + k('steer') + ' spin, ' + k('flip') + ' flip, ' + k('roll') + ' roll. ' + k('grab') + ' grabs. ' + k('letgo') + ' lets go of the rope.';
   }
 
   // the board's spray: a fan off the rail on a hard edge
@@ -946,24 +1031,24 @@ export class WakeMode {
     c.innerHTML = html;
   }
 
-  // LET GO! as the wake lifts you with the line loaded (the first few jumps,
-  // and always in Wake School's jump lessons)
+  // HOLD SPACE! as you cut in at the wake with nothing loaded (the first few
+  // jumps, and always in Wake School's jump lessons)
   calls(dt) {
     const g = this.g, b = this.b;
     const S = g.wakeSchool;
-    const teach = (S && S.on && S.wantsCall()) || (this.stats.landed < 3 && !(S && S.on));
-    // (called a moment early, as the wake's face comes up ahead of you: by
-    // the time you have let go you are at the top)
-    let now = false;
-    if (b.mode === MODE.RIDE && b.charge > 0.15 && Math.abs(this.lat) < this.wakeHalf() + 3) {
-      const S0 = this.E.sample(b.pos.x, b.pos.z, this._c0 || (this._c0 = {})).h;
-      now = b.vys > 0.3 || b.faceAhead(this.E, S0);
-    }
-    this.popNow = now;
+    const teach = (S && S.on && S.wantsCall()) || (this.stats.loaded < 3 && !(S && S.on));
+    // cutting in from outside the wake, a second or so off it
+    const lat = this.lat, half = this.wakeHalf();
+    const vl = lat - (this.lat0 === undefined ? lat : this.lat0);
+    this.lat0 = lat;
+    const vIn = -Math.sign(lat) * vl / Math.max(dt, 1e-3);
+    const now = b.mode === MODE.RIDE && b.hold && Math.abs(lat) > half && Math.abs(lat) < half + 11 && vIn > 4;
+    this.cutIn = now;
     if (!teach) return this.shout('');
-    if (now) {
-      this.callT = 0.35;
-      this.shout('<b>LET GO!</b>');
+    if (now && b.charge < 0.05) {
+      this.callT = 0.25;
+      const pad = g.input.usingGamepad;
+      this.shout('<b>HOLD ' + (pad ? 'RT' : g.mobile ? 'LOAD' : 'SPACE') + '!</b>');
     } else if ((this.callT = (this.callT || 0) - dt) <= 0) this.shout('');
   }
 
@@ -1008,7 +1093,7 @@ export class WakeMode {
     const air = b.mode === MODE.AIR;
     const riding = b.mode === MODE.RIDE;
     this.say('steer', air ? 'SPIN' : 'CARVE', air);
-    this.say('pop', air ? 'POP' : b.charge > 0.05 ? (this.popNow ? 'LET GO NOW!' : 'LET GO = POP') : 'HOLD TO LOAD', riding && b.charge > 0.05);
+    this.say('pop', air ? 'POP' : b.charge > 0.05 ? 'LOADED' : this.cutIn ? 'HOLD NOW!' : 'HOLD: JUMP HIGHER', riding && (b.charge > 0.05 || this.cutIn));
     this.say('flip', 'FLIP', air);
     this.say('roll', 'ROLL', air);
     this.say('grab', 'GRAB', air);

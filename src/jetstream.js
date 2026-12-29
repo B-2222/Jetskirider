@@ -325,7 +325,10 @@ export class JetStream {
           alive[i] = 0;
           this.landed += dens[i];
           const w = this.w0[i] + this.grow[i] * Math.pow(a, 0.8);
-          if (foam) foam.stamp(px[i], pz[i], 0.35 + w * 0.45, dens[i] * 0.5, dens[i] * 0.35);
+          // (foamK: towing a wakeboarder, the white it leaves is kept narrow,
+          // or the rider is on a white sheet with no wake to see)
+          const fk = this.foamK === undefined ? 1 : this.foamK;
+          if (foam) foam.stamp(px[i], pz[i], (0.35 + w * 0.45) * fk, dens[i] * 0.5 * fk, dens[i] * 0.35 * fk);
           // the odd splash where it comes down (kept sparse: a blob for every
           // landing buried the stream itself in white)
           if (spray && Math.random() < 0.16 * density * dens[i]) {

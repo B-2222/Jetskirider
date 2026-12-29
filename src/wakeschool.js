@@ -3,7 +3,7 @@
 //
 //   1. get up            hang on while the boat pulls you out of the water
 //   2. carve             out past the wake on one side, then the other
-//   3. jump the wake     load the line, let go at the top
+//   3. jump the wake     cut in hard, with the load held
 //   4. a grab            hold the board in the air
 //   5. a 180             spin it round and land riding switch
 //
@@ -281,13 +281,13 @@ export class WakeSchool {
       u.text.innerHTML = (t ? 'Push ' + k('steer') + ' left or right' : 'Hold ' + k('steer').replace(' and ', ' or ')) + ' to lean on an edge and cut across behind the boat. Go out past the wake on one side, then cut back through it and out past the other.';
     } else if (id === 'jump') {
       this.title('JUMP THE WAKE');
-      u.text.innerHTML = 'Go out wide, then cut back in hard at the wake. As you come up to it, hold ' + k('pop') + ' to crouch, and let go right at the top. Land with the board pointing the way you are going.';
+      u.text.innerHTML = 'Go out wide, then cut back in hard at the wake' + (t ? '' : ' (keep the steering key held)') + '. Hold ' + k('pop') + ' as you come in: you crouch, and spring off the top of the wake. There is no timing to get right.';
     } else if (id === 'grab') {
       this.title('GRAB THE BOARD');
       u.text.innerHTML = 'Jump the wake again. Once you are in the air, hold ' + k('grab') + ' and keep it held until just before you land.';
     } else {
       this.title('SPIN A 180');
-      u.text.innerHTML = 'Jump the wake, and in the air ' + (t ? 'push ' + k('steer') + ' to one side' : 'hold ' + k('steer').replace(' and ', ' or ')) + ' until the board has turned right round. Let go to stop the spin. You land riding backwards: that is riding switch.';
+      u.text.innerHTML = 'Jump the wake. Once you are in the air, let go of the steering and ' + (t ? 'push ' + k('steer') + ' to one side' : 'press ' + k('steer').replace(' and ', ' or ')) + ' once: the board turns half way round by itself. You land riding backwards: that is riding switch.';
     }
   }
 
@@ -341,7 +341,7 @@ export class WakeSchool {
     return false;
   }
 
-  // LET GO! in the middle of the screen: for the lessons that jump
+  // HOLD SPACE! in the middle of the screen: for the lessons that jump
   wantsCall() {
     return this.on && this.phase === 'go' && this.li >= 2;
   }
@@ -465,25 +465,25 @@ export class WakeSchool {
       if (t && A.t >= 0.4 && A.popped) return this.pass(label);
       // (a bump the wake only carried you over is not a try)
       if (!A.popped) {
-        if (A.t > 0.3) this.coach('The wake carried you over, but you did not spring off it. Hold ' + k('pop') + ' as you come in, and let go right as the wake lifts you.');
+        if (A.t > 0.3) this.coach('The wake carried you over, but you did not spring off it. Go out wider and cut back in harder, with ' + k('pop') + ' held as you come in.');
         this.popped = false;
         return;
       }
-      if (++this.tries >= 6) return this.pass(label, 'Small, but that will do. The timing comes with practice.');
-      this.coach(A.t.toFixed(1) + ' seconds of air. Come in faster from further out, hold ' + k('pop') + ' earlier, and let go right as the wake lifts you.');
+      if (++this.tries >= 6) return this.pass(label, 'Small, but that will do. A harder cut makes it bigger.');
+      this.coach(A.t.toFixed(1) + ' seconds of air. Come in faster from further out, and hold ' + k('pop') + ' all the way in to the wake.');
     } else if (id === 'grab') {
       let held = 0;
       for (let i = 1; i < A.grabs.length; i++) held = Math.max(held, A.grabs[i]);
       if (t && held > 0.12) return this.pass(label);
-      if (!t) return this.coach('That hop was too small to grab. Hold ' + k('pop') + ' into the wake and let go at the top for more air.');
+      if (!t) return this.coach('That hop was too small to grab. Cut in harder and hold ' + k('pop') + ' into the wake for more air.');
       if (++this.tries >= 5) return this.pass(label, 'No grab yet, but that will do.');
       this.coach('Good jump, but no grab. Press ' + k('grab') + ' as soon as you leave the water and keep it held.');
     } else if (id === 'spin') {
       const half = Math.round(Math.abs(A.spin) / Math.PI);
       if (t && half >= 1) return this.pass(label);
-      if (!t) return this.coach('That hop was too small to spin. Hold ' + k('pop') + ' into the wake and let go at the top for more air.');
+      if (!t) return this.coach('That hop was too small to spin. Cut in harder and hold ' + k('pop') + ' into the wake for more air.');
       if (++this.tries >= 5) return this.pass(label, 'No spin yet, but that will do.');
-      this.coach('Good jump, but the board did not get round. Let go of ' + k('steer') + ' as you leave the wake, then press it again and hold it until you face the other way.');
+      this.coach('Good jump, but no spin. The key you held to cut in does not count: let go of ' + k('steer') + ' as you leave the wake, then press it once.');
     }
     this.popped = false;
   }
@@ -496,7 +496,7 @@ export class WakeSchool {
     this.ui.card.classList.remove('now');
     this.popped = false;
     let s = '';
-    if (/ROTATED/.test(why)) s = id === 'spin' ? 'Not far enough round, or too far. Hold ' + k('steer') + ' until you face the other way, then let go.' : 'The board was still turning when it landed. Let go of everything before you come down.';
+    if (/ROTATED/.test(why)) s = 'The board was still turning when it landed. Flips and rolls need a big jump: leave ' + k('flip') + ' alone for this one.';
     else if (/EDGE/.test(why)) s = 'Caught an edge. Land with the board flat and pointing the way you are going: ease off ' + k('steer') + ' before you touch down.';
     else if (/HEELS|FLAT/.test(why)) s = 'Landed too hard. Let go of ' + k('grab') + ' and get the board under you before you come down.';
     else s = id === 'up' ? 'Down. Keep still while the boat pulls: no steering until you are standing.' : id === 'carve' ? 'Down. Ease into the turn: a hard edge at speed will throw you.' : 'Down. You are put back on the rope: go again.';
@@ -566,15 +566,16 @@ export class WakeSchool {
       if (!this.said && this.lt > 14 && riding) this.coach('Hold ' + k('steer').replace(' and ', ' or ') + ' down: the board keeps cutting across for as long as you lean on the edge.');
       return;
     }
-    // the jump lessons: the card lights up when it is time to let go
+    // the jump lessons: the card lights up as you cut in (hold the load now)
+    // and in the air (grab or spin now)
     const loaded = riding && b.charge > 0.05;
-    now(!!w.popNow || (air && id !== 'jump'));
+    now((!!w.cutIn && !loaded) || (air && id !== 'jump'));
     if (down) this.title('BACK ON THE ROPE');
     else if (b.mode === MODE.START) this.title('HANG ON');
-    else if (air) this.title(id === 'grab' ? 'HOLD ' + k('grab') + ' NOW' : id === 'spin' ? 'SPIN IT' : this.popped ? 'POPPED!' : 'FLYING');
-    else if (w.popNow) this.title('LET GO NOW');
-    else if (loaded) this.title('LET GO AT THE TOP');
+    else if (air) this.title(id === 'grab' ? 'HOLD ' + k('grab') + ' NOW' : id === 'spin' ? 'PRESS ' + k('steer').replace(' and ', ' OR ') + ' ONCE' : this.popped ? 'POPPED!' : 'FLYING');
+    else if (loaded) this.title('LOADED: KEEP CUTTING IN');
+    else if (w.cutIn) this.title('HOLD ' + k('pop') + ' NOW');
     else this.title(id === 'jump' ? 'JUMP THE WAKE' : id === 'grab' ? 'GRAB THE BOARD' : 'SPIN A 180');
-    if (!this.said && this.lt > 25 && riding) this.coach('Steer out wide first, then turn back in and keep the edge held all the way to the wake. Hold ' + k('pop') + ' for the last moment and let go at the top.');
+    if (!this.said && this.lt > 25 && riding) this.coach('Steer out wide first, then turn back in and keep the edge held all the way to the wake, with ' + k('pop') + ' held as you come in.');
   }
 }

@@ -432,7 +432,8 @@ export class SkiEffects {
       // stays in the water)
       const rising = T.power - this.prevPower;
       const sp_jet = phys.spec.jet;
-      if (!standup && e > 0.45 && rising > 0.012 && this.burstCool <= 0 && T.pumpLoad > 0.4) {
+      // (not with a wakeboarder on the rope: it lands on them)
+      if (!standup && !this.tow && e > 0.45 && rising > 0.012 && this.burstCool <= 0 && T.pumpLoad > 0.4) {
         this.burstCool = 0.55;
         const nb = (520 * dn) | 0;
         for (let i = 0; i < nb; i++) {
@@ -592,9 +593,12 @@ export class SkiEffects {
       for (let i = 0; i < n; i++) {
         const px = T.nozzle.x, pz = T.nozzle.z;
         const core = rnd() < 0.55;
-        const up = (5 + 20 * R * (0.55 + 0.45 * rnd())) * ((sp.rooster || 3) / 3.2) * (core ? 1 : 0.85);
+        // (towing a wakeboarder it is kept low and narrow: the fan a jet
+        // boat throws when it is given the gas came down all over the rider)
+        const towK = this.tow ? 0.3 : 1;
+        const up = (5 + 20 * R * (0.55 + 0.45 * rnd())) * ((sp.rooster || 3) / 3.2) * (core ? 1 : 0.85) * towK;
         const back = jv + 1 + 3 * rnd();
-        const side = rs() * (0.3 + (core ? 1.1 : 3.2) * R * rnd());
+        const side = rs() * (0.3 + (core ? 1.1 : 3.2) * R * rnd()) * (this.tow ? 0.45 : 1);
         const ex = vx + jhx * back + rhx * side, ez = vz + jhz * back + rhz * side;
         const k = rnd() * dt;
         // (big and slow to fade, so the fan reads as one white curtain)
@@ -660,7 +664,9 @@ export class SkiEffects {
     }
     // a veil of mist hanging off the top of the tail
     // (a propeller boat's, under way, is part of its tail: propTail)
-    this.acc.mist += (jetDrive ? 60 + 700 * R : (40 + 420 * R) * (1 - spdK)) * nOff * dn * dt * (pw > 0.03 ? 1 : 0);
+    // (towing a wakeboarder: none of it, or a jet boat leaves the rider in
+    // a cloud they cannot see the boat through)
+    this.acc.mist += (jetDrive ? 60 + 700 * R : (40 + 420 * R) * (1 - spdK)) * nOff * dn * dt * (pw > 0.03 ? 1 : 0) * (this.tow ? 0 : 1);
     let m = this.acc.mist | 0;
     this.acc.mist -= m;
     for (let i = 0; i < m; i++) {
@@ -681,7 +687,7 @@ export class SkiEffects {
     }
     // a hard shot of gas with the prop at the surface: it coughs out a wall of water
     const rising = pw - this.prevPower;
-    if (outboard && atSurface > 0.45 && rising > 0.015 && this.burstCool <= 0 && spdK < 0.4) {
+    if (outboard && !this.tow && atSurface > 0.45 && rising > 0.015 && this.burstCool <= 0 && spdK < 0.4) {
       this.burstCool = 0.6;
       const nb = (420 * dn) | 0;
       for (let i = 0; i < nb; i++) {

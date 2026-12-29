@@ -12,6 +12,10 @@ export class Spray {
     // the air it is in, so fine spray and mist drift off downwind while heavy
     // drops hardly notice
     this.windX = 0;
+    // (how much white the spray leaves where it lands, and how wide: turned
+    // down while you are towed on a wakeboard, so the wake is clear to see)
+    this.foamK = 1;
+    this.foamR = 1;
     this.windZ = 0;
     const n = max;
     this.px = new Float32Array(n);
@@ -249,7 +253,7 @@ export class Spray {
           done = true;
           // (on a bridge, a quay or a roof: no foam on the water)
           const solid = this.onLand && this.onLand(gx[i], gy[i] - gvy[i] * dt, gz[i], gSize[i]);
-          if (foam && !solid) foam.stamp(gx[i], gz[i], 0.22 + gSize[i] * 0.7, gFoam[i], gFoam[i] * 0.6);
+          if (foam && !solid) foam.stamp(gx[i], gz[i], (0.22 + gSize[i] * 0.7) * this.foamR, gFoam[i] * this.foamK, gFoam[i] * 0.6 * this.foamK);
         }
       }
       if (done) {
@@ -298,7 +302,7 @@ export class Spray {
             const t = a / life[i];
             const sz = s0[i] + (s1[i] - s0[i]) * Math.sqrt(t);
             const solid = this.onLand && this.onLand(px[i], py[i] - vy[i] * dt, pz[i], sz);
-            if (foamAmt[i] > 0 && foam && !solid) foam.stamp(px[i], pz[i], 0.22 + sz * 0.7, foamAmt[i], foamAmt[i] * 0.6);
+            if (foamAmt[i] > 0 && foam && !solid) foam.stamp(px[i], pz[i], (0.22 + sz * 0.7) * this.foamR, foamAmt[i] * this.foamK, foamAmt[i] * 0.6 * this.foamK);
           }
         }
       }

@@ -7102,6 +7102,8 @@ class Game {
       }
     } else {
       this.carFx.settle(dt, this.world);
+      // (towing a wakeboarder: less of the mist a jet boat leaves hanging)
+      this.effects.tow = this.wake.on;
       this.effects.update(dt, p, time);
     }
     // a tinny: the stern digging in as it rears, and the tin belly slapping
@@ -7155,8 +7157,15 @@ class Game {
     const windA = 0.4 + 0.25 * Math.sin(wt * 0.05);
     this.spray.windX = Math.cos(windA) * wind;
     this.spray.windZ = Math.sin(windA) * wind;
+    this.spray.foamK = this.wake.on ? 0.3 : 1;
+    this.spray.foamR = this.wake.on ? 0.6 : 1;
     this.spray.update(dt, surfAt, bound, this.foam);
-    for (const j of this.effects.jets || [this.effects.jet]) j.update(dt, surfAt, this.foam, this.spray, this.effects.density);
+    const towK = this.wake.on ? 0.22 : 1;
+    for (const j of this.effects.jets || [this.effects.jet]) {
+      j.foamK = towK;
+      j.update(dt, surfAt, this.foam, this.spray, this.effects.density);
+    }
+    this.effects.wash.foamK = towK;
     this.effects.wash.update(dt, surfAt, this.foam, null, this.effects.density);
     // breaking surf: lips, barrels, spray and whitewater foam (only nearby)
     if (Math.hypot(fx0 - WAVE_ZONE.x, fz0 - WAVE_ZONE.z) < 2400) {
@@ -7541,9 +7550,30 @@ class Game {
       const s = c.s;
       const grow = smoothstep(2, 9, v);
       if (tow !== undefined) {
-        wakeFor(spec, v, tow, W);
-        Object.assign(s, { v, L: spec.L, B: spec.B, A: W.A, lam: W.lam, tanT: W.tanT, len: W.len, foam: W.foam, self });
-      } else Object.assign(s, { v, L: spec.L, B: spec.B, A: k.A * grow, lam: k.lam, tanT: k.tanT, len: k.len, foam: k.foam * grow, self });
+        // The wake it leaves at the speed it is set to tow at, with the nose
+        // where it sits at that speed: its shape stays put, and it grows in
+        // as the boat gets up to speed. (Worked out from the speed it is
+        // doing right now, the whole wake swung in and out and stood up
+        // twice as high for the first seconds of every run.)
+        const vT = Math.max(this.wake.prefs.kmh / 3.6, 3);
+        c.pit = c.pit === undefined ? Math.min(tow, 0.05) : c.pit + (Math.max(-0.05, Math.min(tow, 0.09)) - c.pit) * 0.01;
+        wakeFor(spec, vT, c.pit, W);
+        // (a long boat's wake spreads far wider than a ski's: held in, so the
+        // two wakes are never further apart at the rope than a good jump
+        // carries. A bigger boat still leaves a wider and a taller wake.)
+        const halfMax = Math.min(4.2, 3 + 0.1 * spec.L);
+        W.tanT = Math.min(W.tanT, Math.max(0.03, (halfMax - 0.5 * spec.B) / (spec.L + 21)));
+        // (and no taller at the rope than a wake you can still land off: a
+        // 15 m boat's stood a metre high and threw you three metres up)
+        const aMax = 0.55 * Math.sqrt(1 + (21 + 0.5 * spec.L) / (1.5 * spec.L));
+        if (W.A > aMax) {
+          W.A = aMax;
+          W.lam = Math.min(W.lam, Math.max(1.8, 0.25 * spec.L + 0.016 * vT * vT, 7.7 * aMax));
+        }
+        const up = smoothstep(0.3 * vT, 0.85 * vT, v);
+        // (right at the craft the water is what it always is around it)
+        Object.assign(s, { v, L: spec.L, B: spec.B, A: W.A * up, An: k ? k.A * grow : 0, lam: W.lam, tanT: W.tanT, len: W.len, foam: W.foam * smoothstep(0.15 * vT, 0.6 * vT, v), self });
+      } else Object.assign(s, { v, L: spec.L, B: spec.B, A: k.A * grow, An: undefined, lam: k.lam, tanT: k.tanT, len: k.len, foam: k.foam * grow, self });
       // (the trail is where the bow has been: the wake stays on the water)
       const bx = x + hx * spec.L * 0.5, bz = z + hz * spec.L * 0.5;
       c.trail.push(now, bx, bz);
@@ -7569,6 +7599,13 @@ class Game {
     // forget boats that have gone (or a different boat of yours)
     for (const [k, c] of cache) if (now - c.seen > 5) cache.delete(k);
     return out;
+  }
+
+  // (a tow is starting again from where the craft now is: the wake it left
+  // getting there is not part of this run)
+  clearMyWake() {
+    const c = this._dwc && this._dwc.get('me');
+    if (c) c.trail.h.length = 0;
   }
 
   passBridge(b) {

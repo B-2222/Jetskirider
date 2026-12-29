@@ -35,7 +35,9 @@ const G = 9.81;
 const MASS = 80; // rider and board
 const ROPE_K = 2600; // N per metre of stretch (a little stretch, like poly line)
 const ROPE_C = 340; // N per m/s
-const LATE = 0.3; // s after leaving the wake you can still pop
+const LATE = 0.22; // s after leaving the wake a late press of the load still gives some spring
+const FLIP_AIR = 0.72; // s of air left that a flip or a roll needs to be thrown
+const SPIN_AIR = 0.5; // and a half turn of a spin
 const ARM = 1500; // above this the arms give: elbows straighten, the hips get pulled over the board
 const HANDLE_MAX = 2500; // more than this in the hands for a moment and it's pulled out of them
 const HIP = 0.8; // the handle's height over the board
@@ -581,6 +583,9 @@ export class Boarder {
     this.hold = true;
     this.rise = 0;
     this.charge = 0;
+    this.keep = 0;
+    this.loadT = 0;
+    this.wasLoad = false;
     this.load = 0;
     this.air = null;
     this.grab = 0;
@@ -685,16 +690,31 @@ export class Boarder {
     const plan = smoothstep(1.2, 4.5, sp);
     // the edge you're on: toeside is harder to hold over than heelside
     const want = clamp(this.sw * (I.steer || 0), -1, 1);
-    const load = I.load ? 1 : 0;
+    // (crouched: holding the load, or keeping it for the wake just ahead)
+    const load = I.load || this.keep > 0 ? 1 : 0;
     this.load = damp(this.load, load, 0.12, h);
     let eT = want >= 0 ? want * 0.8 : want * 1.0;
     eT *= (1 + 0.2 * this.load) * smoothstep(1.5, 5.5, sp);
+    // right out wide the line pulls you sideways more than along: there is
+    // no edging any further out than that (you would only stall out there)
+    if (this.hold && E.towYaw !== undefined && E.ropeLen) {
+      const lat = (this.pos.x - E.tow.x) * Math.sin(E.towYaw) + (this.pos.z - E.tow.z) * Math.cos(E.towYaw);
+      const wide = smoothstep(0.58, 0.78, Math.abs(lat) / E.ropeLen);
+      if (wide > 0 && eT * (rx * Math.sin(E.towYaw) + rz * Math.cos(E.towYaw)) * lat > 0) eT *= 1 - wide;
+    }
     this.edge += clamp(eT - this.edge, -3.0 * h, 3.0 * h);
     // more pull than you can lean against stands you up off your edge, so
     // the board slides in towards the boat instead of the line getting tighter
     const over = smoothstep(1300, 2300, this.tension);
     if (over > 0) this.edge *= 1 - Math.min(1, over * 6 * h);
-    if (I.load) this.charge = Math.min(1, this.charge + h / 0.65);
+    // the load in your legs: a tap is a start, full in under half a second;
+    // held for seconds on end they tire, and it is worth a bit less
+    if (I.load) {
+      if (!this.loadT) this.charge = Math.max(this.charge, 0.3);
+      this.loadT = (this.loadT || 0) + h;
+      const top = 1 - 0.35 * smoothstep(1.8, 3.4, this.loadT);
+      this.charge = this.charge > top ? Math.max(top, this.charge - 0.4 * h) : Math.min(top, this.charge + h / 0.45);
+    } else this.loadT = 0;
     // support: what holds you up on the water (less with the rope lifting you)
     const Nv = Math.max(0, m * (G + this.aSurf) - F.y);
     const tanE = Math.tan(clamp(this.edge, -1.15, 1.15));
@@ -734,51 +754,56 @@ export class Boarder {
     // edge you held into it and the pull on the line
     // (generous: a full load let go at the top is a second and more of air
     // behind any ski or boat, room for a flip)
-    const popV = (lip) => {
+    const popV = (c, lip) => {
       const edgeK = 0.6 + 0.4 * smoothstep(0.15, 0.6, Math.abs(this.edge));
       const pullK = 0.8 + 0.4 * smoothstep(150, 900, this.tension);
-      return (1.1 + 1.9 * this.charge + 1.3 * this.charge * lip) * edgeK * pullK;
+      return (1.1 + 1.9 * c + 1.3 * c * lip) * edgeK * pullK;
     };
-    // The timing is forgiving, because the face of a wake is over in a tenth
-    // of a second at speed:
-    // - let go on flat water and you hop straight away;
-    // - let go with a wake's face just ahead (or already on it) and your legs
-    //   hold the load for that moment: you spring off the steepest of it;
-    // - keep it held right through and the wake springs you anyway, a
-    //   little lower.
+    // how hard you are cutting across behind the boat (0..1)
+    let cut = 0;
+    if (E.towYaw !== undefined) cut = smoothstep(3.5, 8.5, Math.abs(this.across(E).vl));
+    // No timing to get right: the wake is what springs you.
+    // - Cut in hard at it and you fly off the top, load or no load.
+    // - Hold the load (or just press it) any time in the second before the
+    //   wake and you go a lot higher: your legs keep it till the top.
+    // - Let the load go on flat water with no wake coming and it's a hop.
     const loaded = this.charge > 0.05 && plan > 0.5;
     // (the rise is easing off: the steepest of the face is right behind you)
     const peak = vys1 < this.vys - 1e-3;
-    if (I.load) {
-      this.keep = 0;
-      this.kept = false;
-    } else if (loaded && !this.kept && (vys1 > 0.3 || this.faceAhead(E, S1.h))) {
-      this.kept = true;
-      this.keep = 0.35;
+    let hop = false;
+    if (I.load) this.keep = 0;
+    else if (loaded && !(this.keep > 0)) {
+      if (this.wasLoad && (vys1 > 0.3 || this.wakeAhead(E, 1.7, 9) || this.faceAhead(E, S1.h))) this.keep = 2;
+      else if (this.wasLoad) hop = true;
+      else this.charge = 0; // (kept it, and no wake came: stand up again)
+    } else if (!loaded) this.keep = 0;
+    if (this.keep > 0) this.keep -= h;
+    this.wasLoad = !!I.load;
+    const c = loaded ? this.charge : 0;
+    // (coming in at the tow craft's wake, it is the wake you spring off: not
+    // a bit of chop on the way to it)
+    // (nor the little crests that run inside the V, down the middle)
+    let onWake = false, inV = false;
+    if (E.wakeAt && E.wakeTop > 0.02) {
+      const ac = this.across(E);
+      const off = Math.abs(ac.lat) - ac.half;
+      onWake = off > -1.3 && off < 2.6 && E.wakeAt(this.pos.x, this.pos.z) > 0.3 * E.wakeTop;
+      inV = off <= -1.3;
     }
-    const waiting = !I.load && loaded && this.keep > 0;
-    if (waiting) this.keep -= h;
-    let pop = 0;
-    if (loaded) {
-      if (!I.load && !waiting) pop = 1;
-      else if (waiting && peak && this.vys > 0.3) pop = 1;
-      else if (I.load && peak && this.vys > 0.8) pop = 0.85;
-    }
+    const able = plan > 0.5 && (c > 0 || cut > 0.2) && (onWake || !(inV || this.wakeAhead(E, 1.7, 9)));
     const free = this.vel.y - gEff * h;
     const thrown = free > vys1 + 0.02 && this.vel.y > 1.1 && plan > 0.3;
-    if (!pop && thrown && loaded) pop = waiting ? 1 : 0.85;
-    if (pop) {
+    if (hop || (able && ((peak && this.vys > (c > 0 ? 0.5 : 0.8)) || thrown))) {
       const up = Math.max(vys1, this.vys, 0);
       const lip = clamp(up / 2.5, 0, 1);
-      const pv = popV(lip) * pop;
-      this.events.push({ type: 'pop', lip, charge: this.charge, held: !!I.load });
+      const eff = hop ? 0.75 * c : Math.min(1, 0.4 * cut + 0.75 * c);
+      this.events.push({ type: 'pop', lip, charge: c, cut, held: !!I.load, hop });
       this.charge = 0;
       this.keep = 0;
-      this.vel.y = Math.max(this.vel.y, up) + pv;
-      this.takeOff(E, S1, true);
+      this.vel.y = Math.max(this.vel.y, up) + popV(eff, lip);
+      this.takeOff(E, S1, true, c > 0.05);
       return;
     }
-    if (!I.load && !waiting) this.charge = 0;
     if (thrown) {
       this.vel.y = free;
       this.takeOff(E, S1, false);
@@ -798,7 +823,7 @@ export class Boarder {
     // ran out of water: aground
     if (E.ground(this.pos.x, this.pos.z) > S1.h - 0.12) return this.fall(3, 'AGROUND');
     // too slow to stay up: you sink (sooner with no rope to hold you up)
-    if (sp < (this.hold ? 2.3 : 4)) {
+    if (sp < (this.hold ? 1.8 : 4)) {
       this.slowT += h;
       if (this.slowT > 0.5) this.sink();
     } else this.slowT = 0;
@@ -808,9 +833,22 @@ export class Boarder {
   // of a second, the way you are going?
   faceAhead(E, h0) {
     const s = this._s2 || (this._s2 = {});
-    for (let k = 1; k <= 3; k++) {
-      const t = 0.12 * k;
-      if (E.sample(this.pos.x + this.vel.x * t, this.pos.z + this.vel.z * t, s).h - h0 > 0.12) return true;
+    for (let k = 1; k <= 6; k++) {
+      const t = 0.06 * k;
+      if (E.sample(this.pos.x + this.vel.x * t, this.pos.z + this.vel.z * t, s).h - h0 > 0.1) return true;
+    }
+    return false;
+  }
+
+  // will you be at one of the tow craft's two wakes within secs (or are you
+  // within reach metres of it), the way you are cutting across?
+  wakeAhead(E, secs, reach = 0) {
+    if (E.towYaw === undefined) return false;
+    const { lat, vl, half } = this.across(E);
+    if (!half || Math.abs(vl) < 1) return false;
+    for (const c of [half, -half]) {
+      const t = (c - lat) / vl;
+      if (t > 0 && (t < secs || Math.abs(c - lat) < reach)) return true;
     }
     return false;
   }
@@ -823,7 +861,7 @@ export class Boarder {
     this.letGo('sink');
   }
 
-  takeOff(E, S1, popped) {
+  takeOff(E, S1, popped, loaded) {
     this.setMode(MODE.AIR);
     this.pos.y = Math.max(this.pos.y, S1.h);
     const fx = Math.cos(this.yaw), fz = -Math.sin(this.yaw);
@@ -836,20 +874,42 @@ export class Boarder {
       t: 0, y0: this.pos.y, maxH: 0,
       edge: this.edge, sw: this.sw,
       side, popped,
-      late: popped ? 0 : this.charge,
+      // (loaded: you put your legs into it, not only the cut)
+      loaded: !!loaded,
       grabs: new Float32Array(GRABS.length),
       flipMax: 0, rollMax: 0,
+      // the turns you have thrown: where each is going (it gets there)
+      spinT: 0, flipT: 0, rollT: 0, spinGo: false,
       f0: new THREE.Vector3(fx, 0, fz),
     };
     this.spinW = this.flipW = this.rollW = 0;
     this.charge = 0;
+    this.keep = 0;
     this.events.push({ type: 'takeoff', popped });
   }
 
   // how far out to the side of the tow craft's track you are (m; + its right)
   lat(E) {
-    const hx = Math.cos(E.towYaw), hz = -Math.sin(E.towYaw);
-    return (this.pos.x - E.tow.x) * -hz + (this.pos.z - E.tow.z) * hx;
+    return this.across(E).lat;
+  }
+
+  // Where you are across the tow craft's wake: lat (m out to the side of its
+  // track, + its right), vl (how fast you are crossing, + to its right) and
+  // half (how far out the crest of its wake is here). Along the path its
+  // wake lies on (so it holds round a turn); behind a craft with no wake to
+  // measure, straight back from it.
+  across(E) {
+    const o = this._ac || (this._ac = { lat: 0, vl: 0, half: 0, nx: 0, nz: 1, d: 0 });
+    if (E.across && E.across(this.pos.x, this.pos.z, o)) o.vl = this.vel.x * o.nx + this.vel.z * o.nz;
+    else {
+      const hx = Math.cos(E.towYaw || 0), hz = -Math.sin(E.towYaw || 0);
+      o.nx = -hz;
+      o.nz = hx;
+      o.lat = (this.pos.x - E.tow.x) * o.nx + (this.pos.z - E.tow.z) * o.nz;
+      o.vl = (this.vel.x - E.towV.x) * o.nx + (this.vel.z - E.towV.z) * o.nz;
+      o.half = E.wakeHalf || 0;
+    }
+    return o;
   }
 
   // ---- in the air ----
@@ -864,31 +924,69 @@ export class Boarder {
     this.vel.z += (F.z / m - drag * this.vel.z) * h;
     this.pos.addScaledVector(this.vel, h);
     A.maxH = Math.max(A.maxH, this.pos.y - A.y0);
-    // still holding the load as the wake threw you up: let go in the next
-    // moment and you still get some pop out of it (less the later it is)
-    if (A.late > 0.05) {
-      if (!I.load && A.t < LATE) {
-        const pv = (0.7 + 1.3 * A.late) * (1 - A.t / LATE);
-        this.vel.y += pv;
-        A.popped = true;
-        this.events.push({ type: 'pop', lip: 0, charge: A.late, late: true });
-        A.late = 0;
-      } else if (A.t >= LATE) A.late = 0;
+    // the load pressed a moment late, just off the top: still some spring
+    if (I.load && !A.loaded && A.t < LATE) {
+      this.vel.y += 2.0 * (1 - A.t / LATE);
+      A.popped = A.loaded = true;
+      this.events.push({ type: 'pop', lip: 0, charge: 0.5, late: true });
     }
-    // spins, flips and rolls: held, they wind up; let go, they finish off at
-    // the nearest way round you can land (if it's near enough)
-    const turn = (w, err, inp, max, step) => {
-      if (Math.abs(inp) > 0.15) return w + clamp(inp * max - w, -40 * h, 40 * h);
-      if (Math.abs(err) < step * 0.33) return w + clamp(clamp(err * 8, -max, max) - w, -34 * h, 34 * h);
-      return w * Math.exp(-h * 0.4);
+    // how long till you are back on the water (as things stand)
+    const S = E.sample(this.pos.x, this.pos.z, this._s);
+    const up = Math.max(0, this.pos.y - S.h);
+    const tRem = (this.vel.y + Math.sqrt(this.vel.y * this.vel.y + 2 * G * up)) / G;
+    A.tRem = tRem;
+    // Spins, flips and rolls: one fresh press in the air throws one, and it
+    // comes round in time for the landing (a half turn for a spin, right
+    // round for a flip or a roll). It only goes on a jump you loaded your
+    // legs for, with the air left to land it: a press on a hop, or a change
+    // of mind on the steering as the wake bumps you up, does nothing.
+    const PI2 = Math.PI * 2;
+    if (I.flipHit) {
+      if (Math.abs(A.flipT - A.flip) < 1) {
+        if (A.loaded && tRem >= FLIP_AIR) A.flipT += Math.sign(I.flipHit) * PI2;
+        else this.events.push({ type: 'noair', what: 'flip', t: A.t });
+      }
+      I.flipHit = 0;
+    }
+    if (I.rollHit) {
+      if (Math.abs(A.rollT - A.roll) < 1) {
+        if (A.loaded && tRem >= FLIP_AIR) A.rollT += Math.sign(I.rollHit) * PI2;
+        else this.events.push({ type: 'noair', what: 'roll', t: A.t });
+      }
+      I.rollHit = 0;
+    }
+    // (a spin: the press, or still holding it as the last half turn comes
+    // round with the air for another)
+    const sd = I.spinHit ? Math.sign(I.spinHit) : !A.spinGo && A.spinT !== 0 && Math.abs(I.spin || 0) > 0.5 && Math.sign(I.spin) === A.spinD && tRem >= SPIN_AIR + 0.08 ? A.spinD : 0;
+    if (sd && !A.spinGo) {
+      // (the first half turn is thrown on the way up, off the wake: a press
+      // at the steering on the way down, to line up the next cut, is not one)
+      if (A.loaded && tRem >= SPIN_AIR && (A.spinT !== 0 || this.vel.y > -0.5)) {
+        A.spinT = Math.round(A.spin / Math.PI) * Math.PI - sd * Math.PI;
+        A.spinGo = true;
+        A.spinD = sd;
+      }
+    }
+    I.spinHit = 0;
+    // (paced to be round a moment before you are down: no quicker than it
+    // has to be, never slower than looks thrown)
+    const paced = (w, ang, tgt, lo, hi) => {
+      const err = tgt - ang;
+      const want = Math.sign(err) * Math.min(clamp(Math.abs(err) / Math.max(0.06, tRem - 0.14), lo, hi), Math.abs(err) * 9);
+      return w + clamp(want - w, -60 * h, 60 * h);
     };
-    const toNear = (ang, step) => Math.round(ang / step) * step - ang;
-    // (a spin finishes lined up with the way you're now going, nose or tail
-    // first: the rope swings that round while you're in the air)
-    const off = wrapAngle(Math.atan2(-this.vel.z, this.vel.x) - A.yaw0 - A.spin);
-    this.spinW = turn(this.spinW, -toNear(off, Math.PI), -(I.spin || 0), 7.2, Math.PI);
-    this.flipW = turn(this.flipW, toNear(A.flip, Math.PI * 2), I.flip || 0, 7.5, Math.PI * 2);
-    this.rollW = turn(this.rollW, toNear(A.roll, Math.PI * 2), I.roll || 0, 7.0, Math.PI * 2);
+    if (A.spinGo) {
+      this.spinW = paced(this.spinW, A.spin, A.spinT, 4.5, 8.2);
+      if (Math.abs(A.spinT - A.spin) < 0.4) A.spinGo = false;
+    } else {
+      // (otherwise the board keeps lined up with the way you're now going,
+      // nose or tail first: the rope swings that round while you're in the air)
+      const off = wrapAngle(Math.atan2(-this.vel.z, this.vel.x) - A.yaw0 - A.spin);
+      const err = Math.round(off / Math.PI) * Math.PI - off;
+      this.spinW += clamp(clamp(-err * 8, -7.2, 7.2) - this.spinW, -34 * h, 34 * h);
+    }
+    this.flipW = paced(this.flipW, A.flip, A.flipT, 5.4, 10.5);
+    this.rollW = paced(this.rollW, A.roll, A.rollT, 5.4, 10.5);
     A.spin += this.spinW * h;
     A.flip += this.flipW * h;
     A.roll += this.rollW * h;
@@ -901,7 +999,6 @@ export class Boarder {
     // come back flat), then lined up with the water coming up to meet you
     // (spotting the landing); spun about the vertical, flipped about its
     // length (backflip = the top going to the heel side), rolled tip over tail
-    const S = E.sample(this.pos.x, this.pos.z, this._s);
     const yw = A.yaw0 + A.spin;
     const near = 1 - smoothstep(0.3, 1.6, this.pos.y - S.h);
     const eM = Math.atan(S.nx * Math.sin(yw) + S.nz * Math.cos(yw)) * near;
@@ -956,7 +1053,7 @@ export class Boarder {
     } else if (mis > 0.62) fall = [2, 'CAUGHT AN EDGE'];
     else if (tilt < -lim) fall = [1, 'CAUGHT THE TOE EDGE'];
     else if (tilt > lim) fall = [0, 'LANDED ON THE HEELS'];
-    else if (imp > 9.5 - 3 * (1 - up)) fall = [4, 'LANDED FLAT'];
+    else if (imp > 10.5 - 3 * (1 - up)) fall = [4, 'LANDED FLAT'];
     if (fall) {
       this.events.push({ type: 'landed', ok: false, air: A, imp, why: fall[1] });
       this.fall(fall[0], fall[1]);

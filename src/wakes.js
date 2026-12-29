@@ -91,6 +91,47 @@ function measure(s, px, pz) {
   return _q;
 }
 
+// Where (px, pz) is across a slot's wake, for someone riding behind it:
+// out.lat (m out to the side of the path, + to the right of the way the boat
+// went), out.half (how far out the crest of the V is there), out.nx, out.nz
+// (the path's sideways direction there, to its right) and out.d (m behind
+// the bow). Follows the path round a turn. False if there is no path.
+export function wakeAcross(s, px, pz, out) {
+  const tr = s.tr;
+  let best = 1e18, found = false;
+  let bx = 0, bz = 0, ox = 0, oz = 0, d = 0;
+  for (let i = 0; i < TRAIL - 1; i++) {
+    const o = i * 3;
+    const ax = tr[o], az = tr[o + 1], ad = tr[o + 2];
+    const ex = tr[o + 3] - ax, ez = tr[o + 4] - az;
+    const l2 = ex * ex + ez * ez;
+    if (l2 < 1e-4) continue;
+    let t = ((px - ax) * ex + (pz - az) * ez) / l2;
+    if (i > 0 && t < 0) t = 0;
+    if (i < TRAIL - 2 && t > 1) t = 1;
+    const qx = px - (ax + ex * t), qz = pz - (az + ez * t);
+    const e2 = qx * qx + qz * qz;
+    if (e2 < best) {
+      best = e2;
+      const l = Math.sqrt(l2);
+      // (the way it went: from the older point to the newer)
+      bx = -ex / l;
+      bz = -ez / l;
+      ox = qx;
+      oz = qz;
+      d = ad + (tr[o + 5] - ad) * t;
+      found = true;
+    }
+  }
+  if (!found) return false;
+  out.nx = -bz;
+  out.nz = bx;
+  out.lat = ox * out.nx + oz * out.nz;
+  out.d = d;
+  out.half = 0.5 * s.B + Math.max(d, 0) * s.tanT;
+  return true;
+}
+
 // the path's sideways direction at trail point k (from its neighbours)
 function nrmAt(tr, k, out) {
   const a = Math.max(0, k - 1), b = Math.min(TRAIL - 1, k + 1);
@@ -155,8 +196,14 @@ export function wakeOne(s, px, pz) {
     q = _a.q;
     d = _a.d;
   }
+  // (a craft towing a wakeboarder: its towing wake, A, starts at its stern
+  // and is full a few metres behind it. Along the hull the water is flat, as
+  // the hull itself rides it, with only its usual bow wave, An: no hollow
+  // under the stern that leaves the props hanging in the air)
+  const near = s.An !== undefined;
   if (q < 1e8 && d > 0 && d < s.len && q < 3 * s.lam) {
-    const env = s.A * sm(0, 0.4 * s.L, d) / Math.sqrt(1 + d / (1.5 * s.L)) * (1 - sm(0.55 * s.len, s.len, d));
+    const A = near ? s.A * sm(s.L + 1, s.L + 7, d) : s.A;
+    const env = A * sm(0, 0.4 * s.L, d) / Math.sqrt(1 + d / (1.5 * s.L)) * (1 - sm(0.55 * s.len, s.len, d));
     const prof = q < 0 ? Math.cos((6.2832 * q) / s.lam) * Math.exp(q / (1.3 * s.lam)) : Math.exp(-(q * q) / (0.09 * s.lam * s.lam));
     h += env * prof;
   }
@@ -164,12 +211,13 @@ export function wakeOne(s, px, pz) {
   const m = measure(s, px, pz);
   if (m && m.d < 1.5 * s.L) {
     const ab = m.b, dd = m.d;
-    if (dd > 0) {
+    const A = near ? s.An : s.A;
+    if (dd > 0 && !near) {
       const e1 = (dd - 0.45 * s.L) / (0.5 * s.L), e2 = ab / (0.7 * s.B);
-      h -= s.A * 0.35 * Math.exp(-e1 * e1 - e2 * e2);
+      h -= A * 0.35 * Math.exp(-e1 * e1 - e2 * e2);
     }
     const f1 = (dd + 0.02 * s.L) / (0.13 * s.L), f2 = ab / (0.75 * s.B);
-    h += s.A * 0.45 * Math.exp(-f1 * f1 - f2 * f2);
+    h += A * 0.45 * Math.exp(-f1 * f1 - f2 * f2);
   }
   return h;
 }
@@ -317,9 +365,9 @@ export class Wakes {
       .slice(0, WAKE_MAX);
     this.uN.value = order.length;
     order.forEach(([s], i) => {
-      this._v.uWakeA.value[i].set(s.cx, s.cz, s.r2, 0);
+      this._v.uWakeA.value[i].set(s.cx, s.cz, s.r2, s.An !== undefined ? s.An : s.A);
       this._v.uWakeB.value[i].set(s.L, s.B, s.A, s.lam);
-      this._v.uWakeC.value[i].set(s.tanT, s.len, s.foam ?? 0.8, 0);
+      this._v.uWakeC.value[i].set(s.tanT, s.len, s.foam ?? 0.8, s.An !== undefined ? 1 : 0);
       for (let k = 0; k < TRAIL; k++) this._v.uWakeT.value[i * TRAIL + k].set(s.tr[k * 3], s.tr[k * 3 + 1], s.tr[k * 3 + 2]);
       if (this.lite) this.arms(s, i);
     });
@@ -362,9 +410,9 @@ export const WAKE_GLSL = /* glsl */ `
 #define WAKE_MAX ${WAKE_MAX}
 #endif
 #define WAKE_TRAIL ${TRAIL}
-uniform vec4 uWakeA[WAKE_MAX]; // centre x, z, radius squared (to skip it fast)
+uniform vec4 uWakeA[WAKE_MAX]; // centre x, z, radius squared (to skip it fast), crest height right at the boat
 uniform vec4 uWakeB[WAKE_MAX]; // length, beam, crest height, crest spacing
-uniform vec4 uWakeC[WAKE_MAX]; // tan(half angle), wake length, white water
+uniform vec4 uWakeC[WAKE_MAX]; // tan(half angle), wake length, white water, 1 = towing a wakeboarder
 uniform vec3 uWakeT[WAKE_MAX * WAKE_TRAIL]; // the path: x, z, distance behind the bow
 uniform int uWakeN;
 
@@ -481,19 +529,20 @@ float wakeOneG(vec2 p, int i) {
   vec3 v = wakeV(p, i);
   float q = v.x, d = v.y;
   if (v.z > 0.5 && d > 0.0 && d < C.y && q < 3.0 * B.w) {
-    float env = B.z * smoothstep(0.0, 0.4 * B.x, d) * inversesqrt(1.0 + d / (1.5 * B.x)) * (1.0 - smoothstep(0.55 * C.y, C.y, d));
+    float env = B.z * mix(1.0, smoothstep(B.x + 1.0, B.x + 7.0, d), C.w) * smoothstep(0.0, 0.4 * B.x, d) * inversesqrt(1.0 + d / (1.5 * B.x)) * (1.0 - smoothstep(0.55 * C.y, C.y, d));
     float prof = q < 0.0 ? cos(6.2832 * q / B.w) * exp(q / (1.3 * B.w)) : exp(-(q * q) / (0.09 * B.w * B.w));
     h += env * prof;
   }
   vec2 m = wakeMeasure(p, i);
   if (m.y >= 0.0 && m.x < 1.5 * B.x) {
     float dd = m.x, ab = m.y;
-    if (dd > 0.0) {
+    float aH = mix(B.z, A.w, C.w);
+    if (dd > 0.0 && C.w < 0.5) {
       float e1 = (dd - 0.45 * B.x) / (0.5 * B.x), e2 = ab / (0.7 * B.y);
-      h -= B.z * 0.35 * exp(-e1 * e1 - e2 * e2);
+      h -= aH * 0.35 * exp(-e1 * e1 - e2 * e2);
     }
     float f1 = (dd + 0.02 * B.x) / (0.13 * B.x), f2 = ab / (0.75 * B.y);
-    h += B.z * 0.45 * exp(-f1 * f1 - f2 * f2);
+    h += aH * 0.45 * exp(-f1 * f1 - f2 * f2);
   }
   return h;
 }
@@ -517,15 +566,24 @@ float wakeFoam(vec2 p) {
     if (dot(rr, rr) > A.z) continue;
     vec4 B = uWakeB[i], C = uWakeC[i];
     float wash = 0.0, bow = 0.0, crest = 0.0;
+    // (towing a wakeboarder: the prop wash is gone a few boat lengths back
+    // and the white on the two crests is a thin line, so the rider is on
+    // clear water with the two wakes plain to see)
+    float tow = C.w;
     vec2 m = wakeMeasure(p, i);
     if (m.y >= 0.0 && m.x > -0.1 * B.x && m.x < C.y) {
       float d = m.x, b = m.y;
-      wash = exp(-pow(b / (0.42 * B.y + 0.03 * max(d - B.x, 0.0)), 2.0)) * smoothstep(0.8 * B.x, 1.0 * B.x, d) * (1.0 - smoothstep(B.x, B.x + 0.5 * C.y, d));
+      wash = exp(-pow(b / (0.42 * B.y + 0.03 * max(d - B.x, 0.0)), 2.0)) * smoothstep(0.8 * B.x, 1.0 * B.x, d) * (1.0 - smoothstep(B.x, B.x + mix(0.5 * C.y, 15.0, tow), d));
       bow = exp(-pow((d - 0.05 * B.x) / (0.12 * B.x), 2.0)) * exp(-pow((b - 0.5 * B.y) / (0.3 * B.y), 2.0)) * 0.8;
     }
     vec3 v = wakeV(p, i);
-    if (v.z > 0.5 && v.y > 0.0) crest = exp(-pow(v.x / (0.16 * B.w), 2.0)) * (1.0 - smoothstep(0.08 * C.y, 0.4 * C.y, v.y)) * smoothstep(0.0, 0.2 * B.x, v.y) * 0.75;
-    f = max(f, max(wash, max(crest, bow)) * C.z * min(1.0, B.z * 2.5));
+    if (v.z > 0.5 && v.y > 0.0) {
+      float cw = mix(0.16 * B.w, min(0.1 * B.w, 0.45), tow);
+      float far = 1.0 - smoothstep(0.08 * C.y, 0.4 * C.y, v.y);
+      float line = (1.0 - smoothstep(0.3 * C.y, 0.6 * C.y, v.y)) * mix(1.0, 0.55, smoothstep(B.x + 4.0, B.x + 14.0, v.y));
+      crest = exp(-pow(v.x / cw, 2.0)) * mix(far, line * smoothstep(B.x + 1.0, B.x + 7.0, v.y), tow) * smoothstep(0.0, 0.2 * B.x, v.y) * 0.75;
+    }
+    f = max(f, max(wash, max(crest, bow)) * C.z * min(1.0, max(B.z, A.w) * 2.5));
   }
   return f;
 }
