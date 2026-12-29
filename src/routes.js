@@ -79,6 +79,7 @@ export const BOAT_KIND = {
   // (a racing cat: two narrow tubes that hardly touch the water, so less wave than a tinny and two thin lines of foam)
   squall: { draft: 0.8, deck: 0.5, A: 0.14, lam: 3.2, tanT: 0.26, len: 90, foam: 0.6, trim: 2, bob: 1.15 },
   jetboat: { draft: 1.5, deck: 0.8, A: 0.45, lam: 5, tanT: 0.26, len: 150, foam: 0.95, trim: 3, bob: 1 },
+  taipan: { draft: 1.2, deck: 0.6, A: 0.32, lam: 4.4, tanT: 0.23, len: 160, foam: 0.9, trim: 3, bob: 1 }, // a light pad hull: a low, narrow wake
   cruise: { draft: 7, deck: 6.5, A: 1.6, lam: 16, tanT: 0.35, len: 620, foam: 0.85, trim: 0, bob: 0.1 },
   tug: { draft: 4, deck: 2.4, A: 0.8, lam: 8, tanT: 0.33, len: 220, foam: 0.8, trim: 1, bob: 0.5 },
 };
