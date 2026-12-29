@@ -4,8 +4,8 @@
 // you turn, and climbs over a hill sooner than lose sight of you.
 //
 // How far out it flies is yours to pick (the mouse wheel, - and =, a drag up
-// or down on the picture, the right stick): from just above the wide camera
-// to high enough to see the whole bay. The pick is kept between visits.
+// or down on the picture, the right stick): from just past the wide camera
+// to about 110 m out from a jet ski, high enough to see the bay around you. The pick is kept between visits.
 //
 // main.js's updateCamera hands over to update() when the drone is the camera.
 import * as THREE from 'three';
@@ -63,7 +63,9 @@ export class DroneCam {
 
   // how far out it is flying now, in metres (for the hint)
   range(spec) {
-    return Math.min(R_MAX, R0 * this.size(spec) * this.zoom);
+    const k = this.size(spec);
+    // (a ship: the furthest it goes is further too)
+    return Math.min(Math.max(R_MAX, R0 * k * 2.2), R0 * k * this.zoom);
   }
 
   // a boat is far bigger than a ski: the drone stands off further
@@ -76,7 +78,7 @@ export class DroneCam {
   update(g, dt, snap, look, target) {
     const cam = g.camera, c = g.cam, p = g.phys, W = g.world;
     const k = this.size(g.spec);
-    const R = Math.min(R_MAX, R0 * k * this.zoom);
+    const R = this.range(g.spec);
     // the higher it flies, the more it looks down
     const el = 0.46 + 0.48 * clamp(Math.log(this.zoom / Z_MIN) / Math.log(Z_MAX / Z_MIN), 0, 1);
     if (this.fresh || snap) this.yaw = c.yaw;
