@@ -59,7 +59,7 @@ const r4 = (v) => Math.round(v * 10000) / 10000;
 // (bad words come out as stars: see filter.js)
 const cleanChat = (s) => cleanWords(String(s || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 90));
 // a name as typed, cleaned (no bad words, no hidden characters)
-const plainName = (s) => cleanWords(String(s || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f]/g, '').trim().slice(0, 16));
+export const plainName = (s) => cleanWords(String(s || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f]/g, '').trim().slice(0, 16));
 // ...and as everyone sees it (after any rename by the admin)
 const cleanName = (s) => renamed(plainName(s));
 // the signed world settings ride in presence beside an admin command, and the

@@ -698,6 +698,10 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 #helpBannerText { flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; color: var(--foam); font: inherit; padding: 6px 10px; }
 .helperbox button { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px 5px; font-size: 13px; }
 .helperbox button:disabled { opacity: 0.5; }
+.invite-row button { background: var(--panel); border: 1px solid var(--accent); border-radius: 4px; padding: 6px 10px 5px; font-size: 13px; color: var(--accent); }
+.invite-row button:disabled { border-color: var(--line); color: var(--mist); }
+.invite-row .world-val { flex: 1 1 200px; }
+.mp .invite-link { flex: 1 1 100%; width: auto; font-size: 12px; }
 .backup-row button, .pw-help button { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px 5px; font-size: 13px; }
 /* the admin: a new password for a player */
 .pw-help, .pw-list { display: grid; gap: 8px; }
