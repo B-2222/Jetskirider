@@ -1752,7 +1752,9 @@ export class BoatModel {
     this.drives = b.drives;
     // somebody climbing aboard is put on a deck no higher than this (not on a
     // T-top or a cabin roof): just over the bow's sheer, unless the boat says
-    this.boardTop = (b.boardTop ?? b.hull.sheerY(1) + 0.45) + dy;
+    // (a boat with no hull lines of its own, the Squall Cat: its tubes are low,
+    // and anything on it is in reach)
+    this.boardTop = (b.boardTop ?? (b.hull.sheerY ? b.hull.sheerY(1) + 0.45 : 2)) + dy;
     this.offsets = b.drives.map((d) => d.group.position.z);
     // how far each drive tilts at the top of the trim range (so the prop you
     // see comes up as far as the physics lifts it), and where the props are
