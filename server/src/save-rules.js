@@ -132,6 +132,15 @@ export function judge(P, M, raw, now, gifts = {}) {
   const won = (k) => !!(itemOf(...k.split(':')) || {}).earn;
   N.cos = union(N.cos, P.cos.filter(won));
   for (const k of ['owned', 'cos', 'book', 'chal']) keep(k, union(P[k], N[k]));
+  // (nor is mastery XP: a game page from before the tiers keeps at most
+  // 1,033,000 for a craft and would cut back what was ridden past that,
+  // toward LEGEND. A save that follows on never has less.)
+  for (const k in P.mast) {
+    if ((N.mast[k] || 0) < P.mast[k]) {
+      N.mast[k] = P.mast[k];
+      changed = true;
+    }
+  }
 
   // ------------------------------------------------------------ streak and month
   // days that can have been ridden since the last save (a day over, for a

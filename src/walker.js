@@ -220,7 +220,9 @@ export function poseWalker(r, dt, st) {
 // Your own walker: moves with the controls (relative to the camera), follows
 // the ground, steps up kerbs and rocks, can't walk up walls, wades, swims and
 // jumps. env: { ground(x, z, y) -> height underfoot, water(x, z) -> surface
-// height, push(x, z, y, out) -> pushes (x, z) out of anything solid nearby }
+// height, push(x, z, y, out) -> pushes (x, z) out of anything solid nearby,
+// blocked(x, z, y, dx, dz) -> true where a step of (dx, dz) to (x, z) with
+// your feet at y would walk into something (only aboard a boat: aboard.js) }
 export class Walker {
   constructor(scene, look) {
     this.rider = new Rider(look);
@@ -295,6 +297,8 @@ export class Walker {
     const step = this.v * dt;
     const footY = P.y;
     const tryMove = (nx, nz) => {
+      // (something solid at body height: a console, a windscreen, a cabin wall)
+      if (env.blocked && env.blocked(nx, nz, footY, nx - P.x, nz - P.z)) return null;
       const g = env.ground(nx, nz, footY + 1.2);
       if (swim) {
         const wl = env.water(nx, nz);
@@ -309,6 +313,19 @@ export class Walker {
         // slide along whatever's in the way
         if ((g = tryMove(nx, P.z)) !== null) nz = P.z;
         else if ((g = tryMove(P.x, nz)) !== null) nx = P.x;
+        else if (env.blocked) {
+          // (aboard a boat, where nothing runs square: round it to whichever
+          // side is open, a little or a lot)
+          for (const a of [0.7, -0.7, 1.35, -1.35]) {
+            const k = step * Math.cos(a);
+            const tx = P.x + Math.cos(this.yaw + a) * k, tz = P.z - Math.sin(this.yaw + a) * k;
+            if ((g = tryMove(tx, tz)) !== null) {
+              nx = tx;
+              nz = tz;
+              break;
+            }
+          }
+        }
       }
       if (g === null) this.v *= 0.3;
       else {
