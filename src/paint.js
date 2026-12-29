@@ -11,6 +11,9 @@
 //   6 storm    dark cloud drifting over the panels, lit by lightning
 //   7 caustic  light dancing over deep water, like the bottom of a pool
 //
+// A mastery wrap's tier editions (cosmetics.js TIER_WRAPS) lay the tier's
+// finish over any of these: gold leaf, cut diamond, or every colour at once.
+//
 // Every animated ski (yours and other riders') shares one clock.
 
 export const PAINT_T = { value: 0 };
@@ -18,6 +21,7 @@ export const PAINT_T = { value: 0 };
 const GLSL = /* glsl */ `
 uniform float uPaintT;
 uniform float uPaintFx;
+uniform float uPaintTier;
 uniform vec3 uPaintA, uPaintB, uPaintC;
 varying vec3 vPaintPos;
 
@@ -193,13 +197,59 @@ const APPLY = /* glsl */ `
     col += uPaintB * lines * 0.8;
     glow = uPaintC * lines * 3.2;
   }
+  if (uPaintTier > 0.5) {
+    // The tier editions of a mastery wrap (GOLD, DIAMOND, LEGEND): the tier's
+    // finish worked into whatever paint is under it.
+    vec2 S = vec2(P.x, P.z + P.y);
+    float fres = 1.0 - abs(dot(normal, V));
+    if (uPaintTier < 1.5) {
+      // GOLD: flecks of gold leaf that catch the light in turn, gilded
+      // edges, and a slow bar of gold light down the hull
+      vec2 fl = floor(S * 60.0);
+      float fleck = step(0.86, ph(fl)) * pow(0.5 + 0.5 * sin(t * 1.6 + ph(fl + 5.0) * 40.0), 5.0);
+      float band = exp(-pow((P.x - (3.4 - fract(t * 0.14) * 6.8)) * 1.5, 2.0));
+      vec3 gold = vec3(1.0, 0.74, 0.2);
+      col = mix(col, gold * 0.6, 0.18 + 0.5 * smoothstep(0.5, 1.0, fres));
+      glow = glow * 0.85 + gold * (fleck * 1.9 + band * 0.55 + smoothstep(0.75, 1.0, fres) * 0.25);
+      metalnessFactor = max(metalnessFactor, 0.85);
+      roughnessFactor = min(roughnessFactor, 0.2);
+    } else if (uPaintTier < 2.5) {
+      // DIAMOND: the hull cut into facets. Each flashes white as the light
+      // crosses it and throws a little colour, with fine sparkle all over
+      vec2 c = pcell(S * 7.0);
+      float edge = 1.0 - smoothstep(0.0, 0.05, c.x);
+      float flash = pow(0.5 + 0.5 * sin(t * 1.3 + c.y * 31.0 + P.x * 1.5), 14.0);
+      vec3 fire = 0.55 + 0.45 * cos(6.2832 * (c.y * 3.0 + t * 0.05 + vec3(0.0, 0.33, 0.67)));
+      vec2 sp = floor(S * 85.0);
+      float spark = step(0.965, ph(sp)) * pow(0.5 + 0.5 * sin(t * 4.0 + ph(sp + 3.0) * 50.0), 10.0);
+      vec3 ice = vec3(0.82, 0.96, 1.0);
+      col = mix(col, ice * (0.35 + 0.4 * c.y), 0.2 + 0.25 * flash);
+      glow = glow * 0.8 + ice * (edge * 0.22 + flash * 1.5 + spark * 3.0) + fire * (flash * 0.9 + edge * 0.12);
+      metalnessFactor = max(metalnessFactor, 0.7);
+      roughnessFactor = min(roughnessFactor, 0.12);
+    } else {
+      // LEGEND: ribbons of every colour run through the paint and never stop
+      // moving, the edges burn with them, and stars come and go
+      float w = pfbm(S * 1.6 + vec2(t * 0.1, -t * 0.07) + pfbm(S * 0.9 - t * 0.05) * 1.5);
+      vec3 rb = 0.5 + 0.5 * cos(6.2832 * (w * 1.6 + P.x * 0.12 + t * 0.07 + vec3(0.0, 0.33, 0.67)));
+      float rib = 1.0 - smoothstep(0.0, 0.035, abs(fract(w * 4.0) - 0.5));
+      vec2 sp = floor(S * 60.0);
+      float star = step(0.975, ph(sp)) * pow(0.5 + 0.5 * sin(t * 3.0 + ph(sp + 2.0) * 50.0), 8.0);
+      float beat = 0.8 + 0.2 * sin(t * 2.2);
+      col = mix(col, rb * 0.35, 0.3);
+      glow = glow * 0.75 + rb * (rib * 1.5 * beat + smoothstep(0.55, 1.0, fres) * 0.9 + 0.06) + vec3(1.0) * star * 2.6;
+      metalnessFactor = max(metalnessFactor, 0.6);
+      roughnessFactor = min(roughnessFactor, 0.2);
+    }
+  }
   diffuseColor.rgb = mix(diffuseColor.rgb, col, cover);
   totalEmissiveRadiance += glow;
 }
 `;
 
 // Put an animated paint on a built ski (its painted body panels).
-// paint: { fx, a, b, c } (colours as numbers)
+// paint: { fx, a, b, c } (colours as numbers), and tier (1 GOLD, 2 DIAMOND,
+// 3 LEGEND) for a tier edition of a mastery wrap
 export function applyPaint(group, paint, THREE) {
   if (!paint) return;
   const uA = new THREE.Color(paint.a), uB = new THREE.Color(paint.b), uC = new THREE.Color(paint.c);
@@ -212,6 +262,7 @@ export function applyPaint(group, paint, THREE) {
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uPaintT = PAINT_T;
       sh.uniforms.uPaintFx = { value: paint.fx };
+      sh.uniforms.uPaintTier = { value: paint.tier || 0 };
       sh.uniforms.uPaintA = { value: uA };
       sh.uniforms.uPaintB = { value: uB };
       sh.uniforms.uPaintC = { value: uC };

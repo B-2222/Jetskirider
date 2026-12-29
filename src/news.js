@@ -5,6 +5,7 @@ import { NEWS_ART } from './newsart.js';
 
 export const NEWS = [
   { id: 'surf', title: 'SURFING, REBUILT', body: 'New waves with real barrels, five kinds of wave, timed airs and two new leaderboards. Stop, tap SURF (or U) and jump in.', go: { help: true } },
+  { id: 'tiers', title: 'GOLD, DIAMOND, LEGEND', body: 'Mastered a ski? It goes on now: three new mastery tiers, each with a new edition of its wrap, cash and Elite crates.', go: { tab: 'garage' } },
   { id: 'tinny', title: 'TINNY BASHING', body: 'Stand a tinny up on its stern, balance it, then slam it down and bounce it up again.', go: { ski: 'tinny' } },
   { id: 'rider', title: 'REAL RIDERS', body: 'Every rider is new: proper faces, spray jackets and life vests. Make yours in the RIDER tab.', go: { tab: 'rider' } },
   { id: 'lights', title: 'PARTY LIGHTS', body: 'Ride 5 days in a row and win the lights for your skis and boats. Plus a free wrap every month.', go: { tab: 'progress' } },

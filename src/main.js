@@ -42,14 +42,14 @@ import { SURF } from './surf.js';
 import { MAPS, mapById, applyMap } from './maps.js';
 import { Career, START_SKI, START_CASH, REFUND_MAX, CASH_PER_POINT, RACE_PAY, SPRAY_PAY, HIRE, money, checkReport } from './career.js';
 import { Accounts, authError } from './accounts.js';
-import { SHOP, WRAPS, itemOf, skiLook, applyFinish, riderLook, RARITY } from './cosmetics.js';
+import { SHOP, WRAPS, itemOf, skiLook, applyFinish, riderLook, RARITY, tierWrapOf } from './cosmetics.js';
 import { Walker, WADE, FLOAT } from './walker.js';
 import { SurfMode } from './surfmode.js';
 import { PhotoMode } from './photo.js';
 import { addFlair } from './flair.js';
 import { applyPaint, PAINT_T } from './paint.js';
 import { addLights } from './lights.js';
-import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY, MASTERY_MAX, bookHits, pageDone, masteryWrapOf } from './progress.js';
+import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY, MASTERY_MAX, MASTERY_TIERS, bookHits, pageDone, masteryWrapOf } from './progress.js';
 import { GorgeScene } from './gorgescene.js';
 import { BeachScene } from './beachscene.js';
 import { HarbourScene } from './harbourscene.js';
@@ -652,6 +652,7 @@ class Game {
     CG.loading(false);
     this.setupCrazy();
     this.renderer.setAnimationLoop((t) => this.frame(t));
+    this.claimTiers();
     // On a test build only (a branch's preview link, or this computer):
     // ?try=<craft id> lends you that craft for the visit, so a new one can be
     // driven before the server knows its price. Never on the live game.
@@ -1952,9 +1953,10 @@ class Game {
     if (!this.career.owns(spec.id)) return;
     const ups = this.career.addMastery(spec.id, n);
     for (const u of ups) {
-      if (u.lv >= MASTERY_MAX) {
+      if (u.tier) this.tierUp(spec, u);
+      else if (u.lv >= MASTERY_MAX) {
         const w = masteryWrapOf(spec.id);
-        this.toast(spec.name + ' MASTERED', (w ? w.name + ' (animated wrap) unlocked · ' : '') + '+1 mystery crate', u.pay);
+        this.toast(spec.name + ' MASTERED', (w ? w.name + ' (animated wrap) unlocked · ' : '') + '+1 mystery crate · next: ' + MASTERY_TIERS[0].name, u.pay);
         this.audio.cash?.();
         if (this.career.mastered() >= 3) this.challenge('master3');
         if (w) setTimeout(() => this.showcase(w.id, { kicker: spec.name + ' MASTERED', sub: 'Its own animated wrap is yours', owned: true }), 1200);
@@ -1968,6 +1970,59 @@ class Game {
       this.refreshMasteryUi();
       this.refreshPlaySide();
     }
+  }
+
+  // past MASTERED: this craft has reached GOLD, DIAMOND or LEGEND
+  tierUp(spec, u) {
+    const w = tierWrapOf(spec.id, u.lv - MASTERY_MAX);
+    this.toast(spec.name + ' · ' + u.tier.name, (w ? w.name + ' (wrap) unlocked · ' : '') + '+' + u.elite + (u.elite > 1 ? ' Elite crates' : ' Elite crate'), u.pay);
+    this.audio.cash?.();
+    if (this.ui && this.state === 'ride') this.banner(u.tier.name + ' MASTERY', 2.2);
+    this.tierChallenges();
+    if (this.ui) this.buildStyleShop();
+    if (w && !w.admin) setTimeout(() => this.showcase(w.id, { kicker: spec.name + ' · ' + u.tier.name + ' MASTERY', sub: 'The ' + u.tier.name + ' edition of its wrap is yours', owned: true, color: u.tier.color }), 1200);
+  }
+
+  tierChallenges() {
+    const C = this.career;
+    if (C.tierCount(1) >= 5) this.challenge('gold5');
+    if (C.tierCount(3) >= 1) this.challenge('legend1');
+    if (C.tierCount(3) >= 5) this.challenge('legend5');
+  }
+
+  // Tiers already ridden for: riding past MASTERED was always counted, so a
+  // save from before the tiers can be most of the way up them (or all the
+  // way). Claimed and paid in one go, the first time this game sees the save.
+  claimTiers() {
+    // (not on the copy of an account's save kept on this device while the
+    // account itself is still loading: the account's own save is the one)
+    if (this.accounts && this.accounts.state === 'loading') return;
+    const ups = this.career.claimTiers();
+    if (!ups.length) return;
+    const best = {};
+    let pay = 0, elite = 0;
+    for (const u of ups) {
+      best[u.skiId] = Math.max(best[u.skiId] || 0, u.lv - MASTERY_MAX);
+      pay += u.pay;
+      elite += u.elite;
+    }
+    const tiers = Object.values(best);
+    const said = MASTERY_TIERS.map((t, i) => [t.name, tiers.filter((x) => x === i + 1).length]).filter((x) => x[1]).reverse().map((x) => x[0] + ' ×' + x[1]).join(' · ');
+    this.toast('MASTERY GOES HIGHER', 'You had already ridden far enough for ' + said + ' · +' + elite + (elite > 1 ? ' Elite crates' : ' Elite crate'), pay);
+    this.audio.cash?.();
+    this.tierChallenges();
+    if (!this.ui) return;
+    this.buildStyleShop();
+    this.refreshCareerUi();
+    if (this.state === 'menu') {
+      this.refreshMasteryUi();
+      this.refreshPlaySide();
+      // (the craft you are on: its new edition, shown off)
+      const mine = best[SKIS[this.skiIndex].id];
+      const w = mine && tierWrapOf(SKIS[this.skiIndex].id, mine);
+      const t = mine && MASTERY_TIERS[mine - 1];
+      if (w && !w.admin && !this.showcaseOn) setTimeout(() => this.state === 'menu' && !this.showcaseOn && this.showcase(w.id, { kicker: SKIS[this.skiIndex].name + ' · ' + t.name + ' MASTERY', sub: 'The ' + t.name + ' edition of its wrap is yours', owned: true, color: t.color }), 1400);
+    } else this.refreshHudProg('mastery');
   }
 
   // a trick landed: mastery XP, the trick book, challenges
@@ -3568,13 +3623,18 @@ class Game {
       seg.dataset.kind = cat.kind;
       // (a monthly wrap shows while its month is on, and for good once won)
       const now = monthFor(dayNow());
-      const items = cat.items.filter((i) => (i.crate || i.mastery || (i.earn && i.earn !== 'streak' && !(now && now.id === i.earn)) ? C.hasCos(cat.kind, i.id) : !i.admin));
+      const items = cat.items.filter((i) => {
+        // (a ski's tier editions: the best one you have, and the one you wear)
+        if (i.tier && i.tier < C.mastery(i.mastery).tier && C.data.eq[cat.kind] !== i.id) return false;
+        return i.crate || i.mastery || (i.earn && i.earn !== 'streak' && !(now && now.id === i.earn)) ? C.hasCos(cat.kind, i.id) : !i.admin;
+      });
       // (the ones to win go first, where they are seen)
       items.sort((a, b) => (b.earn ? 1 : 0) - (a.earn ? 1 : 0));
       for (const it of [{ id: '', name: cat.kind === 'wrap' ? 'Stock paint' : 'Stock' }, ...items]) {
         const b = document.createElement('button');
         b.dataset.id = it.id;
         if (it.crate) b.dataset.rarity = it.crate;
+        if (it.tier) b.dataset.tier = it.tier;
         if (it.mastery || it.paint || it.lights) b.classList.add('animated');
         b.addEventListener('click', () => this.styleClick(cat.kind, it.id, b));
         seg.appendChild(b);
@@ -3588,7 +3648,7 @@ class Game {
       if (it.crate) {
         crateAll++;
         if (C.hasCos(cat.kind, it.id)) crateHave++;
-      } else if (it.mastery && !it.admin) {
+      } else if (it.mastery && !it.tier && !it.admin) {
         // (a retired craft's wrap counts only for whoever can still earn it)
         const sk = SKIS.find((k) => k.id === it.mastery);
         if (sk && sk.retired && !C.owns(sk.id) && !C.hasCos(cat.kind, it.id)) continue;
@@ -3795,25 +3855,46 @@ class Game {
     const w = masteryWrapOf(spec.id);
     $('mastery').hidden = !C.owns(spec.id) || !w;
     if (!w) return;
-    $('mstLv').textContent = m.max ? 'SKI MASTERY · MASTERED' : 'SKI MASTERY · M' + m.lv + ' of ' + MASTERY_MAX;
+    const T = this.masteryNow(spec.id, m);
+    $('mstLv').textContent = 'SKI MASTERY · ' + (T.at ? T.at.name : m.max ? 'MASTERED' : 'M' + m.lv + ' of ' + MASTERY_MAX);
     this.renderPips($('mstPips'), m);
-    $('mstNext').textContent = m.max ? '' : Math.round(m.into).toLocaleString() + ' / ' + m.need.toLocaleString() + ' to M' + (m.lv + 1);
-    $('mstSwatch').style.setProperty('--sw', '#' + new THREE.Color(w.paint.c).getHexString());
-    $('mstReward').textContent = m.max ? w.name + ' is yours: wear it in STYLE' : 'M10 reward: ' + w.name + ' · animated wrap';
-    $('mstPreview').textContent = this.previewWrap === w.id ? 'PREVIEWING…' : m.max ? 'WEAR IT' : 'PREVIEW';
+    $('mstNext').textContent = m.top ? '' : T.next ? Math.floor(m.xp).toLocaleString() + ' / ' + T.next.xp.toLocaleString() + ' to ' + T.next.name : Math.round(m.into).toLocaleString() + ' / ' + m.need.toLocaleString() + ' to M' + (m.lv + 1);
+    $('mstSwatch').style.setProperty('--sw', T.color);
+    $('mstReward').textContent = m.top ? T.wrap.name + ' is yours: wear it in STYLE' : T.next ? T.next.name + ': ' + T.wrap.name + ' · ' + money(T.next.pay) + ' · ' + T.next.elite + (T.next.elite > 1 ? ' Elite crates' : ' Elite crate') : 'M10 reward: ' + w.name + ' · animated wrap';
+    $('mstPreview').textContent = this.previewWrap === T.wrap.id ? 'PREVIEWING…' : m.top ? 'WEAR IT' : 'PREVIEW';
     $('mastery').classList.toggle('done', m.max);
+    $('mastery').dataset.tier = m.tier;
   }
 
-  // ten pips: full for each level, the next one filling up
+  // Where this craft's mastery stands: at (the tier it holds, or null), next
+  // (the tier it is riding toward, or null below MASTERED and at LEGEND),
+  // wrap (what it is riding toward, or at LEGEND what it holds) and color
+  // (that wrap's, or the tier's).
+  masteryNow(skiId, m = this.career.mastery(skiId)) {
+    const at = m.tier ? MASTERY_TIERS[m.tier - 1] : null;
+    const next = m.max && !m.top ? MASTERY_TIERS[m.tier] : null;
+    const base = masteryWrapOf(skiId);
+    const wrap = (m.max && tierWrapOf(skiId, Math.min(MASTERY_TIERS.length, m.tier + 1))) || base;
+    const color = next ? next.color : at ? at.color : base ? '#' + new THREE.Color(base.paint.c).getHexString() : '#ffc531';
+    return { at, next, wrap, color };
+  }
+
+  // ten pips: full for each level, the next one filling up. Past MASTERED
+  // the same ten fill again toward the next tier, in that tier's colour
+  // (data-t: the tier being ridden toward; LEGEND itself is all ten).
   renderPips(el, m) {
     if (el.children.length !== MASTERY_MAX) {
       el.textContent = '';
       for (let i = 0; i < MASTERY_MAX; i++) el.appendChild(document.createElement('i'));
     }
-    const frac = m.max ? 0 : m.into / m.need;
+    const t = !m.max ? 0 : Math.min(MASTERY_TIERS.length, m.tier + 1);
+    if (el.dataset.t !== String(t)) el.dataset.t = t;
+    const at = m.top ? MASTERY_MAX : m.max ? (m.into / m.need) * MASTERY_MAX : m.lv + m.into / m.need;
+    const full = Math.floor(at + 1e-9);
     [...el.children].forEach((p, i) => {
-      p.className = i < m.lv ? 'on' : i === m.lv ? 'part' : '';
-      p.style.setProperty('--p', i === m.lv ? frac.toFixed(3) : '0');
+      const c = i < full ? 'on' : i === full ? 'part' : '';
+      if (p.className !== c) p.className = c;
+      p.style.setProperty('--p', i === full ? (at - full).toFixed(3) : '0');
     });
   }
 
@@ -3834,11 +3915,13 @@ class Game {
     $('pinMastery').hidden = !show;
     if (show) {
       const m = C.mastery(spec.id);
-      $('pinMstLv').textContent = m.max ? '★ MASTERED' : 'MASTERY M' + m.lv;
+      const T = this.masteryNow(spec.id, m);
+      $('pinMstLv').textContent = T.at ? '★ ' + T.at.name : m.max ? '★ MASTERED' : 'MASTERY M' + m.lv;
       $('pinMstSki').textContent = spec.name;
       this.renderPips($('pinMstPips'), m);
-      $('pinMstReward').textContent = m.max ? w.name + ' unlocked' : 'M10: ' + w.name + ' (animated wrap)';
-      $('pinMastery').style.setProperty('--sw', '#' + new THREE.Color(w.paint.c).getHexString());
+      $('pinMstReward').textContent = m.top ? T.wrap.name + ' unlocked' : T.next ? T.next.name + ': ' + T.wrap.name : 'M10: ' + w.name + ' (animated wrap)';
+      $('pinMastery').style.setProperty('--sw', T.color);
+      $('pinMastery').dataset.tier = m.tier;
     }
   }
 
@@ -3851,10 +3934,12 @@ class Game {
     chip.hidden = !w || !C.owns(spec.id);
     if (!chip.hidden) {
       const m = C.mastery(spec.id);
+      const T = this.masteryNow(spec.id, m);
       $('mstChipLv').textContent = m.max ? '★' : 'M' + m.lv;
       this.renderPips($('mstChipPips'), m);
-      $('mstChipNext').textContent = m.max ? w.name : 'M10: ' + w.name;
-      chip.style.setProperty('--sw', '#' + new THREE.Color(w.paint.c).getHexString());
+      $('mstChipNext').textContent = m.top ? T.at.name : T.next ? 'to ' + T.next.name : 'M10: ' + w.name;
+      chip.style.setProperty('--sw', T.color);
+      if (chip.dataset.tier !== String(m.tier)) chip.dataset.tier = m.tier;
       if (bump === 'mastery') {
         chip.classList.remove('bump');
         void chip.offsetWidth;
@@ -3885,7 +3970,7 @@ class Game {
     this.buildSki();
     $('scKicker').textContent = o.kicker || 'NEW WRAP UNLOCKED';
     $('scName').textContent = w.name;
-    const col = o.rarity ? RARITY[o.rarity].color : '#ffc531';
+    const col = o.color || (o.rarity ? RARITY[o.rarity].color : '#ffc531');
     $('showcase').style.setProperty('--rar', col);
     $('scSub').textContent = o.sub || (w.paint ? 'Animated wrap' : 'Ski wrap');
     $('scWear').hidden = !o.owned;
@@ -3952,7 +4037,7 @@ class Game {
       this.buildSki();
       chip.hidden = true;
       const wSki = w.mastery ? SKIS.find((k) => k.id === w.mastery) : null;
-      const how = wSki ? (wSki.retired && !this.career.owns(wSki.id) ? '' : 'Master the ' + wSki.name + ' to unlock it') : w.crate ? 'Find it in mystery crates' : w.earn ? 'Win it: ' + this.howEarned(w).toLowerCase() : w.price ? 'Buy it in STYLE' : '';
+      const how = wSki ? (wSki.retired && !this.career.owns(wSki.id) ? '' : w.tier ? 'Take the ' + wSki.name + ' to ' + MASTERY_TIERS[w.tier - 1].name + ' to unlock it' : 'Master the ' + wSki.name + ' to unlock it') : w.crate ? 'Find it in mystery crates' : w.earn ? 'Win it: ' + this.howEarned(w).toLowerCase() : w.price ? 'Buy it in STYLE' : '';
       this.toast('TRIAL OVER', w.name + (how ? ' · ' + how : ''), 0);
       return;
     }
@@ -3972,9 +4057,10 @@ class Game {
 
   previewMastery() {
     const spec = SKIS[this.skiIndex];
-    const w = masteryWrapOf(spec.id);
-    if (!w) return;
-    if (this.career.mastery(spec.id).max) {
+    if (!masteryWrapOf(spec.id)) return;
+    // (what it is riding toward: its own wrap, then each tier's edition of it)
+    const w = this.masteryNow(spec.id).wrap;
+    if (this.career.hasCos('wrap', w.id)) {
       this.career.wear('wrap', w.id);
       this.afterStyle('wrap');
       return;
@@ -4053,7 +4139,7 @@ class Game {
         const it = id ? itemOf(kind, id) : null;
         const has = !id || C.hasCos(kind, id);
         const armed = this.styleArmed === kind + ':' + id;
-        const tagOf = it && it.crate ? RARITY[it.crate].name : it && it.mastery ? 'MASTERY' : it && it.earn ? 'WON' : '';
+        const tagOf = it && it.crate ? RARITY[it.crate].name : it && it.tier ? MASTERY_TIERS[it.tier - 1].name : it && it.mastery ? 'MASTERY' : it && it.earn ? 'WON' : '';
         const sub = !id ? '' : armed ? 'BUY ' + money(it.price) + '?' : has ? (worn === id ? 'WEARING' : tagOf || 'OWNED') : it.earn ? this.howEarned(it) : it.lv && C.data.pr === 0 ? money(it.price) + ' · free at LV ' + it.lv : money(it.price);
         const chip = it && (it.color !== undefined || it.cw) ? (typeof it.color === 'string' ? it.color : '#' + new THREE.Color(it.color ?? it.cw.deck).getHexString()) : '';
         const key = sub + '|' + (worn === id) + '|' + armed;
@@ -4207,6 +4293,7 @@ class Game {
       this.refreshCareerUi();
       this.refreshMenu();
     }
+    this.claimTiers();
   }
 
   // ------------------------------------------------------------- menu tabs
@@ -4356,8 +4443,10 @@ class Game {
       b.classList.toggle('locked', !own);
       const pr = b.querySelector('.price');
       const mst = own ? C.mastery(sk.id) : null;
-      const t = sk.admin ? 'ADMIN' : own ? (mst.max ? '★ MASTERED' : mst.lv ? 'M' + mst.lv : 'OWNED') : money(sk.price);
+      const t = sk.admin ? 'ADMIN' : own ? (mst.tier ? '★ ' + MASTERY_TIERS[mst.tier - 1].name : mst.max ? '★ MASTERED' : mst.lv ? 'M' + mst.lv : 'OWNED') : money(sk.price);
       if (pr.textContent !== t) pr.textContent = t;
+      const tier = String(own && !sk.admin ? mst.tier : 0);
+      if (pr.dataset.tier !== tier) pr.dataset.tier = tier;
       pr.classList.toggle('owned', own);
     }
     // buy / owned: a craft you don't own has BUY in the ride card, where RIDE
@@ -5117,6 +5206,7 @@ class Game {
     this.cam.orbit = this.cam.yaw + 0.5;
     this.boardAt = 0; // fresh leaderboard each time the garage opens
     this.refreshMenu();
+    this.claimTiers();
     if (this.install && performance.now() - (this.rideAt || 0) > 45000) this.install.offer(true);
   }
 

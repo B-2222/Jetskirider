@@ -2215,3 +2215,32 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 }
 /* (Trick School: no SURF or OUT buttons to wander off with, and the score keeps clear of the card) */
 #hud.fr-on :is(#btnFoot, #btnSurf, #btnLineup, #btnTowIn) { display: none; }
+
+/* ---------- mastery tiers: GOLD, DIAMOND, LEGEND (past MASTERED) ---------- */
+/* the ten pips fill again toward the next tier (data-t), in its colour, over what you already hold */
+.mst-pips[data-t="1"] i { background: rgba(255, 176, 32, 0.38); }
+.mst-pips[data-t="1"] i.on, .mst-pips[data-t="1"] i.part::after { background: linear-gradient(90deg, #ffc531, #fff3b8 55%, #ffd36b); }
+.mst-pips[data-t="1"] i.on { box-shadow: 0 0 7px rgba(255, 224, 138, 0.8); }
+.mst-pips[data-t="2"] i { background: rgba(255, 197, 49, 0.5); }
+.mst-pips[data-t="2"] i.on, .mst-pips[data-t="2"] i.part::after { background: linear-gradient(90deg, #7fd8ff, #ffffff 55%, #9fe8ff); }
+.mst-pips[data-t="2"] i.on { box-shadow: 0 0 7px rgba(159, 232, 255, 0.8); }
+.mst-pips[data-t="3"] i { background: rgba(159, 232, 255, 0.45); }
+.mst-pips[data-t="3"] i.on, .mst-pips[data-t="3"] i.part::after { background: linear-gradient(90deg, #ff6ad5, #ffc531 40%, #5fe1ff 75%, #b48cff); }
+.mst-pips[data-t="3"] i.on { box-shadow: 0 0 7px rgba(255, 106, 213, 0.75); }
+/* the tier you hold: its colour on the labels */
+.mastery[data-tier="2"] .mastery-top b, .pin-mastery[data-tier="2"] .pm-top b, .mst-chip[data-tier="2"] b, .ski-opt em.price[data-tier="2"] { color: #9fe8ff; }
+.mastery[data-tier="3"] .mastery-top b, .pin-mastery[data-tier="3"] .pm-top b, .mst-chip[data-tier="3"] b, .ski-opt em.price[data-tier="3"] { color: #ff6ad5; }
+.ski-opt em.price[data-tier="1"] { color: #ffc531; }
+.ski-opt[aria-selected="true"] em.price[data-tier] { color: var(--accent-ink); }
+.mst-chip[data-tier="2"] b { text-shadow: 0 0 10px rgba(159, 232, 255, 0.6); }
+.mst-chip[data-tier="3"] b { text-shadow: 0 0 10px rgba(255, 106, 213, 0.6); }
+.mastery.done[data-tier="2"] { border-color: #9fe8ff; box-shadow: inset 0 0 0 1px rgba(159, 232, 255, 0.3), 0 0 22px rgba(159, 232, 255, 0.14); }
+.mastery.done[data-tier="3"] { border-color: #ff6ad5; box-shadow: inset 0 0 0 1px rgba(255, 106, 213, 0.3), 0 0 22px rgba(255, 106, 213, 0.16); }
+.pin-mastery[data-tier="2"] { border-color: rgba(159, 232, 255, 0.45); border-left-color: #9fe8ff; }
+.pin-mastery[data-tier="3"] { border-color: rgba(255, 106, 213, 0.45); border-left-color: #ff6ad5; }
+/* STYLE: a tier edition of a mastery wrap */
+.style-row .seg button[data-tier="1"] small { color: #ffc531; }
+.style-row .seg button[data-tier="2"] small { color: #9fe8ff; }
+.style-row .seg button[data-tier="3"] small { color: #ff6ad5; }
+.style-row .seg button[data-tier="2"] { border-color: rgba(159, 232, 255, 0.65); background: linear-gradient(120deg, rgba(159, 232, 255, 0.14), var(--panel) 60%); }
+.style-row .seg button[data-tier="3"] { border-color: rgba(255, 106, 213, 0.7); background: linear-gradient(120deg, rgba(255, 106, 213, 0.16), var(--panel) 60%); box-shadow: 0 0 12px rgba(255, 106, 213, 0.2); }
