@@ -107,6 +107,7 @@ import { buildTerrainMesh, buildVegetation, buildRampMesh, buildZoneArch, Buoys 
 import { Input, PAD } from './input.js';
 import { Multiplayer, LOBBIES, lobbyMax } from './multiplayer.js';
 import { Aboard } from './aboard.js';
+import { Invite } from './invite.js';
 import { Audio } from './audio.js';
 import { Tricks } from './tricks.js';
 import { BikeTricks } from './biketricks.js';
@@ -443,6 +444,8 @@ class Game {
     this.mp = new Multiplayer(this);
     // (on a mate's boat: aboard.js)
     this.aboard = new Aboard(this);
+    // (?join=2: a mate's invite link brought you here)
+    this.invite = new Invite(this, params);
     this.photo = new PhotoMode(this);
     // 4WD School: the tutorial (it lives on the coast, where the 4WDs drive).
     // The range has its own: Track School (trackschool.js)
@@ -3488,6 +3491,7 @@ class Game {
     $('btnPhoto').addEventListener('click', () => this.photo.enter());
     $('btnAls').addEventListener('click', () => this.toggleAls());
     LOBBIES.forEach((l, i) => $('mpL' + (i + 1)).addEventListener('click', () => this.toggleLobby(l.id)));
+    $('btnInvite').addEventListener('click', () => this.invite.share());
     $('mpTitle').addEventListener('click', (e) => {
       e.currentTarget.blur(); // so Space keeps steering the game
       this.toggleBoard();
@@ -3550,6 +3554,7 @@ class Game {
       b.textContent = 'Welcome to jetski-rider.com! ' + hello[1] + '.';
       note.querySelector('p').prepend(b, document.createElement('br'));
     } else if (hello) this.toast(...hello, 0);
+    this.invite.hello();
   }
 
   // ------------------------------------------------------------- style shop,
@@ -4251,6 +4256,8 @@ class Game {
       return this.switchMap('coast');
     }
     if (!this.career.owns(this.spec.id)) return this.ride();
+    // (a mate's invite link: straight into their lobby)
+    if (this.invite.to && !this.hasRidden) return this.invite.go();
     // (?nopick=1: straight on the water, for the test tools)
     if (this.hasRidden || params.get('autostart') || params.get('nopick')) return this.ride();
     this.openPick();
@@ -4515,7 +4522,7 @@ class Game {
       const el = $(id);
       [...el.children].forEach((b, i) => b.setAttribute('aria-pressed', i === el._get() ? 'true' : 'false'));
     }
-    const rl = this.carPreview ? (isBike(this.spec) ? 'RIDE ON THE COAST' : 'DRIVE ON THE COAST') : this.hasRidden ? 'RESUME' : this.isCar && !this.isBike ? 'DRIVE' : 'RIDE';
+    const rl = this.carPreview ? (isBike(this.spec) ? 'RIDE ON THE COAST' : 'DRIVE ON THE COAST') : (this.invite && this.invite.label()) || (this.hasRidden ? 'RESUME' : this.isCar && !this.isBike ? 'DRIVE' : 'RIDE');
     $('btnRide').textContent = rl;
     $('btnRide').classList.toggle('long', rl.length > 8);
     // the ride card: what you're on and where
@@ -6809,6 +6816,7 @@ class Game {
     if (document.activeElement !== nameEl && nameEl.value !== mp.nick) nameEl.value = mp.nick;
     nameEl.disabled = mp.status !== 'ready';
     $('mpPanel').hidden = !mp.lobbyId;
+    if (this.invite) this.invite.sync();
     $('btnChat').hidden = mp.status !== 'ready' || !!this.chatOff;
     this.boardT = 0;
   }
@@ -6823,18 +6831,21 @@ class Game {
     const r = await mp.joinLobby(id);
     if (r === 'kicked') this.showHint('The admin removed you from the lobbies. Try again in ' + Math.ceil(mp.kickedFor() / 60000) + ' min.', 3);
     else if (r === 'full') this.showHint('That lobby is full.', 2);
-    else if (r === 'ok') {
-      // spread everyone out at the start line
-      const off = (Math.random() - 0.5) * 30;
-      const s0 = this.startSpot();
-      // a 4WD stays in the car park (a little apart from the others)
-      if (this.isCar) this.resetAt(s0.x + off * 0.5, s0.z + (Math.random() - 0.5) * 6, s0.yaw);
-      else this.resetAt(SPAWN.x + off, SPAWN.z + Math.random() * 10, SPAWN.yaw);
-      this.safe.x = this.phys.px;
-      this.safe.z = this.phys.pz;
-      this.syncSki();
-      this.snapCamera();
-    } else if (r === 'error') this.showHint('Could not join right now. Try again in a moment.', 2.5);
+    else if (r === 'ok') this.lobbySpot();
+    else if (r === 'error') this.showHint('Could not join right now. Try again in a moment.', 2.5);
+  }
+
+  // just joined a lobby: spread everyone out at the start line
+  lobbySpot() {
+    const off = (Math.random() - 0.5) * 30;
+    const s0 = this.startSpot();
+    // a 4WD stays in the car park (a little apart from the others)
+    if (this.isCar) this.resetAt(s0.x + off * 0.5, s0.z + (Math.random() - 0.5) * 6, s0.yaw);
+    else this.resetAt(SPAWN.x + off, SPAWN.z + Math.random() * 10, SPAWN.yaw);
+    this.safe.x = this.phys.px;
+    this.safe.z = this.phys.pz;
+    this.syncSki();
+    this.snapCamera();
   }
 
   updateBoard(dt) {
@@ -7358,6 +7369,7 @@ class Game {
     // (on a mate's boat: carried along with it, camera and all)
     this.aboard.sync();
     this.aboard.watch(dt);
+    this.invite.watch(dt);
     if (this.state === 'ride' && !this.wipe.on) this.sprayHits(dt);
     this.wildlife.update(dt, time, p, this.state === 'ride' && !this.wipe.on);
     this.wetLens.update(dt);
