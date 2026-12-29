@@ -106,6 +106,7 @@ export class Aboard {
     // the DRIVE button) on a mate's boat: '', 'ask', 'wheel'
     this.act = '';
     this.wact = '';
+    this.hush = 0; // (seconds the seat and wheel tips keep quiet for, just after coming aboard)
     this.seatAt = null; // (the seat in reach, if there is one: else it's the deck you sit on)
     this.ask = 0; // (asking for the wheel: seconds left)
     this.dv = null; // (at a mate's wheel: what my hands and feet are doing)
@@ -184,6 +185,7 @@ export class Aboard {
   // come up to it) And aboard: a seat or the wheel within reach?
   watch(dt) {
     if (this.ask > 0 && (this.ask -= dt) <= 0 && this.on && !this.on.own) this.g.showHint(`No answer from <b>${plain(this.on.r.name)}</b>. Ask them again in a bit.`, 2.2);
+    if (this.hush > 0) this.hush -= dt;
     this.t -= dt;
     if (this.t > 0) return;
     this.t = 0.2;
@@ -257,7 +259,8 @@ export class Aboard {
   // said as you come up to a seat or the wheel (the first few times)
   tip(act) {
     const A = this.on, g = this.g;
-    if (!A || !act || act === 'stand') return;
+    // (not over the top of the words that greet you as you come aboard)
+    if (!A || !act || act === 'stand' || this.hush > 0) return;
     A.tips = A.tips || {};
     const n = (A.tips[act] = (A.tips[act] || 0) + 1);
     if (n > (act === 'sit' ? 2 : 3)) return;
@@ -325,6 +328,7 @@ export class Aboard {
     }
     this.on = { own: true, r: null, peer: '', id: g.spec.id, deck, x: s.x, y: s.y, z: s.z, yaw: 0, mode: 0, seat: null, look: 0 };
     this.settle(g.skiGroup);
+    this.hush = 5;
     const way = g.phys.tele.speed > 2 ? ' Nobody is at the wheel, so the boat slows to a stop.' : '';
     g.showHint(
       g.input.usingGamepad
@@ -363,6 +367,7 @@ export class Aboard {
     }
     this.on = { own: false, r, peer: r.peer, id: r.spec.id, deck, x: s.x, y: s.y, z: s.z, yaw: 0, mode: 0, seat: null, look: 0 };
     this.settle(r.group);
+    this.hush = 6;
     g.carried = true;
     const back = g.isCar ? 'your ' + g.craftWord() : 'your ' + g.craftWord() + ', and it comes to you';
     g.showHint(
