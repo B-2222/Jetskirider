@@ -670,22 +670,22 @@ SKIS.push(
   },
   // ---- the Lumpy: a 19 ft low-profile jet boat from the seventies with a
   // big block out in the open and a camshaft far too big for it. `lope` turns
-  // on the cam's idle (src/lope.js): it stumbles, catches and barks about
-  // once a second, and the whole boat hops and rocks with it. Off idle it
+  // on the cam's idle (src/lope.js): it stumbles, catches and barks in a
+  // quick lumpy beat, and the whole boat hops and rocks with it. Off idle it
   // cleans up and goes like any jet boat. (`engine`: the block's colour.)
   {
     id: 'lumpy', boat: 'lumpy', style: 'boat',
-    price: 60000,
+    price: 120000,
     name: 'LUMPY 19',
     tagline: 'Jet boat · 600 hp cammed V8, open headers',
-    blurb: 'A 19 ft seventies jet boat, low and flat, in candy paint and pinstripes, with the motor out in the open: a big block V8 with a huge cam, a red air cleaner and eight chrome pipes swept up over the back. The cam is so big it can hardly idle. It stumbles, catches and barks about once a second, and the whole boat hops and rocks every time. Put your foot down and it cleans up into a hard open-pipe roar and 130 km/h, steering like a jet ski.',
+    blurb: 'A 19 ft seventies jet boat, low and flat, in candy paint and pinstripes, with the motor out in the open: a big block V8 with a huge cam, a red air cleaner and eight chrome pipes swept up over the back. The cam is so big it can hardly idle. It stumbles, catches and barks in a quick lumpy beat, and the whole boat hops and rocks with every bark. Put your foot down and it cleans up into a hard open-pipe roar and 130 km/h, steering like a jet ski.',
     L: 5.8, B: 2.1, mass: 1250,
     thrust: 15500, top: 36.1, jet: 42, // ~130 km/h
     trimUp: 12 * DEG, trimDown: 6 * DEG, steerMax: 30 * DEG,
     turnR: 4.2, grip: 66, gMax: 2.3, slide: 0.64, sternBias: 1.05, carve: 1.0, unhook: 0.45,
     leanTorque: 330, yawK: 2.2, bankK: 0.5, bankMax: 0.34, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
     hullK: 1.25, drive: 'jet', rooster: 3.0, cgAft: 0.16, trimLift: 0.08, holeLift: 4.4,
-    lope: 1.35, lopeRpm: 950, // (the cam: how hard the hull hops at idle, and how far the revs jump with each bark)
+    lope: 1.6, lopeRpm: 950, lopeEvery: 0.64, // (the cam: how hard the hull hops at idle, how far the revs jump with each bark, and the seconds between barks)
     drives: 1, idleRpm: 850, maxRpm: 6800, cyl: 8, supercharged: false,
     stats: { speed: 0.62, accel: 0.82, grip: 0.8, tricks: 0.15 },
     colorways: [

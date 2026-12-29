@@ -2,8 +2,8 @@
 //
 // A race camshaft holds the valves open so long that at idle the engine can
 // hardly breathe: it stumbles along on a few lazy, uneven fires, catches,
-// barks up a few hundred revs, falls back and does it again, about once a
-// second. Every time it catches, the motor twists on its mounts and takes the
+// barks up a few hundred revs, falls back and does it again, a beat or two
+// a second. Every time it catches, the motor twists on its mounts and takes the
 // boat with it: the hull rolls away from the crank, the stern squats, the bow
 // lifts, and the whole thing hops on the water and rocks back.
 //
@@ -19,13 +19,15 @@ import { clamp, smoothstep } from './util.js';
 const STEP = 1 / 120;
 
 export class Lope {
-  // k: how big a cam (1 = the Lumpy 19); seed: so two boats side by side do
-  // not rock in step
-  constructor(k = 1, seed = Math.random() * 1000) {
+  // k: how big a cam; seed: so two boats side by side do not rock in step;
+  // every: seconds from one bark to the next
+  constructor(k = 1, seed = Math.random() * 1000, every = 0.86) {
     this.k = k;
+    this.every = every;
+    this.w = Math.max(0.5, every / 0.86); // (a quicker beat is a shorter bark)
     this.s = (seed * 9301 + 49297) % 233280;
-    this.t = 0.3 + this.rnd() * 0.5; // time into this beat
-    this.len = 0.86; // how long this beat lasts
+    this.t = (0.35 + this.rnd() * 0.6) * every; // time into this beat
+    this.len = every; // how long this beat lasts
     this.amp = 1; // how hard this one barks
     this.q = 1; // how much of it there is (1 at idle, 0 on the gas)
     this.e = 0; // the bark
@@ -58,15 +60,15 @@ export class Lope {
       if (this.t >= this.len) {
         // the next one: never quite on the beat, never quite as hard
         this.t -= this.len;
-        this.len = 0.86 * (0.9 + 0.2 * this.rnd());
+        this.len = this.every * (0.9 + 0.2 * this.rnd());
         this.amp = 0.78 + 0.22 * this.rnd();
         this.beat = this.q > 0.2 ? 1 : 0;
       }
       // it catches fast, holds for a moment and dies away slower
-      const t = this.t;
+      const t = this.t / this.w;
       const e = smoothstep(0, 0.085, t) * (1 - smoothstep(0.15, 0.4, t)) * this.amp * this.q;
       this.e = e;
-      this.eS += (e - this.eS) * Math.min(1, h / 0.1);
+      this.eS += (e - this.eS) * Math.min(1, h / (0.1 * this.w));
       const kick = (e - this.eS) * this.k * still; // + as it catches, - as it falls away
       // the hull on the water: three soft springs it kicks
       this.rollV += (-170 * this.roll - 5.6 * this.rollV + 15 * kick) * h;

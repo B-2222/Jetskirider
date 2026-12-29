@@ -1758,7 +1758,7 @@ export class BoatModel {
     this.nozzlePitch = mid.pivot;
     // a big cam: its idle rocks the motor on its mounts and the hull with it
     // (the game puts the hull's share on the group it places: lope.pose)
-    if (spec.lope) this.lope = new Lope(spec.lope);
+    if (spec.lope) this.lope = new Lope(spec.lope, undefined, spec.lopeEvery);
     // a tinny: no wheel, the driver sits by the motor with a hand on its tiller
     if (b.tiller) {
       const at = (p) => new THREE.Vector3(p[0], p[1] + dy, p[2]);
