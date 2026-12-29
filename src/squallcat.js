@@ -3,7 +3,7 @@
 // cones at the stern, a sponson under each one, and a floor slung between
 // them high enough off the water that the air goes through underneath. A
 // fabric canopy over the bow, a rope along each tube to hang on to, foot
-// straps on the floor, a red tank strapped down amidships and a 50 hp
+// straps on the floor, a red tank strapped down amidships and a 90 hp
 // two-stroke on a tiller. Colours: the tubes, their lettering, the floor and
 // canopy, the motor's cowl.
 //
@@ -405,8 +405,8 @@ export function buildSquall(o = {}) {
   for (let k = 0; k < 3; k++) gear.push(tint(new THREE.TorusGeometry(0.1 - k * 0.008, 0.012, 6, 18).rotateX(Math.PI / 2).translate(0.82, DECK + 0.016 + k * 0.02, 0.18), rope));
   group.add(mesh(merge(gear), MAT.solid));
 
-  // -- the motor: a 50 on a tiller, with the stop cord the driver wears
-  const d = outboard({ size: 0.6, shaft: 0.92, cowl: cw.cowl ?? 0x1d3f8f, lower: 0x24282c, hp: '50', type: '2-STROKE', accent: hex(cw.accent), ink: '#f2f4f5' });
+  // -- the motor: a race-tuned 90 on a tiller, with the stop cord the driver wears
+  const d = outboard({ size: 0.6, shaft: 0.92, cowl: cw.cowl ?? 0x1d3f8f, lower: 0x24282c, hp: '90', type: '2-STROKE', accent: hex(cw.accent), ink: '#f2f4f5' });
   d.group.position.set(TRANSOM - 0.04, 0.665, 0);
   group.add(d.group);
   const arm = [tube([0.0, 0.3, 0], [0.34, 0.33, 0], 0.05, 0x24282c, 10), tube([0.3, 0.326, 0], [0.74, 0.39, 0], 0.034, 0x24282c, 10), tube([0.72, 0.387, 0], [1.02, 0.43, 0], 0.044, 0x0c0d0e, 12), box(0.02, 0.05, 0.05, 0.73, 0.39, 0, 0xc42a1c)];

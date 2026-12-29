@@ -170,7 +170,7 @@ const VOICES = {
     exhaust: 'under', voices: 1, gurgle: 1.25, intake: 0.7, level: 0.85, drive: 1.05,
     gear: { by: 'rpm', k: 14, gain: 0.004 },
   },
-  // the racing cat's 50: a three-cylinder two-stroke in race tune, on a boat
+  // the racing cat's 90: a three-cylinder two-stroke in race tune, on a boat
   // with nothing to deaden it. Sharper and louder than the tinny's 40, a hard
   // rasp that goes to a scream every time the prop comes out of the water
   squall: {
