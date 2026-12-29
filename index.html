@@ -157,13 +157,23 @@
       if (pq && test && window.Promise) {
         if (pq[1] === '0') localStorage.removeItem(PROBE);
         else {
+          // (?probe=new: from its first start again. The address becomes
+          // ?probe=1, so the loads that follow carry on with it)
+          if (pq[1] === 'new') {
+            history.replaceState(null, '', location.pathname + location.search.replace(/([?&]probe=)new/, function (m, a) { return a + '1'; }) + location.hash);
+            localStorage.removeItem(PROBE);
+          }
           probe = JSON.parse(localStorage.getItem(PROBE) || 'null');
           if (!probe || !probe.res || Date.now() - probe.t0 > 3600000) probe = { t0: Date.now(), i: 0, res: [] };
-          // (a start that never said how it went: the browser ended its page)
+          // (a start that never said how it went: the browser ended its page.
+          // Not one they left themselves, by loading the page again or closing
+          // it: the page says so as it goes, below, and that start is made again)
           if (probe.run) {
-            probe.res.push({ n: probe.run.n, out: 'died', f: probe.run.f || 0, s: probe.run.s || 0, at: Date.now() });
+            if (!probe.run.left) {
+              probe.res.push({ n: probe.run.n, out: 'died', f: probe.run.f || 0, s: probe.run.s || 0, at: Date.now() });
+              probe.i++;
+            } else probe.again = (probe.again || 0) + 1;
             probe.run = null;
-            probe.i++;
           }
           probe.next = probeNext();
           probeSave();
@@ -229,6 +239,11 @@
       } catch (e) { /* no storage */ }
     }
     window.addEventListener('pagehide', function () {
+      // (a test start that is left half way: see the test, above)
+      if (probe && probe.run) {
+        probe.run.left = 1;
+        probeSave();
+      }
       bye();
       try { if (window.jrStarted) localStorage.setItem(OK, String(Date.now())); } catch (e) { /* no storage */ }
     });
@@ -250,7 +265,7 @@
     function more() {
       var bits = [];
       if (probe) {
-        bits.push('Test: ' + probe.res.length + ' start' + (probe.res.length === 1 ? '' : 's') + ' made since ' + hms(probe.t0) + (probe.next ? ', next: ' + probe.next : ', finished'));
+        bits.push('Test: ' + probe.res.length + ' start' + (probe.res.length === 1 ? '' : 's') + ' made since ' + hms(probe.t0) + (probe.next ? ', next: ' + probe.next : ', finished') + (probe.again ? ', ' + probe.again + ' made again after the page was reloaded or closed' : ''));
         for (var p = 0; p < probe.res.length; p++) {
           var r = probe.res[p];
           bits.push('Start ' + (p + 1) + ' ' + r.n + ' (' + STEP_IS[r.n] + '): ' + (r.out === 'ok' ? 'KEPT its picture for ' + r.s + ' s' : r.out === 'lost' ? 'LOST its picture after ' + r.s + ' s' : r.out === 'stuck' ? 'DREW NOTHING for a minute' : 'PAGE ENDED by the browser after ' + r.s + ' s') + ', ' + r.f + ' frames' + (r.px ? ', ' + r.px : '') + (r.g ? ', ' + r.g : '') + (r.d ? ', last frames (ms) ' + r.d : '') + (r.h ? ', heap ' + r.h + ' MB' : '') + (r.x ? ': ' + r.x : ''));
