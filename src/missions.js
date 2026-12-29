@@ -57,6 +57,10 @@ export const TRICK_SCHOOL = [
 // been passed. Kept with the missions too, so it cannot be earned twice.
 export const BIKE_SCHOOL = { id: 'tut-bike', pay: 2500 };
 
+// WAKE SCHOOL (wakeschool.js): the wakeboarding tutorial. Paid once, when all
+// five of its lessons have been passed. Kept with the missions too.
+export const WAKE_SCHOOL = { id: 'tut-wake', pay: 2500 };
+
 // ev: what happened; v: its value (a trick label, a speed in km/h, a count...)
 export function checkMissions(career, ev, v) {
   const done = [];

@@ -2215,3 +2215,68 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 }
 /* (Trick School: no SURF or OUT buttons to wander off with, and the score keeps clear of the card) */
 #hud.fr-on :is(#btnFoot, #btnSurf, #btnLineup, #btnTowIn) { display: none; }
+
+/* WAKEBOARDING: a card (the tow speed, the rope, the pull on the line), the
+   key guide along the bottom and a big call when it is time to let go */
+.wake-hud { --wk: #b9a1ff; position: absolute; left: max(16px, env(safe-area-inset-left, 0px)); bottom: max(14px, env(safe-area-inset-bottom, 0px)); width: 236px; display: grid; gap: 5px; padding: 8px 10px 9px; background: var(--panel); border: 1px solid var(--wk); border-radius: 8px; text-shadow: none; pointer-events: auto; }
+.wake-hud[hidden] { display: none; }
+.wk-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.wk-lbl { font-family: var(--display); font-weight: 700; letter-spacing: 0.08em; font-size: 12px; color: var(--wk); }
+.wk-st { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 19px; line-height: 1; letter-spacing: 0.02em; white-space: nowrap; }
+.wk-row { display: grid; grid-template-columns: 1fr 30px 78px 30px; align-items: center; gap: 4px; font-family: var(--display); font-weight: 600; letter-spacing: 0.08em; font-size: 12px; color: var(--mist); }
+.wk-row b { text-align: center; font-weight: 800; font-size: 16px; letter-spacing: 0.02em; color: var(--foam); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wk-row button { height: 26px; padding: 0; border-radius: 5px; border: 1px solid var(--line); background: rgba(241, 247, 249, 0.08); color: var(--foam); font-weight: 800; font-size: 17px; line-height: 1; cursor: pointer; }
+.wk-row button:hover, .wk-acts button:hover { border-color: var(--wk); }
+.wk-pull { height: 6px; border-radius: 3px; background: rgba(241, 247, 249, 0.14); overflow: hidden; }
+.wk-pull i { display: block; height: 100%; border-radius: 3px; background: var(--wk); transform: scaleX(0); transform-origin: 0 50%; }
+.wk-cash { display: flex; align-items: baseline; justify-content: space-between; font-family: var(--display); font-weight: 600; letter-spacing: 0.08em; font-size: 12px; color: var(--mist); }
+.wk-cash b { color: var(--cash); font-weight: 800; font-size: 15px; font-variant-numeric: tabular-nums; }
+.wk-acts { display: flex; flex-wrap: wrap; gap: 4px; }
+.wk-acts button { flex: 1 1 auto; min-height: 28px; padding: 0 8px; border-radius: 5px; border: 1px solid var(--line); background: rgba(241, 247, 249, 0.08); color: var(--foam); font-family: var(--display); font-weight: 800; font-size: 12px; letter-spacing: 0.06em; white-space: nowrap; cursor: pointer; }
+.wk-acts button[hidden] { display: none; }
+#wkSchool { color: var(--abyss); background: var(--cash); border-color: var(--cash); }
+/* (the speedo and the craft's own chips are the driver's business) */
+#hud.waking .cluster, #hud.waking .pointers, #hud.waking .drag-hud, #hud.waking .job-hud, #hud.waking .hud-prog, #hud.waking #skiChip { visibility: hidden; }
+/* (a school card up: WAKE is not for wandering off with, but it is the way back aboard) */
+#hud.fr-on:not(.waking) #btnWake { display: none; }
+/* (the key guide: the caps that only work in the air are dim until you are) */
+.kg-c.dim { opacity: 0.5; }
+#hud.wkg-on .hint { bottom: max(72px, calc(env(safe-area-inset-bottom, 0px) + 68px)); }
+/* (a narrow window: the card sits above the key guide) */
+@media (pointer: fine) and (max-width: 1040px) {
+  .wake-hud { bottom: max(76px, calc(env(safe-area-inset-bottom, 0px) + 72px)); }
+}
+/* LET GO! */
+.wk-call { position: absolute; left: 50%; top: 31%; transform: translateX(-50%); font-family: var(--display); font-style: italic; font-weight: 900; font-size: clamp(34px, 6vw, 76px); line-height: 1; letter-spacing: 0.02em; color: var(--accent); text-shadow: 0 3px 18px rgba(0, 0, 0, 0.55); white-space: nowrap; pointer-events: none; animation: wk-call 0.18s ease-out; }
+.wk-call[hidden] { display: none; }
+@keyframes wk-call { from { transform: translateX(-50%) scale(1.35); opacity: 0.4; } }
+/* Wake School: the same card as the other schools, in the wakeboard's colour */
+.fr.ws { --fr: #b9a1ff; }
+.fr.ws .fr-pips i.on { background: linear-gradient(90deg, var(--fr) 0 40%, rgba(185, 161, 255, 0.35) 40%); }
+.fr.ws:not(.now, .paid, .ok) { border-color: rgba(185, 161, 255, 0.6); }
+@media (pointer: fine) {
+  .fr.ws { left: max(16px, env(safe-area-inset-left, 0px)); transform: none; top: 76px; width: min(360px, 36vw); }
+}
+/* a phone: the card is small and up in the corner, out of the thumbs' way;
+   the buttons say what they do on the board */
+@media (pointer: coarse) {
+  .wake-hud { left: max(12px, env(safe-area-inset-left, 0px)); bottom: auto; top: max(104px, calc(env(safe-area-inset-top, 0px) + 98px)); width: 178px; gap: 4px; padding: 6px 8px 7px; }
+  .wk-row { grid-template-columns: 1fr 32px 64px 32px; }
+  .wk-row b { font-size: 14px; }
+  .wk-row button { height: 30px; }
+  .wk-cash { display: none; }
+  .wk-acts button { min-height: 32px; }
+  /* (a school card is up: it has the room) */
+  #hud:has(.fr.ws:not([hidden])) .wake-hud { display: none; }
+  #touch.waking .t-small, #touch.waking .t-brake { font-size: 12.5px; letter-spacing: 0.03em; padding: 4px; line-height: 1.1; }
+  #touch.waking .t-gas { font-size: 16px; letter-spacing: 0.04em; line-height: 1.1; padding: 6px; }
+  #touch.waking .t-mid button { padding-left: 8px; padding-right: 8px; font-size: 13px; }
+}
+@media (pointer: coarse) and (max-height: 520px) {
+  #hud.waking .score, #hud.waking .chip-col { display: none; }
+  #hud.waking .hud-btns { margin-left: auto; }
+  .wake-hud { top: max(10px, env(safe-area-inset-top, 0px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wk-call { animation: none; }
+}

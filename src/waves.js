@@ -189,7 +189,8 @@ export class Waves {
   // Surface height at a fixed world position (inverts the horizontal
   // displacement with a few fixed-point iterations). Also returns the
   // vertical water velocity in out.vy.
-  sample(x, z, t, out) {
+  // (withSelf: with your own craft's wake too, for a wakeboarder behind it)
+  sample(x, z, t, out, withSelf = false) {
     const d = this._tmp;
     let bx = x;
     let bz = z;
@@ -249,7 +250,7 @@ export class Waves {
     out.nx = nx; // un-normalised surface normal = (nx, 1, nz)
     out.nz = nz;
     // boat wakes: real bumps you can jump
-    if (this.wakes && this.wakes.slots.length) this.wakes.addTo(x, z, out);
+    if (this.wakes && this.wakes.slots.length) this.wakes.addTo(x, z, out, withSelf);
     return out;
   }
 
