@@ -114,6 +114,7 @@ export class BlackBox {
     if (document.visibilityState === 'hidden') return;
     const q = this.g.quality;
     this.trailed = performance.now();
+    if (d) this.at = d; // (the last thing sent to be drawn: for the note too)
     // (the start page keeps it: index.html)
     window.jrCrumb?.({ t: this.t0, up: Math.round(performance.now() / 1000), s: this._stage, f: this.frames, d: d || '', g: q ? (q.safe ? 'safe ' + q.tier : q.wantsUltra ? 'ultra' : q.lite ? 'light ' + q.tier : 'full') : '', e: this.said.length ? this.said.join(' | ').slice(0, 500) : '' });
   }
@@ -287,6 +288,7 @@ export class BlackBox {
     x.push('frame ' + this.frames + (this.first ? ' after ' + ((performance.now() - this.first) / 1000).toFixed(1) + ' s of drawing' : ''));
     if (this.stopped) x.push('STOPPED AT ' + this.stopped);
     else if (this.asks) x.push('answered ' + this.asks + ' times' + (this.tracing ? '' : ', trace over'));
+    if (!this.stopped && this.at) x.push('last sent to be drawn: ' + this.at);
     if (this.err) x.push('GL error ' + this.err);
     try {
       if (i) x.push((i.programs ? i.programs.length : 0) + ' shaders, ' + i.memory.textures + ' textures, ' + i.memory.geometries + ' shapes, ' + this.lastDraws + ' draws');
