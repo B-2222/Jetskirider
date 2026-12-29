@@ -12,6 +12,7 @@
 
 import * as THREE from 'three';
 import { SURF, SHAPE, SURF_GLSL } from './surf.js';
+import { PROBE } from './probe.js';
 import { WAVES_GLSL } from './waves.js';
 import { WAKE_GLSL } from './wakes.js';
 
@@ -288,8 +289,10 @@ export class Breakers {
       uniforms: ocean.uniforms,
       side: THREE.DoubleSide,
       vertexShader: VERT,
-      fragmentShader: ocean.material.fragmentShader,
+      // (a test start may draw it in one plain colour: probe.js)
+      fragmentShader: PROBE.meshplain ? 'void main() { gl_FragColor = vec4(0.1, 0.45, 0.55, 1.0); }' : ocean.material.fragmentShader,
     });
+    this._n = this._tick = 0; // (for a test start that leaves the strips' numbers be: probe.js)
     this.mesh = new THREE.Mesh(this.strip(false), this.material);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = -10;
@@ -362,22 +365,31 @@ export class Breakers {
     }
     this.mesh.renderOrder = this.ocean.mesh.renderOrder;
     let n = 0;
-    for (let i = 0; i < SURF.max; i++) {
-      if (S.uB[i * 4 + 1] < 0 || S.uA[i * 4 + 1] < SHAPE.minA) continue;
-      for (const side of [1, -1]) {
-        for (let c = 0; c < 4; c++) {
-          this.iA[n * 4 + c] = S.uA[i * 4 + c];
-          this.iB[n * 4 + c] = S.uB[i * 4 + c];
-          this.iD[n * 4 + c] = S.uD[i * 4 + c];
-          this.iE[n * 4 + c] = S.uE[i * 4 + c];
+    // (a test start may send the strips' numbers to the graphics only every
+    // couple of seconds, and draw them where they were in between: probe.js)
+    const still = PROBE.meshstill && this._n > 0 && ++this._tick % 120 !== 0;
+    if (still) n = this._n;
+    else {
+      for (let i = 0; i < SURF.max; i++) {
+        if (S.uB[i * 4 + 1] < 0 || S.uA[i * 4 + 1] < SHAPE.minA) continue;
+        for (const side of [1, -1]) {
+          for (let c = 0; c < 4; c++) {
+            this.iA[n * 4 + c] = S.uA[i * 4 + c];
+            this.iB[n * 4 + c] = S.uB[i * 4 + c];
+            this.iD[n * 4 + c] = S.uD[i * 4 + c];
+            this.iE[n * 4 + c] = S.uE[i * 4 + c];
+          }
+          this.iS[n++] = side;
         }
-        this.iS[n++] = side;
       }
+      this._n = n;
+      this.aA.needsUpdate = this.aB.needsUpdate = this.aD.needsUpdate = this.aE.needsUpdate = this.aS.needsUpdate = true;
     }
-    this.aA.needsUpdate = this.aB.needsUpdate = this.aD.needsUpdate = this.aE.needsUpdate = this.aS.needsUpdate = true;
+    // (or leave the mesh out, or the cut in the sea under it)
+    if (PROBE.nomesh) n = 0;
     this.mesh.geometry.instanceCount = n;
     this.mesh.visible = n > 0;
-    this.ocean.uniforms.uSurfCut.value = n > 0 ? 1 : 0;
+    this.ocean.uniforms.uSurfCut.value = n > 0 && !PROBE.nocut ? 1 : 0;
 
     this.effects(dt, t, ski, density);
     this.rider(t, ski);

@@ -1864,8 +1864,10 @@ html:has(#site) { scrollbar-width: thin; scrollbar-color: rgba(241, 247, 249, 0.
 html:has(#site):has(#loading.done):has(#menu[hidden]) { overflow: hidden; }
 body:has(#site):not(:has(#loading.done):has(#menu[hidden])) { overflow: visible; height: auto; }
 body:has(#site):not(:has(#loading.done):has(#menu[hidden])) #app { position: relative; inset: auto; height: 100vh; height: 100dvh; contain: layout; }
-body:has(#site):not(:has(#loading.done):has(#menu[hidden])):has(#nogo:not([hidden])) #app { height: auto; min-height: min(60vh, 460px); display: grid; }
-body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40px 20px 28px; }
+body:has(#site):not(:has(#loading.done):has(#menu[hidden])):has(#nogo:not([hidden]):not(.late)) #app { height: auto; min-height: min(60vh, 460px); display: grid; }
+body:has(#site):has(#nogo:not([hidden]):not(.late)) #nogo { position: relative; padding: 40px 20px 28px; }
+/* (over a game that was already running, the message covers the whole
+   window: the game's own screen is still under it) */
 #site { position: relative; background: var(--abyss); border-top: 1px solid var(--line); font-size: 16px; line-height: 1.6; -webkit-user-select: text; user-select: text; }
 .site-in { max-width: 1080px; margin: 0 auto; padding: 44px 20px 48px; }
 #site h1, #site h2, #site h3 { font-family: var(--display); line-height: 1; margin: 0; text-wrap: balance; }

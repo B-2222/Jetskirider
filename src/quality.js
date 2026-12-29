@@ -11,6 +11,7 @@
 
 import { kv } from './storage.js';
 import { SAFE_KEY } from './blackbox.js';
+import { PROBE } from './probe.js';
 
 const KEY = 'jetski-rider-gfx';
 const SLOW_KEY = 'jetski-rider-gfx-slow'; // when this computer was found too slow
@@ -76,6 +77,9 @@ export function weakComputer() {
 // that has had to go down to the third step; it then stays that way, so it
 // does not swing between the two from one visit to the next).
 export function gfxStart(coarse) {
+  // (a test start is the same every time, whatever this device has kept: the
+  // light graphics from their first step: probe.js)
+  if (PROBE.on) return { mode: 'mobile', slowPC: false, guess: false, step: 0, lite: true, safe: false, noAA: false };
   let m = 'auto', slow = 0, step = 0, rough = false, safe = false;
   try {
     const at = +localStorage.getItem(SAFE_KEY) || 0;
@@ -293,7 +297,8 @@ export class Quality {
     g.resize();
     if (was !== this.plain) g.onQuality?.();
     // (a safe start's step is not what this device settled on by itself)
-    if (!keep || this.safe) return;
+    // (nor is a test start's: probe.js)
+    if (!keep || this.safe || PROBE.on) return;
     this.step0 = i;
     try {
       kv.setItem(TIER_KEY, i + ',' + Date.now() + ',' + (this.noAA || i >= ROUGH ? 0 : 1));
@@ -354,7 +359,8 @@ export class Quality {
   // real seconds since the last frame: every couple of seconds, step down if
   // it's struggling, and back up once it has been smooth for a good while
   tick(dt) {
-    if (document.hidden || dt > 0.4) return;
+    // (a test start stays on the step it began on: probe.js)
+    if (document.hidden || dt > 0.4 || PROBE.on) return;
     // (while the drawing is traced, blackbox.js, the frames are slow from the
     // questions and not from the device)
     if (this.g.box && this.g.box.tracing) return;

@@ -89,6 +89,7 @@ import { FullScreen } from './fullscreen.js';
 import { Earn } from './earn.js';
 import { FirstRide, SCHOOL_MAP } from './firstride.js';
 import { BlackBox } from './blackbox.js';
+import { PROBE } from './probe.js';
 import { KeyGuide } from './keyguide.js';
 import { BikeSchool, savedBikeLesson, bikeSchoolDone, bikeSchoolOwes } from './bikeschool.js';
 import { CG } from './crazy.js';
@@ -226,6 +227,8 @@ class Game {
     // (The full graphics smooth their edges in their own pass, so they look
     // the same either way.)
     const gs = gfxStart(coarse);
+    // (a test start with no surf at all: probe.js)
+    if (PROBE.nowaves) SURF.off = true;
     // (what the game was doing if the browser takes the 3D picture away, and
     // the way back when it does not give it back: blackbox.js)
     this.box = new BlackBox(this, MAP.id);
@@ -237,7 +240,7 @@ class Game {
     this.maxPR = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2);
     if (params.get('pr')) this.maxPR = parseFloat(params.get('pr'));
     this.pr = this.maxPR;
-    this.renderer.setPixelRatio(this.pr);
+    this.renderer.setPixelRatio(this.drawPR);
     this.renderer.setSize(innerWidth, innerHeight, false);
     // (the 4WD cockpit cuts the body away inside the cabin)
     this.renderer.localClippingEnabled = true;
@@ -3307,13 +3310,19 @@ class Game {
     }
   }
 
+  // pixels drawn for each screen point (half as many each way on a test
+  // start that draws small: probe.js)
+  get drawPR() {
+    return PROBE.small ? this.pr * 0.5 : this.pr;
+  }
+
   resize() {
     const w = innerWidth;
     const h = innerHeight;
-    this.renderer.setPixelRatio(this.pr);
+    this.renderer.setPixelRatio(this.drawPR);
     this.renderer.setSize(w, h, false);
     if (this.composer) {
-      this.composer.setPixelRatio(this.pr);
+      this.composer.setPixelRatio(this.drawPR);
       this.composer.setSize(w, h);
     }
     this.ultra?.resize();
@@ -7911,6 +7920,8 @@ class Game {
   // the picture itself (ULTRA first draws what is under the water: ultra.js)
   drawScene(dt) {
     if (this.ultra.on) this.ultra.before();
+    // (a test start with no sea drawn: probe.js)
+    if (PROBE.seaoff) this.ocean.mesh.visible = this.breakers.mesh.visible = false;
     if (this.bloomOn && this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
     this.box.drawn();
