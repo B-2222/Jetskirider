@@ -49,7 +49,7 @@ export const SEASONS = [
       P(50), I('jet:s1-coral'), P(50), [{ c: 1 }], I('fit:s1-reef'),
       P(60), I('glow:s1-lagoon'), P(60), [{ c: 1 }], I('fit:s1-sunset'),
       P(70), I('dec:s1-swell'), P(70), [{ e: 1 }], I('fit:s1-night'),
-      P(80), I('tag:s1-sunset'), P(80), [{ c: 1 }], I('fit:s1-patrol'),
+      P(80), I('tag:s1-sunset'), P(80), I('fit:s1-patrol'), I('wrap:galaxy'),
       P(100), I('jet:s1-golden'), P(100), [{ e: 1 }], [{ i: 'wrap:s1-swell' }, { i: 'fit:s1-champ' }],
     ],
   },

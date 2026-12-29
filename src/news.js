@@ -4,7 +4,7 @@
 import { NEWS_ART } from './newsart.js';
 
 export const NEWS = [
-  { id: 'pass', title: 'FREE SEASON PASS', body: 'Summer Swell: 30 tiers of outfits, a wrap and Pearls, won just by riding. Free for everyone.', go: { tab: 'pass' } },
+  { id: 'pass', title: 'FREE SEASON PASS', body: 'Summer Swell: 30 tiers of outfits, the Galaxy wrap and Pearls, won just by riding. Free for everyone.', go: { tab: 'pass' } },
   { id: 'surf', title: 'SURFING, REBUILT', body: 'New waves with real barrels, five kinds of wave, timed airs and two new leaderboards. Stop, tap SURF (or U) and jump in.', go: { help: true } },
   { id: 'tinny', title: 'TINNY BASHING', body: 'Stand a tinny up on its stern, balance it, then slam it down and bounce it up again.', go: { ski: 'tinny' } },
   { id: 'rider', title: 'REAL RIDERS', body: 'Every rider is new: proper faces, spray jackets and life vests. Make yours in the RIDER tab.', go: { tab: 'rider' } },

@@ -9,8 +9,6 @@ export const WRAPS = [
   { id: 'neon', name: 'Neon Glow', price: 20000, cw: { hull: 0x0b0c0e, deck: 0x101114, accent: 0x39ff6a, seat: 0x101114, trim: 0x39ff6a }, finish: 'neon' },
   { id: 'chrome', name: 'Chrome', price: 30000, lv: 40, cw: { hull: 0xd9dde2, deck: 0xc8ced4, accent: 0x1a1c20, seat: 0x15171a, trim: 0x8fd8ff }, finish: 'chrome' },
   { id: 'gold', name: 'Solid Gold', price: 75000, cw: { hull: 0xd4a63a, deck: 0xe8c25a, accent: 0x1a1508, seat: 0x15120a, trim: 0xffe08a }, finish: 'gold' },
-  // deep space inside the hull: a turning spiral galaxy, gas and stars (paint.js, fx 11)
-  { id: 'galaxy', name: 'Galaxy', price: 150000, cw: { hull: 0x05050d, deck: 0x0b0a1a, accent: 0xb48cff, seat: 0x0b0b12, trim: 0x8fdcff }, paint: { fx: 11, a: 0x03030a, b: 0x5a2cc8, c: 0xcfe6ff } },
   // the admin's own: black chrome and glowing gold, only with the admin code
   { id: 'barsa', name: 'Barsa Edition', price: 0, admin: true, cw: { hull: 0x0c0d0f, deck: 0x14161a, accent: 0xffc531, seat: 0x0c0d0f, trim: 0xffc531, art: 'barsa' }, finish: 'owner', flair: 'barsa' },
 ];
@@ -164,6 +162,9 @@ const KIT = (pattern, vest, panel, text, tee, shorts, shortsPanel, stripe, cap, 
 export const PASS_ITEMS = {
   wrap: [
     { id: 's1-swell', name: 'Summer Swell', pass: 's01', price: 0, color: 0x1fb6d8, cw: CW(0x06283a, 0x0a4a66, 0xffc04a, 0x7fe8ff), paint: { fx: 7, a: 0x05303f, b: 0x1290b0, c: 0xffd98a } },
+    // deep space inside the hull: a turning spiral galaxy, gas and stars
+    // (paint.js, fx 11). Never sold: tier 25 of the pass
+    { id: 'galaxy', name: 'Galaxy', pass: 's01', price: 0, color: 0x5a2cc8, cw: { hull: 0x05050d, deck: 0x0b0a1a, accent: 0xb48cff, seat: 0x0b0b12, trim: 0x8fdcff }, paint: { fx: 11, a: 0x03030a, b: 0x5a2cc8, c: 0xcfe6ff } },
     { id: 'q-mother', name: 'Mother of Pearl', pearls: 500, rar: 'legendary', feat: true, price: 0, color: 0xe9e2ff, cw: CW(0xf1ecf7, 0xe4def0, 0xb9a8e8, 0xbff4ff), paint: { fx: 0, a: 0xf3eef8, b: 0xb7a2f0, c: 0xbff7ff } },
   ],
   jet: [
