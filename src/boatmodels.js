@@ -1849,7 +1849,8 @@ export class BoatModel {
     }
     if (this.wheel) this.wheel.rotation.x = steer * 5; // (seen from the helm: clockwise for a right turn)
     if (this.lope) {
-      const lp = this.lope.update(dt, rn);
+      // (the hull only hops sitting still or creeping: under way the water holds it)
+      const lp = this.lope.update(dt, rn, true, Math.min(1, Math.max(0, (10 - Math.abs(T.speed || 0)) / 7.5)));
       if (this.b.idle) this.b.idle(lp, dt, T);
     }
   }
@@ -1859,6 +1860,7 @@ export class BoatModel {
       this.helm.dispose();
       this.helm.group.removeFromParent();
     }
+    if (this.b.drop) this.b.drop(); // (anything it left in the scene: exhaust puffs)
     this.group.traverse((o) => {
       if (o.geometry) o.geometry.dispose();
     });

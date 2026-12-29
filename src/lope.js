@@ -44,8 +44,9 @@ export class Lope {
     return this.s / 233280;
   }
 
-  // rn: revs above idle (0..1); on: the engine is running
-  update(dt, rn = 0, on = true) {
+  // rn: revs above idle (0..1); on: the engine is running; still: 1 sitting
+  // still, down to 0 under way (the motor still lopes, the hull stops hopping)
+  update(dt, rn = 0, on = true, still = 1) {
     this.beat = 0;
     const want = on ? 1 - smoothstep(0.035, 0.2, rn) : 0;
     this.q += (want - this.q) * Math.min(1, dt * (want > this.q ? 2.2 : 9));
@@ -66,7 +67,7 @@ export class Lope {
       const e = smoothstep(0, 0.085, t) * (1 - smoothstep(0.15, 0.4, t)) * this.amp * this.q;
       this.e = e;
       this.eS += (e - this.eS) * Math.min(1, h / 0.1);
-      const kick = (e - this.eS) * this.k; // + as it catches, - as it falls away
+      const kick = (e - this.eS) * this.k * still; // + as it catches, - as it falls away
       // the hull on the water: three soft springs it kicks
       this.rollV += (-170 * this.roll - 5.6 * this.rollV + 15 * kick) * h;
       this.roll += this.rollV * h;

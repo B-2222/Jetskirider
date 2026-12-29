@@ -1006,6 +1006,7 @@ export class Remote {
     T.trimAngle = s.tr || 0;
     T.speed = speed;
     T.wet = flying ? 0 : 1;
+    T.lope = this.model.lope ? this.model.lope.e : 0; // (a cammed motor's bark, for the cough at its jet)
     // the way the water leaves: aft, up with trim, swung with the wheel
     const tr = T.trimAngle, de = (s.st || 0) * (sp.steerMax || 0.4);
     const jlx = -Math.cos(tr) * Math.cos(de), jly = Math.sin(tr), jlz = Math.cos(tr) * Math.sin(de);

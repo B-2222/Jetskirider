@@ -230,7 +230,7 @@ const VOICES = {
     f: [74, 200, 500, 1300], bw: [46, 96, 220, 700], g: [1.0, 0.86, 0.58, 0.36],
     noise: 1.15, lump: 0.3, thump: 1.5, seed: 67,
     cam: 0.85, camFire: [0, 0.8, 0.2, 0.92, 0.05, 0.7, 0.9, 0.3], camRpm: [1300, 2600],
-    lope: { rpm: 760, lo: 0.5, hi: 1.55 },
+    lope: { rpm: 950, lo: 0.36, hi: 1.0 },
     exhaust: 'open', open: 1, bright: 240, gurgle: 0.12, intake: 1.5, level: 1.2, drive: 1.3, pump: true,
     crackle: 0.9, idlePops: 0.7,
   },

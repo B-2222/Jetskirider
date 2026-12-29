@@ -100,11 +100,11 @@ function spearTex(cw) {
     g.clearRect(0, 0, w, hh);
     panel(g, () => {
       g.beginPath();
-      g.moveTo(-40, hh * 0.2);
+      g.moveTo(w * 0.05, hh * 0.2);
       g.lineTo(w * 0.5, hh * 0.2);
       g.quadraticCurveTo(w * 0.8, hh * 0.22, w * 0.97, hh * 0.56);
       g.quadraticCurveTo(w * 0.78, hh * 0.84, w * 0.46, hh * 0.84);
-      g.lineTo(-40, hh * 0.84);
+      g.lineTo(w * 0.012, hh * 0.84);
       g.closePath();
     }, hex(cw.deck), hex(cw.accent), 5);
     // a lighter flash through the middle of it
@@ -147,7 +147,7 @@ function deckTex(cw, h, uF) {
       }, hex(cw.deck), hex(cw.accent), 4.5);
       // the name, in the hull's colour, reading from that side of the boat
       g.save();
-      g.translate(w * 0.2, y(0.2));
+      g.translate(w * 0.34, y(0.19));
       if (s < 0) g.rotate(Math.PI);
       g.rotate(-0.06);
       g.fillStyle = hex(cw.hull);
@@ -155,9 +155,9 @@ function deckTex(cw, h, uF) {
       g.textBaseline = 'middle';
       g.font = 'italic 700 66px "Brush Script MT", "Segoe Script", "Lucida Handwriting", cursive';
       g.fillText('Lumpy', 0, 0);
-      g.font = 'italic 700 26px Georgia, serif';
+      g.font = 'italic 700 22px Georgia, serif';
       g.fillStyle = hex(cw.accent);
-      g.fillText('NINETEEN', 96, 26);
+      g.fillText('NINETEEN', 74, 42);
       g.restore();
     }
   });
@@ -293,7 +293,7 @@ function buildMotor(cw) {
   for (const s of [1, -1]) for (let k = 0; k < 4; k++) {
     const xk = -0.21 + k * 0.14, a = (k / 3 - 0.5) * 1.1 + (s > 0 ? 0 : Math.PI);
     const top = [dx + Math.sin(a) * 0.036 * (s > 0 ? 1 : -1), dy + 0.09, s * (0.012 + Math.abs(Math.cos(a)) * 0.03)];
-    leads.push(pipe([top, [dx + 0.02 + (xk - dx) * 0.25, dy + 0.16 + 0.02 * k, s * 0.14], [xk - 0.02, 0.6 + 0.03 * k, s * 0.4], [xk, 0.47, s * 0.565], [xk, 0.34, s * 0.5]], 0.0085, 0x1b53d8, 5, 22));
+    leads.push(pipe([top, [dx + 0.02 + (xk - dx) * 0.25, dy + 0.12 + 0.012 * k, s * 0.14], [xk - 0.02, 0.555 + 0.012 * k, s * 0.41], [xk, 0.45, s * 0.575], [xk, 0.34, s * 0.5]], 0.0085, 0x1b53d8, 5, 22));
     // (the plug boot)
     black.push(tube([xk, 0.36, s * 0.51], [xk, 0.3, s * 0.455], 0.014, 0x0b0b0c, 6));
   }
@@ -302,19 +302,19 @@ function buildMotor(cw) {
   // up into a megaphone that points up and back over the quarter
   const ends = [];
   for (const s of [1, -1]) {
-    const cx = -0.5, cy = 0.66, cz = s * 0.67; // where the four meet
+    const cx = -0.5, cy = 0.55, cz = s * 0.67; // where the four meet
     for (let k = 0; k < 4; k++) {
       const xk = 0.21 - k * 0.14;
       const q = k - 1.5;
       const end = [cx + 0.05 * q, cy + 0.02 * (k % 2 ? 1 : -1) - 0.01 * q, cz + s * 0.028 * (k < 2 ? 1 : -1)];
-      chrome.push(pipe([[xk, 0.3, s * 0.44], [xk - 0.01, 0.2, s * 0.56], [xk - 0.06, 0.22, s * 0.68], [xk - 0.16 - 0.02 * k, 0.42, s * 0.73], [(xk + end[0]) / 2 - 0.12, 0.6, s * 0.71], end], 0.031, CHROME, 10, 30));
+      chrome.push(pipe([[xk, 0.3, s * 0.44], [xk - 0.01, 0.2, s * 0.56], [xk - 0.06, 0.22, s * 0.68], [xk - 0.16 - 0.02 * k, 0.37, s * 0.73], [(xk + end[0]) / 2 - 0.12, 0.5, s * 0.71], end], 0.031, CHROME, 10, 30));
       // (the flange it bolts to the head with)
       alloy.push(bank(box(0.07, 0.014, 0.07, xk, 0.5, -s * 0.105, 0x9aa1a8), s));
     }
     // the megaphone
-    const dir = new THREE.Vector3(-0.86, 0.5, s * 0.1).normalize();
-    const a = new THREE.Vector3(cx + 0.03, cy, cz), b = a.clone().addScaledVector(dir, 0.46);
-    const cone = new THREE.CylinderGeometry(0.088, 0.062, 0.46, 20, 1, true);
+    const dir = new THREE.Vector3(-0.9, 0.4, s * 0.1).normalize();
+    const a = new THREE.Vector3(cx + 0.03, cy, cz), b = a.clone().addScaledVector(dir, 0.42);
+    const cone = new THREE.CylinderGeometry(0.078, 0.06, 0.42, 20, 1, true);
     cone.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir));
     cone.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
     const cc = col(CHROME), n = cone.getAttribute('position').count, cs = new Float32Array(n * 3);
@@ -322,7 +322,7 @@ function buildMotor(cw) {
     cone.setAttribute('color', new THREE.BufferAttribute(cs, 3));
     chrome.push(cone);
     // (dark inside)
-    const inner = new THREE.CylinderGeometry(0.082, 0.058, 0.44, 16, 1, true);
+    const inner = new THREE.CylinderGeometry(0.073, 0.056, 0.4, 16, 1, true);
     inner.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir));
     inner.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
     const k0 = inner.getAttribute('position').count, ks = new Float32Array(k0 * 3).fill(0.02);
@@ -346,7 +346,7 @@ function buildMotor(cw) {
 export function buildLumpy(o = {}) {
   const cw = o.cw || { hull: 0xf5c211, deck: 0xa3121d, accent: 0xff8a1e, seat: 0x7b4a2d, trim: 0xf5c211, engine: 0x1767c9 };
   const mm = mats();
-  const L = 5.8, B = 2.1, F = 0.52, D = 0.3;
+  const L = 5.8, B = 2.1, F = 0.6, D = 0.3;
   const group = new THREE.Group();
   const h = hullGeo({ L, B, F, rise: 0.1, D, dead: 14, bs: 0.34, nose: 1.4, keelUp: 0.44, flare: 0.04, top: cw.hull, bottom: 0xf1f1ee, rail: false });
   group.add(mesh(h.geo, MAT.hull));
@@ -354,7 +354,7 @@ export function buildLumpy(o = {}) {
 
   // ---- paint on the topsides: the spear, and a bright rub rail round the sheer
   group.add(mesh(
-    sideBand(h, 0.004, 0.84, (u) => sy(u) - 0.33, (u) => sy(u) - 0.05, 0.005, 0xffffff),
+    sideBand(h, 0.03, 0.84, (u) => sy(u) - 0.33, (u) => sy(u) - 0.05, 0.005, 0xffffff),
     new THREE.MeshPhysicalMaterial({ map: spearTex(cw), vertexColors: true, alphaTest: 0.5, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.08, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     false
   ));
@@ -362,7 +362,7 @@ export function buildLumpy(o = {}) {
 
   // ---- the decks: the long foredeck with its scallops, a short one aft
   const uA = 0.065, uF = 0.56; // the open part of the boat, from the transom deck to the dash
-  const depth = 0.44, gw = 0.13;
+  const depth = 0.43, gw = 0.13; // (the sole stays clear of the water as the boat hops)
   const y0 = sy(0.3) - depth; // the sole
   const bow = deckGeo(h, uF, 1.0, 0.09, 0xffffff);
   {
@@ -419,9 +419,10 @@ export function buildLumpy(o = {}) {
   for (const s of [1, -1]) trim.push(soft(1.5, 0.1, 0.07, h.x(0.43), sy(0.43) - 0.06, s * (h.halfW(0.43) - gw - 0.03), roll, 0.03));
   // gauges: a row across the dash in front of the driver, and a big tacho in
   // a chrome cup on top of it
+  dark.push(box(0.012, 0.17, 0.66, xd - 0.046, yd - 0.04, zs, 0x17181a));
   for (const [dz, r] of [[-0.24, 0.036], [-0.12, 0.036], [0, 0.05], [0.12, 0.036], [0.24, 0.036]]) {
-    metal.push(cyl(r, r, 0.016, xd - 0.046, yd - 0.04, zs + dz, CHROME, 18, 0, Math.PI / 2));
-    dark.push(cyl(r * 0.84, r * 0.84, 0.018, xd - 0.048, yd - 0.04, zs + dz, 0xf4f1e6, 18, 0, Math.PI / 2));
+    metal.push(cyl(r, r, 0.016, xd - 0.056, yd - 0.04, zs + dz, CHROME, 18, 0, Math.PI / 2));
+    dark.push(cyl(r * 0.84, r * 0.84, 0.018, xd - 0.059, yd - 0.04, zs + dz, 0xf4f1e6, 18, 0, Math.PI / 2));
   }
   metal.push(cyl(0.062, 0.05, 0.1, xd + 0.05, yd + 0.2, zs, CHROME, 20, 0, Math.PI / 2), cyl(0.012, 0.012, 0.09, xd + 0.06, yd + 0.14, zs, CHROME, 8));
   dark.push(cyl(0.054, 0.054, 0.012, xd - 0.002, yd + 0.2, zs, 0xf4f1e6, 20, 0, Math.PI / 2));
@@ -438,7 +439,7 @@ export function buildLumpy(o = {}) {
 
   // ---- behind the seats: the motor on two rails, the shaft cover back to
   // the pump, a polished tank in each quarter and the battery
-  const ex = h.x(0.255), ey = y0 + 0.36;
+  const ex = h.x(0.255), ey = y0 + 0.32;
   for (const s of [1, -1]) {
     dark.push(box(1.5, 0.1, 0.07, ex - 0.2, y0 + 0.05, s * 0.3, 0x1b1c1e));
     metal.push(box(0.1, 0.2, 0.05, ex + 0.24, y0 + 0.16, s * 0.3, 0x8f959b), box(0.1, 0.2, 0.05, ex - 0.26, y0 + 0.16, s * 0.3, 0x8f959b));
@@ -537,7 +538,7 @@ export function buildLumpy(o = {}) {
     }
   };
   // (when the boat is taken away, so are its puffs)
-  group.userData.dropPuffs = () => {
+  const drop = () => {
     for (const s of puffs) {
       s.removeFromParent();
       s.material.dispose();
@@ -546,7 +547,7 @@ export function buildLumpy(o = {}) {
   };
 
   return {
-    group, drives: [jet], L, B, hull: h, idle,
+    group, drives: [jet], L, B, hull: h, idle, drop,
     helm: { x: sx + 0.05, y: y0, z: zs },
     sit: { seat: 0.24, floor: 0, foot: 0.6, x: -0.02 },
     stand: false, seated: true, deckY: y0,
