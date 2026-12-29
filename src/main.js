@@ -108,6 +108,7 @@ import { Input, PAD } from './input.js';
 import { Multiplayer, LOBBIES, lobbyMax } from './multiplayer.js';
 import { Aboard } from './aboard.js';
 import { Crew } from './crew.js';
+import { Helm } from './helm.js';
 import { Invite } from './invite.js';
 import { Audio } from './audio.js';
 import { Tricks } from './tricks.js';
@@ -444,6 +445,7 @@ class Game {
     // (on a mate's boat: aboard.js)
     this.aboard = new Aboard(this);
     this.crew = new Crew(this);
+    this.helm = new Helm(this);
     // (?join=2: a mate's invite link brought you here)
     this.invite = new Invite(this, params);
     this.photo = new PhotoMode(this);
@@ -829,6 +831,16 @@ class Game {
   }
 
   // the dash reads differently in a 4WD: range, diff locks and gear
+  // the engine you hear when it's your own craft's again
+  ownEngine() {
+    return this.carPreview ? SKIS.find((s) => s.id === START_SKI) : this.spec;
+  }
+
+  // wave-riding help in the wave zone, for a hull at (x, z)
+  waveHelp(x, z) {
+    return MAP.noZone || params.get('assist') === '0' ? 0 : smoothstep(0.02, 0.3, this.waves.zoneMask(x, z));
+  }
+
   setHudLabels(spec) {
     const rows = document.querySelectorAll('.cluster.left .mini-row .lbl');
     const car = !!spec.car;
@@ -6217,7 +6229,22 @@ class Game {
   }
 
   updateCamera(dt, snap = false) {
-    const p = this.phys;
+    // (at the wheel of a mate's boat: their boat is followed the way my own
+    // is, by the copy of it that runs here, helm.js. First person stays at
+    // my own eyes, as on foot)
+    const hp = this.state === 'ride' && this.walker && this.camMode !== 4 && !this.wipe.on && !this.watching && !this.showcaseOn ? this.helm.live : null;
+    if (!!hp !== !!this._helmCam) {
+      this._helmCam = !!hp;
+      snap = true;
+    }
+    // (out of first person: my own head and shoulders are drawn again)
+    if (hp && this.walker._fp) {
+      this.walker._fp = false;
+      this.walker.rider.setFirstPerson(false);
+    }
+    const p = hp || this.phys;
+    const spec = hp ? this.helm.r.spec : this.spec;
+    const car = !hp && this.isCar, bike = !hp && this.isBike;
     const T = p.tele;
     const c = this.cam;
     const cam = this.camera;
@@ -6240,7 +6267,7 @@ class Game {
     // already held when the ski took off.
     if (!T.airborne) this.lookHeldAir = true;
     else if (!this.input.padLook) this.lookHeldAir = false;
-    const look = this.lookBack || (this.input.padLook && !this.spec.standup && (!this.isCar || this.isBike) && this.lookHeldAir);
+    const look = this.lookBack || (this.input.padLook && !spec.standup && (!car || bike) && this.lookHeldAir);
     // (one bad number would freeze the camera for good: start it afresh)
     if (!Number.isFinite(c.pos.x + c.pos.y + c.pos.z + c.look.x + c.look.y + c.look.z + c.yaw + (c.rooster || 0))) {
       c.pos.set(p.px, p.py + 2, p.pz);
@@ -6253,8 +6280,8 @@ class Game {
     if (this.wipe.on) target.lerp(this.rider.group.position, 0.5);
 
     if (this.showcaseOn) return this.showcaseCamera(dt);
-    if (this.watching && this.state === 'ride' && this.spectateCamera(dt)) return;
-    if (this.walker && this.state === 'ride') return this.walkCamera(dt, snap, look);
+    if (this.watching && this.state === 'ride' && spectateCamera(dt)) return;
+    if (this.walker && this.state === 'ride' && !hp) return this.walkCamera(dt, snap, look);
     if (this.surf.on && this.state === 'ride') return this.surf.camera(dt, snap, look);
     if (this.state === 'menu') return this.menuCamera(dt, snap);
 
@@ -6272,14 +6299,14 @@ class Game {
     ];
     let m = modes[this.camMode];
     // a boat is far bigger than a ski: pull the camera back and up to match
-    if (this.spec.boat && m.dist > 0) {
-      const k = Math.max(1, this.spec.L / 4.6);
+    if (spec.boat && m.dist > 0) {
+      const k = Math.max(1, spec.L / 4.6);
       m = { ...m, dist: m.dist * k, h: m.h * k * 0.8, look: m.look * k, lookH: m.lookH * k * 0.7, back: (m.back || 0) * k };
     }
     // a 4WD: a touch further back and higher, to see the ground ahead
-    if (this.isCar && !this.isBike && m.dist > 0) m = { ...m, dist: m.dist * 1.12 + 0.6, h: m.h * 1.08, lookH: m.lookH + 0.35 };
+    if (car && !bike && m.dist > 0) m = { ...m, dist: m.dist * 1.12 + 0.6, h: m.h * 1.08, lookH: m.lookH + 0.35 };
     // (a bike: a little higher than for a ski, to see the jumps coming)
-    else if (this.isBike && m.dist > 0) m = { ...m, dist: m.dist + 0.3, h: m.h * 1.06 + 0.1, lookH: m.lookH + 0.3 };
+    else if (bike && m.dist > 0) m = { ...m, dist: m.dist + 0.3, h: m.h * 1.06 + 0.1, lookH: m.lookH + 0.3 };
     // on the drag strip: pulled back and turned a little towards the other
     // lane, so the rival is in the picture alongside you
     c.drag = damp(c.drag || 0, this.drag.camSide && m.dist > 0 && !m.side && !look ? 1 : 0, 0.6, dt);
@@ -6297,17 +6324,17 @@ class Game {
       if (back < 0) k = Math.max(k, smoothstep(0.1, -0.5, back));
       // (a bike in the air: behind the way it's flying, not the way it's
       // pointing, so a whip is seen side on and a flip doesn't spin the view)
-      if (this.isBike && T.airborne) k = Math.max(k, smoothstep(0.08, 0.3, T.airTime || 0));
+      if (bike && T.airborne) k = Math.max(k, smoothstep(0.08, 0.3, T.airTime || 0));
       // (and in a slide: behind the way it's going, so the bike's seen
       // crossed up with its back wheel hung out, not the world swinging round)
-      if (this.isBike && (T.slideK || 0) > 0.02) k = Math.max(k, 0.62 + 0.3 * T.slideK);
+      if (bike && (T.slideK || 0) > 0.02) k = Math.max(k, 0.62 + 0.3 * T.slideK);
       dx = lerp(p.fhx, vx, k);
       dz = lerp(p.fhz, vz, k);
     }
     const want = Math.atan2(-dz, dx);
     const diff = wrapAngle(want - c.yaw);
     // (a 4WD: a little looser, so you see it turn in and slide)
-    const four = this.isCar && !this.isBike;
+    const four = car && !bike;
     c.yaw = snap ? want : c.yaw + diff * (1 - Math.exp(-dt * (four ? 1.75 + spd * 0.08 : 2.2 + spd * 0.12)));
     const cs = this.input.camStick;
     if (this.state === 'ride' && (cs.x || cs.y)) {
@@ -6329,10 +6356,10 @@ class Game {
       c.userPitch = damp(c.userPitch, 0, 0.35, dt);
     }
     // swing out to a rear three-quarter view when the rooster tail is up so you can see it
-    c.rooster = damp(c.rooster || 0, clamp((this.effects.rooster || 0) * 1.6, 0, 1) * smoothstep(4, 12, spd), 0.9, dt);
+    c.rooster = damp(c.rooster || 0, clamp((hp ? 0 : this.effects.rooster || 0) * 1.6, 0, 1) * smoothstep(4, 12, spd), 0.9, dt);
     // (bashing a tinny: round to the side of it, clear of the water it throws
     // back at you, and it stays there from one bounce to the next)
-    if (this.spec.bash) {
+    if (spec.bash) {
       const bs = p.bs;
       if (bs && (bs.st !== 'flat' || bs.since < 0.1)) c.bashT = 1.6;
       else c.bashT = Math.max(0, (c.bashT || 0) - dt);
@@ -6346,17 +6373,17 @@ class Game {
 
     const fp = this.camMode === 4 && !this.wipe.on;
     // (your head, body and shoulders, right beside your eyes, out of the way)
-    if (this._fpArms !== fp) {
+    if (!hp && this._fpArms !== fp) {
       this._fpArms = fp;
       this.rider.setFirstPerson(fp);
     }
     // (a 4WD swaps its glass and rough inside for a proper cockpit)
     // (a boat: your own hands on its wheel, its gauges; the rider steps aside)
     // (a tinny has no helm: you look out of the driver's own eyes)
-    const helmFp = fp && !!this.spec.boat && !this.model.tiller;
-    if (this.model && this.model.setFirstPerson) this.model.setFirstPerson(fp && (this.isCar || helmFp), this.rider && this.rider.colors);
+    const helmFp = fp && !!spec.boat && !this.model.tiller;
+    if (!hp && this.model && this.model.setFirstPerson) this.model.setFirstPerson(fp && (car || helmFp), this.rider && this.rider.colors);
     // (in a 4WD's driver's seat the cockpit has your own arms on the wheel)
-    if (this.rider) this.rider.group.visible = this.riderShown(this.spec) && !helmFp && !(fp && this.isCar && !this.isBike);
+    if (!hp && this.rider) this.rider.group.visible = this.riderShown(spec) && !helmFp && !(fp && car && !bike);
     const near = fp ? 0.04 : 0.15;
     if (cam.near !== near) {
       cam.near = near;
@@ -6365,14 +6392,14 @@ class Game {
     if (m.drone) {
       this._fpWas = false;
       this.drone.update(this, dt, snap, look, target);
-    } else if ((fp || this.camMode === 3) && this.isCar && !this.isBike) {
+    } else if ((fp || this.camMode === 3) && car && !bike) {
       // in the 4WD: the driver's seat (right-hand drive), or on the bonnet
       const g = this.skiGroup;
       const ck = fp && this.model.cockpit;
       // (in the cockpit: at the driver's eyes, looking a touch down the road
       // so the dash and the gauges are in view; looking back, over the seats)
       const eL = ck ? (look ? ck.eyeBack : ck.eye) : null;
-      const eye = (ck ? eL.clone() : new THREE.Vector3(...(this.spec.car.bonnetCam || [1.05, 0.42, 0]))).applyMatrix4(g.matrixWorld);
+      const eye = (ck ? eL.clone() : new THREE.Vector3(...(spec.car.bonnetCam || [1.05, 0.42, 0]))).applyMatrix4(g.matrixWorld);
       const ahead = (ck ? new THREE.Vector3(eL.x + (look ? -10 : 10), eL.y + (look ? -0.5 : -1.0), eL.z) : new THREE.Vector3(12, 0.0, 0)).applyMatrix4(g.matrixWorld);
       cam.position.copy(eye);
       cam.up.set(T.ux, T.uy, T.uz).lerp(new THREE.Vector3(0, 1, 0), 0.4).normalize();
@@ -6413,7 +6440,7 @@ class Game {
       let hx = p.fhx * c0 + p.fhz * s0;
       let hz = p.fhz * c0 - p.fhx * s0;
       // (looking down past the bars and your hands to the water ahead)
-      let pitch = clamp(T.pitch, -0.6, 1.2) * 0.55 - (this.spec.standup ? 0.46 : 0.33);
+      let pitch = clamp(T.pitch, -0.6, 1.2) * 0.55 - (spec.standup ? 0.46 : 0.33);
       if (look) {
         // turn round to look over your shoulder at the wake
         hx = -p.fhx;
@@ -6432,7 +6459,7 @@ class Game {
         // behind and over the bars (the rider's head moves about; this is
         // steady, and the bars, your hands and the display stay in view)
         const gl = md.gripL.getWorldPosition(this._v), gr = md.gripR.getWorldPosition(new THREE.Vector3());
-        const su = !!this.spec.standup;
+        const su = !!spec.standup;
         eye.copy(gl).add(gr).multiplyScalar(0.5);
         eye.x -= p.fhx * (su ? 0.5 : 0.5);
         eye.z -= p.fhz * (su ? 0.5 : 0.5);
@@ -6455,7 +6482,7 @@ class Game {
       this._fpWas = true;
     } else if (this.camMode === 3) {
       // handlebar cam: rigidly on the ski, behind the rider's shoulders
-      const g = this.skiGroup;
+      const g = hp ? this.helm.r.group : this.skiGroup;
       const local = new THREE.Vector3(-0.55, 1.42, 0);
       cam.position.copy(local).applyMatrix4(g.matrixWorld);
       const look = new THREE.Vector3(8, 0.6, 0).applyMatrix4(g.matrixWorld);
@@ -6466,13 +6493,13 @@ class Game {
       this._fpWas = false;
       const rk = m.side ? 0 : Math.max(c.rooster, c.bash * 0.45);
       // (towing: back and up far enough to see over the boat on the trailer)
-      const tw = this.isCar && this.trailer && this.trailer.hitched && !m.side ? this.trailer.D.Lt * 0.8 + 1.5 : 0;
+      const tw = car && this.trailer && this.trailer.hitched && !m.side ? this.trailer.D.Lt * 0.8 + 1.5 : 0;
       // (a 4WD pulls away as it accelerates, the view opens into a corner)
       const cc = four ? carChase(c, T, dt, snap) : NO_CAR_CAM;
       // (a dirt bike off a jump: back and up a little, to see what the rider
       // does up there and where it's coming down; and going right round in
       // a flip the camera stays where it was, it doesn't climb with the nose)
-      const bk = !!this.isBike && !this.wipe.on;
+      const bk = !!bike && !this.wipe.on;
       c.air = damp(c.air || 0, bk && T.airborne && T.airTime > 0.25 && (T.tLand || 0) > 0.25 ? 1 : 0, 0.45, dt);
       const cp = bk ? clamp(T.pitch, -0.6, 0.9) * (1 - (T.tuck || 0)) : T.pitch;
       // (in a slide: in closer and lower, down where the dirt's flying)
@@ -6509,7 +6536,7 @@ class Game {
       cam.rotateZ(-T.roll * 0.1 * (1 - (c.air || 0)) + (bk ? (T.wobble || 0) * 0.04 : 0));
     }
     // (first person: a natural view, a little wider with speed)
-    const fovT = fp ? (this.isCar && !this.isBike ? 60 : this.spec.boat ? 66 : 72) + smoothstep(8, 32, spd) * (this.isCar ? 5 : 8) : m.fov + (four ? smoothstep(5, 28, spd) * 15 : smoothstep(8, 32, spd) * 14) - (m.dist > 0 ? (c.air || 0) * 9 : 0);
+    const fovT = fp ? (car && !bike ? 60 : spec.boat ? 66 : 72) + smoothstep(8, 32, spd) * (car ? 5 : 8) : m.fov + (four ? smoothstep(5, 28, spd) * 15 : smoothstep(8, 32, spd) * 14) - (m.dist > 0 ? (c.air || 0) * 9 : 0);
     // (up off a jump on a bike the view closes in on the rider: the hang at the top)
     c.fov = damp(c.fov, fovT, 0.4, dt);
     // (a pop off a lip: the view jumps wide for a moment as it's flung up)
@@ -6526,7 +6553,10 @@ class Game {
     this.syncFootBtn();
     this.syncTouch(dt);
     this.updateBoard(dt);
-    const T = this.phys.tele;
+    // (at the wheel of a mate's boat: that boat's gauges, as my hands have it)
+    const hp = this.isCar ? null : this.helm.live;
+    const P = hp || this.phys, S = hp ? this.helm.r.spec : this.spec;
+    const T = P.tele;
     const u = this.ui;
     const cch = this.uiCache;
     const set = (k, el, v) => {
@@ -6539,19 +6569,19 @@ class Game {
     if (this.isCar) return this.updateCarHud(T, set, dt);
     const rn = clamp((T.rpmN - 0.11) / 0.89, 0, 1.03);
     u.rpmFill.style.transform = `scaleX(${clamp(0.08 + rn * 0.92, 0, 1).toFixed(3)})`;
-    const lim = this.audio.limiter || (T.rpmN > 1.02 && this.phys.ctrl.throttle > 0.5 ? 1 : 0);
-    const rpmTop = T.lcArmed ? this.spec.idleRpm + (this.spec.maxRpm - this.spec.idleRpm) * (((this.spec.launchRpm ?? 0.62) - 0.11) / 0.89) : this.spec.maxRpm;
+    const lim = this.audio.limiter || (T.rpmN > 1.02 && P.ctrl.throttle > 0.5 ? 1 : 0);
+    const rpmTop = T.lcArmed ? S.idleRpm + (S.maxRpm - S.idleRpm) * (((S.launchRpm ?? 0.62) - 0.11) / 0.89) : S.maxRpm;
     // (a cammed motor at idle: the revs jump with every bark)
-    const lopeRpm = (this.spec.lopeRpm || 0) * (T.lope || 0) * (T.lopeQ || 0);
-    const rpmShow = lim > 0.5 ? rpmTop - (Math.sin(performance.now() * 0.069) > 0 ? 0 : 350) : this.spec.idleRpm + (this.spec.maxRpm - this.spec.idleRpm) * Math.min(rn, 1) + lopeRpm;
+    const lopeRpm = (S.lopeRpm || 0) * (T.lope || 0) * (T.lopeQ || 0);
+    const rpmShow = lim > 0.5 ? rpmTop - (Math.sin(performance.now() * 0.069) > 0 ? 0 : 350) : S.idleRpm + (S.maxRpm - S.idleRpm) * Math.min(rn, 1) + lopeRpm;
     set('rpm', u.rpmVal, String(Math.round(rpmShow / 50) * 50));
-    if (lopeRpm) u.rpmFill.style.transform = `scaleX(${clamp(0.08 + (rn + lopeRpm / (this.spec.maxRpm - this.spec.idleRpm)) * 0.92, 0, 1).toFixed(3)})`;
+    if (lopeRpm) u.rpmFill.style.transform = `scaleX(${clamp(0.08 + (rn + lopeRpm / (S.maxRpm - S.idleRpm)) * 0.92, 0, 1).toFixed(3)})`;
     u.rpmFill.classList.toggle('lim', lim > 0.5);
-    const trim = this.phys.trim;
+    const trim = P.trim;
     const lit = Math.round(trim * 4);
     // (a boat's power trim reads out like the gauge on the dash: trimmed in
     // below zero, up to 100% of the trim range, then the tilt)
-    const propBoat = this.spec.boat && this.spec.drive !== 'jet';
+    const propBoat = S.boat && S.drive !== 'jet';
     const fine = propBoat ? Math.round(trim * 40) : lit;
     if (cch.trim !== fine) {
       cch.trim = fine;
@@ -6559,17 +6589,17 @@ class Game {
         const k = i - 4;
         b.classList.toggle('on', k === 0 || (lit > 0 && k > 0 && k <= lit) || (lit < 0 && k < 0 && k >= lit));
       });
-      u.trimVal.textContent = this.spec.standup ? '—' : propBoat ? (trim > 0.7 ? 'TILT ' + Math.round(((trim - 0.7) / 0.3) * 100) + '%' : Math.round((trim / (trim < 0 ? 1 : 0.7)) * 100) + '%') : (lit > 0 ? '+' : '') + lit;
+      u.trimVal.textContent = S.standup ? '—' : propBoat ? (trim > 0.7 ? 'TILT ' + Math.round(((trim - 0.7) / 0.3) * 100) + '%' : Math.round((trim / (trim < 0 ? 1 : 0.7)) * 100) + '%') : (lit > 0 ? '+' : '') + lit;
     }
     // (a boat's prop: biting, venting near the surface, or right out)
-    const pump = this.spec.boat && this.spec.drive !== 'jet' ? (T.pumpLoad > 0.85 ? 'BITING' : T.pumpLoad > 0.3 ? 'VENTING' : 'AIR') : T.pumpLoad > 0.5 ? 'LOADED' : 'AIR';
+    const pump = S.boat && S.drive !== 'jet' ? (T.pumpLoad > 0.85 ? 'BITING' : T.pumpLoad > 0.3 ? 'VENTING' : 'AIR') : T.pumpLoad > 0.5 ? 'LOADED' : 'AIR';
     if (cch.pump !== pump) {
       cch.pump = pump;
       u.pumpVal.textContent = pump;
       u.pumpVal.classList.toggle('warn', pump === 'AIR' || pump === 'VENTING');
     }
     set('mode', u.modeVal, T.lcArmed ? 'LAUNCH' : T.lcLaunch > 0 ? 'GO' : lim > 0.5 ? 'LIMIT' : T.reverse > 0.05 ? (T.u < 0.5 ? 'R' : 'BRK') : T.power > 0.02 ? 'F' : 'N');
-    if (this.spec.turbo) set('boost', u.boostVal, Math.round((T.boost || 0) * 32) + ' psi');
+    if (S.turbo) set('boost', u.boostVal, Math.round((T.boost || 0) * 32) + ' psi');
     set('score', u.score, this.tricks.score.toLocaleString());
     set('best', u.best, this.tricks.best.toLocaleString());
     const live = this.tricks.live;
@@ -7133,6 +7163,8 @@ class Game {
     const riding = live && !walking && !surfing;
     // (at the wheel of a mate's boat: its speed is what the steering goes by)
     const wheel = walking && this.aboard.driving;
+    // (my boat, me up from the wheel and a mate driving it)
+    const crewed = this.state === 'ride' && !this.wipe.on && !!this.walker && !!this.spec.boat && !!this.crew.driving;
     const ctl = this.input.update(dt, wheel ? this.aboard.speed() / (this.aboard.spec().top || 30) : T.speed / this.spec.top);
     if (wheel) this.aboard.drive(ctl);
     // on foot: the same controls walk you about (Shift runs, Space jumps)
@@ -7183,24 +7215,26 @@ class Game {
       if (this.isCar) p.ctrl.boost = p.ctrl.handbrake = 0;
       // (parked: the handbrake's on while you're out)
       if (this.isCar && this.walker) p.ctrl.handbrake = 1;
-      // (my boat with a mate at the wheel: their hands on it, crew.js)
-      if (walking && this.spec.boat) this.crew.steer(p.ctrl, dt);
+      // (my boat with a mate at the wheel: their hands on it, crew.js. A
+      // menu open over my game does not take the boat out of their hands)
+      if (crewed) this.crew.steer(p.ctrl, dt);
     }
     // (my boat under way with me up from the wheel: it still hits things)
-    const adrift = walking && !!this.spec.boat && T.speed > 1.5;
+    const adrift = (walking || crewed) && !!this.spec.boat && T.speed > 1.5;
     this.input.endFrame();
     // anchored, rafted up or beached (skis and boats)
-    this.mooring.update(dt, riding);
+    // (a mate at the wheel: their gas takes it off the anchor, as mine would)
+    this.mooring.update(dt, riding || crewed);
 
     PAINT_T.value = now / 1000;
     if (this.ui) this.tickTrial();
     // --- simulate ----------------------------------------------------------
     // wave-riding help in the wave zone
-    p.assist = MAP.noZone || params.get('assist') === '0' ? 0 : smoothstep(0.02, 0.3, this.waves.zoneMask(p.px, p.pz));
+    p.assist = this.waveHelp(p.px, p.pz);
     const steps = clamp(Math.round(dt / FIXED), 1, 12);
     const h = dt / steps;
     this.wakeClock = (this.wakeClock || 0) + dt; // (steady: the game clock is nudged to match the world's)
-    this.traffic.extra = this.driverWakes(riding);
+    this.traffic.extra = this.driverWakes(riding || adrift);
     this.traffic.update(p.time + dt, dt, this.camera.position, this.state === 'ride' ? { x: p.px, z: p.pz } : null);
     if (this.isCar) p.tow = this.towLoad();
     for (let i = 0; i < steps; i++) {
@@ -7208,6 +7242,11 @@ class Game {
       if (this.harbourScene && (riding || adrift)) this.wallHit(i === steps - 1);
     }
     if (riding || adrift) this.boatHit();
+    // (my boat with a mate at the wheel goes where their copy of it goes)
+    if (crewed) this.crew.follow(p, dt);
+    // (and a mate's boat with me at its wheel is run here, from my hands)
+    if (this.helm.on && !this.aboard.driving) this.helm.stop();
+    if (this.helm.on) this.helm.step(steps, h, wheel ? ctl : null);
     this.syncWorldClock(dt);
     this.waves.update(dt);
     const time = p.time;
@@ -7552,9 +7591,11 @@ class Game {
     // (out walking: the engine ticks over quietly behind you)
     // (surfing: the engine you hear is the tow buddy's, or your own ticking
     // over where you left it, quieter the further off it is)
-    const eng = this.surf.on ? this.surf.engine(T, p) : null;
+    // (at the wheel of a mate's boat: that boat's engine, as my hands have it)
+    const eng = this.surf.on ? this.surf.engine(T, p) : null, hp = this.helm.live;
     this.audio.far = eng ? eng.vol : 1;
-    this.audio.update(eng ? eng.T : T, eng ? eng.ctrl : p.ctrl, this.effects.sprayLevel, this.state !== 'ride' || (!!this.walker && !(this.aboard.on && this.aboard.on.own && T.speed > 1.5)) || (this.surf.on && !eng.on), dt);
+    if (hp && !eng) this.audio.update(hp.tele, hp.ctrl, 0, this.state !== 'ride', dt);
+    else this.audio.update(eng ? eng.T : T, eng ? eng.ctrl : p.ctrl, this.effects.sprayLevel, this.state !== 'ride' || (!!this.walker && !(this.aboard.on && this.aboard.on.own && T.speed > 1.5)) || (this.surf.on && !eng.on), dt);
     // controller rumble follows the engine; hits and landings jolt it
     const rumbling = this.state === 'ride' && !this.wipe.on;
     this.input.rumbleEngine(rumbling ? 0.12 + 0.55 * T.power * T.pumpLoad + (this.audio.limiter || 0) * 0.6 + (T.lcArmed ? 0.35 : 0) : 0, dt);
@@ -7576,8 +7617,10 @@ class Game {
   // where: 'lagoon', 'zone', 'circle' (the race circle) or 'race' with the
   // start-grid spot
   // ran into a boat: bounce off it, and a hard hit is a wipeout
-  boatHit() {
-    const p = this.phys;
+  // (p: my own craft, or a mate's boat that is run here while I hold its
+  // wheel: that one bounces off things too, but a wipeout is its owner's)
+  boatHit(p = this.phys) {
+    const mine = p === this.phys;
     const hit = this.traffic.hit(p.px, p.py, p.pz) || this.cops.hit(p.px, p.py, p.pz);
     if (!hit) return;
     p.px += hit.nx * hit.pen;
@@ -7585,12 +7628,12 @@ class Game {
     const rvx = p.vx - hit.vx, rvz = p.vz - hit.vz;
     const vn = rvx * hit.nx + rvz * hit.nz;
     // (the police: a bump counts towards being busted, and a ski hit hard spins out)
-    if (hit.cop) this.cops.bumped(hit, -vn);
+    if (mine && hit.cop) this.cops.bumped(hit, -vn);
     if (vn < 0) {
       p.vx -= 1.4 * vn * hit.nx;
       p.vz -= 1.4 * vn * hit.nz;
     }
-    if (-vn > (hit.ski ? 12 : 7)) this.startWipeout(hit.ski ? 'HIT A POLICE SKI' : 'HIT A BOAT');
+    if (mine && -vn > (hit.ski ? 12 : 7)) this.startWipeout(hit.ski ? 'HIT A POLICE SKI' : 'HIT A BOAT');
     else if (-vn > 1.5) {
       this.cam.shake = Math.max(this.cam.shake, 0.5);
       this.audio.slap(0.8);
@@ -7600,8 +7643,8 @@ class Game {
 
   // HARBOUR CITY: the quay walls, pontoons and moored boats are solid (you
   // bounce off them), and the bridges have a roof: mind your head
-  wallHit(last) {
-    const H = MAP.harbour, p = this.phys, sp = this.spec;
+  wallHit(last, p = this.phys, sp = this.spec, top = this.craftTop || 1.6) {
+    const H = MAP.harbour, mine = p === this.phys;
     const L = sp.L || 3.3, B = sp.B || 1.2;
     const fx = p.fhx, fz = p.fhz, rx = -fz, rz = fx;
     const n = this._wn || (this._wn = { x: 0, z: 0 });
@@ -7628,11 +7671,10 @@ class Game {
           p.vz *= 0.985;
           this.wallVn = Math.max(this.wallVn || 0, -vn);
         }
-        if (this.race.state === 'run') this.raceTouched = true;
+        if (mine && this.race.state === 'run') this.raceTouched = true;
       }
     }
     // the bridges: the arch over a canal is a roof
-    const top = this.craftTop || 1.6;
     const bx = p.px + fx * L * 0.42, bz = p.pz + fz * L * 0.42;
     const ceil = Math.min(H.ceilingAt(bx, bz), H.ceilingAt(p.px, p.pz));
     if (ceil < 1e6 && p.py + top > ceil) {
@@ -7658,16 +7700,18 @@ class Game {
     }
     if (!last) return;
     // under a bridge right now? (the trick book and the challenges count them)
-    const r = H.bridgeAt(p.px, p.pz);
-    const under = r && Math.abs(r.u) < CANAL_W / 2 ? r.b : null;
-    if (under !== this.underBridge) {
-      if (under) this.passBridge(under);
-      this.underBridge = under;
+    if (mine) {
+      const r = H.bridgeAt(p.px, p.pz);
+      const under = r && Math.abs(r.u) < CANAL_W / 2 ? r.b : null;
+      if (under !== this.underBridge) {
+        if (under) this.passBridge(under);
+        this.underBridge = under;
+      }
     }
     if (this.wallVn) {
       const v = this.wallVn;
       this.wallVn = 0;
-      if (v > 9.5 && !this.wipe.on) this.startWipeout('HIT THE QUAY');
+      if (mine && v > 9.5 && !this.wipe.on) this.startWipeout('HIT THE QUAY');
       else if (v > 1.5) {
         this.cam.shake = Math.max(this.cam.shake, Math.min(1, v / 8));
         this.audio.slap(Math.min(1, v / 6));
@@ -7677,7 +7721,7 @@ class Game {
     if (this.bonk) {
       const v = this.bonk;
       this.bonk = 0;
-      if (v > 6 && !this.wipe.on) this.startWipeout('HIT THE BRIDGE');
+      if (mine && v > 6 && !this.wipe.on) this.startWipeout('HIT THE BRIDGE');
       else this.cam.shake = Math.max(this.cam.shake, 0.6);
     }
     if (this.tooTall) {
@@ -7720,7 +7764,9 @@ class Game {
       const f = this._dwv || (this._dwv = new THREE.Vector3());
       f.set(1, 0, 0).applyQuaternion(r.quat);
       const l = Math.hypot(f.x, f.z) || 1;
-      slot(id, sp, r.pos.x, r.pos.z, f.x / l, f.z / l, Math.hypot(r.vel.x, r.vel.z), false);
+      // (a mate's boat with me at its wheel is run here: its own wake does
+      // not push it, the same as mine does not push me)
+      slot(id, sp, r.pos.x, r.pos.z, f.x / l, f.z / l, Math.hypot(r.vel.x, r.vel.z), this.helm.r === r);
     }
     // (the police boats on a police job: the nearest that is under way, two on
     // Ultra, none on the light graphics. Every wake costs every wave sample, so

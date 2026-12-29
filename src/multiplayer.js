@@ -756,10 +756,13 @@ export class Remote {
       }
       return;
     }
-    const s = this.state;
+    // (their boat with me at its wheel is run on my own game, and that is the
+    // one I'm shown: helm.js. Just after I let go, theirs, eased from mine)
+    const G = this.mp.game, H = G.helm;
+    const s = (H && (H.r === this || (H.out && H.out.r === this)) && H.show(this, dt)) || this.state;
     // (a ski in the surf, the same as a surfer: only where there's a wave, and
     // not while it's in the air over one)
-    const G = this.mp.game, wv = G.waves.surf;
+    const wv = G.waves.surf;
     if (this.lag > 0.005 && wv && !(this.spec && this.spec.car) && this.sample !== TRUE) {
       const t = G.phys.time, h = Math.max(Math.abs(wv.height(this.pos.x, this.pos.z, t - this.lag)), Math.abs(wv.height(this.pos.x + this.vel.x * this.lag, this.pos.z + this.vel.z * this.lag, t)));
       const k = s.a || s.w ? 0 : clamp((h - 0.15) / 0.6, 0, 1);
@@ -2157,6 +2160,8 @@ export class Multiplayer {
     // My boat: who may drive it (w), who I've put off it (k)
     const bc = {};
     if (st.wb && g.aboard.driving && g.aboard.dv) bc.d = g.aboard.dv;
+    // (and where my copy of their boat is, for theirs to follow: helm.js)
+    if (bc.d && g.helm.on) bc.s = g.helm.pack();
     if (st.wb && g.aboard.ask > 0) bc.q = 1;
     if (g.crew) g.crew.pack(bc);
     st.bc = bc.d || bc.q || bc.w || bc.k ? bc : null;
