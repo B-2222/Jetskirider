@@ -190,6 +190,71 @@ class DeckMap {
     return null;
   }
 
+  // Somewhere to sit down near (x, z), for somebody standing at height y: the
+  // top of something knee to hip high (a seat, a bench, a thwart, the edge of
+  // a sunpad) with room to sit up on it, next to a lower floor for the feet.
+  // skip(x, z): true where a seat is taken or not for sitting on (the helm).
+  // -> { x, y, z: where you sit (on the cushion), ax, az: which way you face
+  // (out over your feet), drop: how far down the floor is, sx, sy, sz: where
+  // you stand when you get up } or null
+  seat(x, z, y, skip, reach = 1.2) {
+    const c = this.c;
+    if (c > 0.2) return null; // (a ship: too coarse a map to tell a seat from a step)
+    const nx = this.nx, nz = this.nz;
+    const R = Math.ceil(reach / c), E = Math.round(0.45 / c);
+    const i0 = Math.floor((x - this.x0) / c), j0 = Math.floor((z - this.z0) / c);
+    const surf = (i, j, h) => {
+      if (i < 0 || j < 0 || i >= nx || j >= nz) return false;
+      const L = this.tops[j * nx + i];
+      if (!L) return false;
+      for (let q = 0; q < L.length; q++) if (Math.abs(L[q] - h) <= 0.07) return true;
+      return false;
+    };
+    let best = null, bs = 1e9;
+    for (let j = Math.max(1, j0 - R); j <= Math.min(nz - 2, j0 + R); j++) for (let i = Math.max(1, i0 - R); i <= Math.min(nx - 2, i0 + R); i++) {
+      const L = this.tops[j * nx + i];
+      if (!L) continue;
+      const cx = this.x0 + (i + 0.5) * c, cz = this.z0 + (j + 0.5) * c;
+      const d = Math.hypot(cx - x, cz - z);
+      if (d > reach) continue;
+      for (let q = 0; q < L.length; q++) {
+        const h = L[q];
+        // (from the floor beside it, or stood on it already)
+        const on = Math.abs(h - y) <= 0.12;
+        if (!on && (h < y + 0.25 || h > y + 0.78)) continue;
+        // a patch of cushion to sit on, and nothing over it
+        let n = 0;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) if (surf(i + di, j + dj, h)) n++;
+        if (n < 6 || this.wall(cx, cz, h + 0.3, h + 1.05)) continue;
+        for (let a = 0; a < 4; a++) {
+          const ax = a === 0 ? 1 : a === 1 ? -1 : 0, az = a === 2 ? 1 : a === 3 ? -1 : 0;
+          // (the cushion's edge that way: about a thigh's length off, no more)
+          let e = 0;
+          while (e <= E && surf(i + ax * (e + 1), j + az * (e + 1), h)) e++;
+          const edge = (e + 0.5) * c;
+          if (edge < 0.15 || edge > 0.38) continue;
+          // the floor your feet go on, a shin's length out from the edge
+          const fx = cx + ax * (edge + 0.28), fz = cz + az * (edge + 0.28);
+          const f = this.top(fx, fz, h - 0.2);
+          if (f === NO_DECK || h - f < 0.25 || h - f > 0.8) continue;
+          if (!on && Math.abs(f - y) > 0.3) continue;
+          // (legroom, and room to stand up there afterwards)
+          if (this.wall(fx, fz, f + 0.25, f + 0.75) || this.wall(cx + ax * (edge + 0.1), cz + az * (edge + 0.1), h + 0.1, h + 0.5)) continue;
+          if (skip && skip(cx, cz)) continue;
+          // (the nearest, and sooner one that faces you than one you'd have
+          // to climb over the back of)
+          const toward = d > 0.05 ? ((x - cx) * ax + (z - cz) * az) / d : 1;
+          const score = d + 0.45 * (1 - toward) + Math.abs(edge - 0.25);
+          if (score < bs) {
+            bs = score;
+            best = { x: cx, y: h, z: cz, ax, az, drop: h - f, sx: fx, sy: f, sz: fz };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
   // (test only) the deck from above, a character a cell: how high the top
   // floor no higher than maxY is (0-9 from the lowest to the highest, '.' no
   // floor), '#' where something is in the way at body height over it
