@@ -55,7 +55,9 @@ export const TIER_EDITIONS = [
 export const TIER_WRAPS = [];
 for (const w of MASTERY_WRAPS) {
   TIER_EDITIONS.forEach((e, i) => {
-    const t = { id: w.id + '-' + e.k, name: w.name + ' ' + e.name, mastery: w.mastery, tier: i + 1, price: 0, color: e.swatch, cw: { ...w.cw, accent: e.trim, trim: e.trim }, paint: { ...w.paint, tier: i + 1 } };
+    // ("Liquid Gold Gold" would be a mouthful)
+    const name = w.name.endsWith(' ' + e.name) ? w.name + ' 24K' : w.name + ' ' + e.name;
+    const t = { id: w.id + '-' + e.k, name, mastery: w.mastery, tier: i + 1, price: 0, color: e.swatch, cw: { ...w.cw, accent: e.trim, trim: e.trim }, paint: { ...w.paint, tier: i + 1 } };
     if (w.admin) t.admin = true;
     TIER_WRAPS.push(t);
   });
