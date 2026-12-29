@@ -22,6 +22,16 @@
 //   turbine  a gas turbine instead of pistons: compressor whine and jet roar
 //   pipe     a two-stroke's expansion chamber: between these revs it comes
 //            "on the pipe" and the upper resonances ring out (pipeG louder)
+//   cam      a race camshaft: low down, half the cylinders hardly fire
+//            (which ones is `camFire`), fading out by `camRpm`
+//   deep     a voice that stays deep on the gas. Between these revs (rpm) the
+//            far bank drops behind the near one (bank), which is the low
+//            burble of a V8 with a pipe for each bank; the four resonances
+//            are reweighted (g), the hiss (noise) and intake roar come down,
+//            the low thump stays (thump) and the top comes off the tone
+//   lope     the idle that cam gives: the engine stumbles, catches and barks
+//            (src/lope.js keeps the time). rpm: how far the revs jump with each
+//            bark, lo and hi: how loud it is between barks and on one
 
 // a straight six: six even-ish fires per two revs
 const I6_OFF = [0, 0.012, -0.008, 0.015, -0.01, 0.006];
@@ -237,6 +247,24 @@ const VOICES = {
     noise: 1.0, lump: 0.22, thump: 1.3, seed: 61,
     exhaust: 'open', open: 1, gurgle: 0.3, level: 1.15, drive: 1.2, pump: true,
     blower: { type: 'roots', k: 7.2, gain: 0.012 }, crackle: 0.5,
+  },
+  // a big block with a huge cam on open pipes swept up over the transom, no
+  // blower and no silencer: at idle a handful of slow, uneven thuds, then it
+  // catches and barks; on the gas a hard, dry, crackling roar, and it pops
+  // and bangs when you lift
+  lumpy: {
+    kind: 'v8', fires: 8, cylOff: [0, 0.045, -0.035, 0.03, -0.045, 0.02, -0.025, 0.04], cylAmp: XPLANE_AMP,
+    f: [74, 200, 500, 1300], bw: [46, 96, 220, 700], g: [1.0, 0.86, 0.58, 0.36],
+    noise: 1.15, lump: 0.3, thump: 1.5, seed: 67,
+    cam: 0.85, camFire: [0, 0.8, 0.2, 0.92, 0.05, 0.7, 0.9, 0.3], camRpm: [1300, 2600],
+    lope: { rpm: 950, lo: 0.36, hi: 1.18 }, // (rpm: as the spec's lopeRpm, which the rev counter shows)
+    exhaust: 'open', open: 1, bright: 240, gurgle: 0.12, intake: 1.5, level: 1.2, drive: 1.3, pump: true,
+    crackle: 0.9, idlePops: 0.7,
+    // on the gas it stays as deep as its idle: a big block that turns 5200,
+    // not a screamer (the loops are the ones it had when it revved to 6800,
+    // so the idle is note for note what it was)
+    deep: { rpm: [2400, 4000], bank: 0.6, g: [1.15, 1.0, 0.5, 0.22], noise: 0.55, thump: 1, tone: 0.5, intake: 0.4 },
+    loopRpm: [765, 7208],
   },
   // five supercharged V8 outboards, never quite in step
   mx37: {
