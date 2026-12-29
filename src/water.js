@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { WAVES_GLSL } from './waves.js';
 import { SURF_GLSL } from './surf.js';
+import { PROBE } from './probe.js';
 import { Wakes, WAKE_GLSL } from './wakes.js';
 import { SKY_GLSL, Sky } from './sky.js';
 import { TERRAIN } from './terrain.js';
@@ -227,6 +228,10 @@ export class FoamField {
   }
 }
 
+// (a test start may cut the sea away under a breaking wave another way:
+// probe.js. None of these is on in the game itself)
+const CUT_DEFS = { ...(PROBE.cutvary ? { CUTVARY: 1 } : {}), ...(PROBE.cuta2c ? { CUTA2C: 1 } : {}), ...(PROBE.cuttop ? { CUTTOP: 1 } : {}), ...(PROBE.cutoldfn ? { CUTOLDFN: 1 } : {}) };
+
 function makeOceanGeometry(SEG = 192, grow = 1.042) {
   // Radial grid: dense under the ski, stretching out to the horizon.
   const radii = [0];
@@ -343,6 +348,9 @@ export class Ocean {
         #ifdef PLAIN
         varying float vWake;
         #endif
+        #ifdef CUTVARY
+        varying float vCut;
+        #endif
         void main() {
           vec2 base = position.xz + uCenter;
           float depth = -texture2D(uHeightMap, base / uWorldSize + 0.5).r;
@@ -359,6 +367,9 @@ export class Ocean {
           vWorld = wp;
           vBase = base;
           vAtt = att;
+          #ifdef CUTVARY
+          vCut = surfCut(wp.xz);
+          #endif
           gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
         }`,
       fragmentShader: /* glsl */ `
@@ -385,6 +396,9 @@ export class Ocean {
         // a breaking wave has a mesh of its own (breakers.js), drawn with this
         // same shader (WAVEMESH); the sea leaves that patch out
         uniform float uSurfCut;
+        #if defined(CUTVARY) && !defined(WAVEMESH)
+        varying float vCut;
+        #endif
         #ifdef WAVEMESH
         varying vec3 vNrm;
         varying vec4 vWv; // at the mesh's edge, on the lip, on its underside, how thin
@@ -403,14 +417,32 @@ export class Ocean {
         #endif
 
         void main() {
+          // What is not drawn (the sea where a breaking wave has its own mesh,
+          // the gaps in that mesh's falling lip) is only decided here. It is
+          // thrown away as the very last thing in main, after everything else
+          // has run. Thrown away up here, with all the loops below still to
+          // run for it, the newest Apple graphics (an M5 MacBook, Chrome and
+          // Safari alike) lost the whole 3D picture a few seconds in, every
+          // time; the sea had never thrown a pixel away before. (CUT...: other
+          // ways of doing it, for a test start: probe.js)
+          bool gone = false;
           #ifndef WAVEMESH
-          if (uSurfCut > 0.5 && surfCut(vWorld.xz)) discard;
+          #if defined(CUTVARY)
+          gone = uSurfCut > 0.5 && vCut > 0.5;
+          #elif defined(CUTOLDFN)
+          gone = uSurfCut > 0.5 && surfCutOld(vWorld.xz);
+          #else
+          gone = uSurfCut > 0.5 && surfCut(vWorld.xz) > 0.5;
+          #endif
           #else
           // the lip's falling edge: fingers of water with gaps between them
           if (vWg.z > 0.02) {
             float rg = texture2D(uNoise, vec2(vWf.x * 0.15, 0.31)).b * 0.5 + texture2D(uNoise, vec2(vWf.x * 0.53, 0.77)).a * 0.5;
-            if (vWg.z > 0.2 + 0.8 * rg) discard;
+            gone = vWg.z > 0.2 + 0.8 * rg;
           }
+          #endif
+          #ifdef CUTTOP
+          if (gone) discard;
           #endif
           vec3 toCam = cameraPosition - vWorld;
           float dist = length(toCam);
@@ -772,8 +804,17 @@ export class Ocean {
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
+          // (see the top of main)
+          #if defined(CUTA2C)
+          if (gone) gl_FragColor.a = 0.0;
+          #elif !defined(CUTTOP)
+          if (gone) discard;
+          #endif
         }`,
     });
+    // (a test start may cut the sea away another way: probe.js)
+    this.material.defines = { ...CUT_DEFS };
+    this.material.alphaToCoverage = !!PROBE.cuta2c;
     this.mesh = new THREE.Mesh(makeOceanGeometry(), this.material);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = -10;
@@ -788,7 +829,7 @@ export class Ocean {
     const mesh = !this.lite !== !lv;
     this.lite = lv;
     this.waves.wakes.lite = lv > 0;
-    this.material.defines = lv > 1 ? { LITE: 1, PLAIN: 1 } : lv ? { LITE: 1 } : {};
+    this.material.defines = { ...(lv > 1 ? { LITE: 1, PLAIN: 1 } : lv ? { LITE: 1 } : {}), ...CUT_DEFS };
     this.material.needsUpdate = true;
     if (!mesh) return;
     this.mesh.geometry.dispose();
@@ -799,7 +840,7 @@ export class Ocean {
   setUltra(on) {
     if (!!this.ultra === on) return;
     this.ultra = on;
-    this.material.defines = on ? { ULTRA: 1 } : {};
+    this.material.defines = { ...(on ? { ULTRA: 1 } : {}), ...CUT_DEFS };
     this.material.needsUpdate = true;
     this.mesh.geometry.dispose();
     this.mesh.geometry = on ? makeOceanGeometry(288, 1.03) : makeOceanGeometry();

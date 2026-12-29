@@ -31,7 +31,9 @@ import { PROBE, PROBE_MS } from './probe.js';
 
 const KEY = 'jr-gl-lost'; // the notes (the start page reads them too)
 const DIED = 'jr-died'; // the starts the browser ended, each with how far it had got (index.html keeps the list, from the trail below)
-export const SAFE_KEY = 'jr-gl-safe'; // when the next starts are to be safe ones (quality.js reads it)
+// when the next starts are to be safe ones (quality.js reads it). (2: the ones
+// set before the sea's cut was mended, 2026-12-29, were set by that fault)
+export const SAFE_KEY = 'jr-gl-safe2';
 const EARLY = 40; // seconds after the page loads: a picture lost by then was lost to the start
 const WAIT = 6000; // how long the browser gets to hand the picture back
 const TRACE_MS = 30000; // how long the drawing is traced

@@ -568,8 +568,31 @@ float surfField(vec2 p, out float foam) {
   return hsum;
 }
 // inside the patch of a breaking wave that its own mesh draws (a metre in
-// from that mesh's edge all round, so the two overlap)
-bool surfCut(vec2 p) {
+// from that mesh's edge all round, so the two overlap): 1 inside, 0 outside.
+// (Every wave is gone through and nothing leaves the loop early: the sea
+// throws these pixels away, and what it runs for a pixel it throws away is
+// kept as plain as can be. See main() in the sea's shader, water.js)
+float surfCut(vec2 p) {
+  vec2 r = p - uSurfC.zw;
+  float cut = 0.0;
+  if (dot(r, r) <= 560.0 * 560.0) {
+    float s = dot(r, uSurfC.xy);
+    float l = dot(r, vec2(-uSurfC.y, uSurfC.x));
+    for (int i = 0; i < SURF_MAX; i++) {
+      vec4 A = uSurfA[i];
+      vec4 B = uSurfB[i];
+      float sl = s - A.x;
+      float al = abs(l - B.x);
+      cut = max(cut, step(0.0, B.y) * step(SURF_MINA, A.y)
+        * step(1.0 - ${f(SHAPE.backK)} * A.w, sl) * step(sl, ${f(SHAPE.frontK)} * A.y + ${f(SHAPE.front0 - 1)})
+        * step(al, B.y + ${f(SHAPE.ahead - 1)}) * step(B.y - (${f(SHAPE.behind)} * uSurfD[i].y / SURF_CURL - 1.0), al));
+    }
+  }
+  return cut;
+}
+#ifdef CUTOLDFN
+// (as it was worked out at first, for a test start: probe.js)
+bool surfCutOld(vec2 p) {
   vec2 r = p - uSurfC.zw;
   if (dot(r, r) > 560.0 * 560.0) return false;
   float s = dot(r, uSurfC.xy);
@@ -586,4 +609,5 @@ bool surfCut(vec2 p) {
   }
   return false;
 }
+#endif
 `;
