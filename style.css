@@ -2176,3 +2176,22 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 }
 /* (Trick School: no SURF or OUT buttons to wander off with, and the score keeps clear of the card) */
 #hud.fr-on :is(#btnFoot, #btnSurf, #btnLineup, #btnTowIn) { display: none; }
+
+/* --- mates aboard your boat: who's on it, LET DRIVE, TAKE WHEEL, KICK OFF --- */
+.crew { position: absolute; left: 50%; top: 96px; transform: translateX(-50%); z-index: 6; pointer-events: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px 8px; display: grid; gap: 5px; max-width: min(94vw, 460px); }
+.crew[hidden] { display: none; }
+.crew-h { font-family: var(--display); font-weight: 700; letter-spacing: 0.14em; font-size: 11px; color: var(--mist); }
+.crew-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.crew-n { font-family: var(--display); font-weight: 700; font-size: 14px; color: var(--foam); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 130px; }
+.crew-s { flex: 1 1 auto; font-size: 12px; color: var(--mist); white-space: nowrap; }
+.crew-row.ask .crew-s { color: var(--accent); }
+.crew button { flex: none; white-space: nowrap; background: rgba(241, 247, 249, 0.08); border: 1px solid var(--line); border-radius: 4px; padding: 6px 9px 5px; font-family: var(--display); font-weight: 700; letter-spacing: 0.1em; font-size: 12px; color: var(--foam); cursor: pointer; }
+.crew button:hover { border-color: var(--accent); color: var(--accent); }
+.crew-row.ask button[data-act="allow"] { border-color: var(--accent); color: var(--accent); }
+.crew button.warn:hover { border-color: #ff7a6b; color: #ff7a6b; }
+@media (max-width: 720px) {
+  .crew { top: auto; bottom: calc(var(--ctl-b, 0px) + 230px); padding: 6px 8px 7px; }
+  .crew button { padding: 9px 10px 8px; }
+  .crew-n { max-width: 96px; }
+}
+.showcasing .crew, .photo-on .crew { display: none; }
