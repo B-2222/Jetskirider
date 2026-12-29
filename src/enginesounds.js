@@ -170,15 +170,17 @@ const VOICES = {
     exhaust: 'under', voices: 1, gurgle: 1.25, intake: 0.7, level: 0.85, drive: 1.05,
     gear: { by: 'rpm', k: 14, gain: 0.004 },
   },
-  // the Taipan's 2.5 litre race outboard: a V6 two-stroke, so it fires twelve
-  // times in two turns. A hard, hollow howl that comes on song near the top,
-  // a crackle at idle, and it screams when the prop lets go
+  // the Taipan's V8 race outboard: one big cross-plane V8 with hardly any
+  // silencing, its exhaust out of the back of the midsection above the
+  // water (so it does not go quiet on the plane like a family outboard, and
+  // it has none of their gearcase whine). A deep, lumpy burble at rest, a
+  // low hard bellow on the gas and a few pops when you lift
   taipan: {
-    kind: 'outboard', fires: 12, cylOff: [0, 0.01, -0.008, 0.012, -0.01, 0.006, 0.004, -0.012, 0.009, -0.005, 0.011, -0.007], cylAmp: [1, 0.9, 0.96, 0.88, 1, 0.93, 0.97, 0.9, 0.95, 1, 0.89, 0.94],
-    f: [140, 370, 880, 2150], bw: [76, 150, 310, 950], g: [0.9, 0.85, 0.6, 0.32],
-    noise: 0.95, lump: 0.14, thump: 0.8, seed: 59, pipe: [5600, 7800], pipeG: 1.3,
-    exhaust: 'under', voices: 1, gurgle: 1.2, intake: 1.15, level: 1.05, drive: 1.2,
-    gear: { by: 'rpm', k: 14, gain: 0.005 },
+    kind: 'outboard', fires: 8, cylOff: XPLANE_OFF, cylAmp: XPLANE_AMP,
+    f: [72, 195, 470, 1150], bw: [46, 96, 215, 670], g: [1.0, 0.8, 0.46, 0.22],
+    noise: 0.85, lump: 0.19, thump: 1.3, seed: 59,
+    exhaust: 'open', open: 0.5, bright: -250, voices: 1, gurgle: 1.2, intake: 0.7, level: 1.15, drive: 1.25,
+    crackle: 0.25,
   },
   // three V8 outboards: the exhaust goes out through the props, so on the
   // plane you mostly hear the powerheads and the gearcases whining; at rest
