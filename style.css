@@ -2178,7 +2178,7 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
 #hud.fr-on :is(#btnFoot, #btnSurf, #btnLineup, #btnTowIn) { display: none; }
 
 /* --- mates aboard your boat: who's on it, LET DRIVE, TAKE WHEEL, KICK OFF --- */
-.crew { position: absolute; left: 50%; top: 122px; transform: translateX(-50%); z-index: 6; pointer-events: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px 8px; display: grid; gap: 5px; max-width: min(94vw, 460px); }
+.crew { position: absolute; left: 50%; top: 122px; transform: translateX(-50%); z-index: 6; width: max-content; pointer-events: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px 8px; display: grid; gap: 5px; max-width: min(94vw, 460px); }
 .crew[hidden] { display: none; }
 .crew-h { font-family: var(--display); font-weight: 700; letter-spacing: 0.14em; font-size: 11px; color: var(--mist); }
 .crew-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
@@ -2195,3 +2195,6 @@ body:has(#site):has(#nogo:not([hidden])) #nogo { position: relative; padding: 40
   .crew-n { max-width: 96px; }
 }
 .showcasing .crew, .photo-on .crew { display: none; }
+@media (pointer: coarse) and (orientation: landscape) {
+  .crew { left: 40%; top: 112px; }
+}
