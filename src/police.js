@@ -258,7 +258,7 @@ export class Police {
       this.route(p, spec);
       this.setHeat(3, true);
       this.spawnT = 4;
-      how = 'Follow the arrow through every checkpoint. At a <b>roadblock</b> the checkpoint is the gap between two boats.';
+      how = 'Follow the arrow through every checkpoint. At a <b>roadblock</b>, ride through a <b>green gap</b>: going round does not count.';
     } else {
       this.setHeat(3, true);
       this.limit = WANTED_S + 1;
@@ -434,7 +434,11 @@ export class Police {
     for (let i = 0; i < GATES; i++) {
       let best = null;
       for (let k = 0; k < 28; k++) {
-        const a = h + (Math.random() - 0.5) * (k < 14 ? 1.5 : 5), d = 420 + Math.random() * 140;
+        // (carry on roughly the way you are going, up to 45 degrees off it, so
+        // the arrow never swings round behind you at a checkpoint; up to 90
+        // only where there is no open water ahead)
+        if (k === 14 && best) break;
+        const a = h + (Math.random() - 0.5) * (k < 14 ? 1.5 : 3.1), d = 420 + Math.random() * 140;
         const cx = x + Math.cos(a) * d, cz = z - Math.sin(a) * d;
         const c = this.clear(cx, cz);
         if (c < 45 || this.blocked(x, z, cx, cz)) continue;
@@ -469,9 +473,14 @@ export class Police {
       const lx = -G.fz, lz = G.fx;
       const ok = this.setBlock(G.x - lx * side * (BLOCK_STEP / 2), G.z - lz * side * (BLOCK_STEP / 2), G.fx, G.fz, true);
       G.block = ok;
+      // (its other gap counts too: how far along the line that one is)
+      G.other = -side * BLOCK_STEP;
+      if (ok) this.gapMarks[0].show(G.x + lx * G.other, G.z + lz * G.other, 5);
       if (ok) this.say('Roadblock set ' + far(Math.hypot(G.x - this.g.phys.px, G.z - this.g.phys.pz)) + ' ahead of the suspect.');
     }
     this.drop = { x: G.x, z: G.z };
+    // (how far it is, from the first frame: the card must not show the last one's 0 m)
+    this.dropD = Math.hypot(G.x - this.g.phys.px, G.z - this.g.phys.pz);
     this.dropR = G.block ? GAP_R : DROP_R;
     this.beacon.show(G.x, G.z, G.block ? GAP_R : DROP_R);
   }
@@ -529,15 +538,34 @@ export class Police {
       const G = this.gates[this.step];
       const dx = p.px - G.x, dz = p.pz - G.z;
       this.dropD = Math.hypot(dx, dz);
-      // through it: inside its ring (a roadblock's gap: over the line, in the gap)
+      // through it: inside its ring. A roadblock: over its line, either way,
+      // in either of its two gaps
       const s = dx * G.fx + dz * G.fz;
-      const hit = G.block ? G.s !== undefined && G.s < 0 && s >= 0 && Math.abs(-dx * G.fz + dz * G.fx) < GAP_R + 0.6 : this.dropD < DROP_R;
+      let hit = false;
+      if (!G.block) hit = this.dropD < DROP_R;
+      else if (G.s !== undefined && (G.s < 0) !== (s < 0)) {
+        const l = -dx * G.fz + dz * G.fx;
+        hit = Math.abs(l) < GAP_R + 0.6 || Math.abs(l - G.other) < GAP_R + 0.6;
+        // (round the end of it: the arrow now points back, so say why)
+        if (!hit && riding && Math.abs(l - G.other / 2) < 170) {
+          g.banner('MISSED THE GAP', 1.6);
+          g.showHint('<b>Round the roadblock does not count.</b> Turn back and ride through a <b>green gap</b>, from either side.', 4);
+          g.audio.chime('fail');
+        }
+      }
       G.s = s;
       if (hit && riding) {
+        const B = G.block && this.block;
         this.step++;
         g.audio.chime('step');
+        if (B && !B.passed) {
+          // (the roadblock is done with: it goes in a moment, and that was a gap threaded)
+          B.passed = true;
+          B.passT = B.t;
+          this.threaded(p);
+        }
         if (this.step >= this.gates.length) return this.finish('won'), true;
-        g.banner('CHECKPOINT ' + this.step + ' OF ' + this.gates.length, 1.2);
+        if (!B) g.banner('CHECKPOINT ' + this.step + ' OF ' + this.gates.length, 1.2);
         if (this.step === 4) this.setHeat(4);
         this.gate(this.step);
       }
@@ -795,15 +823,12 @@ export class Police {
     for (const b of this.blockers) if (b.on && b.block) b.hold(dt, b.block.x, b.block.z, b.block.yaw);
     const dx = p.px - B.x, dz = p.pz - B.z;
     const s = dx * B.fx + dz * B.fz, l = dx * B.lx + dz * B.lz;
-    if (!B.passed && B.s !== undefined && B.s < 0 && s >= 0) {
-      if (Math.abs(l) < BLOCK_STEP * 1.5 + 6) {
-        B.passed = true;
-        B.passT = B.t;
-        if (B.gaps.some((o) => Math.abs(l - o) < GAP_R + 0.6)) this.threaded(p);
-      } else if (!B.keep) {
-        B.passed = true;
-        B.passT = B.t;
-      }
+    // (a checkpoint's roadblock stays until you are through the checkpoint:
+    // the job's own rules see to that)
+    if (!B.keep && !B.passed && B.s !== undefined && B.s < 0 && s >= 0) {
+      B.passed = true;
+      B.passT = B.t;
+      if (Math.abs(l) < BLOCK_STEP * 1.5 + 6 && B.gaps.some((o) => Math.abs(l - o) < GAP_R + 0.6)) this.threaded(p);
     }
     B.s = s;
     const gone = Math.hypot(dx, dz) > 750;
@@ -1078,7 +1103,11 @@ export class Police {
     if (this.state !== 'run') return;
     if (this.drop) m.push({ x: this.drop.x, z: this.drop.z, c: '#3dff7a', label: 'DROP' });
     if (this.job.id === 'cameras') for (const c of this.cams) if (c.on && !c.done) m.push({ x: c.x, z: c.z, c: '#ffc400', label: 'CAM' });
-    if (this.block && !this.block.keep) for (const o of this.block.gaps) m.push({ x: this.block.x + this.block.lx * o, z: this.block.z + this.block.lz * o, c: '#3dff7a', bay: true });
+    if (this.block) for (const o of this.block.gaps) {
+      const x = this.block.x + this.block.lx * o, z = this.block.z + this.block.lz * o;
+      // (a checkpoint's own gap is on the map already, as the checkpoint)
+      if (!this.drop || Math.hypot(x - this.drop.x, z - this.drop.z) > 2) m.push({ x, z, c: '#3dff7a', bay: true });
+    }
   }
 
   // the HUD: the job, the stars, what to do and how it's going, the red and
@@ -1151,10 +1180,25 @@ export class Police {
     const arrow = run && !!this.drop;
     style('arrowD', D.arrow, 'display', arrow ? '' : 'none');
     if (arrow) {
-      const dx = this.drop.x - p.px, dz = this.drop.z - p.pz;
-      const ang = Math.atan2(dx * cam.z - dz * cam.x, dx * cam.x + dz * cam.z);
-      D.arrow.style.transform = `rotate(${(ang * 180) / Math.PI}deg)`;
-    }
+      let tx = this.drop.x, tz = this.drop.z;
+      // (a roadblock's gap, close in: the arrow points through the gap and out
+      // the other side, not at the middle of it, so it holds steady as you go
+      // through instead of swinging round)
+      const G = id === 'blockade' ? this.gates[this.step] : null;
+      if (G && G.block) {
+        const s = (p.px - G.x) * G.fx + (p.pz - G.z) * G.fz;
+        const on = clamp(30 - Math.abs(s), 0, 30) * (s < 0 ? 1 : -1);
+        tx += G.fx * on;
+        tz += G.fz * on;
+      }
+      const dx = tx - p.px, dz = tz - p.pz;
+      let deg = (Math.atan2(dx * cam.z - dz * cam.x, dx * cam.x + dz * cam.z) * 180) / Math.PI;
+      // (always the short way round from where it was pointing: it eases to its
+      // new angle, and must not spin right round when the target passes behind you)
+      if (this.arrowDeg !== undefined) deg = this.arrowDeg + ((((deg - this.arrowDeg) % 360) + 540) % 360) - 180;
+      this.arrowDeg = deg;
+      D.arrow.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+    } else this.arrowDeg = undefined;
     const lose = run && this.lost > 0.05 && this.mode !== 'clear';
     style('loseD', D.lose, 'display', lose ? '' : 'none');
     if (lose) style('loseW', D.loseI, 'width', Math.round(clamp(this.lost / EVADE_S[this.heat || 1], 0, 1) * 100) + '%');
