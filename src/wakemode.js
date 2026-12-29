@@ -449,7 +449,8 @@ export class WakeMode {
     // hands through a jerk that would pull it out at full speed)
     // (and in the air, where the line snapping tight as you fly out wide is
     // no fault of yours)
-    if (this.b) this.b.grip = this.ai.state !== 'cruise' ? 1.7 : this.b.mode === MODE.AIR ? 1.5 : 1;
+    // (or just after you land, as it comes tight again)
+    if (this.b) this.b.grip = this.ai.state !== 'cruise' ? 1.7 : this.b.mode === MODE.AIR || this.snapT > 0 ? 1.5 : 1;
   }
 
   readInput(ctl) {
@@ -682,6 +683,7 @@ export class WakeMode {
     if (!b) return;
     this.t += dt;
     if (this.landT > 0) this.landT -= dt;
+    if (this.snapT > 0) this.snapT -= dt;
     g.tricks.live = '';
     g.tricks.livePts = 0;
     // the tow point jumped (the craft was reset): start again behind it
@@ -740,6 +742,7 @@ export class WakeMode {
       if (!this.b) return;
       if (ev.type === 'landed' && ev.ok) {
         this.landT = 0.35;
+        this.snapT = 0.9;
         const A = ev.air;
         const t = nameTrick(A, ev, this.wakeHalf());
         const s = clamp(ev.imp / 8, 0.15, 1);

@@ -463,8 +463,14 @@ export class WakeSchool {
     this.ui.card.classList.remove('now');
     if (id === 'jump') {
       if (t && A.t >= 0.4 && A.popped) return this.pass(label);
+      // (a bump the wake only carried you over is not a try)
+      if (!A.popped) {
+        if (A.t > 0.3) this.coach('The wake carried you over, but you did not spring off it. Hold ' + k('pop') + ' as you come in, and let go right as the wake lifts you.');
+        this.popped = false;
+        return;
+      }
       if (++this.tries >= 6) return this.pass(label, 'Small, but that will do. The timing comes with practice.');
-      this.coach(!A.popped ? 'The wake carried you over, but you did not spring off it. Hold ' + k('pop') + ' as you come in, and let go right as the wake lifts you.' : A.t.toFixed(1) + ' seconds of air. Come in faster from further out, hold ' + k('pop') + ' earlier, and let go right as the wake lifts you.');
+      this.coach(A.t.toFixed(1) + ' seconds of air. Come in faster from further out, hold ' + k('pop') + ' earlier, and let go right as the wake lifts you.');
     } else if (id === 'grab') {
       let held = 0;
       for (let i = 1; i < A.grabs.length; i++) held = Math.max(held, A.grabs[i]);

@@ -7214,11 +7214,12 @@ class Game {
       const riding = !this.wipe.on && !this.walker;
       if (this.taxi.carrying && (this.walker ? 'walk' : this.spec.id !== this.taxiSpecId ? 'swap' : '')) this.taxi.cancel(this.walker ? 'walk' : 'swap');
       // (no fares on a dirt bike: nowhere for a passenger to sit)
-      const busy = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || this.schooling || !!this.isBike || !!(this.mxRace && (this.mxRace.busy() || this.mxRace.q));
+      // (nor while you are being towed on a wakeboard)
+      const busy = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || this.schooling || !!this.isBike || !!(this.mxRace && (this.mxRace.busy() || this.mxRace.q)) || this.wake.on;
       this.taxi.update(dt, time, p, this.spec, riding, this.isCar, { steer: p.ctrl.steer, lean: p.ctrl.lean, tele: T, sea: SEA_STATES[this.seaIndex].scale, superman: 0 }, this.model, this.skiGroup, busy);
       this.taxi.tick(time, this.camera.position);
       // (cargo near by isn't worth a word in the middle of a race or a timed lap)
-      const racing = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || !!(this.mxRace && (this.mxRace.busy() || this.mxRace.q)) || !!(this.mxLaps && this.mxLaps.state === 'run');
+      const racing = this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || this.cops.active || !!(this.mxRace && (this.mxRace.busy() || this.mxRace.q)) || !!(this.mxLaps && this.mxLaps.state === 'run') || this.wake.on;
       this.salvage.update(dt, time, p, this.spec, riding && !this.schooling, this.isCar, racing);
       this.career.hireTick(dt);
       if (!this.tillFullSaid && this.career.data.till > 0 && this.career.data.till >= this.career.tillCap()) {
