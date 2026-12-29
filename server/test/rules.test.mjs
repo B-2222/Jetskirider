@@ -518,3 +518,87 @@ test('the new 4WDs cost what the garage says', () => {
   const v = judge(q.P, q.M, raw(e), T0 + 5000);
   assert.ok(!v.d.owned.includes('ringer') && !v.d.owned.includes('goanna'));
 });
+
+// ------------------------------------------------------------ the tiers past MASTERED
+// (GOLD, DIAMOND, LEGEND: src/progress.js)
+const TIERS = await import('../../src/progress.js');
+
+test('XP ridden before there were tiers is claimed once, paid in full, and none of it is riding money', () => {
+  // a save from before the tiers: far past MASTERED on two skis, nothing claimed
+  const c = rich();
+  c.data.mast = { rxp: 620000, gti: 140000, trixx: 34000 };
+  const { P, M } = start(raw(c));
+  assert.equal(c.mastery('rxp').lv, 10); // (MASTERED, and no more, until it is claimed)
+  const cash = c.data.cash, elite = c.data.elite;
+  const ups = c.claimTiers();
+  assert.deepEqual(ups.map((u) => u.skiId + u.lv), ['rxp11', 'rxp12', 'rxp13', 'gti11']);
+  assert.equal(c.data.cash - cash, 25000 + 50000 + 100000 + 25000);
+  assert.equal(c.data.elite - elite, 1 + 2 + 3 + 1);
+  assert.equal(c.mastery('rxp').tier, 3);
+  assert.equal(c.mastery('gti').tier, 1);
+  assert.equal(c.mastery('trixx').tier, 0);
+  assert.ok(c.hasCos('wrap', 'm-rxp-l') && c.hasCos('wrap', 'm-gti-g') && !c.hasCos('wrap', 'm-gti-d'));
+  const r = judge(P, M, raw(c), T0 + 5000);
+  assert.deepEqual([r.changed, r.flags], [false, []]);
+  assert.equal(r.notes.bank, BURST); // (exact money: the riding bank is as full as it was)
+  // a second claim finds nothing
+  assert.deepEqual(c.claimTiers(), []);
+  // the claim cannot be taken back off a save to be paid again...
+  const again = start(raw(c));
+  const wiped = raw(c);
+  wiped.chal = [];
+  const back = judge(again.P, again.M, wiped, T0 + 8000);
+  assert.ok(back.d.chal.includes('legend:rxp') && back.d.chal.includes('gold:gti'));
+  // ...and the same money again with no new tier behind it comes out of the riding bank
+  c.earn(175000, 'x');
+  assert.equal(judge(again.P, again.M, raw(c), T0 + 9000).notes.bank, BURST - 175000);
+});
+
+test('a tier claimed by hand, with no XP behind it, is nothing', () => {
+  const c = rich(), { P, M } = start(raw(c));
+  c.data.chal.push('gold:rxp', 'diamond:rxp', 'legend:rxp');
+  c.data.elite += 6;
+  assert.equal(c.mastery('rxp').lv, 0);
+  assert.ok(!c.hasCos('wrap', 'm-rxp-g'));
+  const r = judge(P, M, raw(c), T0 + 5000);
+  assert.ok(r.d.elite <= P.elite + 1, String(r.d.elite));
+});
+
+test('riding a ski from MASTERED to LEGEND is never touched', () => {
+  const c = rich();
+  c.addMastery('gtr', 33000);
+  let { P, M } = start(raw(c));
+  let now = T0, tiers = 0;
+  // (four minutes at a time, as fast as the best riders level a ski)
+  for (let i = 0; i < 80; i++) {
+    now += 240000;
+    c.ridden(240, 900);
+    for (const u of c.addMastery('gtr', 6000)) if (u.tier) tiers++;
+    const r = judge(P, M, raw(c), now);
+    assert.deepEqual([r.stale, r.changed, r.flags], [undefined, false, []], 'step ' + i);
+    P = read(JSON.parse(Career.pack(r.d)));
+    M = r.notes;
+  }
+  assert.equal(tiers, 3);
+  assert.ok(c.mastery('gtr').top);
+  assert.equal(c.tierCount(3), 1);
+});
+
+test('a save keeps its claimed tiers through a game page from before them', () => {
+  const c = rich();
+  c.data.mast = { rxp: 120000 };
+  c.claimTiers();
+  const s = start(raw(c));
+  // (the old page cleans the save with its own rules: the claim is a string
+  // in the list of challenges done, which it keeps)
+  const old = Career.clean(JSON.parse(JSON.stringify(raw(c))));
+  assert.ok(old.chal.includes('gold:rxp'));
+  const r = judge(s.P, s.M, JSON.parse(Career.pack(old)), T0 + 5000);
+  assert.deepEqual([r.stale, r.changed, r.flags], [undefined, false, []]);
+});
+
+test('every tier claim fits where it is kept', () => {
+  for (const s of SKIS) for (let lv = 11; lv <= TIERS.MASTERY_TOP; lv++) assert.ok(TIERS.tierKey(lv, s.id).length < 24, s.id);
+  // (and no challenge is named like one)
+  for (const ch of CHALLENGES) assert.ok(!ch.id.includes(':'));
+});
