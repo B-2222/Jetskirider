@@ -1973,7 +1973,7 @@ class Game {
     const w = tierWrapOf(spec.id, u.lv - MASTERY_MAX);
     // (LEGEND: the title on your name tag, for everyone to see)
     const top = u.lv === MASTERY_MAX + MASTERY_TIERS.length;
-    this.toast(spec.name + ' · ' + u.tier.name, (top ? 'The LEGEND title is on your name tag · ' : '') + (w ? w.name + ' (wrap) unlocked · ' : '') + '+' + u.elite + (u.elite > 1 ? ' Elite crates' : ' Elite crate'), u.pay);
+    this.toast(spec.name + ' · ' + u.tier.name, (top ? 'LEGEND title on your name tag · ' : '') + (w ? w.name + ' (wrap) unlocked · ' : '') + '+' + u.elite + (u.elite > 1 ? ' Elite crates' : ' Elite crate'), u.pay);
     this.audio.cash?.();
     if (this.ui && this.state === 'ride') this.banner(u.tier.name, 2.2);
     this.tierChallenges();
