@@ -524,6 +524,9 @@ export class WakeMode {
     if (inp.padWas(PAD.RS)) this.nextCam();
     if (inp.padWas(PAD.LS)) this.stop('you');
     if (inp.padPressed.has(PAD.UP) && this.g.wakeSchool) this.g.wakeSchool.padAct();
+    // (the D-pad left and right: the tow speed)
+    if (this.on && inp.padPressed.has(PAD.LEFT)) this.bump(-SPEED.step, 0);
+    if (this.on && inp.padPressed.has(PAD.RIGHT)) this.bump(SPEED.step, 0);
   }
 
   nextCam() {

@@ -5611,7 +5611,7 @@ class Game {
     const wk = $('btnWake');
     if (wk && this.wake) {
       const on = this.wake.on;
-      const ws = this.state === 'ride' && !this.carPreview && !this.isCar && !this.walker && !this.world.river && !(this.surf && this.surf.on) && this.spec.L <= 40 && (on || this.phys.tele.speed < 2);
+      const ws = this.state === 'ride' && !this.carPreview && !this.isCar && !this.walker && !this.world.river && !(this.surf && this.surf.on) && this.spec.L <= 40 && (on || this.phys.tele.speed < 6);
       if (wk.hidden === ws) wk.hidden = !ws;
       const wl = on ? this.wake.craftWord() : 'WAKE';
       if (wk.textContent !== wl) wk.textContent = wl;
