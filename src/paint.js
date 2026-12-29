@@ -203,14 +203,17 @@ const APPLY = /* glsl */ `
     vec2 S = vec2(P.x, P.z + P.y);
     float fres = 1.0 - abs(dot(normal, V));
     if (uPaintTier < 1.5) {
-      // GOLD: flecks of gold leaf that catch the light in turn, gilded
-      // edges, and a slow bar of gold light down the hull
+      // GOLD: the paint goes to gold (its pattern still there, in gold),
+      // with flecks of gold leaf that catch the light in turn and a slow
+      // bar of gold light down the hull
       vec2 fl = floor(S * 60.0);
       float fleck = step(0.86, ph(fl)) * pow(0.5 + 0.5 * sin(t * 1.6 + ph(fl + 5.0) * 40.0), 5.0);
       float band = exp(-pow((P.x - (3.4 - fract(t * 0.14) * 6.8)) * 1.5, 2.0));
       vec3 gold = vec3(1.0, 0.74, 0.2);
-      col = mix(col, gold * 0.6, 0.18 + 0.5 * smoothstep(0.5, 1.0, fres));
-      glow = glow * 0.85 + gold * (fleck * 1.9 + band * 0.55 + smoothstep(0.75, 1.0, fres) * 0.25);
+      float lum = dot(col, vec3(0.3, 0.55, 0.15));
+      col = mix(col, gold * (0.3 + 0.8 * lum), 0.62 + 0.3 * smoothstep(0.5, 1.0, fres));
+      glow = glow * 0.8 + gold * (fleck * 1.9 + band * 0.6 + smoothstep(0.75, 1.0, fres) * 0.22 + 0.035);
+      cover = 0.92;
       metalnessFactor = max(metalnessFactor, 0.85);
       roughnessFactor = min(roughnessFactor, 0.2);
     } else if (uPaintTier < 2.5) {
@@ -223,8 +226,9 @@ const APPLY = /* glsl */ `
       vec2 sp = floor(S * 85.0);
       float spark = step(0.965, ph(sp)) * pow(0.5 + 0.5 * sin(t * 4.0 + ph(sp + 3.0) * 50.0), 10.0);
       vec3 ice = vec3(0.82, 0.96, 1.0);
-      col = mix(col, ice * (0.35 + 0.4 * c.y), 0.2 + 0.25 * flash);
-      glow = glow * 0.8 + ice * (edge * 0.22 + flash * 1.5 + spark * 3.0) + fire * (flash * 0.9 + edge * 0.12);
+      col = mix(col, ice * (0.3 + 0.45 * c.y), 0.3 + 0.25 * flash);
+      glow = glow * 0.8 + ice * (edge * 0.3 + flash * 1.1 + spark * 3.0) + fire * (flash * 1.1 + edge * 0.2);
+      cover = 0.9;
       metalnessFactor = max(metalnessFactor, 0.7);
       roughnessFactor = min(roughnessFactor, 0.12);
     } else {
