@@ -74,11 +74,12 @@ export class DroneCam {
   }
 
   // g: the game; target: what it films (the craft); c: the game's camera
-  // state (c.yaw already follows the way the craft is going)
-  update(g, dt, snap, look, target) {
-    const cam = g.camera, c = g.cam, p = g.phys, W = g.world;
-    const k = this.size(g.spec);
-    const R = this.range(g.spec);
+  // state (c.yaw already follows the way the craft is going); p, spec: the
+  // craft it films (a mate's boat, when you hold its wheel)
+  update(g, dt, snap, look, target, p = g.phys, spec = g.spec) {
+    const cam = g.camera, c = g.cam, W = g.world;
+    const k = this.size(spec);
+    const R = this.range(spec);
     // the higher it flies, the more it looks down
     const el = 0.46 + 0.48 * clamp(Math.log(this.zoom / Z_MIN) / Math.log(Z_MAX / Z_MIN), 0, 1);
     if (this.fresh || snap) this.yaw = c.yaw;

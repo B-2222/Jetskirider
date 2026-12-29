@@ -2565,6 +2565,8 @@ class Game {
     this.closeRaces();
     if (this.race.state === 'run' || this.race.state === 'grid') return this.showHint('Finish the race first.', 2);
     if (!this.cops.fits(this.spec)) return this.showHint('Nobody outruns the police in a cruise ship. Bring something smaller.', 3);
+    // (on foot, or aboard a mate's boat: there is nothing of yours to chase)
+    if (this.walker) return this.showHint('Get back on your ' + this.craftWord() + ' first, then start the police mission.', 2.4);
     if (this.wipe.on) return;
     this.drag.cancel();
     this.raceQ = null;
@@ -5291,9 +5293,9 @@ class Game {
   }
 
   // is the drone the camera right now? (on foot and on a surfboard the
-  // cameras are their own)
+  // cameras are their own; at the wheel of a mate's boat it films that boat)
   droneOn() {
-    return this.camMode === DRONE_CAM && this.state === 'ride' && !this.walker && !this.surf.on && !this.photo.on && !this.showcaseOn;
+    return this.camMode === DRONE_CAM && this.state === 'ride' && (!this.walker || !!this.helm.live) && !this.surf.on && !this.photo.on && !this.showcaseOn;
   }
 
   toggleLookBack() {
@@ -5749,7 +5751,7 @@ class Game {
     if (mode === DRONE_CAM) {
       // (how to fly it further out or closer in, said once each time)
       this.drone.start();
-      const fly = !this.walker && !this.surf.on;
+      const fly = (!this.walker || !!this.helm.live) && !this.surf.on;
       return this.showHint('Drone camera' + (!fly ? '' : this.input.usingGamepad ? ' · right stick up or down flies it closer or further out' : this.mobile ? ' · drag up or down on the picture to fly it closer or further out' : ' · mouse wheel, or <kbd>-</kbd> and <kbd>=</kbd>, flies it further out or closer'), fly ? 4 : 1.6);
     }
     this.showHint(['Chase camera', 'Wide camera', 'Low action camera', this.isCar && !this.isBike ? 'Bonnet camera' : 'Handlebar camera', this.isCar && !this.isBike ? 'Driver\'s seat' : 'First person', 'Side camera'][mode], 1.6);
@@ -6391,7 +6393,7 @@ class Game {
     }
     if (m.drone) {
       this._fpWas = false;
-      this.drone.update(this, dt, snap, look, target);
+      this.drone.update(this, dt, snap, look, target, p, spec);
     } else if ((fp || this.camMode === 3) && car && !bike) {
       // in the 4WD: the driver's seat (right-hand drive), or on the bonnet
       const g = this.skiGroup;
@@ -7258,6 +7260,14 @@ class Game {
     const lope = this.model.lope;
     T.lope = lope ? lope.e : 0;
     T.lopeQ = lope ? lope.q : 0;
+    // (at the wheel of a mate's cammed boat: its beat, for the rev counter
+    // and the engine I hear, which are that boat's while I drive it)
+    const hl = this.helm.live;
+    if (hl) {
+      const ml = this.helm.r.model && this.helm.r.model.lope;
+      hl.tele.lope = ml ? ml.e : 0;
+      hl.tele.lopeQ = ml ? ml.q : 0;
+    }
     if (lope) {
       lope.pose(this.skiGroup);
       if (lope.beat && riding) this.input.rumble(0.2, 0.42, 110, false);
@@ -7409,7 +7419,9 @@ class Game {
     }
     if (this.cops.active) {
       if (this.cops.busy && (this.spec.id !== this.copSpecId || this.isCar)) this.cops.cancel('swap');
-      this.cops.update(dt, time, p, this.spec, this.state === 'ride' && !this.wipe.on && !this.walker, smoothstep(0.55, 0.22, this.sky.time.ambient));
+      // (a mate at the wheel of my boat is driving my getaway for me: it is
+      // still being driven, not left sitting)
+      this.cops.update(dt, time, p, this.spec, this.state === 'ride' && !this.wipe.on && (!this.walker || !!this.crew.driving), smoothstep(0.55, 0.22, this.sky.time.ambient));
     }
     this.audio.siren(this.state === 'ride' ? this.cops.siren() : 0, this.cops.near < 70);
     // money jobs: a taxi fare, lost cargo, the ski hire shacks' takings
