@@ -684,7 +684,7 @@ SKIS.push(
     trimUp: 14 * DEG, trimDown: 5 * DEG, steerMax: 30 * DEG,
     turnR: 6.5, grip: 58, gMax: 1.75, slide: 0.55, sternBias: 1.08, carve: 0.95, unhook: 0.4,
     leanTorque: 330, yawK: 2.2, bankK: 0.55, bankMax: 0.4, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
-    hullK: 0.75, drive: 'outboard', propX: 0.86, propY: -0.57, propRise: 0.5, tiltRise: 0.2, rooster: 2, surface: true, cgAft: 0.2, trimLift: 0.24, holeLift: 3.4, bowMax: 0.24, restPitch: 0.13, airHold: 3,
+    hullK: 0.75, drive: 'outboard', propX: 0.86, propY: -0.57, propRise: 0.5, tiltRise: 0.2, rooster: 2, surface: true, tailTrim: 0.5, cgAft: 0.2, trimLift: 0.24, holeLift: 3.4, bowMax: 0.24, restPitch: 0.13, airHold: 3,
     chineWalk: 1,
     drives: 1, idleRpm: 700, maxRpm: 6400, cyl: 8, supercharged: false,
     stats: { speed: 0.82, accel: 0.9, grip: 0.5, tricks: 0.1 },
