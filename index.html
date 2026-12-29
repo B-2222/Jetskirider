@@ -65,7 +65,8 @@
     var android = /Android/i.test(ua);
     var shown = false;
     var go = null;
-    var LOST = 'jr-gl-lost'; // the game's notes of when its 3D picture was taken away (main.js)
+    var LOST = 'jr-gl-lost'; // the game's notes of when its 3D picture was taken away (blackbox.js)
+    var SAFE = 'jr-gl-safe'; // set when the next start is to be a safe one (blackbox.js)
     var GFX = 'jetski-rider-gfx'; // the graphics the player chose (quality.js)
     var why3d = ''; // the browser's own words on why it gave no 3D
     function el(id) { return document.getElementById(id); }
@@ -79,15 +80,19 @@
       var bits = [];
       if (why3d) bits.push('Browser: ' + why3d);
       try {
-        var all = JSON.parse(localStorage.getItem(LOST) || '[]'), list = [];
-        for (var i = 0; i < all.length; i++) {
+        // (the newest first; how far the drawing had got, for the newest two)
+        var all = JSON.parse(localStorage.getItem(LOST) || '[]'), told = 0;
+        for (var i = all.length - 1; i >= 0; i--) {
           var n = all[i], d = new Date(n.t);
           if (Date.now() - n.t > 86400000) continue;
-          list.push(('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2) + ' after ' + n.up + ' s (' + n.g + ', ' + n.m + ', ' + n.w + (n.vis ? '' : ', tab hidden') + (n.back ? ', came back' : '') + ')');
+          var s = '3D stopped ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2) + ' after ' + n.up + ' s (' + n.g + ', ' + n.m + ', ' + n.w + (n.vis ? '' : ', tab hidden') + (n.back ? ', came back' : '') + ')';
+          if (n.x && told < 2) s += ': ' + n.x;
+          told++;
+          bits.push(s);
         }
-        if (list.length) bits.push('3D stopped: ' + list.join('; '));
+        if (localStorage.getItem(SAFE)) bits.push('Next start: safe graphics');
       } catch (e) { /* no notes */ }
-      say('nogoMore', bits.join(' · '));
+      say('nogoMore', bits.join('\n'));
       el('nogoMore').hidden = !bits.length;
     }
     function show(kind) {
@@ -97,15 +102,18 @@
       // whose 3D picture was lost, and lets it back in a couple of minutes later)
       if (kind === 'webgl' && /context loss|blocked|not allowed/i.test(why3d)) kind = 'blocked';
       if (kind === 'blocked' || kind === 'lost') {
+        // (the picture went in the game's first seconds: its next start is a safe one)
+        var safe = false;
+        try { safe = !!localStorage.getItem(SAFE); } catch (e) { /* no storage */ }
         say('nogoTitle', kind === 'lost' ? 'THE 3D PICTURE STOPPED' : '3D IS PAUSED ON THIS SITE');
         say('nogoWhy', kind === 'lost' ? 'Your browser took the game\'s 3D graphics away and has not given them back. It can happen when the computer\'s graphics are overloaded.' : 'Your browser has stopped 3D graphics on this site for now, because the game lost its 3D picture. It lets the game back in after a couple of minutes.');
-        say('nogoHow', kind === 'lost' ? 'Reload to carry on.' : 'Wait here: the game starts by itself as soon as it can. If this keeps happening, close other tabs and apps that use a lot of graphics, or use the light graphics.');
+        say('nogoHow', kind === 'lost' ? 'Reload to carry on.' : 'Wait here: the game starts by itself as soon as it can' + (safe ? ', on its safest graphics this time' : '') + '. If this keeps happening, close other tabs and apps that use a lot of graphics' + (safe ? '.' : ', or use the light graphics.'));
         el('nogoReload').hidden = false;
         el('nogoCopy').hidden = true;
         // (a way in for a computer the full graphics are too much for; not
         // inside another site, which keeps the choice somewhere else)
         var light = false;
-        try { light = alone && localStorage.getItem(GFX) !== 'mobile'; } catch (e) { /* no storage */ }
+        try { light = alone && !safe && localStorage.getItem(GFX) !== 'mobile'; } catch (e) { /* no storage */ }
         el('nogoLight').hidden = !light;
       } else if (kind === 'app') {
         say('nogoWhy', 'Jetski Rider can\'t run inside the ' + app + ' app. Open it in your phone\'s own browser to play.');
