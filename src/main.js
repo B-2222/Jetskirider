@@ -4373,11 +4373,14 @@ class Game {
     } catch {
       /* ignore */
     }
-    for (const b of $('menuTabs').children) b.addEventListener('click', () => this.showTab(b.dataset.tab));
-    this.showTab(last);
+    // (PASS and SHOP are not tabs: each opens a screen of its own, passui.js)
+    for (const b of $('menuTabs').children) b.addEventListener('click', () => (b.dataset.pop ? this.pass.show(b.dataset.pop) : this.showTab(b.dataset.tab)));
+    this.showTab(last === 'pass' || last === 'shop' ? 'garage' : last);
   }
 
   showTab(name) {
+    // (the season pass and the Pearl shop have screens of their own: passui.js)
+    if ((name === 'pass' || name === 'shop') && this.pass) return void this.pass.show(name);
     if (!document.querySelector('.tab[data-tab="' + name + '"]')) name = 'garage';
     this.menuTab = name;
     $('menu').dataset.tab = name;
@@ -4731,8 +4734,8 @@ class Game {
       this.toast('LOCKED', 'That ski is not yours yet. Buy it, or pick one you own.', 0);
       return;
     }
-    // (nothing tried on in CUSTOMISE comes along)
-    if (this.locker && this.locker.isOpen) this.locker.close();
+    // (nothing tried on in CUSTOMISE, on the pass or in the Pearl shop comes along)
+    this.closePop();
     this.state = 'ride';
     scrollTo(0, 0); // (from the page under the garage)
     this.hasRidden = true;
@@ -6267,21 +6270,38 @@ class Game {
   // the menu: a slow orbit round your craft, or (on the RIDER tab) close on
   // you. The picture is shifted so you sit in the clear middle of the screen,
   // between the open tab and the right-hand column.
+  // a pop-out screen over the menu: CUSTOMISE, the season pass or the Pearl shop
+  get popOpen() {
+    return (!!this.locker && this.locker.isOpen) || (!!this.pass && this.pass.isOpen);
+  }
+
+  closePop() {
+    if (this.locker && this.locker.isOpen) this.locker.close();
+    if (this.pass && this.pass.isOpen) this.pass.close();
+  }
+
+  // (the one that is open: { stage: its clear space, kind: what is being looked at }, or null)
+  popOut() {
+    if (this.locker && this.locker.isOpen) return { stage: $('lkStage'), kind: this.locker.kind };
+    return this.pass ? this.pass.stage() : null;
+  }
+
   menuCamera(dt, snap) {
     const p = this.phys, c = this.cam, cam = this.camera;
     const W = innerWidth, H = innerHeight;
-    // (CUSTOMISE: the clear space beside the tiles, and close on you for the outfits)
-    const lk = !!this.locker && this.locker.isOpen;
+    // (a pop-out screen: the clear space beside its tiles, and close on you for the outfits)
+    const pop = this.popOut();
+    const lk = !!pop;
     // (a style being shown off has the screen to itself: tryon.js)
     const tr = this.preview ? this.preview.on : null;
-    const riderTab = tr ? tr.cam === 'you' : lk ? this.locker.kind === 'fit' && !this.spec.car : this.menuTab === 'rider';
+    const riderTab = tr ? tr.cam === 'you' : lk ? pop.kind === 'fit' && !this.spec.car : this.menuTab === 'rider';
     // where on the screen: the middle of the clear space (none on small
     // screens, where the panels cover the middle)
     this.stageT = (this.stageT || 0) - dt;
     if (this.stageT <= 0 || snap || this.snapStage) {
       this.snapStage = false;
       this.stageT = 0.4;
-      const st = lk ? $('lkStage') : $('stage');
+      const st = lk ? pop.stage : $('stage');
       this.stageRect = st && st.offsetParent !== null ? st.getBoundingClientRect() : null;
     }
     const sr = !tr && this.stageRect && this.stageRect.width > 60 && this.stageRect.height > 60 ? this.stageRect : null;
@@ -6853,7 +6873,7 @@ class Game {
       else if (!$('backupBox').hidden) this.backupBox.close();
       else if (!$('settings').hidden) $('settings').hidden = true;
       else if (!$('help').hidden) $('help').hidden = true;
-      else if (this.locker.isOpen) this.locker.close();
+      else if (this.popOpen) this.closePop();
       else if (this.mapScreen.isOpen) this.mapScreen.close(true);
       else if (!$('raceGo').hidden) this.closeRaces();
       else if (this.earn.isOpen) this.earn.close();
@@ -6863,7 +6883,7 @@ class Game {
     if (this.state === 'ride') this.padY();
     else this.padYAt = null;
     if (inp.was('Enter') && this.mapScreen.isOpen) this.mapScreen.go('public');
-    else if (inp.was('Enter') && this.state === 'menu' && !this.locker.isOpen) this.rideClick();
+    else if (inp.was('Enter') && this.state === 'menu' && !this.popOpen) this.rideClick();
     else if (inp.was('Enter') && this.state === 'ride' && this.mp.status === 'ready' && !this.chatOff) this.openChat();
     if (inp.was('KeyM')) this.toggleMute();
     if (inp.was('KeyY') && this.adOffer) this.doubleRace();
@@ -6938,7 +6958,7 @@ class Game {
       // (the map screen: the arrows step from pin to pin)
       if (this.mapScreen.isOpen) {
         for (const [k, dx, dy] of [['ArrowLeft', -1, 0], ['ArrowRight', 1, 0], ['ArrowUp', 0, -1], ['ArrowDown', 0, 1]]) if (inp.was(k) && !this.padFocusEl) this.mapScreen.step(dx, dy);
-      } else if (!this.locker.isOpen) {
+      } else if (!this.popOpen) {
         if (inp.was('ArrowRight') && !this.padFocusEl) this.stepSki(1);
         if (inp.was('ArrowLeft') && !this.padFocusEl) this.stepSki(-1);
       }
@@ -7010,23 +7030,23 @@ class Game {
     if (inp.padWas(PAD.B)) {
       if (helpOpen) $('help').hidden = true;
       else if (this.earn.isOpen) this.earn.close();
-      else if (this.locker.isOpen) this.locker.close();
+      else if (this.popOpen) this.closePop();
       else if (this.mapScreen.isOpen) this.mapScreen.close(true);
       else if (this.hasRidden) this.ride();
     }
     if (inp.padWas(PAD.MENU)) {
       if (helpOpen) $('help').hidden = true;
-      else if (this.locker.isOpen) this.locker.close();
+      else if (this.popOpen) this.closePop();
       else if (this.mapScreen.isOpen) this.mapScreen.go('public');
       else this.rideClick();
     }
-    if (!helpOpen && !this.locker.isOpen && inp.padWas(PAD.RB)) this.stepSki(1);
-    if (!helpOpen && !this.locker.isOpen && inp.padWas(PAD.LB)) this.stepSki(-1);
+    if (!helpOpen && !this.popOpen && inp.padWas(PAD.RB)) this.stepSki(1);
+    if (!helpOpen && !this.popOpen && inp.padWas(PAD.LB)) this.stepSki(-1);
     if (!helpOpen && inp.padWas(PAD.Y)) $('help').hidden = false;
   }
 
   padNav(dx, dy) {
-    const root = !$('settings').hidden ? $('settings') : !$('help').hidden ? $('help') : this.earn.isOpen ? $('earnBox') : !$('raceGo').hidden ? $('raceGo') : this.locker.isOpen ? $('locker') : this.mapScreen.isOpen ? $('mapScreen') : $('menu');
+    const root = !$('settings').hidden ? $('settings') : !$('help').hidden ? $('help') : this.earn.isOpen ? $('earnBox') : !$('raceGo').hidden ? $('raceGo') : this.locker.isOpen ? $('locker') : this.pass.isOpen ? $(this.pass.screen === 'pass' ? 'passScreen' : 'shopScreen') : this.mapScreen.isOpen ? $('mapScreen') : $('menu');
     const items = [...root.querySelectorAll('button, input')].filter((el) => el.offsetParent !== null && !el.disabled);
     if (!items.length) return;
     let cur = this.padFocusEl;
