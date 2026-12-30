@@ -698,7 +698,11 @@ export class SurfRider {
       // (how fast the board itself is climbing the face, m/s upward: its
       // speed and how straight up it you are pointing, not the wave lifting you)
       const up = Math.max(0, -s * ca * U);
-      const fast = this.vy > 3 && up > 2.5 && U > 6.5 && this.runUp;
+      // (b.grip: a carving board holds the face at the top. It takes more
+      // pace up the wave before it leaves the lip on its own, so it comes
+      // round in a snap where another board hops off. A pop still sends it)
+      const gr = b.grip || 0;
+      const fast = this.vy > 3 + 2 * gr && up > 2.5 + 2.5 * gr && U > 6.5 && this.runUp;
       if (clear && !noAir && wi.amp > 0.7 && wi.sl > -0.6 && (this.airArm > 0 || fast)) {
         this.runUp = false;
         // off the top and into the air. How high depends on how you hit it:

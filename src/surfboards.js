@@ -103,9 +103,9 @@ export const BOARDS = [
   {
     id: 'razorback', name: "5'11\" RAZORBACK", short: 'RAZORBACK', price: 900000, tier: 2, L: 1.8, W: 0.475, T: 0.058, vol: 26.5, fins: 3, tail: 'squash',
     nose: 0.3, rocker: [0.135, 0.07], top: 14, paddle: 1.85, lean: 62 * DEG, rail: 0.15, drag: 0.024, pivot: 1.2, spin: 8.6, flip: 8.0, pick: 0.88, pearl: 1, duck: true,
-    turn: 1.18, pump: 1.2, pop: 1.03, stick: 0.15,
+    turn: 1.18, pump: 1.2, pop: 1.03, stick: 0.15, grip: 1,
     feet: [-0.49, 0.12], deck: 0x15181c, rails: 0xd62828, pad: 0x2a2d33, art: 'spine', accent: 0xd62828, gloss: 0.6,
-    about: 'Carves like it is on rails. Rail to rail in a blink, a far tighter turn than any free board, and more speed out of every pump.',
+    about: 'Carves like it is on rails. Rail to rail in a blink, a far tighter turn than any free board, and it holds the face at the top for a snap where other boards hop off.',
   },
   {
     id: 'willy', name: "5'8\" WILLY-WILLY", short: 'WILLY-WILLY', price: 1500000, tier: 2, L: 1.73, W: 0.485, T: 0.057, vol: 25.5, fins: 3, tail: 'squash',
@@ -133,14 +133,14 @@ export const BOARDS = [
   {
     id: 'southerly', name: "6'0\" SOUTHERLY", short: 'SOUTHERLY', price: 7500000, tier: 3, L: 1.83, W: 0.478, T: 0.059, vol: 27.5, fins: 3, tail: 'squash',
     nose: 0.3, rocker: [0.135, 0.068], top: 15, paddle: 2.0, lean: 61 * DEG, rail: 0.16, drag: 0.022, pivot: 1.15, spin: 9.8, flip: 9.0, pick: 1.02, pearl: 1, duck: true,
-    turn: 1.14, pump: 1.25, pop: 1.1, stick: 0.5, tube: 0.5, hold: 0.5,
+    turn: 1.14, pump: 1.25, pop: 1.1, stick: 0.5, tube: 0.5, hold: 0.5, grip: 0.6,
     feet: [-0.5, 0.12], deck: 0xe9f1f7, rails: 0x0b3d91, pad: 0x101a2e, art: 'chevron', accent: 0x0b3d91, accent2: 0x35b6ff, gloss: 0.7,
     about: 'The pro model: close to the Razorback in a turn, the Willy-Willy in the air and the Keyhole in the barrel, all in one board.',
   },
   {
     id: 'opal', name: "6'1\" BLACK OPAL", short: 'BLACK OPAL', price: 25000000, tier: 3, L: 1.85, W: 0.48, T: 0.059, vol: 28, fins: 3, tail: 'squash',
     nose: 0.3, rocker: [0.136, 0.068], top: 16, paddle: 2.15, lean: 63 * DEG, rail: 0.14, drag: 0.02, pivot: 1.25, spin: 11, flip: 10, pick: 1.2, pearl: 1, duck: true,
-    turn: 1.2, pump: 1.35, pop: 1.18, stick: 0.8, tube: 0.9, hold: 1,
+    turn: 1.2, pump: 1.35, pop: 1.18, stick: 0.8, tube: 0.9, hold: 1, grip: 0.8,
     feet: [-0.5, 0.12], deck: 0x0a0b12, rails: 0x14b89c, pad: 0x05060a, art: 'opal', accent: 0x1de9b6, accent2: 0xff4fa3, gloss: 1, glow: 0.3, finC: 0x2de2c5,
     about: 'One of a kind. The fastest, the tightest in a turn, the highest in the air and the deepest in the barrel: the best board there is.',
   },
@@ -179,7 +179,7 @@ export function rate(b) {
   const pop = b.pop || 1;
   return {
     speed: bar(b.top, 11, 13, 16, 4.5),
-    carve: bar(0.45 * (turn / 3.3) + 0.35 * (0.2 / b.rail) + 0.2 * (b.lean / (58 * DEG)), 0.5, 1, 1.34),
+    carve: bar(0.45 * (turn / 3.3) + 0.35 * (0.2 / b.rail) + 0.2 * (b.lean / (58 * DEG)) + 0.08 * (b.grip || 0), 0.5, 1, 1.42),
     air: bar(0.4 * pop * pop + 0.3 * (b.spin / 8.2) + 0.15 * (b.flip / 7.8) + 0.15 * (1 + (b.stick || 0)), 0.55, 1, 1.42),
     barrel: bar((b.tube || 0) + 0.06 * (b.top - 13), -0.12, 0, 0.98, 3),
     big: bar((b.hold || 0) + 0.25 * (b.pick - 0.85) + 0.2 * (b.top - 13) / 3, -0.1, 0, 1.25, 2),

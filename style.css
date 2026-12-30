@@ -2352,6 +2352,8 @@ body:has(#site):has(#nogo:not([hidden]):not(.late)) #nogo { position: relative; 
 .ss-door-pic canvas { width: 132px; height: 34px; margin: 0 -24px; display: block; transform: rotate(-8deg); filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.5)); }
 .ss-door .go.small { background: #3fd2ff; }
 #surfBoard.ss-link { pointer-events: auto; cursor: pointer; }
+/* (a bigger place to tap on a phone, without moving anything) */
+@media (pointer: coarse) { #surfBoard.ss-link { padding: 9px 6px; margin: -9px -6px; } }
 #surfBoard.ss-link::after { content: 'SHOP'; margin-left: 7px; font-size: 10px; letter-spacing: 0.1em; color: #04121a; background: #3fd2ff; border-radius: 3px; padding: 1px 4px 0; }
 /* an upright phone: the boards in a strip along the top, the one you picked under it */
 @media (max-width: 720px) and (orientation: portrait) {
