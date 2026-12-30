@@ -88,6 +88,9 @@ test('scores: the best real ones are fine, the odd ones are noted', () => {
   assert.equal(lookScore('tricks', 200000, 1500, 9000)[0][0], 'score jump');
   assert.equal(lookScore('tricks', 200000, null, 20)[0][0], 'score jump');
   assert.equal(lookScore('race-bay', 20, null, 9000)[0][0], 'fast time');
+  // (a barrel: the longest an honest ride can be is 24.6 s, on a tall point break)
+  for (const v of [19.12, 21.5, 24.6]) assert.deepEqual(lookScore('surf-barrel', v, null, 9000), [], 'barrel ' + v);
+  assert.equal(lookScore('surf-barrel', 25.4, null, 9000)[0][0], 'long barrel');
 });
 
 test('broken saves never throw', () => {
