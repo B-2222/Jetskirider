@@ -8,6 +8,10 @@ export class Spray {
   constructor({ max = 16000, noiseTex }) {
     this.max = max;
     this.count = 0;
+    // how much more solid the drops thrown from now on are (1: as asked for).
+    // A breaking wave turns it up for its own white water on the light
+    // graphics, which have no glow to fill it out (breakers.js)
+    this.gain = 1;
     // the wind (m/s, set by the game): the air drag slows a droplet towards
     // the air it is in, so fine spray and mist drift off downwind while heavy
     // drops hardly notice
@@ -222,7 +226,7 @@ export class Spray {
     this.vx[i] = vx; this.vy[i] = vy; this.vz[i] = vz;
     this.age[i] = 0; this.life[i] = life;
     this.s0[i] = s0; this.s1[i] = s1;
-    this.grav[i] = grav; this.drag[i] = drag; this.alpha[i] = alpha;
+    this.grav[i] = grav; this.drag[i] = drag; this.alpha[i] = alpha * this.gain;
     this.foamAmt[i] = foam;
     this.seed[i] = Math.random();
     const t = this.curTint, i4 = i * 4;

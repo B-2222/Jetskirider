@@ -132,9 +132,13 @@
     // seaoff, small, asis. It found the sea's cut under a breaking wave. This
     // one tries the fix, and other ways of cutting only if the fix loses its
     // picture too; ?probe=why tells which half of the fix does it)
-    var STEPS = ['fix', 'cutvary', 'cuta2c', 'nocut'];
+    // (and on a computer, once the fix has kept its picture on the light
+    // graphics: the same on the full graphics and on ULTRA, which a computer
+    // plays on and no test start had been on)
+    var STEPS = ['fix', 'full', 'ultra', 'cutvary', 'cuta2c', 'nocut'];
+    var pc = !(window.matchMedia && matchMedia('(pointer: coarse)').matches);
     var STEPS_WHY = ['cuttop', 'cutoldfn'];
-    var STEP_IS = { fix: 'the game as it is now, with the fix', cutvary: 'the cut worked out at the corners of the sea\'s triangles', cuta2c: 'the cut with nothing thrown away', cuttop: 'the new cut, thrown away first as before', cutoldfn: 'the cut worked out as at first, thrown away last', nowaves: 'no surf waves', nomesh: 'waves without the breaking-wave mesh', nocut: 'the mesh, the sea not cut away under it', meshstill: 'the mesh, its numbers sent only now and then', meshplain: 'the mesh in one plain colour', seaoff: 'no sea drawn', small: 'everything, a quarter of the pixels', asis: 'everything, every draw checked' };
+    var STEP_IS = { fix: 'the game as it is now, on Light graphics', full: 'the same on Full graphics', ultra: 'the same on Ultra graphics', cutvary: 'the cut worked out at the corners of the sea\'s triangles', cuta2c: 'the cut with nothing thrown away', cuttop: 'the new cut, thrown away first as before', cutoldfn: 'the cut worked out as at first, thrown away last', nowaves: 'no surf waves', nomesh: 'waves without the breaking-wave mesh', nocut: 'the mesh, the sea not cut away under it', meshstill: 'the mesh, its numbers sent only now and then', meshplain: 'the mesh in one plain colour', seaoff: 'no sea drawn', small: 'everything, a quarter of the pixels', asis: 'everything, every draw checked' };
     var probe = null;
     function probeSave() { try { localStorage.setItem(PROBE, JSON.stringify(probe)); } catch (e) { /* no storage */ } }
     function probeGot(n) {
@@ -150,14 +154,22 @@
       var list = probe.why ? STEPS_WHY : STEPS;
       for (; probe.i < list.length; probe.i++) {
         var n = list[probe.i];
-        // (the fix kept its picture: that is the whole test)
-        if (!probe.why && n !== 'fix' && probeGot('fix') === 'ok') continue;
+        var big = n === 'full' || n === 'ultra';
+        // (the full graphics: on a computer, once the light ones kept their picture)
+        if (big && !(pc && probeGot('fix') === 'ok')) continue;
+        // (the fix kept its picture: no other way of cutting is needed)
+        if (!probe.why && !big && n !== 'fix' && probeGot('fix') === 'ok') continue;
         return n;
       }
       return '';
     }
-    // (the fix kept its picture)
-    function probePass() { return !!probe && !probe.why && !probe.next && probeGot('fix') === 'ok'; }
+    // (the fix kept its picture, and on a computer the full graphics did too)
+    function probePass() { return !!probe && !probe.why && !probe.next && probeGot('fix') === 'ok' && (!pc || (probeGot('full') === 'ok' && probeGot('ultra') === 'ok')); }
+    // (a computer that was put on the light graphics to get round the lost
+    // picture: PLAY after a pass lets it choose its own again)
+    function probeUnlight() {
+      try { return pc && localStorage.getItem(GFX) === 'mobile'; } catch (e) { return false; }
+    }
     try {
       var pq = /[?&]probe=([^&#]*)/.exec(location.search);
       if (pq && test && window.Promise) {
@@ -172,7 +184,7 @@
           }
           probe = JSON.parse(localStorage.getItem(PROBE) || 'null');
           // (v: which test this is. One kept from the first test is not carried on with)
-          if (!probe || !probe.res || probe.v !== 2 || Date.now() - probe.t0 > 3600000) probe = { v: 2, why: pq[1] === 'why' ? 1 : 0, t0: Date.now(), i: 0, res: [] };
+          if (!probe || !probe.res || probe.v !== 3 || Date.now() - probe.t0 > 3600000) probe = { v: 3, why: pq[1] === 'why' ? 1 : 0, t0: Date.now(), i: 0, res: [] };
           // (a start that never said how it went: the browser ended its page.
           // Not one they left themselves, by loading the page again or closing
           // it: the page says so as it goes, below, and that start is made again)
@@ -339,8 +351,8 @@
         // (the self-running test: it is over, or its next start waits for 3D)
         var fin = kind === 'probe', pass = fin && probePass();
         say('nogoTitle', pass ? 'TEST PASSED' : fin ? 'TEST FINISHED' : 'THE TEST IS WAITING');
-        say('nogoWhy', pass ? 'The game kept its 3D picture for the whole test, with the new surf in it.' : fin ? 'That was every start. Thank you.' : probe.res.length ? 'The last start lost its 3D picture, which is what this test is looking for. The browser lets the game back in after about two minutes, and the test carries on by itself.' : 'The browser is not letting this site use 3D graphics just now (it does that for a couple of minutes after the game loses its picture). The test starts by itself as soon as it can.');
-        say('nogoHow', pass ? 'Press PLAY and go for a surf. If the picture ever goes again, send Claude a screenshot of the page that comes up.' : fin ? 'Press COPY THE RESULTS and paste them to Claude.' : 'Leave this page open and in front. It says TEST FINISHED when it is done.');
+        say('nogoWhy', pass ? 'The game kept its 3D picture for the whole test, with the new surf in it' + (pc ? ', on Light, Full and Ultra graphics.' : '.') : fin ? 'That was every start. Thank you.' : probe.res.length ? 'The last start lost its 3D picture, which is what this test is looking for. The browser lets the game back in after about two minutes, and the test carries on by itself.' : 'The browser is not letting this site use 3D graphics just now (it does that for a couple of minutes after the game loses its picture). The test starts by itself as soon as it can.');
+        say('nogoHow', pass ? 'Press PLAY and go for a surf.' + (probeUnlight() ? ' PLAY also puts the graphics here back to AUTO (they were set to Light).' : '') + ' If the picture ever goes again, send Claude a screenshot of the page that comes up.' : fin ? 'Press COPY THE RESULTS and paste them to Claude.' : 'Leave this page open and in front. It says TEST FINISHED when it is done.');
         el('nogoCopy').hidden = true;
         el('nogoResults').hidden = !fin;
         el('nogoResults').className = pass ? 'nogo-alt' : 'nogo-main';
@@ -468,6 +480,12 @@
     // that the lost pictures before the fix had set for its next starts)
     el('nogoPlay').onclick = function () {
       try {
+        // (before the test's own notes go: it reads them)
+        if (probePass() && probeUnlight()) {
+          localStorage.removeItem(GFX);
+          localStorage.removeItem(GFX + '-slow');
+          localStorage.removeItem(GFX + '-tier');
+        }
         localStorage.removeItem(PROBE);
         localStorage.removeItem(SAFE);
       } catch (e) { /* no storage */ }
@@ -547,7 +565,7 @@
       probeSave();
       var pt = document.createElement('div');
       pt.id = 'probeTag';
-      pt.textContent = 'TEST: START ' + (probe.res.length + 1) + ' (' + probe.next + '). Leave this page open and in front.';
+      pt.textContent = 'TEST: START ' + (probe.res.length + 1) + (pc && /^(fix|full|ultra)$/.test(probe.next) ? ' OF 3' : '') + ' (' + probe.next + '). Leave this page open and in front.';
       pt.style.cssText = 'position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:99999;background:rgba(6,18,26,0.88);color:#fff;font:600 13px/1.2 system-ui,sans-serif;padding:7px 14px;border-radius:999px;pointer-events:none;white-space:nowrap';
       document.body.appendChild(pt);
     }

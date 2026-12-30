@@ -827,7 +827,7 @@ export class SurfMode {
   // whitewater thrown up round a point
   splash(x, y, z, s, n) {
     const sp = this.g.spray;
-    const k = Math.round(n * (this.g.effects.density || 1));
+    const k = Math.round(n * (this.g.surfSpray || 1));
     for (let i = 0; i < k; i++) {
       const a = Math.random() * Math.PI * 2, rr = Math.random() * 0.8;
       const v = (1 + Math.random() * 3) * s;
@@ -843,7 +843,7 @@ export class SurfMode {
     const fx = Math.cos(r.drawYaw), fz = -Math.sin(r.drawYaw);
     const rx = Math.sin(r.drawYaw), rz = Math.cos(r.drawYaw);
     const L = r.board.L;
-    const dens = g.effects.density || 1;
+    const dens = g.surfSpray || 1;
     const rnd = Math.random;
     const up = m === 'ride' || (m === 'tow' && r.towUp >= 1);
     // A carve throws a fan of water off the tail to the outside of the turn,

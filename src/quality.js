@@ -42,6 +42,9 @@ const TIERS = [
 const ROUGH = 2; // from this step down, a computer gives up smoothed edges
 const SPRAY_MAX = 6000;
 const FOAM_RES = 640;
+// how much more solid a breaking wave's white water is drawn on the light
+// graphics, to make up for the glow they do without (breakers.js)
+const SURF_GAIN = 1.3;
 
 const fresh = (at) => Date.now() - at < SLOW_DAYS * 86400000;
 
@@ -78,8 +81,12 @@ export function weakComputer() {
 // does not swing between the two from one visit to the next).
 export function gfxStart(coarse) {
   // (a test start is the same every time, whatever this device has kept: the
-  // light graphics from their first step: probe.js)
-  if (PROBE.on) return { mode: 'mobile', slowPC: false, guess: false, step: 0, lite: true, safe: false, noAA: false };
+  // light graphics from their first step, or the full ones or ULTRA when that
+  // is what the start is for: probe.js)
+  if (PROBE.on) {
+    const mode = PROBE.full ? 'full' : PROBE.ultra ? 'ultra' : 'mobile';
+    return { mode, slowPC: false, guess: false, step: 0, lite: mode === 'mobile', safe: false, noAA: false };
+  }
   let m = 'auto', slow = 0, step = 0, rough = false, safe = false;
   try {
     const at = +localStorage.getItem(SAFE_KEY) || 0;
@@ -218,8 +225,11 @@ export class Quality {
     g.spray.ghostMax = on ? Math.min(g.spray.ghostAll, 3000) : g.spray.ghostAll;
     g.spray.ghostN = Math.min(g.spray.ghostN, g.spray.ghostMax);
     g.foam.setRes(on ? FOAM_RES : 1024);
-    if (!on) g.ocean.setLite(0);
-    g.breakers.lite = on;
+    if (!on) {
+      g.ocean.setLite(0);
+      g.breakers.lite = false;
+    }
+    g.breakers.sprayGain = on ? SURF_GAIN : 1;
     // (thinner woods: they are scattered at random, so the first half of them
     // is an even half)
     g.scene.traverse((o) => {
@@ -294,6 +304,11 @@ export class Quality {
     g.renderer.shadowMap.autoUpdate = false;
     g.renderer.shadowMap.needsUpdate = T.shadow > 0;
     g.ocean.setLite(T.plain ? 2 : 1);
+    // (a breaking wave keeps every point of its shape on the light graphics:
+    // with half of them its lip came out in straight edges and its barrel in
+    // flat panels, on every phone. Only the plain steps, which a struggling
+    // device gets down to, take the wave with fewer points.)
+    g.breakers.lite = !!T.plain;
     g.resize();
     if (was !== this.plain) g.onQuality?.();
     // (a safe start's step is not what this device settled on by itself)
