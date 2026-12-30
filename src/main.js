@@ -36,11 +36,13 @@ import { FUN } from './world.js';
 import { openAdmin, resumeAdmin, forgetAdmin } from './admin-gate.js';
 import { mountReset } from './admin-reset.js';
 import { mountWatch, whoAmI } from './admin-watch.js';
+import { mountPlayers } from './admin-players.js';
 import { setWhoAmI, setStaffKey } from './cloudroom.js';
 import { BackupBox } from './backupbox.js';
 import { isSchool } from './school.js';
 import { SURF } from './surf.js';
 import { MAPS, mapById, applyMap } from './maps.js';
+import { Locker } from './locker.js';
 import { MapScreen } from './mapscreen.js';
 import { Career, START_SKI, START_CASH, REFUND_MAX, CASH_PER_POINT, RACE_PAY, SPRAY_PAY, HIRE, money, checkReport } from './career.js';
 import { Accounts, authError } from './accounts.js';
@@ -756,10 +758,13 @@ class Game {
     const cwI = this.cwIndex[spec.id] ?? clamp(parseInt(store.get('cw-' + spec.id, '0'), 10) || 0, 0, spec.colorways.length - 1);
     this.cwIndex[spec.id] = cwI;
     // your style: a wrap over the colourway, an outfit, a jet colour
-    const eq = this.career.data.eq;
+    // (CUSTOMISE: one item tried on before it is yours. On this screen only:
+    // what everyone else sees, and what is saved, is still career.data.eq)
+    const tr = this.state === 'menu' ? this.tryOn : null;
+    const eq = tr ? { ...this.career.data.eq, [tr.kind]: tr.id } : this.career.data.eq;
     // (a mastery wrap can be previewed from the garage before it is yours)
     // (the admin can try any wrap without owning it: testWrap)
-    const wrapId = this.previewWrap || (this.trial && this.trial.id) || (this.career.isAdmin && this.testWrap) || (eq.wrap && this.career.hasCos('wrap', eq.wrap) ? eq.wrap : null);
+    const wrapId = this.previewWrap || (tr && tr.kind === 'wrap' && tr.id) || (this.trial && this.trial.id) || (this.career.isAdmin && this.testWrap) || (eq.wrap && this.career.hasCos('wrap', eq.wrap) ? eq.wrap : null);
     const wrapIt = wrapId && itemOf('wrap', wrapId);
     // (wraps are for the water: a 4WD wears its own colours)
     const noWrap = spec.car || (wrapIt && wrapIt.admin && !this.career.isAdmin);
@@ -808,7 +813,7 @@ class Game {
       this.model = new JetskiModel(spec, cw);
       applyFinish(this.model.group, look.finish, cw);
       applyPaint(this.model.group, look.paint, THREE);
-      const has = (k) => (eq[k] && this.career.hasCos(k, eq[k]) ? eq[k] : null);
+      const has = (k) => (eq[k] && ((tr && tr.kind === k) || this.career.hasCos(k, eq[k])) ? eq[k] : null);
       this.flair = addFlair(this.model, look, spec, this.scene, { dec: has('dec'), glow: has('glow') });
     }
     addLights(this.model, look.lights, spec);
@@ -2354,14 +2359,46 @@ class Game {
 
   // ------------------------------------------------------------- leaderboards
   // (the admin's own skis stay off the boards, so they stay fair)
+  // The biggest trick of the week: on the all-maps board, and on this map's
+  // own board (its best is kept in this browser, like the surfing bests, so
+  // only a better one is ever sent). The server puts a trick sent for a map's
+  // board on the all-maps board too; a server from before the map boards
+  // only has that one.
   weekTrick(pts) {
     if (this.spec.admin) return;
     const wk = this.career.week(thisWeek());
-    if (pts <= wk.tricks) return;
-    wk.tricks = pts;
-    this.career.save();
+    let here = false;
+    if (this.mp.mapsMode()) {
+      let mt = null;
+      try {
+        mt = JSON.parse(kv.getItem('trick-week') || 'null');
+      } catch {
+        /* start again */
+      }
+      if (!mt || mt.w !== wk.w || !mt.m || typeof mt.m !== 'object') mt = { w: wk.w, m: {} };
+      if (pts > (mt.m[MAP.id] || 0)) {
+        mt.m[MAP.id] = pts;
+        here = true;
+        try {
+          kv.setItem('trick-week', JSON.stringify(mt));
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+    const best = pts > wk.tricks;
+    if (best) {
+      wk.tricks = pts;
+      this.career.save();
+    }
+    if (!best && !here) return;
+    this.wkBest = Math.max(this.wkBest || 0, pts);
     clearTimeout(this.wkTimer);
-    this.wkTimer = setTimeout(() => this.boards.submit('tricks', wk.tricks, this.mp.nick), 4000);
+    this.wkTimer = setTimeout(() => {
+      const v = this.wkBest;
+      this.wkBest = 0;
+      this.boards.submit(this.mp.mapsMode() ? 'tricks-' + MAP.id : 'tricks', v, this.mp.nick);
+    }, 4000);
   }
 
   weekRace(time) {
@@ -3317,6 +3354,7 @@ class Game {
       }
       mountReset($('codeBox'), this);
       mountWatch($('codeBox'), this);
+      mountPlayers($('codeBox'), this);
       this.career.isAdmin = true;
       for (const i of this.order) if (SKIS[i].admin) this.addSkiButton(i);
       this.buildStyleShop();
@@ -3528,6 +3566,10 @@ class Game {
     this.riderUi = new RiderUI(this);
     this.news = new News(this);
     this.mapScreen = new MapScreen(this);
+    // CUSTOMISE: everything you can wear, popped out beside your craft
+    this.locker = new Locker(this);
+    for (const id of ['btnLocker', 'btnLockerHero']) $(id).addEventListener('click', () => this.locker.open());
+    this.buildStyleShop();
     $('btnHelp').addEventListener('click', () => ($('help').hidden = false));
     $('btnHelpClose').addEventListener('click', () => ($('help').hidden = true));
     this.setupSettings();
@@ -3663,58 +3705,53 @@ class Game {
 
   // ------------------------------------------------------------- style shop,
   // prestige and the weekly leaderboard (garage)
-  // the style shop: everything for sale, plus the crate and mastery items
-  // you have collected (rebuilt when your collection changes)
+  // the STYLE tab: what you are wearing of each kind, as picture tiles. Each
+  // one opens CUSTOMISE (locker.js) on that kind, where everything you own
+  // and everything you can get is laid out. (Rebuilt when your collection or
+  // what you wear changes.)
   buildStyleShop() {
+    if (!this.locker) return;
     const shop = $('styleShop');
-    const C = this.career;
+    const sum = this.locker.summary();
+    let have = 0, all = 0;
+    const key = sum.map((s) => s.kind + s.name + s.have + '/' + s.all + s.sw.style).join('|') + (this.mp ? this.mp.nick : '');
+    for (const s of sum) {
+      have += s.have;
+      all += s.all;
+    }
+    const note = 'You own ' + have + ' of ' + all + ' · see what you can still get';
+    if ($('styleNote').textContent !== note) $('styleNote').textContent = note;
+    const n = have + '/' + all;
+    if ($('lkOpenN').textContent !== n) $('lkOpenN').textContent = n;
+    if (shop._key === key) return;
+    shop._key = key;
     shop.textContent = '';
-    for (const cat of SHOP) {
-      const row = document.createElement('div');
-      row.className = 'style-row';
-      const l = document.createElement('span');
-      l.className = 'lbl';
-      l.textContent = cat.title;
-      const seg = document.createElement('div');
-      seg.className = 'seg wrap';
-      seg.dataset.kind = cat.kind;
-      // (a monthly wrap shows while its month is on, and for good once won)
-      const now = monthFor(dayNow());
-      const items = cat.items.filter((i) => {
-        // (a ski's tier editions: the best one you have, and the one you wear)
-        if (i.tier && i.tier < C.mastery(i.mastery).tier && C.data.eq[cat.kind] !== i.id) return false;
-        return i.crate || i.mastery || (i.earn && i.earn !== 'streak' && !(now && now.id === i.earn)) ? C.hasCos(cat.kind, i.id) : !i.admin;
-      });
-      // (the ones to win go first, where they are seen)
-      items.sort((a, b) => (b.earn ? 1 : 0) - (a.earn ? 1 : 0));
-      for (const it of [{ id: '', name: cat.kind === 'wrap' ? 'Stock paint' : 'Stock' }, ...items]) {
-        const b = document.createElement('button');
-        b.dataset.id = it.id;
-        if (it.crate) b.dataset.rarity = it.crate;
-        if (it.tier) b.dataset.tier = it.tier;
-        if (it.mastery || it.paint || it.lights) b.classList.add('animated');
-        b.addEventListener('click', () => this.styleClick(cat.kind, it.id, b));
-        seg.appendChild(b);
+    for (const s of sum) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'lk-slot';
+      const sw = document.createElement('span');
+      sw.className = 'lk-sw ' + s.sw.cls;
+      sw.style.background = s.sw.style;
+      if (s.sw.text) {
+        const t = document.createElement('i');
+        t.textContent = s.sw.text;
+        t.style.color = s.sw.color;
+        sw.append(t);
       }
-      row.append(l, seg);
-      shop.appendChild(row);
+      const txt = document.createElement('span');
+      txt.className = 'lk-slot-txt';
+      const k = document.createElement('small');
+      k.textContent = s.title;
+      const nm = document.createElement('b');
+      nm.textContent = s.name;
+      const c = document.createElement('i');
+      c.textContent = s.have + ' of ' + s.all + ' owned';
+      txt.append(k, nm, c);
+      b.append(sw, txt);
+      b.addEventListener('click', () => this.locker.open(s.kind));
+      shop.append(b);
     }
-    // what is left to collect
-    let crateHave = 0, crateAll = 0, mastHave = 0, mastAll = 0;
-    for (const cat of SHOP) for (const it of cat.items) {
-      if (it.crate) {
-        crateAll++;
-        if (C.hasCos(cat.kind, it.id)) crateHave++;
-      } else if (it.mastery && !it.tier && !it.admin) {
-        // (a retired craft's wrap counts only for whoever can still earn it)
-        const sk = SKIS.find((k) => k.id === it.mastery);
-        if (sk && sk.retired && !C.owns(sk.id) && !C.hasCos(cat.kind, it.id)) continue;
-        mastAll++;
-        if (C.hasCos(cat.kind, it.id)) mastHave++;
-      }
-    }
-    $('styleNote').textContent = 'Crate items ' + crateHave + '/' + crateAll + ' · Mastery wraps ' + mastHave + '/' + mastAll + ' · everyone online sees your style';
-    this.refreshStyleUi();
   }
 
   setupEndgameUi() {
@@ -3799,29 +3836,6 @@ class Game {
     this.refreshStyleUi();
     this.refreshLevelUi();
     this.refreshDailyUi();
-  }
-
-  // tap an item: wear it if you have it, otherwise tap again to buy it
-  styleClick(kind, id, btn) {
-    const C = this.career;
-    if (!id || C.hasCos(kind, id)) {
-      C.wear(kind, id || null);
-      this.styleArmed = null;
-      this.afterStyle(kind);
-      return;
-    }
-    const it = itemOf(kind, id);
-    if (it.earn) return this.previewEarned(id);
-    if (this.styleArmed !== kind + ':' + id) {
-      this.styleArmed = kind + ':' + id;
-      this.refreshStyleUi();
-      return;
-    }
-    const r = C.buyCos(kind, id);
-    this.styleArmed = null;
-    if (r === 'poor') this.toast('NOT YET', 'You need ' + money(it.price - C.cash) + ' more for ' + it.name, 0);
-    else if (r === 'ok') this.toast('NEW STYLE', it.name + ' is yours', 0);
-    this.afterStyle(kind);
   }
 
   afterStyle(kind) {
@@ -4197,42 +4211,10 @@ class Game {
     $('chalCount').textContent = cd + ' / ' + CHALLENGES.length + ' done';
   }
 
+  // (what you wear or own changed: the STYLE tab's tiles, and CUSTOMISE if it is open)
   refreshStyleUi() {
-    const C = this.career;
-    for (const seg of $('styleShop').querySelectorAll('.seg')) {
-      const kind = seg.dataset.kind;
-      const worn = C.data.eq[kind] || '';
-      for (const b of seg.children) {
-        const id = b.dataset.id;
-        const it = id ? itemOf(kind, id) : null;
-        const has = !id || C.hasCos(kind, id);
-        const armed = this.styleArmed === kind + ':' + id;
-        const tagOf = it && it.crate ? RARITY[it.crate].name : it && it.tier ? MASTERY_TIERS[it.tier - 1].name : it && it.mastery ? 'MASTERY' : it && it.earn ? 'WON' : '';
-        const sub = !id ? '' : armed ? 'BUY ' + money(it.price) + '?' : has ? (worn === id ? 'WEARING' : tagOf || 'OWNED') : it.earn ? this.howEarned(it) : it.lv && C.data.pr === 0 ? money(it.price) + ' · free at LV ' + it.lv : money(it.price);
-        const chip = it && (it.color !== undefined || it.cw) ? (typeof it.color === 'string' ? it.color : '#' + new THREE.Color(it.color ?? it.cw.deck).getHexString()) : '';
-        const key = sub + '|' + (worn === id) + '|' + armed;
-        if (b._key === key) continue;
-        b._key = key;
-        b.textContent = '';
-        const name = document.createElement('span');
-        if (chip) {
-          const c = document.createElement('span');
-          c.className = 'chip';
-          c.style.background = chip;
-          name.appendChild(c);
-        }
-        name.append(it ? it.name : id === '' ? (kind === 'wrap' ? 'Stock paint' : 'Stock') : '');
-        b.appendChild(name);
-        if (sub) {
-          const sm = document.createElement('small');
-          sm.textContent = sub;
-          if (has && !armed) sm.className = 'own';
-          b.appendChild(sm);
-        }
-        b.setAttribute('aria-pressed', worn === id ? 'true' : 'false');
-        b.classList.toggle('arm', armed);
-      }
-    }
+    this.buildStyleShop();
+    if (this.locker) this.locker.refresh();
   }
 
   // ------------------------------------------------------------- account
@@ -4681,7 +4663,7 @@ class Game {
       const el = $(id);
       [...el.children].forEach((b, i) => b.setAttribute('aria-pressed', i === el._get() ? 'true' : 'false'));
     }
-    const rl = this.carPreview ? (isBike(this.spec) ? 'RIDE ON THE COAST' : 'DRIVE ON THE COAST') : (this.invite && this.invite.label()) || (this.hasRidden ? 'RESUME' : this.isCar && !this.isBike ? 'DRIVE' : 'RIDE');
+    const rl = this.carPreview ? (isBike(this.spec) ? 'RIDE ON THE COAST' : 'DRIVE ON THE COAST') : (this.invite && this.invite.label()) || (this.hasRidden ? 'RESUME' : this.career.owns(this.spec.id) ? 'PLAY' : this.isCar && !this.isBike ? 'DRIVE' : 'RIDE');
     $('btnRide').textContent = rl;
     $('btnRide').classList.toggle('long', rl.length > 8);
     // the ride card: what you're on and where
@@ -4727,6 +4709,8 @@ class Game {
       this.toast('LOCKED', 'That ski is not yours yet. Buy it, or pick one you own.', 0);
       return;
     }
+    // (nothing tried on in CUSTOMISE comes along)
+    if (this.locker && this.locker.isOpen) this.locker.close();
     this.state = 'ride';
     scrollTo(0, 0); // (from the page under the garage)
     this.hasRidden = true;
@@ -6264,13 +6248,16 @@ class Game {
   menuCamera(dt, snap) {
     const p = this.phys, c = this.cam, cam = this.camera;
     const W = innerWidth, H = innerHeight;
-    const riderTab = this.menuTab === 'rider';
+    // (CUSTOMISE: the clear space beside the tiles, and close on you for the outfits)
+    const lk = !!this.locker && this.locker.isOpen;
+    const riderTab = lk ? this.locker.kind === 'fit' && !this.spec.car : this.menuTab === 'rider';
     // where on the screen: the middle of the clear space (none on small
     // screens, where the panels cover the middle)
     this.stageT = (this.stageT || 0) - dt;
-    if (this.stageT <= 0 || snap) {
+    if (this.stageT <= 0 || snap || this.snapStage) {
+      this.snapStage = false;
       this.stageT = 0.4;
-      const st = $('stage');
+      const st = lk ? $('lkStage') : $('stage');
       this.stageRect = st && st.offsetParent !== null ? st.getBoundingClientRect() : null;
     }
     const sr = this.stageRect && this.stageRect.width > 60 && this.stageRect.height > 60 ? this.stageRect : null;
@@ -6298,7 +6285,9 @@ class Game {
       lookAt.set(hp.x, hp.y - mid, hp.z);
     } else {
       c.orbit += dt * 0.22;
-      const r = (this.mobile || innerWidth < 760 ? 7.2 : 8.2) * big;
+      let r = (this.mobile || innerWidth < 760 ? 7.2 : 8.2) * big;
+      // (CUSTOMISE: closer, for a good look, but back far enough to fit the space there is)
+      if (lk && sr) r = Math.max(6 * big, H / (0.728 * Math.min(sr.width / ((this.spec.L || 3.4) + 1), sr.height / 2.4)));
       des.set(p.px + Math.cos(c.orbit) * r, p.py + 1.55 * Math.sqrt(big) + 0.5 * (big - 1), p.pz + Math.sin(c.orbit) * r);
       lookAt.set(p.px, p.py + 0.35 + 0.35 * (big - 1), p.pz);
       if (mw) lookAt.lerp(mw.pos, 0.25);
@@ -6824,6 +6813,7 @@ class Game {
       else if (!$('backupBox').hidden) this.backupBox.close();
       else if (!$('settings').hidden) $('settings').hidden = true;
       else if (!$('help').hidden) $('help').hidden = true;
+      else if (this.locker.isOpen) this.locker.close();
       else if (this.mapScreen.isOpen) this.mapScreen.close(true);
       else if (!$('raceGo').hidden) this.closeRaces();
       else if (this.earn.isOpen) this.earn.close();
@@ -6833,7 +6823,7 @@ class Game {
     if (this.state === 'ride') this.padY();
     else this.padYAt = null;
     if (inp.was('Enter') && this.mapScreen.isOpen) this.mapScreen.go('public');
-    else if (inp.was('Enter') && this.state === 'menu') this.rideClick();
+    else if (inp.was('Enter') && this.state === 'menu' && !this.locker.isOpen) this.rideClick();
     else if (inp.was('Enter') && this.state === 'ride' && this.mp.status === 'ready' && !this.chatOff) this.openChat();
     if (inp.was('KeyM')) this.toggleMute();
     if (inp.was('KeyY') && this.adOffer) this.doubleRace();
@@ -6908,7 +6898,7 @@ class Game {
       // (the map screen: the arrows step from pin to pin)
       if (this.mapScreen.isOpen) {
         for (const [k, dx, dy] of [['ArrowLeft', -1, 0], ['ArrowRight', 1, 0], ['ArrowUp', 0, -1], ['ArrowDown', 0, 1]]) if (inp.was(k) && !this.padFocusEl) this.mapScreen.step(dx, dy);
-      } else {
+      } else if (!this.locker.isOpen) {
         if (inp.was('ArrowRight') && !this.padFocusEl) this.stepSki(1);
         if (inp.was('ArrowLeft') && !this.padFocusEl) this.stepSki(-1);
       }
@@ -6980,25 +6970,27 @@ class Game {
     if (inp.padWas(PAD.B)) {
       if (helpOpen) $('help').hidden = true;
       else if (this.earn.isOpen) this.earn.close();
+      else if (this.locker.isOpen) this.locker.close();
       else if (this.mapScreen.isOpen) this.mapScreen.close(true);
       else if (this.hasRidden) this.ride();
     }
     if (inp.padWas(PAD.MENU)) {
       if (helpOpen) $('help').hidden = true;
+      else if (this.locker.isOpen) this.locker.close();
       else if (this.mapScreen.isOpen) this.mapScreen.go('public');
       else this.rideClick();
     }
-    if (!helpOpen && inp.padWas(PAD.RB)) this.stepSki(1);
-    if (!helpOpen && inp.padWas(PAD.LB)) this.stepSki(-1);
+    if (!helpOpen && !this.locker.isOpen && inp.padWas(PAD.RB)) this.stepSki(1);
+    if (!helpOpen && !this.locker.isOpen && inp.padWas(PAD.LB)) this.stepSki(-1);
     if (!helpOpen && inp.padWas(PAD.Y)) $('help').hidden = false;
   }
 
   padNav(dx, dy) {
-    const root = !$('settings').hidden ? $('settings') : !$('help').hidden ? $('help') : this.earn.isOpen ? $('earnBox') : !$('raceGo').hidden ? $('raceGo') : this.mapScreen.isOpen ? $('mapScreen') : $('menu');
+    const root = !$('settings').hidden ? $('settings') : !$('help').hidden ? $('help') : this.earn.isOpen ? $('earnBox') : !$('raceGo').hidden ? $('raceGo') : this.locker.isOpen ? $('locker') : this.mapScreen.isOpen ? $('mapScreen') : $('menu');
     const items = [...root.querySelectorAll('button, input')].filter((el) => el.offsetParent !== null && !el.disabled);
     if (!items.length) return;
     let cur = this.padFocusEl;
-    if (!cur || !items.includes(cur)) return this.setPadFocus(root.querySelector('.go, .best, .ms-play') || items[0]);
+    if (!cur || !items.includes(cur)) return this.setPadFocus(root.querySelector('.go, .best, .ms-play, .lk-item.sel') || items[0]);
     const a = cur.getBoundingClientRect();
     const ax = a.left + a.width / 2;
     const ay = a.top + a.height / 2;

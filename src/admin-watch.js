@@ -176,5 +176,14 @@ export function mountWatch(host, game) {
     }
     power.disabled = false;
   });
-  host.append(el('div', { className: 'pw-help watch-box' }, el('div', { className: 'row' }, el('span', { className: 'lbl', textContent: 'CHEAT WATCH' }), open, power), el('div', { className: 'row' }, q, go), note, body));
+  const box = el('div', { className: 'pw-help watch-box' }, el('div', { className: 'row' }, el('span', { className: 'lbl', textContent: 'CHEAT WATCH' }), open, power), el('div', { className: 'row' }, q, go), note, body);
+  host.append(box);
+  // (for the list of players on now, admin-players.js: a look at one of them, or a name looked up)
+  const show = () => box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  game.adminLook = (u) => (show(), look(u).catch(oops));
+  game.adminFind = (name) => {
+    q.value = String(name).slice(0, 40);
+    show();
+    go.click();
+  };
 }

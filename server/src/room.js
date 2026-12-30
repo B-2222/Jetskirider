@@ -47,6 +47,8 @@ const DEAD_MS = 150000; // not even a ping: the connection is gone
 const ANSWER_MS = 10000; // to say who you are, before it is noted without a name
 const FULL = 4001, REPLACED = 4002, BUSY = 4003;
 const ASKS = 3; // times a page is asked who it is, at most
+const WHO_WAIT = 1500; // the admin's list of who is on: how long it waits for pages to say who they are
+const WHO_AGAIN = 60000; // ...and how soon a page that had no login is asked again
 const sameName = (a, b) => typeof a === 'string' && typeof b === 'string' && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
 
 export async function peerId(secret) {
@@ -60,7 +62,8 @@ export class Room extends DurableObject {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('p', 'q'));
     // socket -> { id, t: when they last sent, s: their presence, j: joined, g: the general room,
-    //   adm: the admin (checked), okn: their account's own name }
+    //   adm: the admin (checked), okn: their account's own name,
+    //   u: the account this page says it is (its login, checked), once it has been asked }
     this.who = new Map();
     for (const ws of ctx.getWebSockets()) {
       const a = ws.deserializeAttachment();
@@ -70,6 +73,9 @@ export class Room extends DurableObject {
 
   async fetch(req) {
     const url = new URL(req.url);
+    // (from our own Worker only, for the admin's list: nothing outside can
+    // send this, the Worker passes on nothing but a rider joining a room)
+    if (url.pathname === '/who' && req.method === 'POST') return this.whoIsHere();
     const name = url.pathname.split('/').pop();
     const max = roomMax(name);
     const id = await peerId(url.searchParams.get('k'));
@@ -184,19 +190,20 @@ export class Room extends DurableObject {
   // (what is kept with the connection while the room sleeps: never the
   // presence held back, which could be too big to keep)
   keep(ws, a) {
-    ws.serializeAttachment({ id: a.id, t: a.t, s: a.s, j: a.j, g: a.g, adm: !!a.adm, okn: a.okn || '' });
+    ws.serializeAttachment({ id: a.id, t: a.t, s: a.s, j: a.j, g: a.g, adm: !!a.adm, okn: a.okn || '', u: a.u || '' });
   }
 
   // Who is this? Asked of somebody on the admin's own craft (craft: noted
   // unless it is the admin; they ride on either way, log only, see watch.js)
   // or going by a kept name. One question at a time answers both.
-  askWho(ws, a, craft) {
+  askWho(ws, a, craft, list) {
     if (craft) a.asked = true;
     if (a.ask) {
       if (craft) a.ask.craft = craft;
       return;
     }
-    a.asks = (a.asks || 0) + 1;
+    // (asking for the admin's list does not use up a kept name's questions)
+    if (!list) a.asks = (a.asks || 0) + 1;
     a.ask = { craft, end: setTimeout(() => this.answer(a, ''), ANSWER_MS) };
     try {
       ws.send('A');
@@ -222,6 +229,7 @@ export class Room extends DurableObject {
         const r = await this.env.DB.prepare('SELECT s.uid, a.uid IS NOT NULL AS admin, v.n FROM sessions s LEFT JOIN admins a ON a.uid = s.uid LEFT JOIN saves v ON v.uid = s.uid WHERE s.th = ?1').bind(await digest(b.k)).first();
         if (r) {
           uid = r.uid;
+          a.u = r.uid;
           a.okn = r.n || '';
           // the admin: everyone here is told (the badge)
           if (r.admin && !a.adm) {
@@ -253,7 +261,34 @@ export class Room extends DurableObject {
       await note(this.env, uid || 'guest:' + a.id, [['admin craft online', (q.craft.n || 'Rider') + ' rode ' + q.craft.k + ' in a lobby' + (uid ? '' : ' (not logged in)')]]);
     } catch (e) {
       console.error('watch lobby', e && e.message);
+    } finally {
+      if (q.done) q.done();
     }
+  }
+
+  // For the admin's list of who is on right now (desk.js, which has already
+  // checked that it is the admin asking): everyone showing in this room, with
+  // the account each page says it is. A page we do not know yet is asked
+  // ("A": every page answers with its login, if it has one, and the login is
+  // checked); the answer stays with the connection, so it is asked once. A
+  // page with no login is a guest, and is asked again now and then in case
+  // it has logged in since.
+  async whoIsHere() {
+    const now = Date.now();
+    const waits = [];
+    for (const [ws, a] of this.who) {
+      if (a.u || a.ask || (a.wt && now - a.wt < WHO_AGAIN)) continue;
+      a.wt = now;
+      this.askWho(ws, a, null, true);
+      if (a.ask) waits.push(new Promise((yes) => (a.ask.done = yes)));
+    }
+    if (waits.length) await Promise.race([Promise.all(waits), new Promise((yes) => setTimeout(yes, WHO_WAIT))]);
+    const rows = [];
+    for (const a of this.who.values()) {
+      if (!a.s || now - a.t > LOBBY_STALE_MS) continue;
+      rows.push({ id: a.id, u: a.u || '', s: a.s, adm: !!a.adm, wait: !a.u && !!a.ask });
+    }
+    return Response.json({ rows });
   }
 
   socketOf(a) {

@@ -65,6 +65,7 @@ const POST = {
   '/admin/find': (env, b) => find(env, b),
   '/admin/reset': (env, b, ip, ctx, url) => resetFor(env, b, url.origin),
   '/admin/watch': atDesk('watch', desk.list),
+  '/admin/online': atDesk('online', desk.online),
   '/admin/fine': atDesk('fine', desk.fine),
   '/admin/power': atDesk('power', desk.power),
   '/admin/look': atDesk('look', desk.look),
