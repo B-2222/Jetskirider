@@ -443,7 +443,7 @@ test('a cheater is answered exactly as before, and noted', async () => {
 test('the anti-cheat desk is for the signed-in admin with the admin code only', async () => {
   const a = await account(), boss = await account();
   sql(`INSERT INTO admins (uid) VALUES ('${boss.uid}')`);
-  for (const act of ['watch', 'fine', 'power', 'look', 'take', 'back']) {
+  for (const act of ['watch', 'fine', 'power', 'look', 'take', 'back', 'online']) {
     const j = JSON.stringify({ act, t: Date.now(), u: a.uid });
     assert.equal((await post('/admin/' + act, { k: a.k, j, g: 'x' })).e, 'not the admin', act);
     assert.equal((await post('/admin/' + act, { k: boss.k })).e, 'code', act);
@@ -473,6 +473,39 @@ test("a lobby asks who is on the admin's craft, lets them ride, and notes everyb
   assert.deepEqual(await notes(a.uid), ['admin craft online']);
   assert.deepEqual(await notes(boss.uid), []);
   for (const s of [w, x, y]) s.close();
+});
+
+test('every map has its own lobbies, a private lobby has a code, and the server says what it can do', async () => {
+  const join = (name) => new Promise((yes) => {
+    const ws = new WebSocket(H.replace('http', 'ws') + '/room/' + name + '?k=' + ('m' + run).padEnd(32, 'x'), { headers: { origin: SITE } });
+    ws.onmessage = (e) => e.data[0] === 'H' && yes({ ws, h: JSON.parse(e.data.slice(1)) });
+    ws.onerror = () => yes(null);
+  });
+  for (const name of ['lobby', 'm-bay', 'm-range-3', 'm-coast-2', 'p-abc123', 'lobby-1', 'lobby-5']) {
+    const r = await join(name);
+    assert.ok(r, name);
+    assert.equal(r.h.v, 2, name);
+    r.ws.close();
+  }
+  for (const name of ['m-nope', 'm-bay-4', 'm-bay-1', 'm-bay-0', 'p-ABC123', 'p-abc', 'p-abc1234', 'who', 'lobby-6']) assert.equal(await join(name), null, name);
+});
+
+test("a map's trick board: the trick goes on the all-maps board too, if it is better", async () => {
+  const a = await account();
+  const s = 300000 + (Date.now() % 90000);
+  const mine = async (b) => ((await get('/top?b=' + b)).rows.find((r) => r.u === a.uid) || {}).v;
+  assert.equal((await post('/score', { k: a.k, b: 'tricks-nope', v: s, n: 'A' })).e, 'not possible');
+  assert.equal((await post('/score', { k: a.k, b: 'tricks-bay', v: 9e9, n: 'A' })).e, 'not possible');
+  assert.equal((await post('/score', { k: a.k, b: 'tricks-bay', v: s, n: 'A' })).week, true);
+  assert.deepEqual([await mine('tricks-bay'), await mine('tricks')], [s, s]);
+  // a smaller one on another map: on that map's board, and the all-maps best stays
+  assert.equal((await post('/score', { k: a.k, b: 'tricks-lake', v: s - 1000, n: 'A' })).week, true);
+  assert.deepEqual([await mine('tricks-lake'), await mine('tricks-bay'), await mine('tricks')], [s - 1000, s, s]);
+  // a bigger one there: both move
+  assert.equal((await post('/score', { k: a.k, b: 'tricks-lake', v: s + 1000, n: 'A' })).week, true);
+  assert.deepEqual([await mine('tricks-lake'), await mine('tricks-bay'), await mine('tricks')], [s + 1000, s, s + 1000]);
+  // (and every map has a lap board)
+  for (const m of ['bombie', 'coast', 'range']) assert.equal((await post('/score', { k: a.k, b: 'race-' + m, v: 90 + Math.random(), n: 'A' })).week, true, m);
 });
 
 test('switched off: the game answers the same, and nothing new is noted', async () => {

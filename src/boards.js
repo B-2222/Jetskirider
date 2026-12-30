@@ -7,8 +7,8 @@
 //
 // Data: boards/w<week>/<board>/<uid> = { n: name, v: score or time, t }
 //       boardsAll/<board>/<uid> = { n, v, k, t } (the MX boards only)
-// boards: 'tricks' (higher is better), 'race-<map>', 'mx-bike' and 'mx-4wd'
-// (lower is better), and surfing's two: 'surf-wave' (the best single wave,
+// boards: 'tricks' and each map's 'tricks-<map>' (higher is better),
+// 'race-<map>', 'mx-bike' and 'mx-4wd' (lower is better), and surfing's two: 'surf-wave' (the best single wave,
 // its score out of 10) and 'surf-barrel' (the longest barrel you came out of,
 // in seconds). An MX entry also says what it was ridden on (k: the bike's or
 // 4WD's id). One entry each: your best.
@@ -28,6 +28,7 @@
 import { firebase } from './fbapp.js';
 import { dayNow, weekOf } from './daily.js';
 import { cleanWords, renamed } from './filter.js';
+import { MAP_IDS } from './rooms.js';
 
 export const thisWeek = () => weekOf(dayNow());
 const low = (board) => board.startsWith('race-') || board.startsWith('mx-');
@@ -54,7 +55,12 @@ export const possible = (board, v) => {
   if (board.startsWith('mx-')) return v >= (MX_MIN[board] || Infinity) && v <= MX_MAX;
   return low(board) ? v >= RACE_MIN && v <= RACE_MAX : v > 0 && v <= TRICK_MAX;
 };
-export const BOARDS = ['tricks', 'race-bay', 'race-reef', 'race-lake', 'race-storm', 'race-gorge', 'race-beach', 'race-harbour', ...MX_BOARDS, ...SURF_BOARDS];
+// Every map has two boards of its own: the fastest lap of its buoy race
+// ('race-<map>') and the biggest single trick landed there ('tricks-<map>').
+// A trick sent for a map's board goes on the all-maps board ('tricks') too,
+// if it beats what is there (the server does that: see server/src/boards.js).
+export const MAP_TRICKS = MAP_IDS.map((m) => 'tricks-' + m);
+export const BOARDS = ['tricks', ...MAP_IDS.map((m) => 'race-' + m), ...MAP_TRICKS, ...MX_BOARDS, ...SURF_BOARDS];
 // (what an MX lap was ridden on: a bike's or 4WD's id)
 const cleanKind = (k) => (typeof k === 'string' && /^[a-z0-9]{1,12}$/.test(k) ? k : '');
 
