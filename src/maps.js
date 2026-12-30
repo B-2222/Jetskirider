@@ -16,6 +16,7 @@ import { Beach } from './beach.js';
 import { Harbour, KICKERS, HARBOUR_RACE } from './harbour.js';
 import { CoastLand } from './coastland.js';
 import { RangeLand } from './rangeland.js';
+import { PointLand, POINT_OFF } from './pointland.js';
 
 const PI = Math.PI;
 
@@ -43,6 +44,8 @@ export const MAPS = [
     // the drag strip: its start line [x, z] and the way the lanes run (yaw),
     // on open water clear of the shore, the boat routes and the buoy race
     drag: [-568, -494, 4.123],
+    // (the home break as it always was, its peaks a little longer)
+    surf: { lenK: 1.3 },
   },
   {
     id: 'reef',
@@ -66,8 +69,9 @@ export const MAPS = [
     sandbars: [{ x: 160, z: 560, r: 120, top: -1.0 }],
     zone: { x: 1050, z: -250, rIn: 230, rOut: 420, dir: 2.6 },
     // (a reef pass: long hollow walls that peel one way, left one set and
-    // right another, a slab every few sets, now and then a peak)
-    surf: { A0: 3.5, c: 10.5, setN: 3, gap: 14, lull: 26, spawnS: -470, endS: 440, sBreak: -40, mix: ['point', 'slab', 'point', 'aframe', 'point'] },
+    // right another, the longest of them the whole length of the reef, a slab
+    // every few sets, now and then a peak)
+    surf: { A0: 3.5, c: 10.5, setN: 3, gap: 14, lull: 26, spawnS: -470, endS: 440, sBreak: -40, mix: ['long', 'slab', 'point', 'aframe', 'long'] },
     setShape: [0.95, 1.07, 1.0],
     spawn: { x: 250, z: 120, yaw: 0.2 },
     ramps: [],
@@ -167,8 +171,9 @@ export const MAPS = [
     sandbars: [],
     zone: { x: 400, z: -380, rIn: 220, rOut: 400, dir: 0.15 },
     // (a right-hand point under the cliffs, in a storm: mostly long rights,
-    // but every wave is its own, with wedges, peaks and the odd slab among them)
-    surf: { A0: 2.9, c: 11, setN: 5, gap: 8, lull: 9, spawnS: -380, endS: 360, sBreak: -30, mix: ['point', 'wedge', 'point', 'aframe', 'point', 'slab', 'aframe'], messy: true, way: 1 },
+    // some of them all the way down the point, but every wave is its own, with
+    // wedges, peaks and the odd slab among them)
+    surf: { A0: 2.9, c: 11, setN: 5, gap: 8, lull: 9, spawnS: -380, endS: 360, sBreak: -30, mix: ['long', 'wedge', 'point', 'aframe', 'long', 'slab', 'aframe'], messy: true, way: 1 },
     setShape: [0.9, 1.05, 1.0, 1.1, 0.95],
     sea: 3, // always rough
     spawn: { x: -200, z: 250, yaw: -PI / 2 },
@@ -219,6 +224,31 @@ export const MAPS = [
     veg: { palms: 0, canopy: 0, rocks: 0 },
     race: { name: 'Bar Run', circle: [120, 315], gates: [[-420, 610], [0, 650], [420, 610], [640, 430], [380, 330], [0, 320], [-380, 330], [-640, 430]], medals: [140, 127, 99] },
     drag: [598, 610, 5.694],
+  },
+  {
+    id: 'point',
+    name: 'QUOKKA POINT',
+    blurb: 'A long green headland with a point break down its inside edge. Every wave starts to break off the rocks at the tip and peels along the point for about a minute, all the way into the bay: a barrel, an open wall to turn on and fly off, the next barrel. The longest waves in the game.',
+    waves: 'Long walls that peel for a minute, in sets of three',
+    bonus: { id: 'wave', text: 'Wave tricks and barrels pay 2x' },
+    load: 'Lining up the sets…',
+    land: 'point', // its own headland, bay and beach, laid out from the surf (see pointland.js)
+    noArch: true,
+    sandbars: [],
+    zone: { x: 100, z: 300, rIn: 330, rOut: 520, dir: -1.9 },
+    // (slow, even lines, a long way apart: three walls peeling down the point
+    // at once, every one of them a right)
+    surf: { A0: 2.6, c: 7.5, setN: 3, gap: 15, lull: 40, spawnS: -420, endS: 400, sBreak: -230, mix: ['long'], way: 1 },
+    setShape: [0.94, 1.06, 1.0],
+    sea: 1,
+    spots: ['The bay', 'The point', 'Race circle'],
+    spawn: null, // (these are set from the land below)
+    ramps: [],
+    veg: { palms: 260, canopy: 2600, rocks: 520 },
+    // a clear morning: bright sun, a little haze, green water over the reef
+    mood: { grey: 0.0, dark: 1, sun: 1.05, cloud: 0.32, fog: 8000, exposure: 1, water: [0.72, 1.0, 1.02] },
+    // round the bay and out past the next headland (gates set from the land)
+    race: { name: 'Point Loop', circle: null, gates: [], medals: [99, 87, 68] },
   },
   {
     id: 'harbour',
@@ -348,6 +378,40 @@ export function applyMap(map) {
     TERRAIN.res = r.res;
     map.coast = r;
     map.carSpots = r.carSpots();
+  }
+  if (map.land === 'point') {
+    const p = new PointLand(map.zone, map.surf);
+    TERRAIN.land = p;
+    TERRAIN.size = p.size;
+    TERRAIN.res = p.res;
+    map.point = p;
+    // everything is placed from the surf: s metres the way the waves go, l
+    // metres along their crests, heading (hs, hl)
+    const at = (s, l, hs = 0, hl = 0) => {
+      const [x, z] = p.xz(s, l);
+      const hx = p.dx * hs - p.dz * hl, hz = p.dz * hs + p.dx * hl;
+      return { x, z, yaw: Math.atan2(-hz, hx) };
+    };
+    map.spawn = at(200, 430, -0.2, -1); // in the calm of the bay, looking back at the point
+    map.zoneSpot = at(p.t0[0] - 70, p.t0[1] + 70, 1, 0.3); // out the back, off the tip
+    const gates = [[140, 640], [-120, 590], [-330, 650], [-420, 860], [-300, 1080], [-60, 1120], [100, 900], [270, 770]];
+    map.race.gates = gates.map(([s, l]) => p.xz(s, l));
+    map.race.circle = p.xz(190, 560);
+    const d = at(-620, 560, 0, 1);
+    map.drag = [d.x, d.z, d.yaw];
+    // (where the plants go: palms and rocks along the point and the two
+    // headlands, bush on the ridge and behind the bay. The land is its own)
+    const isl = [];
+    const along = (t, back, r) => {
+      const [x, z] = p.xz(p.tip[0] + p.us * t + p.ms * back, p.tip[1] + p.ul * t + p.ml * back);
+      isl.push({ x, z, r, h: 10 });
+    };
+    for (let t = -20; t < p.len + 60; t += 62) along(t, 38, 58);
+    for (let t = 40; t < p.len; t += 150) along(t, 190, 170);
+    for (let t = 60; t < 420; t += 110) isl.push({ ...at(p.tip[0] + 0.909 * t + 0.416 * 40, p.tip[1] - 0.416 * t + 0.909 * 40), r: 60, h: 10 });
+    for (const l of [380, 560, 740]) isl.push({ ...at(p.bayS + 150, l), r: 240, h: 10 });
+    for (const [ds, dl, r] of [[0, 0, 300], [-150, -60, 150], [-80, -220, 150], [-60, 180, 150]]) isl.push({ ...at(p.far[0] + ds, p.far[1] + dl), r, h: 10 });
+    map.islands = isl;
   }
   if (map.seed) TERRAIN.seed = map.seed;
   if (map.islands) ISLANDS.splice(0, ISLANDS.length, ...map.islands.map((o) => ({ ...o })));

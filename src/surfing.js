@@ -1565,6 +1565,15 @@ export const BANDS = [
   [0, 'POOR'],
 ];
 export const bandOf = (s) => BANDS.find((b) => s >= b[0])[1];
+// A wave is judged on its best stretch, this long (s): about as long as the
+// longest wave used to last. So a wall that runs for a minute cannot add a
+// dozen small moves up into a perfect score: what you do on the rest of it
+// counts, but only a little (REST each, REST_MAX at most). A ride shorter
+// than this is all one stretch, and scores as it always did. A move you
+// repeat is worth less each time, as ever, but only while the last one is
+// inside this stretch: on a long wave your moves stay worth doing all the
+// way down it.
+export const JUDGE_SPAN = 22, JUDGE_REST = 0.15, JUDGE_REST_MAX = 1.5;
 
 // What a wave pays, by its score, on top of what each move paid as you did
 // it: nothing for a poor one, about a bronze medal's worth a minute for good
@@ -1599,11 +1608,13 @@ export class SurfJudge {
   move(name, q, rider, kind = name) {
     const R = this.ride;
     if (!R) return;
-    const n = R.kinds[kind] || 0;
-    R.kinds[kind] = n + 1;
-    // (the same thing again counts for less)
+    // (the same thing again counts for less. On a long wave it comes back to
+    // its full worth once the last one is JUDGE_SPAN seconds behind you)
+    let n = 0;
+    for (const m of R.moves) if (m.kind === kind && m.t > R.t - JUDGE_SPAN) n++;
+    R.kinds[kind] = (R.kinds[kind] || 0) + 1;
     const val = q * Math.pow(0.6, n);
-    R.moves.push({ name, q: val, kind });
+    R.moves.push({ name, q: val, kind, t: R.t });
     this.onMove(name, val, R.amp);
   }
 
@@ -1769,15 +1780,31 @@ export class SurfJudge {
     if (R.t < 1.2 && !R.moves.length) return null;
     // the moves: the best ones count most (judges look for the biggest and
     // the combination of them), plus variety, speed and length
-    const qs = R.moves.map((m) => m.q).sort((a, b) => b - a);
+    const sum = (ms) => {
+      let c = 0;
+      ms.map((m) => m.q).sort((a, b) => b - a).forEach((q, i) => (c += q * (i < 3 ? 1 : 0.4)));
+      return c;
+    };
+    // (the best stretch of the ride: its moves and how many kinds of them,
+    // and a little for the moves outside it. A ride shorter than JUDGE_SPAN
+    // is one stretch, so all of it counts)
     let core = 0;
-    qs.forEach((q, i) => (core += q * (i < 3 ? 1 : 0.4)));
-    const kinds = Object.keys(R.kinds).length;
+    for (const m0 of R.moves) {
+      const inside = [], kinds = new Set();
+      let rest = 0;
+      for (const m of R.moves) {
+        if (m.t >= m0.t && m.t <= m0.t + JUDGE_SPAN) {
+          inside.push(m);
+          kinds.add(m.kind);
+        } else rest += m.q;
+      }
+      const c = sum(inside) + Math.min(JUDGE_REST_MAX, rest * JUDGE_REST) + 0.25 * Math.max(0, kinds.size - 1);
+      if (c > core) core = c;
+    }
     const flow = 0.4 * smooth(2, 14, R.t) + 0.35 * smooth(6, 12, R.maxV);
-    const variety = 0.25 * Math.max(0, kinds - 1);
     // the wave itself: commitment on a big one is worth more
     const size = 0.72 + 0.2 * clamp(R.amp, 0.5, 4.5);
-    let raw = (core + flow + variety) * size;
+    let raw = (core + flow) * size;
     // falling at the end costs the last move
     if (wiped && R.moves.length) raw -= R.moves[R.moves.length - 1].q * size * 0.6;
     // (the scale tightens toward the top: a 10 is the wave of the day)
