@@ -213,7 +213,7 @@ export class MapScreen {
     line.classList.toggle('busy', on.ready && n > 0);
     line.lastChild.textContent = !on.ready ? 'Online is not connected' : n > 0 ? (n === 1 ? '1 rider here now' : n + ' riders here now') : 'Nobody here right now. Be the first!';
     $('msPlay').firstChild.textContent = here && G.hasRidden ? 'RESUME' : 'PLAY';
-    $('msPlaySub').textContent = !on.ready ? 'Ride solo for now' : n > 0 ? 'Ride with the ' + (n === 1 ? 'rider' : n + ' riders') + ' here' : "Open this map's lobby";
+    $('msPlaySub').textContent = !on.ready ? 'Ride solo for now' : n > 0 ? 'Join ' + (n === 1 ? '1 rider' : n + ' riders') + ' here' : "Open this map's lobby";
     $('msPlay').disabled = !!this.busy;
     $('msSolo').disabled = !!this.busy;
     $('msPrivate').disabled = !!this.busy || !on.ready;

@@ -4363,6 +4363,9 @@ class Game {
     this.menuTab = name;
     $('menu').dataset.tab = name;
     for (const b of $('menuTabs').children) b.setAttribute('aria-selected', b.dataset.tab === name ? 'true' : 'false');
+    // (the strip of tabs scrolls sideways when it does not fit: keep the one you are on in sight)
+    const strip = $('menuTabs'), on = strip.querySelector('[aria-selected="true"]');
+    if (on && strip.scrollWidth > strip.clientWidth + 1) strip.scrollLeft += on.getBoundingClientRect().left - strip.getBoundingClientRect().left - (strip.clientWidth - on.offsetWidth) / 2;
     for (const t of document.querySelectorAll('.tab-body .tab')) t.hidden = t.dataset.tab !== name;
     document.querySelector('.tab-body').scrollTop = 0;
     try {

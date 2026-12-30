@@ -21,7 +21,9 @@ export const PLACES = {
   storm: [52, 9, -12],
   beach: [-25, 3, 9],
   bay: [13, 5, 19],
-  bombie: [-42, 7.5, 26],
+  bombie: [-42, 8.5, 26],
+  // (the point break: its pin shows once the map itself is in the game)
+  point: [-15.5, 5, 31.5],
   reef: [47, 16, 23],
 };
 
@@ -97,6 +99,7 @@ const RIVER = [[53, -74], [50, -60], [46, -50], [47, -41], [42, -33], [40, -25],
 const BREAKWATERS = [[[-12.5, -11], [-10.5, -5], [-5, -2.6]], [[12.5, -10], [10.5, -4.5], [5.5, -2.6]]];
 const CANALS = [[[-5.5, -9], [-5.5, -19]], [[4.5, -9], [4.5, -20]], [[-9, -16.5], [9.5, -16.5]]];
 const WAVE = { x: -41, z: 27.5 }; // the lone reef, and the wave that stands on it
+const POINT = { x: -9, z: 30 }; // the point break's island
 const STACKS = [[44, -3.5, 1.5, 5.5], [49.5, -0.5, 1.2, 4.2], [57.5, -2.5, 1.6, 6.2], [62, -6, 1.2, 4]];
 // tracks through the hills: the 4WD park's three, and the coast's sand tracks
 const TRACKS = [
@@ -126,6 +129,7 @@ function region(x, z) {
   if (Math.hypot(x - 13, z - 19) < 16) return 'bay';
   if (Math.abs(x + 25) < 22 && Math.abs(z - 9) < 9) return 'beach';
   if (Math.hypot(x + 54, z - 23) < 19) return 'bombie';
+  if (Math.hypot((x - POINT.x) / 15.5, (z - POINT.z) / 11) < 1) return 'point';
   return 'sea';
 }
 
@@ -241,6 +245,22 @@ function ground(x, z) {
     const rf = dome(x - WAVE.x, z - WAVE.z, 8);
     h = Math.max(h, rise(3.4 * dome(x + 48.5, z - 13, 2.6), 0.5), rf > 0 ? -1.1 - 5 * (1 - rf) : -99);
   }
+  // THE POINT BREAK: a low green island. A long headland on its left reaches
+  // out into the swell, a sandy bay lies in its lee, a second headland
+  // closes the bay
+  {
+    const dx = x - POINT.x, dz = z - POINT.z;
+    if (Math.abs(dx) < 19 && Math.abs(dz) < 14) {
+      const n = 0.78 + 0.45 * fbm(x * 0.3 + 2, z * 0.3 + 8);
+      const back = 2.5 * dome(dx * 0.72, (dz + 3.4) * 1.75, 8.4);
+      const west = 4.9 * dome((dx + 7.6) * 1.2, (dz - 0.3) * 0.86, 6.3) * n;
+      const east = 3.3 * dome((dx - 8.6) * 1.3, (dz + 0.8) * 1.0, 4.7) * n;
+      const f = Math.max(back, west, east);
+      // (the shallows round it, deepest out past the headlands)
+      const sh = Math.sqrt(dome(dx * 0.92, (dz - 0.5) * 1.2, 15.5));
+      h = Math.max(h, f > 0.3 ? (f - 0.3) * 1.25 + 0.04 : sh > 0 ? -0.45 - 6.5 * (1 - sh) - (0.3 - f) * 1.2 : -99);
+    }
+  }
   return { h, w, k };
 }
 
@@ -285,6 +305,9 @@ function landColor(x, z, h, ny, reg) {
     c = mix3(C.sand, C.heath, sm(1.5, 2.4, h) * sm(0.3, 0.5, n));
   } else if (reg === 'bombie') {
     c = mix3(C.moss, C.rock, clamp(steep * 1.4 + sm(0.45, 0.7, n) * 0.5, 0, 1));
+  } else if (reg === 'point') {
+    c = mix3(C.grass, C.heath, sm(0.3, 0.62, n));
+    c = mix3(c, C.forest, sm(2.2, 4.4, h) * 0.45);
   } else {
     c = mix3(C.grass, C.forest, sm(0.35, 0.65, n));
     c = mix3(c, C.rock, steep * (h > 13 ? 0.8 : 0.3));
@@ -695,35 +718,91 @@ function build(camPos, reach) {
 
   // --- THE BOMBIE: one giant wave standing up on the lone reef
   {
-    const f0 = hex(0x0c5c9e), f1 = hex(0x1b93d6), f2 = hex(0x4fc6ea), back = hex(0x2a9fdc);
     // (u runs along the crest, v the way the wave is going: towards you and a little to the right)
     const TH = 0.42, ux = Math.cos(TH), uz = -Math.sin(TH), vx = Math.sin(TH), vz = Math.cos(TH);
     const at = (u, v, y) => [WAVE.x + u * ux + v * vx, y, WAVE.z + u * uz + v * vz];
-    const N = 14, L = 15, H = 5.6;
-    const top = (u) => H * Math.pow(Math.max(0, Math.cos((u / L) * Math.PI)), 0.55), lag = (u) => -3.4 * (u / (L / 2)) ** 2;
+    const N = 26, L = 17, H = 6.3, BRK = -0.21; // (left of BRK it has broken; just right of it the lip is coming over)
+    // how high the crest stands along it, how far its ends hang back, and its face from lip to trough
+    const top = (u) => H * Math.pow(Math.max(0, Math.cos((u / L) * Math.PI)), 0.7);
+    const lag = (u) => -5.2 * (u / (L / 2)) ** 2;
+    const KEY = [[0, 1, 0x9aeaf4], [0.9, 0.9, 0x58cdec], [2.0, 0.7, 0x2ba8df], [3.3, 0.44, 0x1785c9], [4.8, 0.2, 0x0f66ae], [6.4, 0.02, 0x0b529a]];
+    const FACE = [];
+    for (let b = 0; b < KEY.length - 1; b++) {
+      for (let s = 0; s < 2; s++) FACE.push([lerp(KEY[b][0], KEY[b + 1][0], s / 2), lerp(KEY[b][1], KEY[b + 1][1], s / 2), mix3(hex(KEY[b][2]), hex(KEY[b + 1][2]), s / 2)]);
+    }
+    FACE.push([6.4, 0.02, hex(0x0b529a)]);
+    const shade = hex(0x0d58a2), white = [0.95, 0.985, 1], mist = [0.84, 0.93, 0.98];
     for (let i = 0; i < N; i++) {
-      const u0 = (i / N - 0.5) * L, u1 = ((i + 1) / N - 0.5) * L, h0 = top(u0), h1 = top(u1), g0 = lag(u0), g1 = lag(u1);
-      // its back, the white crest, and the wall of the face down to the trough in three bands
-      quad(at(u0, g0 - 3.6, 0), at(u1, g1 - 3.6, 0), at(u1, g1, h1), at(u0, g0, h0), back, 1.05);
-      quad(at(u0, g0, h0), at(u1, g1, h1), at(u1, g1 + 0.7, h1 * 0.93), at(u0, g0 + 0.7, h0 * 0.93), C.foam, 1, 1);
-      const k = 0.94 + 0.12 * hash(i, 3);
-      quad(at(u0, g0 + 0.7, h0 * 0.93), at(u1, g1 + 0.7, h1 * 0.93), at(u1, g1 + 1.7, h1 * 0.6), at(u0, g0 + 1.7, h0 * 0.6), f0, k, 1);
-      quad(at(u0, g0 + 1.7, h0 * 0.6), at(u1, g1 + 1.7, h1 * 0.6), at(u1, g1 + 3.1, h1 * 0.26), at(u0, g0 + 3.1, h0 * 0.26), f1, k, 1);
-      quad(at(u0, g0 + 3.1, h0 * 0.26), at(u1, g1 + 3.1, h1 * 0.26), at(u1, g1 + 4.9, 0.02), at(u0, g0 + 4.9, 0.02), f2, k, 1);
-      // (the left end has already come over: a curtain of white down the wall)
-      if (i < N * 0.36) quad(at(u0, g0 + 0.7, h0 * 0.93), at(u1, g1 + 0.7, h1 * 0.93), at(u1, g1 + 3.4, h1 * 0.2), at(u0, g0 + 3.4, h0 * 0.2), [0.93, 0.98, 1], 1, 1);
+      const u0 = (i / N - 0.5) * L, u1 = ((i + 1) / N - 0.5) * L, h0 = top(u0), h1 = top(u1), g0 = lag(u0), g1 = lag(u1), um = (u0 + u1) / 2 / L;
+      // its back, in its own shade: a long easy slope up out of the sea
+      quad(at(u0, g0 - 8.5, 0.02), at(u1, g1 - 8.5, 0.02), at(u1, g1 - 3.6, h1 * 0.55), at(u0, g0 - 3.6, h0 * 0.55), C.deep, 1, 1);
+      quad(at(u0, g0 - 3.6, h0 * 0.55), at(u1, g1 - 3.6, h1 * 0.55), at(u1, g1, h1), at(u0, g0, h0), shade, 1, 1);
+      // the face, lip to trough (a little lighter towards the open shoulder), and the dark water it draws up at its foot
+      const lite = 1 + 0.1 * sm(-0.1, 0.45, um);
+      for (let b = 0; b < FACE.length - 1; b++) {
+        const [va, ya, ca] = FACE[b], [vb, yb] = FACE[b + 1];
+        quad(at(u0, g0 + va, h0 * ya), at(u1, g1 + va, h1 * ya), at(u1, g1 + vb, h1 * yb), at(u0, g0 + vb, h0 * yb), ca, lite, 1);
+      }
+      quad(at(u0, g0 + 6.4, 0.02), at(u1, g1 + 6.4, 0.02), at(u1, g1 + 7.7, 0.02), at(u0, g0 + 7.7, 0.02), hex(0x0d5aa6), 1, 1);
+      if (um < BRK) {
+        // broken: a wall of white water, tumbling out in front with a ragged edge
+        const r0 = 3.7 + 2.1 * hash(i, 7), r1 = 3.7 + 2.1 * hash(i + 1, 7);
+        quad(at(u0, g0 - 0.5, h0 * 1.02), at(u1, g1 - 0.5, h1 * 1.02), at(u1, g1 + 1.9, h1 * 0.6), at(u0, g0 + 1.9, h0 * 0.6), white, 1, 1);
+        quad(at(u0, g0 + 1.9, h0 * 0.6), at(u1, g1 + 1.9, h1 * 0.6), at(u1, g1 + r1, 0.05), at(u0, g0 + r0, 0.05), mist, 1, 1);
+      } else if (um < BRK + 0.2) {
+        // coming over: a thick lip thrown out ahead of the crest, and the dark of the barrel under it
+        const t0 = 1 - sm(BRK, BRK + 0.2, u0 / L), t1 = 1 - sm(BRK, BRK + 0.2, u1 / L);
+        quad(at(u0, g0 + 0.5, h0 * 0.93), at(u1, g1 + 0.5, h1 * 0.93), at(u1, g1 + 0.9 + 2.3 * t1, h1 * (0.9 - 0.42 * t1)), at(u0, g0 + 0.9 + 2.3 * t0, h0 * (0.9 - 0.42 * t0)), hex(0x0a4585), 1, 1);
+        quad(at(u0, g0 - 0.4, h0 * 1.01), at(u1, g1 - 0.4, h1 * 1.01), at(u1, g1 + 0.5 + 1.9 * t1, h1 * (1 - 0.14 * t1)), at(u0, g0 + 0.5 + 1.9 * t0, h0 * (1 - 0.14 * t0)), white, 1, 1);
+        quad(at(u0, g0 + 0.5 + 1.9 * t0, h0 * (1 - 0.14 * t0)), at(u1, g1 + 0.5 + 1.9 * t1, h1 * (1 - 0.14 * t1)), at(u1, g1 + 0.9 + 2.3 * t1, h1 * (0.9 - 0.42 * t1)), at(u0, g0 + 0.9 + 2.3 * t0, h0 * (0.9 - 0.42 * t0)), mist, 1, 1);
+      } else {
+        // not yet: a white feathering crest, thinner out along the shoulder
+        const w0 = 0.75 * (1 - sm(0.12, 0.5, u0 / L)) + 0.12, w1 = 0.75 * (1 - sm(0.12, 0.5, u1 / L)) + 0.12;
+        quad(at(u0, g0 - 0.3, h0 * 1.01), at(u1, g1 - 0.3, h1 * 1.01), at(u1, g1 + w1, h1 * 0.955), at(u0, g0 + w0, h0 * 0.955), white, 1, 1);
+      }
     }
-    // white water where it has broken, and spray off the top
+    // the water running up the open face in streaks
+    for (let j = 0; j < 9; j++) {
+      const u = L * (BRK + 0.24 + j * 0.052), hh = top(u), g = lag(u), w = 0.11, sl = 0.5;
+      for (let b = 2; b < FACE.length - 2; b++) {
+        const [va, ya] = FACE[b], [vb, yb] = FACE[b + 1];
+        quad(at(u + sl * (va / 6.4), g + va, hh * ya + 0.03), at(u + sl * (va / 6.4) + w, g + va, hh * ya + 0.03), at(u + sl * (vb / 6.4) + w, g + vb, hh * yb + 0.03), at(u + sl * (vb / 6.4), g + vb, hh * yb + 0.03), hex(0x7fdcf2), 1, 1);
+      }
+    }
+    // the white water boiling out in front of where it broke, and the foam it leaves on the reef
+    for (let i = 0; i < 16; i++) {
+      const u = rnd(-L * 0.46, L * BRK), p = at(u, lag(u) + rnd(2.4, 5.4), rnd(0.1, 0.4)), s = rnd(0.5, 0.95);
+      ball(p[0], p[1], p[2], s, s * 0.62, s * 0.85, C.foam, R() * 3, 1.03);
+    }
+    for (let i = 0; i < 6; i++) {
+      const u = rnd(-L * 0.42, L * (BRK + 0.03)), p = at(u, lag(u) + rnd(1.2, 2.2), top(u) * rnd(0.5, 0.8)), s = rnd(0.6, 1.0);
+      ball(p[0], p[1], p[2], s, s * 0.6, s * 0.8, C.foam, R() * 3, 1.04);
+    }
+    for (let k = 0; k < 3; k++) {
+      for (let j = 0; j < 8; j++) {
+        if (hash(j, k + 40) < 0.25) continue;
+        const u0 = -L * 0.5 + j * 1.2 + k * 0.4, u1 = u0 + 0.95, v = 7.0 + k * 1.35;
+        quad(at(u0, lag(u0) + v, 0.04), at(u1, lag(u1) + v, 0.04), at(u1, lag(u1) + v + 0.3, 0.04), at(u0, lag(u0) + v + 0.3, 0.04), C.foam, 0.97, 1);
+      }
+    }
+    // spray blown back off the top
     for (let i = 0; i < 12; i++) {
-      const u = rnd(-L * 0.48, -L * 0.1), p = at(u, lag(u) + rnd(3.2, 5.6), rnd(0.1, 0.5));
-      blob(p[0], p[1], p[2], rnd(0.6, 1.1), rnd(0.35, 0.6), rnd(0.5, 0.8), C.foam, R() * 3, 1.02);
+      const u = rnd(-L * 0.3, L * 0.28), p = at(u, lag(u) - rnd(0.6, 2.6), top(u) + rnd(0.15, 0.9)), s = rnd(0.28, 0.5);
+      blob(p[0], p[1], p[2], s, s * 0.6, s, C.foam, R() * 3, 1.02);
     }
-    for (let i = 0; i < 7; i++) {
-      const u = rnd(-L * 0.3, L * 0.3), p = at(u, lag(u) - rnd(0.3, 1.6), top(u) + rnd(0.1, 0.7));
-      blob(p[0], p[1], p[2], rnd(0.3, 0.55), rnd(0.2, 0.35), rnd(0.3, 0.5), C.foam, R() * 3, 1.02);
+    // a surfer's line drawn down the open face, and the ski that towed them in, out on the shoulder
+    {
+      const a = L * 0.3, b = L * 0.06;
+      for (let j = 0; j < 6; j++) {
+        const ta = j / 6, tb = (j + 1) / 6, ua = lerp(a, b, ta), ub = lerp(a, b, tb), fa = lerp(1.0, 3.6, ta), fb = lerp(1.0, 3.6, tb);
+        const ya = top(ua) * lerp(0.86, 0.4, ta) + 0.06, yb = top(ub) * lerp(0.86, 0.4, tb) + 0.06;
+        quad(at(ua, lag(ua) + fa, ya), at(ub, lag(ub) + fb, yb), at(ub, lag(ub) + fb + 0.24, yb - 0.05), at(ua, lag(ua) + fa + 0.08, ya - 0.02), C.foam, 1, 1);
+      }
+      const s = at(b, lag(b) + 3.7, top(b) * 0.4 + 0.1);
+      box(s[0], s[1], s[2], 0.75, 0.12, 0.26, hex(0xf5c426), 2.2);
+      box(s[0], s[1] + 0.12, s[2], 0.2, 0.55, 0.2, hex(0x20242a), 2.2);
     }
-    // a ski towing a surfer onto its shoulder
-    const sk = at(L * 0.4, 6.2, 0.02);
+    const sk = at(L * 0.47, 7.4, 0.02);
     box(sk[0], 0.02, sk[2], 0.9, 0.24, 0.36, hex(0xf5c426), 2.4, hex(0x20242a));
     tri(sk[0] + 0.4, 0.04, sk[2] + 0.1, sk[0] + 3.6, 0.04, sk[2] + 1.6, sk[0] + 3.9, 0.04, sk[2] + 0.5, C.foam, 1, 1);
   }
@@ -776,6 +855,27 @@ function build(camPos, reach) {
     box(-8.5, LAKE.level + 0.12, -38.4, 0.45, 0.1, 2.4, hex(0xa98458), 0.2);
     box(1.5, LAKE.level, -44.5, 0.75, 0.2, 0.3, hex(0x34c0e0), 0.1, hex(0x20242a));
     tri(1.1, LAKE.level + 0.03, -44.6, -3.4, LAKE.level + 0.03, -44.4, -3.2, LAKE.level + 0.03, -45.4, C.foam, 1, 1);
+  }
+
+  // --- THE POINT BREAK: scrub on the headlands, and the swell peeling down
+  // the inside of the point into the bay (last here, so that adding it moved
+  // nothing else in the picture)
+  {
+    scatter(54, POINT.x - 16, POINT.x + 14, POINT.z - 10, POINT.z + 10, (x, z, h) => region(x, z) === 'point' && h > 1.25, (x, z) => blob(x, gh(x, z) + 0.15, z, rnd(0.5, 0.9), rnd(0.4, 0.62), rnd(0.5, 0.9), hex(R() < 0.5 ? 0x3f9a4a : 0x5fb552), R() * 3));
+    scatter(7, POINT.x - 8, POINT.x + 7, POINT.z - 6, POINT.z - 1, (x, z, h) => region(x, z) === 'point' && h > 0.8 && h < 1.6, (x, z) => pine(x, z, rnd(0.7, 1), hex(0x3a8a52)));
+    // each line of surf starts off the tip of the point and runs down its inside edge, later and later
+    for (let k = 0; k < 4; k++) {
+      const a = [POINT.x - 9 + k * 1.2, POINT.z + 6.9 - k * 1.95], b = [POINT.x + 1.6 + k * 1.2, POINT.z + 5.9 - k * 1.75], n = 8;
+      for (let j = 0; j < n; j++) {
+        const t0 = j / n, t1 = (j + 0.84) / n, bow = (t) => 0.8 * Math.sin(t * Math.PI), wd = 0.46 - 0.24 * t0;
+        const p0 = [lerp(a[0], b[0], t0), lerp(a[1], b[1], t0) + bow(t0)], p1 = [lerp(a[0], b[0], t1), lerp(a[1], b[1], t1) + bow(t1)];
+        // (only on the water: so each line starts at the rocks of the point)
+        if (gh(p0[0], p0[1]) > -0.3 || gh(p1[0], p1[1]) > -0.3 || gh(p0[0], p0[1] + wd) > -0.3) continue;
+        quad([p0[0], 0.05, p0[1]], [p1[0], 0.05, p1[1]], [p1[0], 0.05, p1[1] + wd], [p0[0], 0.05, p0[1] + wd], C.foam, 1, 1);
+      }
+    }
+    // a ski on the first one
+    box(POINT.x - 2.2, 0.03, POINT.z + 7.6, 0.8, 0.22, 0.32, hex(0x34c0e0), -0.2, hex(0x20242a));
   }
 
   return B;

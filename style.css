@@ -2378,7 +2378,8 @@ body:has(#site):has(#nogo:not([hidden]):not(.late)) #nogo { position: relative; 
   .ms-go .mp-status { grid-column: 1 / -1; }
   .ms-play { padding: 6px 8px 5px; }
   .ms-play b { font-size: 30px; }
-  .ms-play small { font-size: 10.5px; }
+  .ms-play small { font-size: 10px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ms-board .seg button { min-height: 34px; }
   .ms-alt { grid-template-columns: 1fr; gap: 5px; }
   .ms-alt button { padding: 5px 6px 4px; font-size: 12.5px; }
   .ms-pin { padding-bottom: 12px; }
