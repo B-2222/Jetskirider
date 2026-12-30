@@ -28,7 +28,7 @@ export function tailR(sp, T) {
   const aim = clamp(T.jetDir.y, 0, 0.9);
   const reach = Math.max(T.nozzleDepth, 0) / Math.max(aim / Math.sqrt(1 - aim * aim), 0.03);
   const washK = Math.exp(-reach / (3 + 0.3 * sp.L)) * smoothstep(0, 0.16, aim) * Math.min(1, sub * 2.5);
-  return Math.pow(T.power, 0.8) * spdK * clamp(0.6 * washK + throwK, 0, 1);
+  return Math.pow(T.power, 0.8) * spdK * clamp(0.6 * washK + throwK, 0, 1) * (sp.tailTrim ? smoothstep(0, sp.tailTrim, trimN) : 1);
 }
 
 for (const id of ids) {

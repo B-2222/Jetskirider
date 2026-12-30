@@ -5,6 +5,10 @@ import { NEWS_ART } from './newsart.js';
 
 export const NEWS = [
   { id: 'surf', title: 'SURFING, REBUILT', body: 'New waves with real barrels, five kinds of wave, timed airs and two new leaderboards. Stop, tap SURF (or U) and jump in.', go: { help: true } },
+  { id: 'cops', title: 'POLICE MISSIONS', body: 'Six chases, from Getaway to Most Wanted. Soak the police skis, thread the roadblocks, lose the helicopter, get paid.', go: { races: true } },
+  { id: 'boats3', title: 'THREE NEW BOATS', body: 'The TAIPAN 185 bullet boat, the SQUALL CAT 420 racing inflatable, and the LUMPY 19: a jet boat with a cam so big it rocks at idle.', go: { ski: 'taipan' } },
+  { id: 'tiers', title: 'GOLD, DIAMOND, LEGEND', body: 'Mastered a ski? It goes on now: three new mastery tiers, each with a new edition of its wrap, cash and Elite crates.', go: { tab: 'garage' } },
+  { id: 'mates', title: 'RIDE ON A MATE\'S BOAT', body: 'In a lobby, stop beside a mate\'s boat and hop aboard (O). Walk about, sit down, or ask for the wheel. Invite them from the ONLINE tab.', go: { tab: 'online' } },
   { id: 'tinny', title: 'TINNY BASHING', body: 'Stand a tinny up on its stern, balance it, then slam it down and bounce it up again.', go: { ski: 'tinny' } },
   { id: 'rider', title: 'REAL RIDERS', body: 'Every rider is new: proper faces, spray jackets and life vests. Make yours in the RIDER tab.', go: { tab: 'rider' } },
   { id: 'lights', title: 'PARTY LIGHTS', body: 'Ride 5 days in a row and win the lights for your skis and boats. Plus a free wrap every month.', go: { tab: 'progress' } },
@@ -13,7 +17,6 @@ export const NEWS = [
   { id: 'mx', title: 'MX TRACK', body: 'Chase the ghost of your best lap, race your mates, and go for the leaderboard.', go: { races: true } },
   { id: 'motors', title: 'REAL BOAT MOTORS', body: 'Outboards, surface drives and stern legs that steer, tilt and throw their own spray.', go: { ski: 'cat37' } },
   { id: 'jobs', title: 'MONEY JOBS', body: 'Taxi fares, lost cargo and ski hire shacks that earn while you ride. Press Z (or tap RACE) for work.', go: { races: true } },
-  { id: 'cops', title: 'POLICE MISSIONS', body: 'Getaway, Hot Delivery and Most Wanted. Lose the boats, beat the chopper, get paid.', go: { races: true } },
   { id: 'teleport', title: 'RACE TELEPORTER', body: 'Press Z (or tap RACE) to jump straight to any race or drag strip, on any map.', go: { races: true } },
   { id: 'drag', title: 'DRAG STRIP', body: 'Quarter-mile drags on the water against a rival. Watch the tree, go on green.', go: { drag: true } },
   { id: '4wd', title: '4WDs ARE HERE', body: 'Two old diesels and a desert race truck on the Turquoise Coast. Lockers, low range.', go: { ski: 'lc80' } },

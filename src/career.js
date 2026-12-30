@@ -8,7 +8,7 @@ import { SKIS, TRIMX, trimxBase } from './specs.js';
 import { MAX_LEVEL, MAX_PRESTIGE, xpFor, levelPay, newTitleAt } from './levels.js';
 import { dailyFor, dailyStep, monthFor, SWEEP_PAY, streakPay, STREAK_DAYS, STREAK_WRAP } from './daily.js';
 import { itemOf } from './cosmetics.js';
-import { masteryOf, masteryPay, masteryCrate, MASTERY_XP, MASTERY_MAX, rollCrate, DUPE_PAY, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY } from './progress.js';
+import { masteryOf, masteryPay, masteryCrate, masteryElite, tierOf, tierKey, tiersClaimed, MASTERY_XP_CAP, rollCrate, DUPE_PAY, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY } from './progress.js';
 import { kv } from './storage.js';
 import { cleanChar } from './look.js';
 
@@ -155,7 +155,8 @@ export class Career {
       wk: { w: 0, tricks: 0, race: {} }, // this week's bests (leaderboards)
       trk: { w: 0, n: {} }, // 4WD tracks: finishes of each this week (w), which set what the next one pays
       drag: {}, // drag strip, per craft: [best ET (s), km/h on that run, wins]
-      cops: {}, // police missions, per map: [best getaway (s), best delivery (s), MOST WANTED survived]
+      cops: {}, // the first police missions (before their remake), per map: [best getaway (s), best delivery (s), MOST WANTED survived]
+      pol: {}, // police missions (police.js COP_JOBS), by id: [times pulled off, best time (s)]
       hire: {}, // ski hire shacks, per map: level (1-5)
       till: 0, // what the shacks have taken since you last collected
       mast: {}, // mastery XP per ski
@@ -204,6 +205,13 @@ export class Career {
         out.cops[k] = [t(v[0]), t(v[1]), int(v[2], 0, 1e6, 0)];
       }
     }
+    if (d.pol && typeof d.pol === 'object') {
+      for (const [k, v] of Object.entries(d.pol)) {
+        if (!/^[a-z]{2,12}$/.test(k) || !Array.isArray(v) || v.length !== 2 || !v.every(Number.isFinite)) continue;
+        const n = int(v[0], 0, 1e6, 0);
+        if (n) out.pol[k] = [n, v[1] >= 1 && v[1] <= 3600 ? Math.round(v[1] * 10) / 10 : 0];
+      }
+    }
     // (a level that isn't a whole number is dropped, not turned into a free shack)
     if (d.hire && typeof d.hire === 'object') for (const [k, v] of Object.entries(d.hire)) if (/^[a-z]{2,12}$/.test(k) && Number.isInteger(v) && v >= 1) out.hire[k] = Math.min(v, HIRE.rate.length - 1);
     out.till = Number.isFinite(d.till) ? Math.max(0, Math.min(1e7, Math.floor(d.till))) : 0;
@@ -230,7 +238,7 @@ export class Career {
     }
     if (d.eq && typeof d.eq === 'object') for (const k of ['wrap', 'jet', 'dec', 'glow', 'fit', 'tag']) if (typeof d.eq[k] === 'string' && itemOf(k, d.eq[k])) out.eq[k] = d.eq[k];
     out.char = cleanChar(d.char);
-    if (d.mast && typeof d.mast === 'object') for (const [k, v] of Object.entries(d.mast)) if (SKIS.some((sk) => sk.id === k) && Number.isFinite(v)) out.mast[k] = Math.max(0, Math.min(MASTERY_XP[MASTERY_MAX] + 1e6, Math.floor(v)));
+    if (d.mast && typeof d.mast === 'object') for (const [k, v] of Object.entries(d.mast)) if (SKIS.some((sk) => sk.id === k) && Number.isFinite(v)) out.mast[k] = Math.max(0, Math.min(MASTERY_XP_CAP, Math.floor(v)));
     if (Array.isArray(d.book)) out.book = [...new Set(d.book.filter((k) => typeof k === 'string' && k.length < 40))];
     if (Array.isArray(d.chal)) out.chal = [...new Set(d.chal.filter((k) => typeof k === 'string' && k.length < 24))];
     out.crates = int(d.crates, 0, 999, 0);
@@ -401,20 +409,26 @@ export class Career {
     return best;
   }
 
-  // a police job done: (getaway and delivery keep the best time, MOST WANTED
-  // a count) returns whether it was a new best
-  finishCop(mapId, job, t) {
-    const r = this.data.cops[mapId] || (this.data.cops[mapId] = [0, 0, 0]);
-    const i = ['getaway', 'delivery', 'wanted'].indexOf(job);
-    if (i < 0) return false;
-    let best = false;
-    if (i === 2) r[2]++;
-    else if (!r[i] || t < r[i]) {
-      r[i] = Math.round(t * 10) / 10;
-      best = true;
-    }
+  // a police mission pulled off: counted, and its best time kept. Returns
+  // whether that was a new best (not the first time)
+  finishCop(id, t) {
+    const r = this.data.pol[id] || (this.data.pol[id] = [0, 0]);
+    const best = r[0] > 0 && (!r[1] || t < r[1]);
+    if (!r[1] || t < r[1]) r[1] = Math.round(Math.max(1, t) * 10) / 10;
+    r[0]++;
     this.save();
     return best;
+  }
+
+  // has this police mission been pulled off? ([times, best time (s)], or null)
+  copDone(id) {
+    const r = this.data.pol[id];
+    return r && r[0] > 0 ? r : null;
+  }
+
+  // how many different police missions have been pulled off
+  copCount() {
+    return Object.values(this.data.pol).filter((r) => r[0] > 0).length;
   }
 
   // a fine (the police): never below zero; returns how much went
@@ -640,7 +654,8 @@ export class Career {
     const it = itemOf(kind, id);
     if (!it) return false;
     if (it.admin) return !!this.isAdmin; // the admin's own, with the code only
-    if (it.mastery) return this.mastery(it.mastery).max; // master the ski to wear it
+    // master the ski to wear it (and take it to a tier for that tier's edition)
+    if (it.mastery) return it.tier ? this.mastery(it.mastery).tier >= it.tier : this.mastery(it.mastery).max;
     if (it.crate || it.earn) return this.data.cos.includes(kind + ':' + id); // only from crates, or won
     if (it.lv && (this.data.pr > 0 || this.data.lv >= it.lv)) return true;
     return this.data.cos.includes(kind + ':' + id);
@@ -664,16 +679,24 @@ export class Career {
   }
 
   // ------------------------------------------------------------ mastery
+  // (a tier past MASTERED counts once it has been claimed and paid: progress.js)
   mastery(skiId) {
-    return masteryOf(this.data.mast[skiId] || 0);
+    return masteryOf(this.data.mast[skiId] || 0, tiersClaimed(this.data.chal, skiId));
   }
 
-  // XP on this ski: returns the mastery levels it reached [{ lv, pay, crate }]
+  // XP on this ski: returns the mastery levels and tiers it reached
+  // [{ skiId, lv, tier, pay, crate, elite }]
   addMastery(skiId, n) {
     if (!(n > 0)) return [];
     const before = this.mastery(skiId).lv;
     this.data.mast[skiId] = (this.data.mast[skiId] || 0) + n;
-    const after = this.mastery(skiId).lv;
+    // (saved now and then by the game, not on every second of riding)
+    return this.payMastery(skiId, before);
+  }
+
+  // pay every level and tier past `before` that this ski's XP has reached
+  payMastery(skiId, before) {
+    const after = masteryOf(this.data.mast[skiId] || 0).lv;
     const ups = [];
     for (let lv = before + 1; lv <= after; lv++) {
       const pay = masteryPay(lv);
@@ -681,17 +704,36 @@ export class Career {
       this.data.earned += pay;
       this.note('x', pay);
       const crate = masteryCrate(lv);
-      if (crate) this.data.crates++;
-      if (lv >= MASTERY_MAX) this.data.elite++; // mastering a ski also gives an Elite crate
-      ups.push({ lv, pay, crate });
+      if (crate) this.data.crates = Math.min(999, this.data.crates + 1);
+      // mastering a ski also gives an Elite crate, and each tier gives more
+      const elite = masteryElite(lv);
+      this.data.elite = Math.min(999, this.data.elite + elite);
+      if (tierOf(lv)) this.data.chal.push(tierKey(lv, skiId));
+      ups.push({ skiId, lv, tier: tierOf(lv), pay, crate, elite });
     }
-    // (saved now and then by the game, not on every second of riding)
     if (ups.length) this.save();
+    return ups;
+  }
+
+  // Tiers ridden for but never claimed: the XP was there before the tiers
+  // were (riding past MASTERED was always counted), or came from a game page
+  // older than them. Claimed and paid now, each one once.
+  claimTiers() {
+    const ups = [];
+    for (const k of Object.keys(this.data.mast)) {
+      const m = this.mastery(k);
+      if (m.max && !m.top) ups.push(...this.payMastery(k, m.lv));
+    }
     return ups;
   }
 
   mastered() {
     return Object.keys(this.data.mast).filter((k) => this.mastery(k).max).length;
+  }
+
+  // how many craft are at this tier or better (1 GOLD, 2 DIAMOND, 3 LEGEND)
+  tierCount(n) {
+    return Object.keys(this.data.mast).filter((k) => this.mastery(k).tier >= n).length;
   }
 
   // ------------------------------------------------------------ trick book, challenges

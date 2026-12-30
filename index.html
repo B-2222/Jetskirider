@@ -610,6 +610,8 @@
         <button class="icon-btn" id="btnChat" title="Chat (Enter)" hidden>CHAT</button>
         <button class="icon-btn" id="btnCam" title="Change camera (C)">CAM</button>
         <button class="icon-btn" id="btnFoot" title="Get out and walk about, or get back in (O) · beta" hidden>OUT</button>
+        <button class="icon-btn" id="btnSit" title="Aboard a boat: sit down, or stand up again (E)" hidden>SIT</button>
+        <button class="icon-btn" id="btnWheel" title="By the wheel of a mate's boat: ask to drive it, or take the wheel once they say yes (Q)" hidden>ASK TO DRIVE</button>
         <button class="icon-btn" id="btnSurf" title="Grab a surfboard, or get back on (U)" hidden>SURF</button>
         <button class="icon-btn" id="btnLineup" title="Paddle straight out to the line-up at the break (G)" hidden>LINE-UP</button>
         <button class="icon-btn" id="btnTowIn" title="Tow-in: a tow buddy on a ski comes over, tows you out and slings you onto a wave. Again sends it home (T)" hidden>TOW-IN</button>
@@ -669,6 +671,8 @@
     </div>
 
     <canvas class="minimap" id="minimap" title="Mini map (J: small / big / off)"></canvas>
+    <!-- (mates aboard your boat: let one drive, take the wheel back, put one off it) -->
+    <div class="crew" id="crew" hidden></div>
     <div class="hint" id="hint"></div>
     <!-- watching another rider -->
     <div class="spec-bar" id="specBar" hidden><span class="lbl">WATCHING</span><b id="specName">Rider</b><button id="specPrev" aria-label="Previous rider">‹</button><button id="specNext" aria-label="Next rider">›</button><button id="specStop">STOP</button></div>
@@ -740,7 +744,7 @@
               <div class="mastery-top"><b id="mstLv">SKI MASTERY · M0</b><small id="mstNext"></small></div>
               <div class="mst-pips big" id="mstPips"></div>
               <div class="mastery-reward"><span class="mst-swatch" id="mstSwatch"></span><span id="mstReward"></span><button id="mstPreview">PREVIEW</button></div>
-              <p class="mastery-how">Ride this ski to level it: time on the water, tricks and races. Every level pays, every second level gives a mystery crate.</p>
+              <p class="mastery-how">Ride this ski to level it: time on the water, tricks and races. Every level pays, every second level gives a mystery crate. Past M10 it goes on to GOLD, DIAMOND and LEGEND: each one pays big, gives Elite crates and unlocks a new edition of the wrap. DIAMOND and LEGEND are a long ride, and LEGEND puts its title on your name tag for everyone to see.</p>
             </div>
             <div class="row"><span class="lbl">COLOUR</span><div class="swatches" id="mColors"></div><span class="cw-name" id="mColorName"></span></div>
             <div class="row trimx" id="trimxRow"><span class="lbl">TRIM-X</span><span class="world-val" id="trimxVal">Stock trim</span><button id="btnTrimx">STAGE 1</button></div>
@@ -838,6 +842,7 @@
         <section class="mp" aria-label="Ride online">
           <div class="row"><span class="lbl">ONLINE</span><div class="seg" id="mpLobbies"><button id="mpL1" disabled>Lobby 1</button><button id="mpL2" disabled>Lobby 2</button><button id="mpL3" disabled>Lobby 3</button><button id="mpL4" disabled>Lobby 4</button><button id="mpL5" disabled>Lobby 5</button></div></div>
           <p class="mp-status" id="mpStatus">Connecting…</p>
+          <div class="row invite-row" id="inviteRow" hidden><span class="lbl">INVITE</span><button id="btnInvite" type="button" disabled>COPY INVITE LINK</button><span class="world-val dim" id="inviteNote">Join a lobby, then send your mate the link.</span><input class="invite-link" id="inviteLink" type="text" readonly hidden aria-label="Your invite link"></div>
           <p class="mp-status mp-stats" id="mpStats"></p>
           <div class="row backup-row" id="backupRow" hidden><span class="lbl">BACKUP EMAIL</span><span class="world-val dim" id="backupNow"></span><button id="btnBackup" type="button">ADD</button></div>
           <div class="idea-box">
@@ -894,7 +899,7 @@
       <div class="pin-card">
         <div class="pin-tag">
           <label class="lbl" for="mpName">NAME TAG</label>
-          <div class="tag-edit"><span class="tag-lv" id="tagLv">LV 1</span><input id="mpName" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Your name"><svg class="tag-crown" id="tagCrown" viewBox="0 0 24 18" aria-hidden="true" hidden><path d="M2 16 L4 5 L9 10 L12 2 L15 10 L20 5 L22 16 Z" stroke="#04121a" stroke-width="1.2"/></svg></div>
+          <div class="tag-edit"><span class="tag-lv" id="tagLv">LV 1</span><i class="ttl" id="tagTitle" hidden></i><input id="mpName" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Your name"><svg class="tag-crown" id="tagCrown" viewBox="0 0 24 18" aria-hidden="true" hidden><path d="M2 16 L4 5 L9 10 L12 2 L15 10 L20 5 L22 16 Z" stroke="#04121a" stroke-width="1.2"/></svg></div>
         </div>
         <section class="boards" aria-label="Leaderboards">
           <div class="row"><span class="lbl" id="boardLbl">WEEKLY</span><div class="seg" id="boardTabs"><button data-b="tricks" title="The biggest single trick">Trick</button><button data-b="race">Race</button><button data-b="mx" title="The fastest lap of the MX track (Turquoise Coast)">MX lap</button><button data-b="surf" title="Surfing: the best wave and the longest barrel">Surf</button></div></div>
@@ -1013,14 +1018,15 @@
         <div><kbd>E</kbd> / <kbd>Q</kbd></div><div>Trim up / down. Trim up for huge rooster tails</div>
         <div><kbd>Space</kbd></div><div>Pull back. Wheelies and tail stands (best on the Shenanigan)</div>
         <div><kbd>Shift</kbd></div><div>Slide. Hold while turning to break the hull loose (lean forward in the air)</div>
-        <div><kbd>C</kbd> · <kbd>F</kbd></div><div>Change camera · first person</div>
+        <div><kbd>C</kbd> · <kbd>F</kbd></div><div>Change camera (the last one is a drone, far out behind and above you: the mouse wheel, or <kbd>-</kbd> and <kbd>=</kbd>, flies it further out or closer) · first person</div>
         <div><kbd>B</kbd></div><div>Look behind you (toggle)</div>
         <div><kbd>S</kbd> + <kbd>W</kbd> stopped</div><div>Launch control (Dugite skis): hold both, let go of <kbd>S</kbd> to launch</div>
         <div><kbd>N</kbd></div><div>Rolling anti-lag on/off (600 turbo)</div>
         <div><kbd>X</kbd></div><div>Superman in the air (sit-down skis)</div>
         <div><kbd>K</kbd></div><div>Drop or pull up the anchor (slow, in the water). Next to someone anchored, raft up with them</div>
         <div><kbd>S</kbd> on the sand</div><div>Push off the beach. Run up onto the sand slowly to beach your craft</div>
-        <div><kbd>O</kbd></div><div>Get out and walk about (beta, stopped). <kbd>Shift</kbd> runs, <kbd>Space</kbd> jumps, deep water you swim. <kbd>O</kbd> next to your craft gets you back in. Controller: hold <span class="pb pb-Y">Y</span></div>
+        <div><kbd>O</kbd></div><div>Get out and walk about (beta, stopped). <kbd>Shift</kbd> runs, <kbd>Space</kbd> jumps, deep water you swim. <kbd>O</kbd> next to your craft gets you back in. In a lobby, stopped beside a mate's boat, <kbd>O</kbd> hops you aboard to walk about on it as they drive, and <kbd>O</kbd> again takes you back to your own craft. Controller: hold <span class="pb pb-Y">Y</span></div>
+        <div>On a boat</div><div>Driving your own boat, <kbd>O</kbd> gets you up from the wheel to walk about on it, under way or not (with nobody at the wheel it slows to a stop), and <kbd>O</kbd> again puts you back at the wheel. <kbd>E</kbd> sits you down (on the seat in reach, or on the deck where there is none), and <kbd>E</kbd> or walking stands you up. On a mate's boat, <kbd>Q</kbd> by the wheel asks them for it: if they say yes you drive their boat, and <kbd>O</kbd> lets go of the wheel. Your own boat: when a mate asks, <kbd>Y</kbd> hands over the wheel, and the list of who is aboard has LET DRIVE, TAKE WHEEL and KICK OFF for each of them. Nothing is earned while you are not the one driving. Phone: the GET UP, SIT and ASK TO DRIVE buttons. Controller: <span class="pb pb-X">X</span> sits, <span class="pb pb-B">B</span> asks</div>
         <div><kbd>P</kbd></div><div>Photo mode: the world holds still. Drag to orbit, wheel to zoom, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> and <kbd>Q</kbd> <kbd>E</kbd> to move, filters, poses, <kbd>Enter</kbd> takes the photo. Controller (on foot): D-pad up</div>
         <div>Trick School</div><div>Three short lessons at Palm Bay on borrowed craft: a 180 powerslide, a jump off a wave, and a backflip on a stand-up. Each one pays the first time. <button class="link help-go" id="helpFirst" type="button">Play Trick School</button></div>
         <div><kbd>R</kbd></div><div>Reset to open water</div>
@@ -1057,7 +1063,7 @@
         <div><kbd>C</kbd></div><div>2WD / 4WD (below 30 km/h)</div>
         <div><kbd>Z</kbd></div><div>High / low range (4WD, nearly stopped; the desert truck has none)</div>
         <div><kbd>X</kbd></div><div>Diff locks: open, centre, centre + rear, all (some only have a rear locker)</div>
-        <div><kbd>F</kbd></div><div>Change camera</div>
+        <div><kbd>F</kbd></div><div>Change camera (the last one is a drone: the mouse wheel flies it further out or closer)</div>
         <div><kbd>U</kbd></div><div>Hook up the boat trailer (pick the boat under TOW in the garage), unhitch it, or hitch back on</div>
         <div><kbd>Tab</kbd></div><div>At the boat ramp: launch the boat once it floats, and load it back on (nose first, slow). Anywhere else on the coast: jump between your 4WD and your ski or boat, no walking. Park the 4WD anywhere in the car park while you're out on the water</div>
         <div>4WD School</div><div>New to 4WDs? Pick one in the garage and press <b>4WD SCHOOL</b> under the drive button: tyres, low range, lockers, mud, water, hills and towing a trailer in 9 short lessons</div>
@@ -1101,7 +1107,7 @@
       <ul>
         <li><b>Cash:</b> every trick pays (bigger tricks and combos pay more). So do buoy races, drag races, missions, money jobs, police missions and spraying other riders online with your jet. Your cash and skis are saved on this device.</li>
         <li><b>Money jobs</b> (<kbd>Z</kbd>): water taxi fares (and a 4WD taxi on the Turquoise Coast) pay by distance, with a tip for a happy passenger. Lost cargo pays for every barrel, crate and gold case you pick up, and more for the lot. Ski hire shacks take money while you ride on any map: collect the takings before the till fills up.</li>
-        <li><b>Police missions</b> (<kbd>Z</kbd>): Getaway, Hot Delivery and Most Wanted, on every map but the Gorge. Lose the police (and the helicopter) and get paid; get busted and you're fined.</li>
+        <li><b>Police missions</b> (<kbd>Z</kbd>): six chases, from Getaway to Most Wanted, on every map but the Gorge. Hide from the police skis, boats and helicopter until the green bar fills, soak a police ski with your rooster tail, thread the roadblocks, and get paid; let one sit beside you and you're busted and fined.</li>
         <li><b>Drag strip:</b> every map with open water has a quarter-mile strip. Ride slowly into a lane box, pointing up the strip, then go on green against a rival.</li>
         <li><b>Garage:</b> you start on the Shenanigan 90. Pick a locked ski to see it, then BUY it once you have the cash.</li>
         <li><b>TRIM-X:</b> a kit for each sit-down ski. Stage 1 adds trim range for a proper rooster tail; Stage 2 trims even further for a massive one. Trim up with <kbd>E</kbd>.</li>
@@ -1125,7 +1131,7 @@
         <li><b>180:</b> stay on full lock through the slide. When you are going backwards with the nose down, hit the throttle and the pump fires a column of water.</li>
         <li><b>Throttle hop:</b> trim up, then stab the gas. The bow snaps up and the ski jumps clear of the water.</li>
         <li><b>Wheelie:</b> trim all the way up, pull back, gas.</li>
-        <li><b>Tinny bashing (Basher Tinny, Larrikin 430):</b> get up to speed, then hold <kbd>Space</kbd> with the gas on and it stands right up on its stern. Steer against the way it tips to hold it there. Let go and it slams down flat: hold <kbd>Space</kbd> again just as it hits and it bounces up steeper. Every bounce in a row pays more. On a phone, PULL BACK keeps the gas on for you.</li>
+        <li><b>Tinny bashing (Basher Tinny, Larrikin 430):</b> get up to speed, then hold <kbd>Space</kbd> with the gas on and it stands right up on its stern. Steer against the way it tips to hold it there. Let go and it slams down flat: hold <kbd>Space</kbd> again just as it hits and it bounces up steeper. Every bounce in a row pays more. On a phone, PULL BACK keeps the gas on for you. The Squall Cat 420 stands up the same way from half the speed, but not flat out: above about 110 km/h the wind blows it over backwards.</li>
         <li><b>Wave zone:</b> proper surf: waves come through in sets with calm gaps between, each with a peak and shoulders, and they break, peeling out from the peak with a throwing lip. Hit the faces before they break to launch, or ride along the face under the curl for a barrel. To spin, throw the ski into a hard turn right at the lip: whatever rotation you take off with carries through the air. In the air <kbd>Space</kbd> and <kbd>Shift</kbd> only nudge the nose up or down (and <kbd>X</kbd> throws a Superman). Land straight for a clean-landing bonus.</li>
         <li><b>Air:</b> hit a ramp or a wave face. Shift your weight with <kbd>Space</kbd> / <kbd>Shift</kbd> to land nose-level.</li>
       </ul>

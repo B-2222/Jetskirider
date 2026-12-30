@@ -19,7 +19,7 @@ import { Career, HIRE, START_CASH, START_SKI, REFUND_MAX, CASH_PER_POINT } from 
 import { SKIS, TRIMX, trimxBase } from '../../src/specs.js';
 import { itemOf } from '../../src/cosmetics.js';
 import { MISSIONS, TRICK_SCHOOL, BIKE_SCHOOL } from '../../src/missions.js';
-import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_EVERY, CRATE_PRICE, ELITE_PRICE, DUPE_PAY, MASTERY_MAX, masteryOf, masteryPay, masteryCrate, pageDone } from '../../src/progress.js';
+import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_EVERY, CRATE_PRICE, ELITE_PRICE, DUPE_PAY, masteryOf, masteryPay, masteryCrate, masteryElite, tiersClaimed, pageDone } from '../../src/progress.js';
 import { MAX_LEVEL, PRESTIGE_BONUS, levelPay, xpFor } from '../../src/levels.js';
 import { dayNow, weekOf, streakPay, MONTHS, STREAK_DAYS, SWEEP_PAY } from '../../src/daily.js';
 import { TRAILS, trackMedal, trackPay } from '../../src/rangetracks.js';
@@ -132,6 +132,15 @@ export function judge(P, M, raw, now, gifts = {}) {
   const won = (k) => !!(itemOf(...k.split(':')) || {}).earn;
   N.cos = union(N.cos, P.cos.filter(won));
   for (const k of ['owned', 'cos', 'book', 'chal']) keep(k, union(P[k], N[k]));
+  // (nor is mastery XP: a game page from before the tiers keeps at most
+  // 1,033,000 for a craft and would cut back what was ridden past that,
+  // toward LEGEND. A save that follows on never has less.)
+  for (const k in P.mast) {
+    if ((N.mast[k] || 0) < P.mast[k]) {
+      N.mast[k] = P.mast[k];
+      changed = true;
+    }
+  }
 
   // ------------------------------------------------------------ streak and month
   // days that can have been ridden since the last save (a day over, for a
@@ -185,11 +194,15 @@ export function judge(P, M, raw, now, gifts = {}) {
   const up = climb(P, N);
   const xpOk = up.xp <= XP_BURST + mins * XP_RATE * 1.5 + (gifts.xp || 0);
   if (!xpOk) flag('xp', up.xp + ' XP in ' + mins.toFixed(1) + ' min');
-  const mast = []; // [levels reached]
+  // (the tiers past MASTERED, levels 11 to 13, count from when the save
+  // claims them, and only if the XP is there: src/progress.js. So XP ridden
+  // before there were tiers is paid for when the new game claims it, once.)
+  const mast = []; // [levels and tiers reached]
   let mastXp = 0;
+  const mastLv = (D, k) => masteryOf(D.mast[k] || 0, tiersClaimed(D.chal, k)).lv;
   for (const k in N.mast) {
     mastXp += N.mast[k] - (P.mast[k] || 0);
-    for (let lv = masteryOf(P.mast[k] || 0).lv + 1; lv <= masteryOf(N.mast[k]).lv; lv++) mast.push(lv);
+    for (let lv = mastLv(P, k) + 1; lv <= mastLv(N, k); lv++) mast.push(lv);
   }
   const mastOk = mastXp <= MAST_BURST + mins * MAST_RATE;
   if (!mastOk) flag('mastery', Math.round(mastXp) + ' mastery XP in ' + mins.toFixed(1) + ' min');
@@ -361,7 +374,7 @@ export function judge(P, M, raw, now, gifts = {}) {
   const freeMax = Math.floor((P.play + Math.min(N.rt - P.rt, secs + 300) + 60) / CRATE_EVERY) + 1;
   const free = first ? Math.floor(N.rt / CRATE_EVERY) + 60 : Math.max(0, Math.min(N.freeN - P.freeN, freeMax));
   const spare = Math.max(0, spent - need);
-  const elites = free + mast.filter((lv) => lv >= MASTERY_MAX).length;
+  const elites = free + mast.reduce((a, lv) => a + masteryElite(lv), 0);
   const gain = free + up.lvs.filter((lv) => lv % 5 === 0).length + newC.reduce((a, c) => a + c.crates, 0) + pages + mast.filter((lv) => masteryCrate(lv)).length + elites - free + days + 1;
   const may = P.crates + P.elite + gain + Math.floor(spare / CRATE_PRICE) + 2;
   if (crateItems.length + N.crates + N.elite > may) {

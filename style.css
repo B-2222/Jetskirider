@@ -353,6 +353,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .pick-list .rg-row button { font-size: 13px; padding: 6px 10px; letter-spacing: 0.04em; }
 .circle-dir { pointer-events: auto; cursor: pointer; }
 .pick-list button.rg-cop { border-left: 3px solid #2a5cff; }
+.pick-list button.rg-cop.rg-done { border-left-color: #39ff6a; }
 .pick-list button.rg-cop small { max-width: 64%; }
 /* a police job: the job, its stars, what to do, then the escape and busted meters */
 .cops-hud { position: absolute; left: 50%; top: max(56px, calc(env(safe-area-inset-top, 0px) + 50px)); transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; min-width: 220px; background: var(--panel-solid); border: 1px solid #2a5cff; border-radius: 6px; padding: 6px 14px 8px; text-shadow: none; animation: cp-flash 0.9s steps(2) infinite; }
@@ -445,6 +446,23 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 .cp-bar i { display: block; height: 100%; width: 0; }
 .cp-lose i { background: #39ff6a; }
 .cp-bust i { background: #ff2a3a; }
+/* (the police card's two meters, a word and its bar; then the police radio; the card
+   goes hard red while they are close to catching you) */
+.cp-meter { display: flex; align-items: center; gap: 8px; }
+.cp-meter span { font-family: var(--display); font-weight: 800; font-size: 10.5px; letter-spacing: 0.14em; min-width: 52px; text-align: right; }
+.cp-bustm span { color: #ff6a5a; }
+.cp-losem span { color: #6dffa0; }
+.cp-meter .cp-bar { width: 150px; height: 8px; border-radius: 4px; }
+.cp-radio { max-width: 300px; font-size: 12px; line-height: 1.25; color: #b9c8ff; text-align: center; font-style: italic; }
+.cops-hud.hot { animation: cp-hot 0.32s steps(2) infinite; border-color: #ff2a3a; }
+@keyframes cp-hot { 0% { box-shadow: 0 0 0 2px #ff2a3a, 0 0 22px rgba(255, 42, 58, 0.8); } 50% { box-shadow: 0 0 0 1px #ff2a3a, 0 0 8px rgba(255, 42, 58, 0.35); } }
+/* (phones: no room for the radio, and the bars a little smaller) */
+@media (pointer: coarse) and (max-width: 960px), (pointer: coarse) and (max-height: 520px) {
+  .cops-hud .cp-radio { display: none !important; }
+  .cops-hud { gap: 2px; }
+  .cops-hud .cp-meter .cp-bar { width: 110px; height: 7px; }
+  .cops-hud .cp-meter span { min-width: 0; }
+}
 .level { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 10px; margin-top: 10px; max-width: 460px; }
 .level b { font-family: var(--display); font-weight: 800; letter-spacing: 0.06em; font-size: 16px; color: var(--foam); white-space: nowrap; }
 .level small { color: var(--mist); font-size: 12px; white-space: nowrap; }
@@ -681,6 +699,10 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
 #helpBannerText { flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; color: var(--foam); font: inherit; padding: 6px 10px; }
 .helperbox button { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px 5px; font-size: 13px; }
 .helperbox button:disabled { opacity: 0.5; }
+.invite-row button { background: var(--panel); border: 1px solid var(--accent); border-radius: 4px; padding: 6px 10px 5px; font-size: 13px; color: var(--accent); }
+.invite-row button:disabled { border-color: var(--line); color: var(--mist); }
+.invite-row .world-val { flex: 1 1 200px; }
+.mp .invite-link { flex: 1 1 100%; width: auto; font-size: 12px; }
 .backup-row button, .pw-help button { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px 5px; font-size: 13px; }
 /* the admin: a new password for a player */
 .pw-help, .pw-list { display: grid; gap: 8px; }
@@ -1012,6 +1034,7 @@ button:focus-visible, [role="option"]:focus-visible { outline: 2px solid var(--a
   #hud :is(.race-hud, .drag-hud, .cops-hud, .mx-hud) :is(.race-main span, .dg-main span, .mx-main span, .cp-what) { font-size: 12px; letter-spacing: 0.06em; white-space: normal; }
   #hud .race-arrow { width: 32px; height: 32px; }
   #hud .cp-bar { width: min(170px, calc(100vw - 186px)); }
+  #hud .cp-meter .cp-bar { width: min(110px, calc(100vw - 240px)); }
   #hud .dg-res th, #hud .dg-res td { padding: 1px 4px; font-size: 11.5px; letter-spacing: 0; }
   #hud:has(:is(.mx-hud, .race-hud, .drag-hud, .cops-hud, .race-results):not([hidden])) .mst-chip { visibility: hidden; }
   #hud:not(.surfing):has(:is(.mx-hud, .race-hud, .drag-hud, .cops-hud, .race-results):not([hidden])) .hint { top: max(224px, calc(env(safe-area-inset-top, 0px) + 218px)); font-size: 11.5px; padding: 5px 9px; }
@@ -2218,3 +2241,58 @@ body:has(#site):has(#nogo:not([hidden]):not(.late)) #nogo { position: relative; 
 }
 /* (Trick School: no SURF or OUT buttons to wander off with, and the score keeps clear of the card) */
 #hud.fr-on :is(#btnFoot, #btnSurf, #btnLineup, #btnTowIn) { display: none; }
+
+/* ---------- mastery tiers: GOLD, DIAMOND, LEGEND (past MASTERED) ---------- */
+/* the ten pips fill again toward the next tier (data-t), in its colour, over what you already hold */
+.mst-pips[data-t="1"] i { background: rgba(255, 176, 32, 0.38); }
+.mst-pips[data-t="1"] i.on, .mst-pips[data-t="1"] i.part::after { background: linear-gradient(90deg, #ffc531, #fff3b8 55%, #ffd36b); }
+.mst-pips[data-t="1"] i.on { box-shadow: 0 0 7px rgba(255, 224, 138, 0.8); }
+.mst-pips[data-t="2"] i { background: rgba(255, 197, 49, 0.5); }
+.mst-pips[data-t="2"] i.on, .mst-pips[data-t="2"] i.part::after { background: linear-gradient(90deg, #7fd8ff, #ffffff 55%, #9fe8ff); }
+.mst-pips[data-t="2"] i.on { box-shadow: 0 0 7px rgba(159, 232, 255, 0.8); }
+.mst-pips[data-t="3"] i { background: rgba(159, 232, 255, 0.45); }
+.mst-pips[data-t="3"] i.on, .mst-pips[data-t="3"] i.part::after { background: linear-gradient(90deg, #ff6ad5, #ffc531 40%, #5fe1ff 75%, #b48cff); }
+.mst-pips[data-t="3"] i.on { box-shadow: 0 0 7px rgba(255, 106, 213, 0.75); }
+/* the tier you hold: its colour on the labels */
+.mastery[data-tier="2"] .mastery-top b, .pin-mastery[data-tier="2"] .pm-top b, .mst-chip[data-tier="2"] b, .ski-opt em.price[data-tier="2"] { color: #9fe8ff; }
+.mastery[data-tier="3"] .mastery-top b, .pin-mastery[data-tier="3"] .pm-top b, .mst-chip[data-tier="3"] b, .ski-opt em.price[data-tier="3"] { color: #ff6ad5; }
+.ski-opt em.price[data-tier="1"] { color: #ffc531; }
+.ski-opt[aria-selected="true"] em.price[data-tier] { color: var(--accent-ink); }
+.mst-chip[data-tier="2"] b { text-shadow: 0 0 10px rgba(159, 232, 255, 0.6); }
+.mst-chip[data-tier="3"] b { text-shadow: 0 0 10px rgba(255, 106, 213, 0.6); }
+.mastery.done[data-tier="2"] { border-color: #9fe8ff; box-shadow: inset 0 0 0 1px rgba(159, 232, 255, 0.3), 0 0 22px rgba(159, 232, 255, 0.14); }
+.mastery.done[data-tier="3"] { border-color: #ff6ad5; box-shadow: inset 0 0 0 1px rgba(255, 106, 213, 0.3), 0 0 22px rgba(255, 106, 213, 0.16); }
+.pin-mastery[data-tier="2"] { border-color: rgba(159, 232, 255, 0.45); border-left-color: #9fe8ff; }
+.pin-mastery[data-tier="3"] { border-color: rgba(255, 106, 213, 0.45); border-left-color: #ff6ad5; }
+/* STYLE: a tier edition of a mastery wrap */
+.style-row .seg button[data-tier="1"] small { color: #ffc531; }
+.style-row .seg button[data-tier="2"] small { color: #9fe8ff; }
+.style-row .seg button[data-tier="3"] small { color: #ff6ad5; }
+.style-row .seg button[data-tier="2"] { border-color: rgba(159, 232, 255, 0.65); background: linear-gradient(120deg, rgba(159, 232, 255, 0.14), var(--panel) 60%); }
+.style-row .seg button[data-tier="3"] { border-color: rgba(255, 106, 213, 0.7); background: linear-gradient(120deg, rgba(255, 106, 213, 0.16), var(--panel) 60%); box-shadow: 0 0 12px rgba(255, 106, 213, 0.2); }
+/* the LEGEND title (a craft taken all the way up its mastery): over a rider's name tag, by their name in the chat and on your own name card */
+.tag i.ttl, .chat-line i.ttl, .tag-edit i.ttl { font-style: normal; font-family: var(--display); font-weight: 800; font-size: 10px; letter-spacing: 0.14em; line-height: 1; white-space: nowrap; color: #24061c; background: linear-gradient(100deg, #ff6ad5, #ffc531 45%, #5fe1ff 80%, #b48cff); padding: 3px 6px 2px; border-radius: 3px; text-shadow: none; box-shadow: 0 0 10px rgba(255, 106, 213, 0.55); }
+.tag i.ttl { margin-bottom: 2px; font-size: 11px; }
+.chat-line i.ttl { margin-right: 6px; vertical-align: 1px; }
+.tag-edit i.ttl { flex: none; }
+/* --- mates aboard your boat: who's on it, LET DRIVE, TAKE WHEEL, KICK OFF --- */
+.crew { position: absolute; left: 50%; top: 122px; transform: translateX(-50%); z-index: 6; width: max-content; pointer-events: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px 8px; display: grid; gap: 5px; max-width: min(94vw, 460px); }
+.crew[hidden] { display: none; }
+.crew-h { font-family: var(--display); font-weight: 700; letter-spacing: 0.14em; font-size: 11px; color: var(--mist); }
+.crew-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.crew-n { font-family: var(--display); font-weight: 700; font-size: 14px; color: var(--foam); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 130px; }
+.crew-s { flex: 1 1 auto; font-size: 12px; color: var(--mist); white-space: nowrap; }
+.crew-row.ask .crew-s { color: var(--accent); }
+.crew button { flex: none; white-space: nowrap; background: rgba(241, 247, 249, 0.08); border: 1px solid var(--line); border-radius: 4px; padding: 6px 9px 5px; font-family: var(--display); font-weight: 700; letter-spacing: 0.1em; font-size: 12px; color: var(--foam); cursor: pointer; }
+.crew button:hover { border-color: var(--accent); color: var(--accent); }
+.crew-row.ask button[data-act="allow"] { background: var(--accent); border-color: var(--accent); color: #08131c; }
+.crew button.warn:hover { border-color: #ff7a6b; color: #ff7a6b; }
+@media (max-width: 720px) {
+  .crew { top: auto; bottom: calc(var(--ctl-b, 0px) + 230px); padding: 6px 8px 7px; }
+  .crew button { padding: 9px 10px 8px; }
+  .crew-n { max-width: 96px; }
+}
+.showcasing .crew, .photo-on .crew { display: none; }
+@media (pointer: coarse) and (orientation: landscape) {
+  .crew { left: 40%; top: 112px; }
+}

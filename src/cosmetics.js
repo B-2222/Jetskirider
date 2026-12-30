@@ -42,6 +42,29 @@ MASTERY_WRAPS.forEach((w) => {
   if (w.mastery.startsWith('hyper')) w.admin = true;
 });
 
+// TIER EDITIONS: past MASTERED a ski goes on to GOLD, DIAMOND and LEGEND
+// (progress.js), and each tier gives a new edition of the ski's own mastery
+// wrap: the same animated paint with the tier's finish worked into it
+// (paint.js, tier): gold leaf, cut diamond, or the whole spectrum alive on
+// the hull. Ids 'm-<ski>-g', '-d', '-l'. swatch: its dot in the shop.
+export const TIER_EDITIONS = [
+  { k: 'g', name: 'Gold', trim: 0xffc531, swatch: 0xffc531 },
+  { k: 'd', name: 'Diamond', trim: 0xcff6ff, swatch: 0x9fe8ff },
+  { k: 'l', name: 'Legend', trim: 0xff6ad5, swatch: 0xff6ad5 },
+];
+export const TIER_WRAPS = [];
+for (const w of MASTERY_WRAPS) {
+  TIER_EDITIONS.forEach((e, i) => {
+    // ("Liquid Gold Gold" would be a mouthful)
+    const name = w.name.endsWith(' ' + e.name) ? w.name + ' 24K' : w.name + ' ' + e.name;
+    const t = { id: w.id + '-' + e.k, name, mastery: w.mastery, tier: i + 1, price: 0, color: e.swatch, cw: { ...w.cw, accent: e.trim, trim: e.trim }, paint: { ...w.paint, tier: i + 1 } };
+    if (w.admin) t.admin = true;
+    TIER_WRAPS.push(t);
+  });
+}
+// a ski's edition for a tier (1 GOLD, 2 DIAMOND, 3 LEGEND), or null
+export const tierWrapOf = (skiId, tier) => TIER_WRAPS.find((w) => w.mastery === skiId && w.tier === tier) || null;
+
 // CRATE ITEMS: only from mystery crates (crate: rarity). Legendary wraps are
 // animated like the mastery ones.
 export const RARITY = {
@@ -80,7 +103,7 @@ export const EARNED_WRAPS = [
   { id: 'e-cyclone', name: 'Cyclone', earn: '2027-03', price: 0, color: 0x3fe0ff, cw: CW(0x06141a, 0x0b222b, 0x3fe0ff, 0x8ff5ff), paint: { fx: 6, a: 0x06141a, b: 0x1d5a6a, c: 0x8ff5ff }, lights: { c: [0x1fd8ff, 0x2a7bff, 0xe0ffff], mode: 'chase' } },
 ];
 
-WRAPS.push(...MASTERY_WRAPS, ...CRATE_WRAPS, ...EARNED_WRAPS);
+WRAPS.push(...MASTERY_WRAPS, ...TIER_WRAPS, ...CRATE_WRAPS, ...EARNED_WRAPS);
 
 // Jet stream colours (a tint over the white water).
 export const JETS = [

@@ -529,13 +529,18 @@ export class SkiEffects {
     const washK = Math.exp(-reach / (3 + 0.3 * sp.L)) * smoothstep(0, 0.16, aim) * Math.min(1, sub * 2.5);
     // (the water already on its way up keeps coming for a moment: a prop
     // skipping in and out of the water over a chop still throws one tail)
-    const now = Math.pow(pw, 0.8) * spdK * clamp(0.6 * washK + throwK, 0, 1);
+    // (a very light hull skips its prop out of the water at speed however it
+    // is trimmed, which would throw a tail all the time: on a craft that
+    // asks for it the tail goes as the trim comes in, and is all there by
+    // this much trim out)
+    const trimGate = sp.tailTrim ? smoothstep(0, sp.tailTrim, trimN) : 1;
+    const now = Math.pow(pw, 0.8) * spdK * clamp(0.6 * washK + throwK, 0, 1) * trimGate;
     this.tailRun = jetDrive ? 0 : now + ((this.tailRun || 0) - now) * Math.exp(-dt / (now > (this.tailRun || 0) ? 0.07 : 0.45));
     const run = jetDrive ? pw * smoothstep(5, 20, T.speed) * Math.pow(0.12 + 0.88 * trimN, 1.3) * Math.max(T.pumpLoad, 0.3) : this.tailRun;
     // sitting still trimmed up: only an outboard can lift its prop to the
     // surface and throw the standing blast; an inboard's drive stays down
     const outboard = sp.drive !== 'inboard' && !jetDrive;
-    const stand = outboard ? pw * half * (1 - spdK * 0.8) : 0;
+    const stand = outboard ? pw * half * (1 - spdK * 0.8) * (1 - spdK * (1 - trimGate)) : 0; // (under way, trimmed in: gone with the tail)
     const R = clamp(Math.max(run, stand * 1.15), 0, 1);
     // how much of it is the standing blast (prop thrashing at the surface with
     // the boat barely moving): that throws the water up in a steep arc
@@ -572,7 +577,11 @@ export class SkiEffects {
     // (a prop only kicks the water up once the gas is on: at idle it just
     // boils gently behind the stern)
     const kick = smoothstep(0.02, 0.35, pw);
-    this.acc.jet += (jetDrive ? 420 + 4200 * R : 220 + 1700 * R) * nOff * dn * dt * (jetDrive ? (pw > 0.03 ? 1 : 0.15) : 0.08 * idle + 0.92 * kick) * (sub > 0 || jetDrive ? 1 : 0);
+    // (a cammed motor at idle: the pump coughs a boil of white water out with
+    // each bark and hardly stirs the water between them)
+    const lopes = sp.lope && pw <= 0.03;
+    const cough = lopes ? 0.06 + 0.6 * (T.lope || 0) : 1, coughUp = lopes ? 0.2 + 0.4 * (T.lope || 0) : 1;
+    this.acc.jet += (jetDrive ? 420 + 4200 * R : 220 + 1700 * R) * nOff * dn * dt * (jetDrive ? (pw > 0.03 ? 1 : 0.15 * cough) : 0.08 * idle + 0.92 * kick) * (sub > 0 || jetDrive ? 1 : 0);
     let n = this.acc.jet | 0;
     this.acc.jet -= n;
     if (n > 700) n = 700;
@@ -592,7 +601,7 @@ export class SkiEffects {
       for (let i = 0; i < n; i++) {
         const px = T.nozzle.x, pz = T.nozzle.z;
         const core = rnd() < 0.55;
-        const up = (5 + 20 * R * (0.55 + 0.45 * rnd())) * ((sp.rooster || 3) / 3.2) * (core ? 1 : 0.85);
+        const up = (5 + 20 * R * (0.55 + 0.45 * rnd())) * ((sp.rooster || 3) / 3.2) * (core ? 1 : 0.85) * coughUp;
         const back = jv + 1 + 3 * rnd();
         const side = rs() * (0.3 + (core ? 1.1 : 3.2) * R * rnd());
         const ex = vx + jhx * back + rhx * side, ez = vz + jhz * back + rhz * side;

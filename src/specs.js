@@ -111,7 +111,7 @@ export const SKIS = [
     stats: { speed: 0.43, accel: 0.48, grip: 0.65, tricks: 0.3 },
     colorways: [
       { name: 'Ice Silver / Mint', hull: 0xdfe5ea, deck: 0x9aa7b1, accent: 0x3df5c5, seat: 0x1b1e22, trim: 0x3df5c5 },
-      { name: 'Lagoon Blue', hull: 0xf2f4f5, deck: 0x1273d6, accent: 0xff7a1a, seat: 0x1b1e22, trim: 0xff7a1a },
+      { name: 'Lagoon Blue', hull: 0xf2f4f5, deck: 0x0b5ccc, accent: 0xff7a1a, seat: 0x1b1e22, trim: 0xff7a1a },
     ],
   },
   {
@@ -668,6 +668,60 @@ SKIS.push(
     stats: { speed: 0.7, accel: 0.9, grip: 0.8, tricks: 0.15 },
     colorways: [{ name: 'White / Red Stripe', hull: 0xf6f6f4, deck: 0xe23a1f, accent: 0xff8a1e, seat: 0xf4f1ea, trim: 0xe23a1f }],
   },
+  // ---- the Taipan: an 18 ft 6 pad-bottom speedboat with a 2.5 litre race
+  // outboard set back on a jack plate. Light, low and very fast for its
+  // size; it rides on the last metre of its bottom, so trimmed right out at
+  // full speed it starts to rock from chine to chine (`chineWalk`,
+  // physics.js) until you bring the trim back in a touch.
+  {
+    id: 'taipan', boat: 'taipan', style: 'boat',
+    price: 280000,
+    name: 'TAIPAN 185',
+    tagline: 'Bullet boat · 450 hp V8 race outboard, pad hull',
+    blurb: 'An 18 ft 6 bullet of a speedboat: hardly any freeboard, a long pointed foredeck, two bucket seats sunk into the deck and a 450 hp V8 race outboard hung out the back on a jack plate. The motor is so big for the boat that it sits back on it at rest with its bow in the air. It jumps out of the hole and runs 187 km/h. Trim it out and the bow climbs until only the last metre of the hull is in the water, with a tall rooster tail behind; trim it too far flat out and it starts to rock from side to side, so ease it back in.',
+    L: 5.64, B: 2.06, mass: 800,
+    thrust: 11800, top: 52, jet: 48, // ~187 km/h trimmed out
+    trimUp: 14 * DEG, trimDown: 5 * DEG, steerMax: 30 * DEG,
+    turnR: 6.5, grip: 58, gMax: 1.75, slide: 0.55, sternBias: 1.08, carve: 0.95, unhook: 0.4,
+    leanTorque: 330, yawK: 2.2, bankK: 0.55, bankMax: 0.4, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
+    hullK: 0.75, drive: 'outboard', propX: 0.86, propY: -0.57, propRise: 0.5, tiltRise: 0.2, rooster: 2, surface: true, tailTrim: 0.5, cgAft: 0.2, trimLift: 0.24, holeLift: 3.4, bowMax: 0.24, restPitch: 0.13, airHold: 3,
+    chineWalk: 1,
+    drives: 1, idleRpm: 700, maxRpm: 6400, cyl: 8, supercharged: false,
+    stats: { speed: 0.82, accel: 0.9, grip: 0.5, tricks: 0.1 },
+    colorways: [
+      { name: 'Reef Blue / Black', hull: 0x0b0d10, deck: 0x1273d6, accent: 0xe0261c, seat: 0x15171a, trim: 0xe9edf0 },
+      { name: 'Signal Red / White', hull: 0xf2f3f1, deck: 0xd1201c, accent: 0x15171a, seat: 0x1a1c1f, trim: 0x15171a },
+      { name: 'Sunburst / Black', hull: 0x0b0d10, deck: 0xf5b301, accent: 0xf26a1b, seat: 0x15171a, trim: 0xf5b301 },
+      { name: 'Violet / White', hull: 0xf2f3f1, deck: 0x6427d6, accent: 0x12b5bd, seat: 0xeceae4, trim: 0x6427d6 },
+    ],
+  },
+  // ---- the Lumpy: a 19 ft low-profile jet boat from the seventies with a
+  // big block out in the open and a camshaft far too big for it. `lope` turns
+  // on the cam's idle (src/lope.js): it stumbles, catches and barks in a
+  // quick lumpy beat, and the whole boat hops and rocks with it. Off idle it
+  // cleans up and goes like any jet boat. (`engine`: the block's colour.)
+  {
+    id: 'lumpy', boat: 'lumpy', style: 'boat',
+    price: 120000,
+    name: 'LUMPY 19',
+    tagline: 'Jet boat · 600 hp cammed V8, open headers',
+    blurb: 'A 19 ft seventies jet boat, low and flat, in candy paint and pinstripes, with the motor out in the open: a big block V8 with a huge cam, a red air cleaner and eight chrome pipes swept up over the back. The cam is so big it can hardly idle. It stumbles, catches and barks in a quick lumpy beat, and the whole boat hops and rocks with every bark. Put your foot down and it cleans up into a hard open-pipe roar and 130 km/h, steering like a jet ski.',
+    L: 5.8, B: 2.1, mass: 1250,
+    thrust: 15500, top: 36.1, jet: 42, // ~130 km/h
+    trimUp: 12 * DEG, trimDown: 6 * DEG, steerMax: 30 * DEG,
+    turnR: 4.2, grip: 66, gMax: 2.3, slide: 0.64, sternBias: 1.05, carve: 1.0, unhook: 0.45,
+    leanTorque: 330, yawK: 2.2, bankK: 0.5, bankMax: 0.34, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
+    hullK: 1.25, drive: 'jet', rooster: 3.0, cgAft: 0.16, trimLift: 0.08, holeLift: 4.4,
+    lope: 1.6, lopeRpm: 950, lopeEvery: 0.64, // (the cam: how hard the hull hops at idle, how far the revs jump with each bark, and the seconds between barks)
+    drives: 1, idleRpm: 850, maxRpm: 5200, cyl: 8, supercharged: false,
+    stats: { speed: 0.62, accel: 0.82, grip: 0.8, tricks: 0.15 },
+    colorways: [
+      { name: 'Sunburst / Candy Red', hull: 0xf5c211, deck: 0xa3121d, accent: 0xff8a1e, seat: 0x7b4a2d, trim: 0xf5c211, engine: 0x1767c9 },
+      { name: 'Black / Flame Orange', hull: 0x101114, deck: 0xf0641a, accent: 0xffd23a, seat: 0x1b1c1f, trim: 0xf0641a, engine: 0xe2521a },
+      { name: 'Lagoon Teal / Cream', hull: 0x0f8f8c, deck: 0xf1e7cf, accent: 0x0b4f58, seat: 0xf1e7cf, trim: 0x12b5bd, engine: 0xd9dde1 },
+      { name: 'Candy Purple / Silver', hull: 0x5a1fb8, deck: 0xd5d8dc, accent: 0xff4fb4, seat: 0xeceae4, trim: 0x8a4dff, engine: 0x15171a },
+    ],
+  },
   // ---- the tinny: a light aluminium runabout with a big motor on the back.
   // `bash` turns on the bow-up stand (physics.js: bashStep): how steep it
   // holds, how hard it pops, and how fast the balance gets away from you.
@@ -711,6 +765,52 @@ SKIS.push(
       { name: 'Bare Alloy', hull: 0xbdbab2, deck: 0xb3b0a8, accent: 0xd3261d, seat: 0x34383c, trim: 0xd9d8d3 },
       { name: 'Reef Blue', hull: 0x1d4f8c, deck: 0xb3b0a8, accent: 0xf2f4f6, seat: 0x24282c, trim: 0xe6e9eb },
       { name: 'Storm Grey', hull: 0x4a5157, deck: 0xb3b0a8, accent: 0xf0a92b, seat: 0x1c1f22, trim: 0xf0a92b },
+    ],
+  },
+  // ---- the Squall Cat: an inflatable racing catamaran, the kind raced
+  // through the surf two up. Two fat tubes with a floor between them and a
+  // race-tuned 90 on the back, 340 kg with its crew aboard. A real one runs
+  // about 85 km/h; this one was asked for far quicker, so it does 140, and
+  // everything the air does to it (tunnel.k, tunnel.blow) is moved up to
+  // match: it floats and blows over at 1.65 times the speed a real one would.
+  //   tunnel  the air between the tubes (physics.js: the tunnel's air): it
+  //           carries part of the boat at speed, floats it off waves, and gets
+  //           under it when the bow comes up. half: how far out the tubes are
+  //           (of the beam), h: how far the floor is above their bottoms,
+  //           k: floor area over twice the mass (x air density), c0: the
+  //           cushion when level, c1: the push with the floor to the wind,
+  //           arm: how far ahead of the middle it pushes (of the length)
+  //           when it is level, aft: the same with the floor square to the
+  //           wind, crew: how hard the two aboard throw their weight about in
+  //           the air
+  //   bash    it stands on its stern like a tinny, but it weighs less up
+  //           front, so it comes up quicker (kick) and the crew put it down
+  //           quicker (down); goMax: the most the gas can add to the kick, so
+  //           it pops the same from half speed as flat out; back: how hard they
+  //           can hold the bow down against the wind (flat out it is not
+  //           enough, and it blows over backwards); soft: its tubes take the
+  //           sting out of the slam
+  {
+    id: 'squall', boat: 'squall', style: 'boat',
+    price: 80000,
+    name: 'SQUALL CAT 420',
+    tagline: 'Inflatable racing cat · race-tuned 90 hp two-stroke',
+    blurb: 'A 4.2 m inflatable racing catamaran: two fat tubes, a floor between them and a race-tuned 90 hp two-stroke on a tiller. It weighs next to nothing, so it is at 100 km/h in about two seconds and runs 140 flat out. It turns flat and hard on its two tubes and floats off every wave on the air under it. Pull back and the bow pops up from half the speed a tinny needs, and it comes back down quicker too. Above 110 km/h the wind gets under the floor and blows it over backwards, so do not stand it up flat out.',
+    L: 4.2, B: 2.0, mass: 340,
+    thrust: 6000, top: 38.9, jet: 30, // ~140 km/h
+    trimUp: 14 * DEG, trimDown: 6 * DEG, steerMax: 38 * DEG,
+    turnR: 2.5, grip: 58, gMax: 2.3, slide: 0.6, sternBias: 1.05, carve: 1.0, unhook: 0.34,
+    leanTorque: 1500, yawK: 2.0, bankK: 0.1, bankMax: 0.07, leanRate: 1.6, wheelieMax: 1.1, hop: 0.6, popK: 1,
+    hullK: 0.8, drive: 'outboard', propX: 0.42, propY: -0.72, propRise: 0.12, tiltRise: 0.34, trimRate: 0.8, rooster: 0.85, cgAft: 0.2, trimLift: 0.06, holeLift: 1.6, planeV: 3.6,
+    tunnel: { half: 0.375, h: 0.27, k: 0.00546, c0: 0.25, c1: 1.1, arm: 0.2, aft: 0.14, crew: 1, blow: 31.3 },
+    bash: { hold: 1.0, step: 0.04, max: 1.18, kick: 2.2, goMax: 0.6, push: 0.45, tip: 0.8, back: 2.4, down: 1.7, soft: 0.7 },
+    drives: 1, idleRpm: 950, maxRpm: 7000, cyl: 3, supercharged: false,
+    stats: { speed: 0.66, accel: 0.93, grip: 0.85, tricks: 0.9 },
+    colorways: [
+      { name: 'Blackout / White', hull: 0x111315, deck: 0x2a2d31, accent: 0xf2f4f5, seat: 0x17191c, trim: 0xf2f4f5, cowl: 0x1d3f8f },
+      { name: 'Race Red / Black', hull: 0xc8201c, deck: 0x1b1d20, accent: 0xf2f4f5, seat: 0x15171a, trim: 0x111315, cowl: 0x121416 },
+      { name: 'Signal Yellow / Black', hull: 0xf2c21a, deck: 0x1b1d20, accent: 0x111315, seat: 0x15171a, trim: 0x111315, cowl: 0x121416 },
+      { name: 'Surf Rescue Orange', hull: 0xf05a12, deck: 0x24272b, accent: 0xf2f4f5, seat: 0x15171a, trim: 0x1a3a7a, cowl: 0xe9ecee },
     ],
   },
   // ---- the really fast ones (and really expensive)

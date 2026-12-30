@@ -15,6 +15,10 @@ import { lerp } from './util.js';
 import { BoatHelm } from './cockpit.js';
 import { col, DEG, sm, tint, merge, box, cyl, tube, soft, profile, canvasTex } from './boatgeo.js';
 import { outboard, surfaceDrive, sternLeg, pod, shaftDrive, motorBracket, exhaustTips, engineHatch, spinProp, updateRams, tiltRange, driveAngle } from './boatmotors.js';
+import { buildSquall } from './squallcat.js';
+import { buildTaipan } from './taipan.js';
+import { buildLumpy } from './lumpy.js';
+import { Lope } from './lope.js';
 export { merge, soft };
 
 // ------------------------------------------------------------------ hulls
@@ -1279,7 +1283,8 @@ export function buildCruise(o = {}) {
     drives.push(pd);
   }
   navLights(group, h, 0, top + deck + 9);
-  return { group, drives, L, B, hull: h, helm: { x: 47.0, y: F + deck * 7, z: 0 }, wheel: { x: 47.5, y: F + deck * 7 + 1.0 }, stand: true, deckY: F + deck * 7, mat: cruiseTex() };
+  // (climbing aboard: up to the pool deck, not just the bow and the stern)
+  return { group, drives, L, B, hull: h, helm: { x: 47.0, y: F + deck * 7, z: 0 }, wheel: { x: 47.5, y: F + deck * 7 + 1.0 }, stand: true, deckY: F + deck * 7, mat: cruiseTex(), boardTop: top + 0.6 };
 }
 
 // a harbour tug: a short, beamy black and red hull ringed with tyre fenders,
@@ -1700,6 +1705,7 @@ function profileBracket(x, y, z, c) {
 export const TRAFFIC_BUILDERS = {
   tinny: buildTinny,
   larrikin: buildLarrikin,
+  squall: buildSquall,
   tug: buildTug,
   jetboat: buildJetboat,
   cruise: buildCruise,
@@ -1719,6 +1725,8 @@ export const TRAFFIC_BUILDERS = {
   jethydro: buildJetHydro,
   turbinecat: buildTurbineCat,
   hydro: buildHydro,
+  taipan: buildTaipan,
+  lumpy: buildLumpy,
 };
 
 // ------------------------------------------------------------------ a boat you drive
@@ -1742,6 +1750,11 @@ export class BoatModel {
       }
     });
     this.drives = b.drives;
+    // somebody climbing aboard is put on a deck no higher than this (not on a
+    // T-top or a cabin roof): just over the bow's sheer, unless the boat says
+    // (a boat with no hull lines of its own, the Squall Cat: its tubes are low,
+    // and anything on it is in reach)
+    this.boardTop = (b.boardTop ?? (b.hull.sheerY ? b.hull.sheerY(1) + 0.45 : 2)) + dy;
     this.offsets = b.drives.map((d) => d.group.position.z);
     // how far each drive tilts at the top of the trim range (so the prop you
     // see comes up as far as the physics lifts it), and where the props are
@@ -1753,6 +1766,9 @@ export class BoatModel {
     const mid = b.drives[Math.floor(b.drives.length / 2)];
     this.nozzleExit = mid.prop;
     this.nozzlePitch = mid.pivot;
+    // a big cam: its idle rocks the motor on its mounts and the hull with it
+    // (the game puts the hull's share on the group it places: lope.pose)
+    if (spec.lope) this.lope = new Lope(spec.lope, undefined, spec.lopeEvery);
     // a tinny: no wheel, the driver sits by the motor with a hand on its tiller
     if (b.tiller) {
       const at = (p) => new THREE.Vector3(p[0], p[1] + dy, p[2]);
@@ -1842,6 +1858,11 @@ export class BoatModel {
       if (d.rams) updateRams(d);
     }
     if (this.wheel) this.wheel.rotation.x = steer * 5; // (seen from the helm: clockwise for a right turn)
+    if (this.lope) {
+      // (the hull only hops sitting still or creeping: under way the water holds it)
+      const lp = this.lope.update(dt, rn, true, Math.min(1, Math.max(0, (10 - Math.abs(T.speed || 0)) / 7.5)));
+      if (this.b.idle) this.b.idle(lp, dt, T);
+    }
   }
 
   dispose() {
@@ -1849,6 +1870,7 @@ export class BoatModel {
       this.helm.dispose();
       this.helm.group.removeFromParent();
     }
+    if (this.b.drop) this.b.drop(); // (anything it left in the scene: exhaust puffs)
     this.group.traverse((o) => {
       if (o.geometry) o.geometry.dispose();
     });

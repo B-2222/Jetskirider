@@ -15,6 +15,7 @@ import { setCockpitNight } from './cockpit.js';
 import { applyTune, cleanTune, stockTune, tuneRange, isStock } from './tune.js';
 import { CarEffects } from './careffects.js';
 import { carChase, NO_CAR_CAM } from './carcam.js';
+import { DroneCam, DRONE_CAM } from './dronecam.js';
 import { CoastScene } from './coastscene.js';
 import { RangeScene } from './rangescene.js';
 import { Courses } from './course.js';
@@ -43,14 +44,14 @@ import { SURF } from './surf.js';
 import { MAPS, mapById, applyMap } from './maps.js';
 import { Career, START_SKI, START_CASH, REFUND_MAX, CASH_PER_POINT, RACE_PAY, SPRAY_PAY, HIRE, money, checkReport } from './career.js';
 import { Accounts, authError } from './accounts.js';
-import { SHOP, WRAPS, itemOf, skiLook, applyFinish, riderLook, RARITY } from './cosmetics.js';
+import { SHOP, WRAPS, itemOf, skiLook, applyFinish, riderLook, RARITY, tierWrapOf } from './cosmetics.js';
 import { Walker, WADE, FLOAT } from './walker.js';
 import { SurfMode } from './surfmode.js';
 import { PhotoMode } from './photo.js';
 import { addFlair } from './flair.js';
 import { applyPaint, PAINT_T } from './paint.js';
 import { addLights } from './lights.js';
-import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY, MASTERY_MAX, bookHits, pageDone, masteryWrapOf } from './progress.js';
+import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY, MASTERY_MAX, MASTERY_TIERS, bookHits, pageDone, masteryWrapOf, legendTitle } from './progress.js';
 import { GorgeScene } from './gorgescene.js';
 import { BeachScene } from './beachscene.js';
 import { HarbourScene } from './harbourscene.js';
@@ -70,7 +71,7 @@ import { Boards, thisWeek, MX_BOARDS, SURF_BOARDS, possible } from './boards.js'
 import { MISSIONS, checkMissions } from './missions.js';
 import { Race, clock, QUEUE_S } from './races.js';
 import { DragRace, DRAG_PAY, DRAG_MAX_L } from './drag.js';
-import { Police, COP_JOBS } from './police.js';
+import { Police, COP_JOBS, FIRST_BONUS } from './police.js';
 import { Taxi, KINDS as TAXI_KINDS } from './taxi.js';
 import { Salvage, CARGO, CLEAR_PAY } from './salvage.js';
 import { CarSchool, SCHOOL_ID, savedLesson } from './tutorial.js';
@@ -109,6 +110,10 @@ import { News } from './news.js';
 import { buildTerrainMesh, buildVegetation, buildRampMesh, buildZoneArch, Buoys } from './scenery.js';
 import { Input, PAD } from './input.js';
 import { Multiplayer, LOBBIES, lobbyMax } from './multiplayer.js';
+import { Aboard } from './aboard.js';
+import { Crew } from './crew.js';
+import { Helm } from './helm.js';
+import { Invite } from './invite.js';
 import { Audio } from './audio.js';
 import { Tricks } from './tricks.js';
 import { BikeTricks } from './biketricks.js';
@@ -429,8 +434,7 @@ class Game {
     this.drag.onEvent = (kind, d) => this.onDrag(kind, d);
     this.scene.add(this.drag.group);
     // police missions (every map but the Gorge): started from the RACES panel
-    this.cops = new Police({ world: this.world, waves: this.waves, scene: this.scene, harbour: MAP.harbour || null, traffic: this.traffic, on: !MAP.gorge });
-    this.cops.onEvent = (kind, d) => this.onCops(kind, d);
+    this.cops = new Police({ game: this, harbour: MAP.harbour || null, on: !MAP.gorge });
     // money jobs (every map but the Gorge): taxi fares and lost cargo, on the
     // water and, on the Turquoise Coast, for the 4WDs too
     {
@@ -464,6 +468,12 @@ class Game {
     this.wetLens = new WetLens(document.body);
     this.box.stage = 'online and menus';
     this.mp = new Multiplayer(this);
+    // (on a mate's boat: aboard.js)
+    this.aboard = new Aboard(this);
+    this.crew = new Crew(this);
+    this.helm = new Helm(this);
+    // (?join=2: a mate's invite link brought you here)
+    this.invite = new Invite(this, params);
     this.photo = new PhotoMode(this);
     // 4WD School: the tutorial (it lives on the coast, where the 4WDs drive).
     // The range has its own: Track School (trackschool.js)
@@ -483,7 +493,7 @@ class Game {
       this.surfSchool.want = this.surfSchool.here;
     }
     this.mp.onChange = () => this.refreshMp();
-    this.mp.onChat = (name, text, kind, staff) => this.addChat(name, text, kind, staff);
+    this.mp.onChat = (name, text, kind, staff, lg) => this.addChat(name, text, kind, staff, lg);
     this.input.onPadChange = () => this.refreshPadUi();
     this.input.onPadConnect = (gp) => {
       if (gp && gp.mapping === 'standard') this.showHint('Controller connected. ' + this.ctlHint(), 6);
@@ -512,6 +522,7 @@ class Game {
     this.showFps = fpsOn;
     $('fps').hidden = !fpsOn;
     this.cam = { yaw: SPAWN.yaw + Math.PI, pos: new THREE.Vector3(), look: new THREE.Vector3(), orbit: 0.6, shake: 0, userYaw: 0, userPitch: 0, userT: 0, fov: 60 };
+    this.drone = new DroneCam();
     this.wipe = { on: false, t: 0, vel: new THREE.Vector3(), spin: new THREE.Vector3(), flipT: 0 };
     this.safe = { x: SPAWN.x, z: SPAWN.z, yaw: SPAWN.yaw, t: 0 };
     this.frameMs = 16;
@@ -679,6 +690,7 @@ class Game {
     this.setupCrazy();
     this.box.stage = 'running';
     this.renderer.setAnimationLoop((t) => this.frame(t));
+    this.claimTiers();
     // On a test build only (a branch's preview link, or this computer):
     // ?try=<craft id> lends you that craft for the visit, so a new one can be
     // driven before the server knows its price. Never on the live game.
@@ -849,6 +861,16 @@ class Game {
   }
 
   // the dash reads differently in a 4WD: range, diff locks and gear
+  // the engine you hear when it's your own craft's again
+  ownEngine() {
+    return this.carPreview ? SKIS.find((s) => s.id === START_SKI) : this.spec;
+  }
+
+  // wave-riding help in the wave zone, for a hull at (x, z)
+  waveHelp(x, z) {
+    return MAP.noZone || params.get('assist') === '0' ? 0 : smoothstep(0.02, 0.3, this.waves.zoneMask(x, z));
+  }
+
   setHudLabels(spec) {
     const rows = document.querySelectorAll('.cluster.left .mini-row .lbl');
     const car = !!spec.car;
@@ -1979,12 +2001,13 @@ class Game {
     if (!this.career.owns(spec.id)) return;
     const ups = this.career.addMastery(spec.id, n);
     for (const u of ups) {
-      if (u.lv >= MASTERY_MAX) {
+      if (u.tier) this.tierUp(spec, u);
+      else if (u.lv >= MASTERY_MAX) {
         const w = masteryWrapOf(spec.id);
-        this.toast(spec.name + ' MASTERED', (w ? w.name + ' (animated wrap) unlocked · ' : '') + '+1 mystery crate', u.pay);
+        this.toast(spec.name + ' MASTERED', (w ? w.name + ' (animated wrap) unlocked · ' : '') + '+1 mystery crate · next: ' + MASTERY_TIERS[0].name, u.pay);
         this.audio.cash?.();
         if (this.career.mastered() >= 3) this.challenge('master3');
-        if (w) setTimeout(() => this.showcase(w.id, { kicker: spec.name + ' MASTERED', sub: 'Its own animated wrap is yours', owned: true }), 1200);
+        if (w) this.showcaseSoon(w.id, { kicker: spec.name + ' MASTERED', sub: 'Its own animated wrap is yours', owned: true });
       } else {
         this.toast('MASTERY ' + u.lv + ' · ' + spec.name, u.crate ? '+1 mystery crate' : masteryWrapOf(spec.id) ? 'Keep riding it: M' + MASTERY_MAX + ' unlocks its own wrap' : 'Keep riding it: every level pays more', u.pay);
         if (this.ui && this.state === 'ride') this.banner('MASTERY ' + u.lv, 1.8);
@@ -1995,6 +2018,76 @@ class Game {
       this.refreshMasteryUi();
       this.refreshPlaySide();
     }
+  }
+
+  // past MASTERED: this craft has reached GOLD, DIAMOND or LEGEND
+  tierUp(spec, u) {
+    const w = tierWrapOf(spec.id, u.lv - MASTERY_MAX);
+    // (LEGEND: the title on your name tag, for everyone to see)
+    const top = u.lv === MASTERY_MAX + MASTERY_TIERS.length;
+    this.toast(spec.name + ' · ' + u.tier.name, (top ? 'LEGEND title on your name tag · ' : '') + (w ? w.name + ' (wrap) unlocked · ' : '') + '+' + u.elite + (u.elite > 1 ? ' Elite crates' : ' Elite crate'), u.pay);
+    this.audio.cash?.();
+    if (this.ui && this.state === 'ride') this.banner(u.tier.name, 2.2);
+    this.tierChallenges();
+    if (this.ui) this.buildStyleShop();
+    if (top) this.refreshTagUi();
+    if (w && !w.admin) this.showcaseSoon(w.id, { kicker: spec.name + ' · ' + u.tier.name + ' MASTERY', sub: top ? 'Its LEGEND wrap is yours, and everyone now sees LEGEND on your name tag' : 'The ' + u.tier.name + ' edition of its wrap is yours', owned: true, color: u.tier.color });
+  }
+
+  // how many craft are LEGEND: the title on your name tag (multiplayer.js
+  // sends it many times a second, so it is only counted again when a tier
+  // has been claimed or another save has loaded)
+  legendCount() {
+    const d = this.career.data;
+    if (this._lgD !== d || this._lgN !== d.chal.length) {
+      this._lgD = d;
+      this._lgN = d.chal.length;
+      this._lg = this.career.tierCount(MASTERY_TIERS.length);
+    }
+    return this._lg;
+  }
+
+  tierChallenges() {
+    const C = this.career;
+    if (C.mastered() >= 3) this.challenge('master3');
+    if (C.tierCount(1) >= 5) this.challenge('gold5');
+    if (C.tierCount(3) >= 1) this.challenge('legend1');
+    if (C.tierCount(3) >= 5) this.challenge('legend5');
+  }
+
+  // Tiers already ridden for: riding past MASTERED was always counted, so a
+  // save from before the tiers can be most of the way up them (or all the
+  // way). Claimed and paid in one go, the first time this game sees the save.
+  claimTiers() {
+    // (not on the copy of an account's save kept on this device while the
+    // account itself is still loading: the account's own save is the one)
+    if (this.accounts && this.accounts.state === 'loading') return;
+    const ups = this.career.claimTiers();
+    if (!ups.length) return;
+    const best = {};
+    let pay = 0, elite = 0;
+    for (const u of ups) {
+      best[u.skiId] = Math.max(best[u.skiId] || 0, u.lv - MASTERY_MAX);
+      pay += u.pay;
+      elite += u.elite;
+    }
+    const tiers = Object.values(best);
+    const said = MASTERY_TIERS.map((t, i) => [t.name, tiers.filter((x) => x === i + 1).length]).filter((x) => x[1]).reverse().map((x) => x[0] + ' ×' + x[1]).join(' · ');
+    this.toast('MASTERY GOES HIGHER', 'You had already ridden far enough for ' + said + ' · +' + elite + (elite > 1 ? ' Elite crates' : ' Elite crate'), pay);
+    this.audio.cash?.();
+    this.tierChallenges();
+    if (!this.ui) return;
+    this.buildStyleShop();
+    this.refreshCareerUi();
+    if (this.state === 'menu') {
+      this.refreshMasteryUi();
+      this.refreshPlaySide();
+      // (the craft you are on: its new edition, shown off)
+      const mine = best[SKIS[this.skiIndex].id];
+      const w = mine && tierWrapOf(SKIS[this.skiIndex].id, mine);
+      const t = mine && MASTERY_TIERS[mine - 1];
+      if (w && !w.admin && !this.showcaseOn) setTimeout(() => this.state === 'menu' && !this.showcaseOn && this.showcase(w.id, { kicker: SKIS[this.skiIndex].name + ' · ' + t.name + ' MASTERY', sub: 'The ' + t.name + ' edition of its wrap is yours', owned: true, color: t.color }), 1400);
+    } else this.refreshHudProg('mastery');
   }
 
   // a trick landed: mastery XP, the trick book, challenges
@@ -2099,6 +2192,9 @@ class Game {
     $('tagLv').textContent = (d.pr ? '★' + d.pr + ' ' : '') + 'LV ' + d.lv;
     const tag = d.eq.tag && this.career.hasCos('tag', d.eq.tag) ? itemOf('tag', d.eq.tag) : null;
     $('mpName').style.color = tag ? tag.color : '';
+    const lg = this.legendCount();
+    $('tagTitle').hidden = !lg;
+    $('tagTitle').textContent = legendTitle(lg);
     const cr = $('tagCrown');
     cr.hidden = !this.crown;
     cr.style.fill = ['', '#ffd54a', '#d9e2e8', '#e0a36a'][this.crown || 0] || '';
@@ -2537,6 +2633,8 @@ class Game {
     this.closeRaces();
     if (this.race.state === 'run' || this.race.state === 'grid') return this.showHint('Finish the race first.', 2);
     if (!this.cops.fits(this.spec)) return this.showHint('Nobody outruns the police in a cruise ship. Bring something smaller.', 3);
+    // (on foot, or aboard a mate's boat: there is nothing of yours to chase)
+    if (this.walker) return this.showHint('Get back on your ' + this.craftWord() + ' first, then start the police mission.', 2.4);
     if (this.wipe.on) return;
     this.drag.cancel();
     this.raceQ = null;
@@ -2544,53 +2642,6 @@ class Game {
     this.taxi.cancel('busy');
     this.cops.cancel();
     this.cops.start(id, this.phys, this.spec);
-  }
-
-  // the police missions' news
-  onCops(kind, d) {
-    const job = d && d.job;
-    if (kind === 'start') {
-      this.banner(job.name, 1.8);
-      const how = {
-        getaway: 'Lose them: get about 280 m clear of every police boat (or out of sight behind an island) and stay there for 5 seconds.',
-        delivery: 'Get the crate to the green light. The arrow at the top points the way.',
-        wanted: 'Stay free for 2 minutes. More of them come, and they get quicker.',
-      }[job.id];
-      this.showHint('<b>POLICE!</b> ' + how + ' Stop with one beside you, or crash near them, and you are busted.', 6);
-      this.input.rumble(0.4, 0.6, 200);
-    } else if (kind === 'backup') {
-      this.showHint('<b>BACKUP</b>: another police boat is coming.', 2.4);
-    } else if (kind === 'heli') {
-      this.banner('★★★ HELICOPTER', 1.8);
-      this.showHint('<b>POLICE HELICOPTER</b>: it keeps you in its light, and the boats are quicker now.', 3);
-    } else if (kind === 'escaped' || kind === 'delivered' || kind === 'survived') {
-      const pay = Math.round(job.pay * this.mapMult());
-      this.career.earn(pay, 'j');
-      const best = this.career.finishCop(MAP.id, job.id, d.t);
-      const head = { escaped: 'LOST THEM', delivered: 'DELIVERED', survived: 'STAYED FREE' }[kind];
-      this.banner(head, 2.2);
-      this.toast(job.name, head.charAt(0) + head.slice(1).toLowerCase() + ' in ' + clock(d.t) + (best ? ' · new best!' : ''), pay);
-      this.gainXp(job.xp);
-      this.masteryXp(Math.round(job.xp / 2));
-      this.audio.chime('lesson');
-      const c = this.career.data.cops[MAP.id] || [0, 0, 0];
-      this.missionEvent('cops', c.filter((x) => x > 0).length);
-      if (kind === 'survived') this.missionEvent('wanted', 1);
-      CG.happy();
-    } else if (kind === 'busted') {
-      const fine = this.career.fine(Math.round(job.fine * this.mapMult()));
-      this.banner('BUSTED', 2.2);
-      this.toast('BUSTED', job.name + (fine ? ': fined ' + money(fine) : ': let off with a warning this time'), 0);
-      this.audio.chime('fail');
-      this.input.rumble(0.6, 0.6, 300);
-    } else if (kind === 'timeup') {
-      this.banner('TIME UP', 2);
-      this.showHint(job.id === 'delivery' ? 'Too slow: the party started without the fireworks.' : 'They kept you in sight too long. Try it again (' + this.jobsKey() + ').', 3);
-      this.audio.chime('fail');
-    } else if (kind === 'cancel') {
-      const why = { teleport: 'Police job off: you teleported away.', swap: 'Police job off: you changed craft.', menu: 'Police job off.' }[d.reason];
-      if (why) this.showHint(why, 2.6);
-    }
   }
 
   // taxi fares: who's waiting, what they say, what they pay
@@ -3513,6 +3564,8 @@ class Game {
     }, true);
     $('hudMore').addEventListener('click', () => setTimeout(() => more(false), 150));
     $('btnFoot').addEventListener('click', () => this.footToggle());
+    $('btnSit').addEventListener('click', () => this.aboard.use());
+    $('btnWheel').addEventListener('click', () => this.aboard.useWheel());
     $('btnSurf').addEventListener('click', () => this.surf.toggle());
     $('btnLineup').addEventListener('click', () => this.surf.lineup());
     $('btnTowIn').addEventListener('click', () => this.surf.callTow());
@@ -3520,6 +3573,7 @@ class Game {
     $('btnPhoto').addEventListener('click', () => this.photo.enter());
     $('btnAls').addEventListener('click', () => this.toggleAls());
     LOBBIES.forEach((l, i) => $('mpL' + (i + 1)).addEventListener('click', () => this.toggleLobby(l.id)));
+    $('btnInvite').addEventListener('click', () => this.invite.share());
     $('mpTitle').addEventListener('click', (e) => {
       e.currentTarget.blur(); // so Space keeps steering the game
       this.toggleBoard();
@@ -3582,6 +3636,7 @@ class Game {
       b.textContent = 'Welcome to jetski-rider.com! ' + hello[1] + '.';
       note.querySelector('p').prepend(b, document.createElement('br'));
     } else if (hello) this.toast(...hello, 0);
+    this.invite.hello();
   }
 
   // ------------------------------------------------------------- style shop,
@@ -3603,13 +3658,18 @@ class Game {
       seg.dataset.kind = cat.kind;
       // (a monthly wrap shows while its month is on, and for good once won)
       const now = monthFor(dayNow());
-      const items = cat.items.filter((i) => (i.crate || i.mastery || (i.earn && i.earn !== 'streak' && !(now && now.id === i.earn)) ? C.hasCos(cat.kind, i.id) : !i.admin));
+      const items = cat.items.filter((i) => {
+        // (a ski's tier editions: the best one you have, and the one you wear)
+        if (i.tier && i.tier < C.mastery(i.mastery).tier && C.data.eq[cat.kind] !== i.id) return false;
+        return i.crate || i.mastery || (i.earn && i.earn !== 'streak' && !(now && now.id === i.earn)) ? C.hasCos(cat.kind, i.id) : !i.admin;
+      });
       // (the ones to win go first, where they are seen)
       items.sort((a, b) => (b.earn ? 1 : 0) - (a.earn ? 1 : 0));
       for (const it of [{ id: '', name: cat.kind === 'wrap' ? 'Stock paint' : 'Stock' }, ...items]) {
         const b = document.createElement('button');
         b.dataset.id = it.id;
         if (it.crate) b.dataset.rarity = it.crate;
+        if (it.tier) b.dataset.tier = it.tier;
         if (it.mastery || it.paint || it.lights) b.classList.add('animated');
         b.addEventListener('click', () => this.styleClick(cat.kind, it.id, b));
         seg.appendChild(b);
@@ -3623,7 +3683,7 @@ class Game {
       if (it.crate) {
         crateAll++;
         if (C.hasCos(cat.kind, it.id)) crateHave++;
-      } else if (it.mastery && !it.admin) {
+      } else if (it.mastery && !it.tier && !it.admin) {
         // (a retired craft's wrap counts only for whoever can still earn it)
         const sk = SKIS.find((k) => k.id === it.mastery);
         if (sk && sk.retired && !C.owns(sk.id) && !C.hasCos(cat.kind, it.id)) continue;
@@ -3763,7 +3823,7 @@ class Game {
     $('btnOpenElite').disabled = e < 1;
     $('btnBuyElite').textContent = 'BUY ' + money(ELITE_PRICE);
     $('btnBuyElite').disabled = C.cash < ELITE_PRICE;
-    $('eliteNote').textContent = 'No commons, far better odds, the only real shot at MYTHIC wraps · free when you master a ski, and every ' + ELITE_EVERY + 'th free crate';
+    $('eliteNote').textContent = 'No commons, far better odds, the only real shot at MYTHIC wraps · free when you master a ski or reach GOLD, DIAMOND or LEGEND, and every ' + ELITE_EVERY + 'th free crate';
     $('elitePanel').classList.toggle('has', e > 0);
   }
 
@@ -3830,25 +3890,46 @@ class Game {
     const w = masteryWrapOf(spec.id);
     $('mastery').hidden = !C.owns(spec.id) || !w;
     if (!w) return;
-    $('mstLv').textContent = m.max ? 'SKI MASTERY · MASTERED' : 'SKI MASTERY · M' + m.lv + ' of ' + MASTERY_MAX;
+    const T = this.masteryNow(spec.id, m);
+    $('mstLv').textContent = 'SKI MASTERY · ' + (T.at ? T.at.name : m.max ? 'MASTERED' : 'M' + m.lv + ' of ' + MASTERY_MAX);
     this.renderPips($('mstPips'), m);
-    $('mstNext').textContent = m.max ? '' : Math.round(m.into).toLocaleString() + ' / ' + m.need.toLocaleString() + ' to M' + (m.lv + 1);
-    $('mstSwatch').style.setProperty('--sw', '#' + new THREE.Color(w.paint.c).getHexString());
-    $('mstReward').textContent = m.max ? w.name + ' is yours: wear it in STYLE' : 'M10 reward: ' + w.name + ' · animated wrap';
-    $('mstPreview').textContent = this.previewWrap === w.id ? 'PREVIEWING…' : m.max ? 'WEAR IT' : 'PREVIEW';
+    $('mstNext').textContent = m.top ? '' : T.next ? Math.floor(m.xp).toLocaleString() + ' / ' + T.next.xp.toLocaleString() + ' to ' + T.next.name : Math.round(m.into).toLocaleString() + ' / ' + m.need.toLocaleString() + ' to M' + (m.lv + 1);
+    $('mstSwatch').style.setProperty('--sw', T.color);
+    $('mstReward').textContent = m.top ? T.wrap.name + ' is yours: wear it in STYLE' : T.next ? T.next.name + ': ' + T.wrap.name + ' · ' + money(T.next.pay) + ' · ' + T.next.elite + (T.next.elite > 1 ? ' Elite crates' : ' Elite crate') : 'M10 reward: ' + w.name + ' · animated wrap';
+    $('mstPreview').textContent = this.previewWrap === T.wrap.id ? 'PREVIEWING…' : m.top ? 'WEAR IT' : 'PREVIEW';
     $('mastery').classList.toggle('done', m.max);
+    $('mastery').dataset.tier = m.tier;
   }
 
-  // ten pips: full for each level, the next one filling up
+  // Where this craft's mastery stands: at (the tier it holds, or null), next
+  // (the tier it is riding toward, or null below MASTERED and at LEGEND),
+  // wrap (what it is riding toward, or at LEGEND what it holds) and color
+  // (that wrap's, or the tier's).
+  masteryNow(skiId, m = this.career.mastery(skiId)) {
+    const at = m.tier ? MASTERY_TIERS[m.tier - 1] : null;
+    const next = m.max && !m.top ? MASTERY_TIERS[m.tier] : null;
+    const base = masteryWrapOf(skiId);
+    const wrap = (m.max && tierWrapOf(skiId, Math.min(MASTERY_TIERS.length, m.tier + 1))) || base;
+    const color = next ? next.color : at ? at.color : base ? '#' + new THREE.Color(base.paint.c).getHexString() : '#ffc531';
+    return { at, next, wrap, color };
+  }
+
+  // ten pips: full for each level, the next one filling up. Past MASTERED
+  // the same ten fill again toward the next tier, in that tier's colour
+  // (data-t: the tier being ridden toward; LEGEND itself is all ten).
   renderPips(el, m) {
     if (el.children.length !== MASTERY_MAX) {
       el.textContent = '';
       for (let i = 0; i < MASTERY_MAX; i++) el.appendChild(document.createElement('i'));
     }
-    const frac = m.max ? 0 : m.into / m.need;
+    const t = !m.max ? 0 : Math.min(MASTERY_TIERS.length, m.tier + 1);
+    if (el.dataset.t !== String(t)) el.dataset.t = t;
+    const at = m.top ? MASTERY_MAX : m.max ? (m.into / m.need) * MASTERY_MAX : m.lv + m.into / m.need;
+    const full = Math.floor(at + 1e-9);
     [...el.children].forEach((p, i) => {
-      p.className = i < m.lv ? 'on' : i === m.lv ? 'part' : '';
-      p.style.setProperty('--p', i === m.lv ? frac.toFixed(3) : '0');
+      const c = i < full ? 'on' : i === full ? 'part' : '';
+      if (p.className !== c) p.className = c;
+      p.style.setProperty('--p', i === full ? (at - full).toFixed(3) : '0');
     });
   }
 
@@ -3869,11 +3950,13 @@ class Game {
     $('pinMastery').hidden = !show;
     if (show) {
       const m = C.mastery(spec.id);
-      $('pinMstLv').textContent = m.max ? '★ MASTERED' : 'MASTERY M' + m.lv;
+      const T = this.masteryNow(spec.id, m);
+      $('pinMstLv').textContent = T.at ? '★ ' + T.at.name : m.max ? '★ MASTERED' : 'MASTERY M' + m.lv;
       $('pinMstSki').textContent = spec.name;
       this.renderPips($('pinMstPips'), m);
-      $('pinMstReward').textContent = m.max ? w.name + ' unlocked' : 'M10: ' + w.name + ' (animated wrap)';
-      $('pinMastery').style.setProperty('--sw', '#' + new THREE.Color(w.paint.c).getHexString());
+      $('pinMstReward').textContent = m.top ? T.wrap.name + ' unlocked' : T.next ? T.next.name + ': ' + T.wrap.name : 'M10: ' + w.name + ' (animated wrap)';
+      $('pinMastery').style.setProperty('--sw', T.color);
+      $('pinMastery').dataset.tier = m.tier;
     }
   }
 
@@ -3886,10 +3969,12 @@ class Game {
     chip.hidden = !w || !C.owns(spec.id);
     if (!chip.hidden) {
       const m = C.mastery(spec.id);
+      const T = this.masteryNow(spec.id, m);
       $('mstChipLv').textContent = m.max ? '★' : 'M' + m.lv;
       this.renderPips($('mstChipPips'), m);
-      $('mstChipNext').textContent = m.max ? w.name : 'M10: ' + w.name;
-      chip.style.setProperty('--sw', '#' + new THREE.Color(w.paint.c).getHexString());
+      $('mstChipNext').textContent = m.top ? T.at.name : T.next ? 'to ' + T.next.name : 'M10: ' + w.name;
+      chip.style.setProperty('--sw', T.color);
+      if (chip.dataset.tier !== String(m.tier)) chip.dataset.tier = m.tier;
       if (bump === 'mastery') {
         chip.classList.remove('bump');
         void chip.offsetWidth;
@@ -3920,7 +4005,7 @@ class Game {
     this.buildSki();
     $('scKicker').textContent = o.kicker || 'NEW WRAP UNLOCKED';
     $('scName').textContent = w.name;
-    const col = o.rarity ? RARITY[o.rarity].color : '#ffc531';
+    const col = o.color || (o.rarity ? RARITY[o.rarity].color : '#ffc531');
     $('showcase').style.setProperty('--rar', col);
     $('scSub').textContent = o.sub || (w.paint ? 'Animated wrap' : 'Ski wrap');
     $('scWear').hidden = !o.owned;
@@ -3929,6 +4014,17 @@ class Game {
     $('showcase').hidden = false;
     document.body.classList.add('showcasing');
     this.cam.scOrbit = this.cam.orbit;
+  }
+
+  // A wrap won out on the water is shown off once you are free: the reveal
+  // holds your controls, so it waits out a police chase, a race or a drag
+  // run, where the police and the clock would carry on without you.
+  showcaseSoon(id, o, wait = 1200) {
+    setTimeout(() => {
+      const held = this.state === 'ride' && (this.cops.active || this.race.state === 'run' || this.race.state === 'grid' || this.drag.state !== 'idle' || !!(this.mxRace && this.mxRace.busy()));
+      if (held) this.showcaseSoon(id, o, 1000);
+      else this.showcase(id, o);
+    }, wait);
   }
 
   closeShowcase(wear) {
@@ -3987,7 +4083,7 @@ class Game {
       this.buildSki();
       chip.hidden = true;
       const wSki = w.mastery ? SKIS.find((k) => k.id === w.mastery) : null;
-      const how = wSki ? (wSki.retired && !this.career.owns(wSki.id) ? '' : 'Master the ' + wSki.name + ' to unlock it') : w.crate ? 'Find it in mystery crates' : w.earn ? 'Win it: ' + this.howEarned(w).toLowerCase() : w.price ? 'Buy it in STYLE' : '';
+      const how = wSki ? (wSki.retired && !this.career.owns(wSki.id) ? '' : w.tier ? 'Take the ' + wSki.name + ' to ' + MASTERY_TIERS[w.tier - 1].name + ' to unlock it' : 'Master the ' + wSki.name + ' to unlock it') : w.crate ? 'Find it in mystery crates' : w.earn ? 'Win it: ' + this.howEarned(w).toLowerCase() : w.price ? 'Buy it in STYLE' : '';
       this.toast('TRIAL OVER', w.name + (how ? ' · ' + how : ''), 0);
       return;
     }
@@ -4007,9 +4103,10 @@ class Game {
 
   previewMastery() {
     const spec = SKIS[this.skiIndex];
-    const w = masteryWrapOf(spec.id);
-    if (!w) return;
-    if (this.career.mastery(spec.id).max) {
+    if (!masteryWrapOf(spec.id)) return;
+    // (what it is riding toward: its own wrap, then each tier's edition of it)
+    const w = this.masteryNow(spec.id).wrap;
+    if (this.career.hasCos('wrap', w.id)) {
       this.career.wear('wrap', w.id);
       this.afterStyle('wrap');
       return;
@@ -4088,7 +4185,7 @@ class Game {
         const it = id ? itemOf(kind, id) : null;
         const has = !id || C.hasCos(kind, id);
         const armed = this.styleArmed === kind + ':' + id;
-        const tagOf = it && it.crate ? RARITY[it.crate].name : it && it.mastery ? 'MASTERY' : it && it.earn ? 'WON' : '';
+        const tagOf = it && it.crate ? RARITY[it.crate].name : it && it.tier ? MASTERY_TIERS[it.tier - 1].name : it && it.mastery ? 'MASTERY' : it && it.earn ? 'WON' : '';
         const sub = !id ? '' : armed ? 'BUY ' + money(it.price) + '?' : has ? (worn === id ? 'WEARING' : tagOf || 'OWNED') : it.earn ? this.howEarned(it) : it.lv && C.data.pr === 0 ? money(it.price) + ' · free at LV ' + it.lv : money(it.price);
         const chip = it && (it.color !== undefined || it.cw) ? (typeof it.color === 'string' ? it.color : '#' + new THREE.Color(it.color ?? it.cw.deck).getHexString()) : '';
         const key = sub + '|' + (worn === id) + '|' + armed;
@@ -4242,6 +4339,7 @@ class Game {
       this.refreshCareerUi();
       this.refreshMenu();
     }
+    this.claimTiers();
   }
 
   // ------------------------------------------------------------- menu tabs
@@ -4283,6 +4381,8 @@ class Game {
       return this.switchMap('coast');
     }
     if (!this.career.owns(this.spec.id)) return this.ride();
+    // (a mate's invite link: straight into their lobby)
+    if (this.invite.to && !this.hasRidden) return this.invite.go();
     // (?nopick=1: straight on the water, for the test tools)
     if (this.hasRidden || params.get('autostart') || params.get('nopick')) return this.ride();
     this.openPick();
@@ -4391,8 +4491,10 @@ class Game {
       b.classList.toggle('locked', !own);
       const pr = b.querySelector('.price');
       const mst = own ? C.mastery(sk.id) : null;
-      const t = sk.admin ? 'ADMIN' : own ? (mst.max ? '★ MASTERED' : mst.lv ? 'M' + mst.lv : 'OWNED') : money(sk.price);
+      const t = sk.admin ? 'ADMIN' : own ? (mst.tier ? '★ ' + MASTERY_TIERS[mst.tier - 1].name : mst.max ? '★ MASTERED' : mst.lv ? 'M' + mst.lv : 'OWNED') : money(sk.price);
       if (pr.textContent !== t) pr.textContent = t;
+      const tier = String(own && !sk.admin ? mst.tier : 0);
+      if (pr.dataset.tier !== tier) pr.dataset.tier = tier;
       pr.classList.toggle('owned', own);
     }
     // buy / owned: a craft you don't own has BUY in the ride card, where RIDE
@@ -4547,7 +4649,7 @@ class Game {
       const el = $(id);
       [...el.children].forEach((b, i) => b.setAttribute('aria-pressed', i === el._get() ? 'true' : 'false'));
     }
-    const rl = this.carPreview ? (isBike(this.spec) ? 'RIDE ON THE COAST' : 'DRIVE ON THE COAST') : this.hasRidden ? 'RESUME' : this.isCar && !this.isBike ? 'DRIVE' : 'RIDE';
+    const rl = this.carPreview ? (isBike(this.spec) ? 'RIDE ON THE COAST' : 'DRIVE ON THE COAST') : (this.invite && this.invite.label()) || (this.hasRidden ? 'RESUME' : this.isCar && !this.isBike ? 'DRIVE' : 'RIDE');
     $('btnRide').textContent = rl;
     $('btnRide').classList.toggle('long', rl.length > 8);
     // the ride card: what you're on and where
@@ -4747,7 +4849,7 @@ class Game {
   }
 
   // ------------------------------------------------------------- chat
-  addChat(name, text, kind, staff) {
+  addChat(name, text, kind, staff, lg) {
     if (!text || (this.chatOff && kind !== 'sys')) return;
     const log = $('chatLog');
     const el = document.createElement('div');
@@ -4761,6 +4863,13 @@ class Game {
         const i = document.createElement('i');
         i.className = 'adm';
         i.textContent = 'ADMIN';
+        el.append(i);
+      }
+      // (a LEGEND: a craft taken all the way up its mastery)
+      if (lg) {
+        const i = document.createElement('i');
+        i.className = 'ttl';
+        i.textContent = legendTitle(lg);
         el.append(i);
       }
       el.append(b, document.createTextNode(text));
@@ -5044,8 +5153,9 @@ class Game {
   syncTouch(dt) {
     if (!this.mobile) return;
     const was = this._touch || (this._touch = {});
-    // (on foot the stick walks you any way you push it, and there's JUMP)
-    const foot = !!this.walker;
+    // (on foot the stick walks you any way you push it, and there's JUMP.
+    // At the wheel of a mate's boat it's the driving controls again)
+    const foot = !!this.walker && !this.aboard.driving;
     if (this.input.foot !== foot) {
       this.input.foot = foot;
       $('touch').classList.toggle('foot', foot);
@@ -5153,6 +5263,7 @@ class Game {
     this.cam.orbit = this.cam.yaw + 0.5;
     this.boardAt = 0; // fresh leaderboard each time the garage opens
     this.refreshMenu();
+    this.claimTiers();
     if (this.install && performance.now() - (this.rideAt || 0) > 45000) this.install.offer(true);
   }
 
@@ -5267,7 +5378,13 @@ class Game {
   }
 
   nextCam() {
-    this.setCam((this.camMode + 1) % 6);
+    this.setCam((this.camMode + 1) % 7);
+  }
+
+  // is the drone the camera right now? (on foot and on a surfboard the
+  // cameras are their own; at the wheel of a mate's boat it films that boat)
+  droneOn() {
+    return this.camMode === DRONE_CAM && this.state === 'ride' && (!this.walker || !!this.helm.live) && !this.surf.on && !this.photo.on && !this.showcaseOn;
   }
 
   toggleLookBack() {
@@ -5281,7 +5398,14 @@ class Game {
   // again next to it to get back on. A controller holds Y.
   footToggle() {
     if (this.surf.on) return this.showHint(this.mobile ? 'Tap ' + this.surf.craftWord() + ' to get back on first.' : 'Press <kbd>U</kbd> to get back on first.', 1.8);
+    // (on a mate's boat: back to your own craft)
+    if (this.aboard.on) return this.aboard.o();
+    // (beside a mate's boat, and not right at your own craft: hop aboard)
+    const mate = this.aboard.near();
+    if (mate && (!this.walker || this.nearestRide().d > 2.2) && this.aboard.board(mate)) return;
     if (this.walker) return this.getIn();
+    // (a boat: up from the wheel onto your own deck, under way or not)
+    if (this.spec.boat && !this.carPreview && this.aboard.standUp()) return;
     this.getOut();
   }
 
@@ -5405,19 +5529,21 @@ class Game {
     return { kind: best, d: bd };
   }
 
-  getOut() {
+  // (onto: a mate's boat to step straight across to; aboard.js stands you on
+  // its deck. True then if you're out)
+  getOut(onto) {
     const p = this.phys, T = p.tele;
     if (this.state !== 'ride' || this.wipe.on || this.watching) return;
     if (this.carPreview) return this.showHint((isBike(this.spec) ? 'Dirt bikes ride' : '4WDs drive') + ' on the Turquoise Coast map: take it there to get out and walk about.', 2.6);
     if (this.race.state === 'run' || this.race.state === 'grid' || this.raceQ) return this.showHint('Not in the middle of a race.', 1.8);
-    if (T.speed > (this.isCar ? 1.2 : 1.8)) return this.showHint(this.input.usingGamepad ? 'Stop first, then hold ' + pb('Y') + ' to get out.' : 'Stop first, then press <kbd>O</kbd> to get out.', 1.8);
+    if (onto !== 'own' && T.speed > (this.isCar ? 1.2 : 1.8)) return this.showHint(this.input.usingGamepad ? 'Stop first, then hold ' + pb('Y') + ' to get out.' : 'Stop first, then press <kbd>O</kbd> to get out.', 1.8);
     const b = this.craftBox();
     const rx = -b.fz, rz = b.fx;
     // which side: a 4WD's driver's door (on the right), anything else
     // whichever side is shallowest (the beach, if you're beached)
     const sides = [[rx, rz, b.hw + 0.55], [-rx, -rz, b.hw + 0.55], [-b.fx, -b.fz, b.hl + 0.6], [b.fx, b.fz, b.hl + 0.6]];
     let best = null;
-    for (let i = 0; i < sides.length; i++) {
+    for (let i = 0; i < sides.length && !onto; i++) {
       const [dx, dz, d] = sides[i];
       const x = b.x + dx * d, z = b.z + dz * d;
       const g = this.walkGround(x, z, b.y + 2);
@@ -5427,8 +5553,8 @@ class Game {
       const score = (this.isCar ? i : i >= 2 ? 0.6 : 0) + Math.max(depth, -0.5);
       if (!best || score < best.score) best = { x, z, g, wl, depth, score };
     }
-    if (!best) return this.showHint('No room to get out here.', 1.8);
-    const swim = best.depth > WADE;
+    if (!best && !onto) return this.showHint('No room to get out here.', 1.8);
+    const swim = !onto && best.depth > WADE;
     const w = new Walker(this.scene, this.riderLk);
     if (this.kit && this.isBike) w.rider.setMoto(this.kit);
     // (out of a 4WD you are dressed as you drove: no life vest)
@@ -5438,7 +5564,8 @@ class Game {
     }
     this.walker = w;
     const face = Math.atan2(-b.fz, b.fx);
-    w.place(best.x, swim ? best.wl - FLOAT : best.g, best.z, face);
+    if (onto) w.place(b.x, b.y, b.z, face);
+    else w.place(best.x, swim ? best.wl - FLOAT : best.g, best.z, face);
     w.mode = swim ? 1 : 0;
     const k = this.sky.time.ambient * 1.05;
     w.group.traverse((o) => {
@@ -5450,6 +5577,7 @@ class Game {
     this.cam.yaw = face;
     this.cam.userYaw = this.cam.userPitch = 0;
     this.walkNear = 'craft';
+    if (onto) return true;
     this.updateCamera(1, true);
     this.syncFootBtn();
     const word = this.craftWord();
@@ -5462,6 +5590,8 @@ class Game {
     const n = this.nearestRide();
     if (!n.kind || n.d > 2.2) {
       const d = this.boxDist(this.craftBox(), w.pos.x, w.pos.z);
+      // (you have been on a mate's boat: it comes to you)
+      if (this.carried) return this.callCraft(null);
       return this.showHint(`Your ${this.craftWord()} is ${Math.max(1, Math.round(d))} m away. Walk back to it to get in.`, 2.2);
     }
     if (n.kind === 'rig') return this.intoRig();
@@ -5473,10 +5603,68 @@ class Game {
   // back aboard (wherever you were)
   endWalk() {
     if (!this.walker) return;
+    this.aboard.leave('quiet');
+    this.crew.take(false);
+    this.carried = false;
     this.walker.dispose();
     this.walker = null;
     if (this.rider) this.rider.group.visible = this.riderShown(this.spec);
     this.syncFootBtn();
+  }
+
+  // Back on your own craft after a ride on a mate's boat (from its deck, or
+  // from the water once you're off it): a 4WD is where you parked it, a ski
+  // or a boat comes to you. r: the boat you're stepping off, if you're on one
+  callCraft(r) {
+    const w = this.walker, p = this.phys;
+    if (!w) return;
+    if (!this.isCar && this.boxDist(this.craftBox(), w.pos.x, w.pos.z) > 12) {
+      const sp = this.spec;
+      // (off a boat: astern of it or off either side, clear of its hull; in
+      // the water: beside you)
+      const half = r ? [r.spec.L / 2 + 4 + sp.L / 2, r.spec.B / 2 + 3 + (sp.B || 1.2) / 2] : [2.5 + sp.L / 2, 2 + (sp.B || 1.2) / 2];
+      const o = r ? r.group.position : w.pos;
+      const bow = r ? new THREE.Vector3(1, 0, 0).applyQuaternion(r.group.quaternion) : null;
+      const yaw = r ? Math.atan2(-bow.z, bow.x) : w.yaw;
+      const bx = Math.cos(yaw), bz = -Math.sin(yaw);
+      let spot = null;
+      for (const [a, s] of [[-1, 0], [0, 1], [0, -1], [1, 0], [-2, 0], [0, 2], [0, -2]]) {
+        const x = o.x + bx * a * half[0] - bz * s * half[1], z = o.z + bz * a * half[0] + bx * s * half[1];
+        if (this.world.depthAt(x, z) > 1.2) {
+          spot = { x, z };
+          break;
+        }
+      }
+      // (aground, or up a beach: the nearest water further out)
+      if (!spot) {
+        const r0 = Math.max(half[0], half[1]);
+        rings: for (const k of [1.5, 2.5, 4, 6, 9, 14, 20, 30]) {
+          for (let i = 0; i < 16; i++) {
+            const a = (i / 16) * Math.PI * 2, x = o.x + Math.cos(a) * r0 * k, z = o.z + Math.sin(a) * r0 * k;
+            if (this.world.depthAt(x, z) > 1.2) {
+              spot = { x, z };
+              break rings;
+            }
+          }
+        }
+      }
+      // (still on the boat, if you were)
+      if (!spot) return this.showHint(`There's no water right here for your ${this.craftWord()}. Try again in deeper water.`, 2.6);
+      this.resetAt(spot.x, spot.z, yaw);
+      p.trim = 0;
+      p.ctrl.throttle = p.ctrl.brake = p.ctrl.steer = 0;
+      // (settled on the water before you're on it; the clock stays the world's)
+      p.time -= 60 * FIXED;
+      for (let i = 0; i < 60; i++) p.step(FIXED);
+      this.safe.x = p.px;
+      this.safe.z = p.pz;
+      this.safe.yaw = yaw;
+      this.syncSki();
+    }
+    const word = this.craftWord();
+    this.endWalk();
+    this.snapCamera();
+    this.showHint(this.isCar ? `Back in your ${word}.` : `Back on your ${word}.`, 1.8);
   }
 
   updateWalk(dt, inp, walking) {
@@ -5489,7 +5677,10 @@ class Game {
     // (the controls go the way the camera looks)
     const cd = this.camera.getWorldDirection(this._wcd || (this._wcd = new THREE.Vector3()));
     const camYaw = Math.atan2(-cd.z, cd.x);
-    w.update(dt, walking ? inp : (this._wNone || (this._wNone = { fwd: 0, side: 0, run: false, jump: false })), camYaw, env);
+    const wi = walking ? inp : (this._wNone || (this._wNone = { fwd: 0, side: 0, run: false, jump: false }));
+    // (on a mate's boat: walking its deck, in the boat's own frame)
+    if (this.aboard.on) return this.aboard.step(dt, wi, camYaw);
+    w.update(dt, wi, camYaw, env);
     if (this.state !== 'ride') return;
     // back at the craft (or the parked 4WD, or your boat): say how to get in
     // (once each time you come up to it)
@@ -5548,7 +5739,10 @@ class Game {
     if (fp) {
       // at your eyes, looking the way you face: dragging (or the right stick)
       // turns you, like looking round in any first-person game
-      if (c.userYaw) {
+      if (c.userYaw && this.aboard.on) {
+        this.aboard.turn(c.userYaw);
+        c.userYaw = 0;
+      } else if (c.userYaw) {
         w.yaw = wrapAngle(w.yaw + c.userYaw);
         c.userYaw = 0;
         w.group.rotation.y = w.yaw;
@@ -5566,11 +5760,15 @@ class Game {
       const yaw = c.yaw + c.userYaw + (look ? Math.PI : 0);
       const fx = Math.cos(yaw), fz = -Math.sin(yaw);
       // (the height eases, so steps and bumps don't jolt the view)
-      const ty = w.group.position.y + (w.mode === 1 ? FLOAT + 0.2 : 1.42);
+      // (sat down or at a wheel: the head is lower, and it's the seat that's followed)
+      const sat = this.aboard.sat, drv = this.aboard.driving;
+      const ty = sat ? w.pos.y + 0.78 : w.group.position.y + (w.mode === 1 ? FLOAT + 0.2 : 1.42);
       c.wty = snap || c.wty == null || Math.abs(c.wty - ty) > 3 ? ty : damp(c.wty, ty, 0.1, dt);
       const tgt = v.set(w.pos.x, c.wty, w.pos.z);
-      const dist = 3.3 + 0.9 * smoothstep(2, 5, Math.abs(w.v)) + c.userPitch * 2.2;
-      const h = 0.42 + c.userPitch * 3.2;
+      // (at a mate's wheel: back far enough to see the boat you're driving)
+      const bl = drv ? clamp(this.aboard.spec().L || 6, 4, 60) : 0;
+      const dist = (drv ? 3.5 + bl * 0.95 : 3.3 + 0.9 * smoothstep(2, 5, Math.abs(w.v))) + c.userPitch * 2.2;
+      const h = (drv ? 1.3 + bl * 0.14 : 0.42) + c.userPitch * 3.2;
       const dx = tgt.x - fx * dist, dy = tgt.y + h, dz = tgt.z - fz * dist;
       const k = snap ? 1 : 1 - Math.exp(-dt * 10);
       c.pos.x += (dx - c.pos.x) * k;
@@ -5583,7 +5781,8 @@ class Game {
       const co = this._wco || (this._wco = { x: 0, z: 0 });
       co.x = c.pos.x;
       co.z = c.pos.z;
-      if (this.boxPush(cb, co, c.pos.y, 0.35)) c.pos.y = Math.max(c.pos.y, cb.top + 0.4);
+      // (not on my own deck: there the view stays behind my shoulder)
+      if (!(this.aboard.on && this.aboard.on.own) && this.boxPush(cb, co, c.pos.y, 0.35)) c.pos.y = Math.max(c.pos.y, cb.top + 0.4);
       cam.position.copy(c.pos);
       if (snap) c.look.copy(tgt);
       else c.look.lerp(tgt, 1 - Math.exp(-dt * 14));
@@ -5617,14 +5816,33 @@ class Game {
     }
     const b = $('btnFoot');
     if (!b) return;
-    const show = this.state === 'ride' && !this.carPreview && !(this.surf && this.surf.on) && (!!this.walker || this.phys.tele.speed < 2);
-    const lbl = this.walker ? 'IN' : 'OUT';
+    const show = this.state === 'ride' && !this.carPreview && !(this.surf && this.surf.on) && (!!this.walker || this.phys.tele.speed < 2 || !!this.spec.boat);
+    // (BOARD: onto the mate's boat beside you; OFF: back to your own craft.
+    // Your own boat: GET UP from the wheel, WHEEL back to it)
+    const ab = this.aboard.on;
+    const lbl = ab ? (ab.own ? 'WHEEL' : ab.mode === 2 ? 'LEAVE WHEEL' : 'OFF') : this.aboard.nearR ? 'BOARD' : this.walker ? 'IN' : this.spec.boat ? 'GET UP' : 'OUT';
     if (b.hidden === show) b.hidden = !show;
     if (b.textContent !== lbl) b.textContent = lbl;
+    // (aboard: SIT down, STAND up again; by a mate's wheel ASK TO DRIVE, or
+    // DRIVE once they've said yes)
+    const on = this.state === 'ride' && ab && this.walker;
+    for (const [id, act] of [['btnSit', on ? this.aboard.act : ''], ['btnWheel', on ? this.aboard.wact : '']]) {
+      const el = $(id);
+      if (!el) continue;
+      const sl = act === 'sit' ? 'SIT' : act === 'stand' ? 'STAND' : act === 'ask' ? 'ASK TO DRIVE' : act === 'wheel' ? 'DRIVE' : '';
+      if (el.hidden === !!sl) el.hidden = !sl;
+      if (sl && el.textContent !== sl) el.textContent = sl;
+    }
   }
 
   setCam(mode) {
     this.camMode = mode;
+    if (mode === DRONE_CAM) {
+      // (how to fly it further out or closer in, said once each time)
+      this.drone.start();
+      const fly = (!this.walker || !!this.helm.live) && !this.surf.on;
+      return this.showHint('Drone camera' + (!fly ? '' : this.input.usingGamepad ? ' · right stick up or down flies it closer or further out' : this.mobile ? ' · drag up or down on the picture to fly it closer or further out' : ' · mouse wheel, or <kbd>-</kbd> and <kbd>=</kbd>, flies it further out or closer'), fly ? 4 : 1.6);
+    }
     this.showHint(['Chase camera', 'Wide camera', 'Low action camera', this.isCar && !this.isBike ? 'Bonnet camera' : 'Handlebar camera', this.isCar && !this.isBike ? 'Driver\'s seat' : 'First person', 'Side camera'][mode], 1.6);
   }
 
@@ -5692,7 +5910,9 @@ class Game {
     addEventListener('pointermove', (e) => {
       if (e.pointerId !== id) return;
       this.cam.userYaw -= (e.clientX - lx) * 0.006;
-      this.cam.userPitch = clamp(this.cam.userPitch + (e.clientY - ly) * 0.004, -0.25, 0.7);
+      // (the drone: up and down flies it closer or further out)
+      if (this.droneOn()) this.drone.zoomBy(Math.exp((e.clientY - ly) * 0.006));
+      else this.cam.userPitch = clamp(this.cam.userPitch + (e.clientY - ly) * 0.004, -0.25, 0.7);
       this.cam.userT = 1.8;
       lx = e.clientX;
       ly = e.clientY;
@@ -5702,12 +5922,25 @@ class Game {
     };
     addEventListener('pointerup', up);
     addEventListener('pointercancel', up);
+    // the drone camera: the wheel flies it further out or closer in
+    c.addEventListener(
+      'wheel',
+      (e) => {
+        if (!this.droneOn()) return;
+        e.preventDefault();
+        this.drone.zoomBy(Math.exp(clamp(e.deltaY, -400, 400) * 0.0014));
+      },
+      { passive: false }
+    );
     this._orbiting = () => id !== null;
   }
 
   // ------------------------------------------------------------- wipeout
   startWipeout(reason) {
     if (this.wipe.on) return;
+    // (a boat that goes over while I'm up from the wheel, or a mate has it:
+    // I'm back at it, and in the water with it)
+    if (this.walker && this.spec.boat) this.endWalk();
     this.cleanT = 0;
     if (this.race.state === 'run') this.raceWiped = true;
     if (this.drag.busy) this.drag.cancel('wipe');
@@ -5963,6 +6196,9 @@ class Game {
     const touching = T.wet > 0.15 || T.ground > 0.05;
     // (a tinny stood right up on its stern is not a crash)
     const bs = this.phys.bs;
+    // a racing cat with the wind under its floor: over backwards and on to its
+    // back, and nobody is driving it from there
+    if (bs && bs.st === 'over' && (T.uy < -0.3 || bs.t > 1.2)) return this.startWipeout('BLOWN OVER');
     if (T.uy < (bs && bs.st !== 'flat' ? -0.1 : 0.12) && touching) w.flipT += dt;
     else w.flipT = Math.max(0, w.flipT - dt * 2);
     if (w.flipT > 0.3 + 0.5 * a) return this.startWipeout('WIPEOUT');
@@ -6087,7 +6323,22 @@ class Game {
   }
 
   updateCamera(dt, snap = false) {
-    const p = this.phys;
+    // (at the wheel of a mate's boat: their boat is followed the way my own
+    // is, by the copy of it that runs here, helm.js. First person stays at
+    // my own eyes, as on foot)
+    const hp = this.state === 'ride' && this.walker && this.camMode !== 4 && !this.wipe.on && !this.watching && !this.showcaseOn ? this.helm.live : null;
+    if (!!hp !== !!this._helmCam) {
+      this._helmCam = !!hp;
+      snap = true;
+    }
+    // (out of first person: my own head and shoulders are drawn again)
+    if (hp && this.walker._fp) {
+      this.walker._fp = false;
+      this.walker.rider.setFirstPerson(false);
+    }
+    const p = hp || this.phys;
+    const spec = hp ? this.helm.r.spec : this.spec;
+    const car = !hp && this.isCar, bike = !hp && this.isBike;
     const T = p.tele;
     const c = this.cam;
     const cam = this.camera;
@@ -6110,7 +6361,7 @@ class Game {
     // already held when the ski took off.
     if (!T.airborne) this.lookHeldAir = true;
     else if (!this.input.padLook) this.lookHeldAir = false;
-    const look = this.lookBack || (this.input.padLook && !this.spec.standup && (!this.isCar || this.isBike) && this.lookHeldAir);
+    const look = this.lookBack || (this.input.padLook && !spec.standup && (!car || bike) && this.lookHeldAir);
     // (one bad number would freeze the camera for good: start it afresh)
     if (!Number.isFinite(c.pos.x + c.pos.y + c.pos.z + c.look.x + c.look.y + c.look.z + c.yaw + (c.rooster || 0))) {
       c.pos.set(p.px, p.py + 2, p.pz);
@@ -6123,8 +6374,8 @@ class Game {
     if (this.wipe.on) target.lerp(this.rider.group.position, 0.5);
 
     if (this.showcaseOn) return this.showcaseCamera(dt);
-    if (this.watching && this.state === 'ride' && this.spectateCamera(dt)) return;
-    if (this.walker && this.state === 'ride') return this.walkCamera(dt, snap, look);
+    if (this.watching && this.state === 'ride' && spectateCamera(dt)) return;
+    if (this.walker && this.state === 'ride' && !hp) return this.walkCamera(dt, snap, look);
     if (this.surf.on && this.state === 'ride') return this.surf.camera(dt, snap, look);
     if (this.state === 'menu') return this.menuCamera(dt, snap);
 
@@ -6137,17 +6388,19 @@ class Game {
       // side on, a little behind, looking back past the craft so the rooster
       // tail is in the picture
       { dist: 8.5, h: 1.6, look: 0, lookH: 0.8, fov: 56, side: 1.32, back: 1.6 },
+      // the drone: far out behind and above (dronecam.js flies it)
+      { dist: 1, h: 0, look: 0, lookH: 0, fov: 44, drone: true },
     ];
     let m = modes[this.camMode];
     // a boat is far bigger than a ski: pull the camera back and up to match
-    if (this.spec.boat && m.dist > 0) {
-      const k = Math.max(1, this.spec.L / 4.6);
+    if (spec.boat && m.dist > 0) {
+      const k = Math.max(1, spec.L / 4.6);
       m = { ...m, dist: m.dist * k, h: m.h * k * 0.8, look: m.look * k, lookH: m.lookH * k * 0.7, back: (m.back || 0) * k };
     }
     // a 4WD: a touch further back and higher, to see the ground ahead
-    if (this.isCar && !this.isBike && m.dist > 0) m = { ...m, dist: m.dist * 1.12 + 0.6, h: m.h * 1.08, lookH: m.lookH + 0.35 };
+    if (car && !bike && m.dist > 0) m = { ...m, dist: m.dist * 1.12 + 0.6, h: m.h * 1.08, lookH: m.lookH + 0.35 };
     // (a bike: a little higher than for a ski, to see the jumps coming)
-    else if (this.isBike && m.dist > 0) m = { ...m, dist: m.dist + 0.3, h: m.h * 1.06 + 0.1, lookH: m.lookH + 0.3 };
+    else if (bike && m.dist > 0) m = { ...m, dist: m.dist + 0.3, h: m.h * 1.06 + 0.1, lookH: m.lookH + 0.3 };
     // on the drag strip: pulled back and turned a little towards the other
     // lane, so the rival is in the picture alongside you
     c.drag = damp(c.drag || 0, this.drag.camSide && m.dist > 0 && !m.side && !look ? 1 : 0, 0.6, dt);
@@ -6165,23 +6418,31 @@ class Game {
       if (back < 0) k = Math.max(k, smoothstep(0.1, -0.5, back));
       // (a bike in the air: behind the way it's flying, not the way it's
       // pointing, so a whip is seen side on and a flip doesn't spin the view)
-      if (this.isBike && T.airborne) k = Math.max(k, smoothstep(0.08, 0.3, T.airTime || 0));
+      if (bike && T.airborne) k = Math.max(k, smoothstep(0.08, 0.3, T.airTime || 0));
       // (and in a slide: behind the way it's going, so the bike's seen
       // crossed up with its back wheel hung out, not the world swinging round)
-      if (this.isBike && (T.slideK || 0) > 0.02) k = Math.max(k, 0.62 + 0.3 * T.slideK);
+      if (bike && (T.slideK || 0) > 0.02) k = Math.max(k, 0.62 + 0.3 * T.slideK);
       dx = lerp(p.fhx, vx, k);
       dz = lerp(p.fhz, vz, k);
     }
     const want = Math.atan2(-dz, dx);
     const diff = wrapAngle(want - c.yaw);
     // (a 4WD: a little looser, so you see it turn in and slide)
-    const four = this.isCar && !this.isBike;
+    const four = car && !bike;
     c.yaw = snap ? want : c.yaw + diff * (1 - Math.exp(-dt * (four ? 1.75 + spd * 0.08 : 2.2 + spd * 0.12)));
     const cs = this.input.camStick;
     if (this.state === 'ride' && (cs.x || cs.y)) {
       c.userYaw -= cs.x * dt * 2.8;
-      c.userPitch = clamp(c.userPitch + cs.y * dt * 1.4, -0.25, 0.7);
+      // (the drone: the stick flies it closer or further out)
+      if (m.drone) this.drone.zoomBy(Math.exp(cs.y * dt * 1.6));
+      else c.userPitch = clamp(c.userPitch + cs.y * dt * 1.4, -0.25, 0.7);
       c.userT = 0.9;
+    }
+    if (m.drone) {
+      // (- and = too, and the square brackets)
+      const ks = this.input.keys;
+      const dz = (ks.has('Minus') || ks.has('NumpadSubtract') || ks.has('BracketLeft') ? 1 : 0) - (ks.has('Equal') || ks.has('NumpadAdd') || ks.has('BracketRight') ? 1 : 0);
+      if (dz) this.drone.zoomBy(Math.exp(dz * dt * 1.6));
     }
     if (c.userT > 0 && !this._orbiting() && !(cs.x || cs.y)) c.userT -= dt;
     if (c.userT <= 0) {
@@ -6189,10 +6450,10 @@ class Game {
       c.userPitch = damp(c.userPitch, 0, 0.35, dt);
     }
     // swing out to a rear three-quarter view when the rooster tail is up so you can see it
-    c.rooster = damp(c.rooster || 0, clamp((this.effects.rooster || 0) * 1.6, 0, 1) * smoothstep(4, 12, spd), 0.9, dt);
+    c.rooster = damp(c.rooster || 0, clamp((hp ? 0 : this.effects.rooster || 0) * 1.6, 0, 1) * smoothstep(4, 12, spd), 0.9, dt);
     // (bashing a tinny: round to the side of it, clear of the water it throws
     // back at you, and it stays there from one bounce to the next)
-    if (this.spec.bash) {
+    if (spec.bash) {
       const bs = p.bs;
       if (bs && (bs.st !== 'flat' || bs.since < 0.1)) c.bashT = 1.6;
       else c.bashT = Math.max(0, (c.bashT || 0) - dt);
@@ -6206,30 +6467,33 @@ class Game {
 
     const fp = this.camMode === 4 && !this.wipe.on;
     // (your head, body and shoulders, right beside your eyes, out of the way)
-    if (this._fpArms !== fp) {
+    if (!hp && this._fpArms !== fp) {
       this._fpArms = fp;
       this.rider.setFirstPerson(fp);
     }
     // (a 4WD swaps its glass and rough inside for a proper cockpit)
     // (a boat: your own hands on its wheel, its gauges; the rider steps aside)
     // (a tinny has no helm: you look out of the driver's own eyes)
-    const helmFp = fp && !!this.spec.boat && !this.model.tiller;
-    if (this.model && this.model.setFirstPerson) this.model.setFirstPerson(fp && (this.isCar || helmFp), this.rider && this.rider.colors);
+    const helmFp = fp && !!spec.boat && !this.model.tiller;
+    if (!hp && this.model && this.model.setFirstPerson) this.model.setFirstPerson(fp && (car || helmFp), this.rider && this.rider.colors);
     // (in a 4WD's driver's seat the cockpit has your own arms on the wheel)
-    if (this.rider) this.rider.group.visible = this.riderShown(this.spec) && !helmFp && !(fp && this.isCar && !this.isBike);
+    if (!hp && this.rider) this.rider.group.visible = this.riderShown(spec) && !helmFp && !(fp && car && !bike);
     const near = fp ? 0.04 : 0.15;
     if (cam.near !== near) {
       cam.near = near;
       cam.updateProjectionMatrix();
     }
-    if ((fp || this.camMode === 3) && this.isCar && !this.isBike) {
+    if (m.drone) {
+      this._fpWas = false;
+      this.drone.update(this, dt, snap, look, target, p, spec);
+    } else if ((fp || this.camMode === 3) && car && !bike) {
       // in the 4WD: the driver's seat (right-hand drive), or on the bonnet
       const g = this.skiGroup;
       const ck = fp && this.model.cockpit;
       // (in the cockpit: at the driver's eyes, looking a touch down the road
       // so the dash and the gauges are in view; looking back, over the seats)
       const eL = ck ? (look ? ck.eyeBack : ck.eye) : null;
-      const eye = (ck ? eL.clone() : new THREE.Vector3(...(this.spec.car.bonnetCam || [1.05, 0.42, 0]))).applyMatrix4(g.matrixWorld);
+      const eye = (ck ? eL.clone() : new THREE.Vector3(...(spec.car.bonnetCam || [1.05, 0.42, 0]))).applyMatrix4(g.matrixWorld);
       const ahead = (ck ? new THREE.Vector3(eL.x + (look ? -10 : 10), eL.y + (look ? -0.5 : -1.0), eL.z) : new THREE.Vector3(12, 0.0, 0)).applyMatrix4(g.matrixWorld);
       cam.position.copy(eye);
       cam.up.set(T.ux, T.uy, T.uz).lerp(new THREE.Vector3(0, 1, 0), 0.4).normalize();
@@ -6270,7 +6534,7 @@ class Game {
       let hx = p.fhx * c0 + p.fhz * s0;
       let hz = p.fhz * c0 - p.fhx * s0;
       // (looking down past the bars and your hands to the water ahead)
-      let pitch = clamp(T.pitch, -0.6, 1.2) * 0.55 - (this.spec.standup ? 0.46 : 0.33);
+      let pitch = clamp(T.pitch, -0.6, 1.2) * 0.55 - (spec.standup ? 0.46 : 0.33);
       if (look) {
         // turn round to look over your shoulder at the wake
         hx = -p.fhx;
@@ -6289,7 +6553,7 @@ class Game {
         // behind and over the bars (the rider's head moves about; this is
         // steady, and the bars, your hands and the display stay in view)
         const gl = md.gripL.getWorldPosition(this._v), gr = md.gripR.getWorldPosition(new THREE.Vector3());
-        const su = !!this.spec.standup;
+        const su = !!spec.standup;
         eye.copy(gl).add(gr).multiplyScalar(0.5);
         eye.x -= p.fhx * (su ? 0.5 : 0.5);
         eye.z -= p.fhz * (su ? 0.5 : 0.5);
@@ -6312,7 +6576,7 @@ class Game {
       this._fpWas = true;
     } else if (this.camMode === 3) {
       // handlebar cam: rigidly on the ski, behind the rider's shoulders
-      const g = this.skiGroup;
+      const g = hp ? this.helm.r.group : this.skiGroup;
       const local = new THREE.Vector3(-0.55, 1.42, 0);
       cam.position.copy(local).applyMatrix4(g.matrixWorld);
       const look = new THREE.Vector3(8, 0.6, 0).applyMatrix4(g.matrixWorld);
@@ -6323,13 +6587,13 @@ class Game {
       this._fpWas = false;
       const rk = m.side ? 0 : Math.max(c.rooster, c.bash * 0.45);
       // (towing: back and up far enough to see over the boat on the trailer)
-      const tw = this.isCar && this.trailer && this.trailer.hitched && !m.side ? this.trailer.D.Lt * 0.8 + 1.5 : 0;
+      const tw = car && this.trailer && this.trailer.hitched && !m.side ? this.trailer.D.Lt * 0.8 + 1.5 : 0;
       // (a 4WD pulls away as it accelerates, the view opens into a corner)
       const cc = four ? carChase(c, T, dt, snap) : NO_CAR_CAM;
       // (a dirt bike off a jump: back and up a little, to see what the rider
       // does up there and where it's coming down; and going right round in
       // a flip the camera stays where it was, it doesn't climb with the nose)
-      const bk = !!this.isBike && !this.wipe.on;
+      const bk = !!bike && !this.wipe.on;
       c.air = damp(c.air || 0, bk && T.airborne && T.airTime > 0.25 && (T.tLand || 0) > 0.25 ? 1 : 0, 0.45, dt);
       const cp = bk ? clamp(T.pitch, -0.6, 0.9) * (1 - (T.tuck || 0)) : T.pitch;
       // (in a slide: in closer and lower, down where the dirt's flying)
@@ -6366,7 +6630,7 @@ class Game {
       cam.rotateZ(-T.roll * 0.1 * (1 - (c.air || 0)) + (bk ? (T.wobble || 0) * 0.04 : 0));
     }
     // (first person: a natural view, a little wider with speed)
-    const fovT = fp ? (this.isCar && !this.isBike ? 60 : this.spec.boat ? 66 : 72) + smoothstep(8, 32, spd) * (this.isCar ? 5 : 8) : m.fov + (four ? smoothstep(5, 28, spd) * 15 : smoothstep(8, 32, spd) * 14) - (m.dist > 0 ? (c.air || 0) * 9 : 0);
+    const fovT = fp ? (car && !bike ? 60 : spec.boat ? 66 : 72) + smoothstep(8, 32, spd) * (car ? 5 : 8) : m.fov + (four ? smoothstep(5, 28, spd) * 15 : smoothstep(8, 32, spd) * 14) - (m.dist > 0 ? (c.air || 0) * 9 : 0);
     // (up off a jump on a bike the view closes in on the rider: the hang at the top)
     c.fov = damp(c.fov, fovT, 0.4, dt);
     // (a pop off a lip: the view jumps wide for a moment as it's flung up)
@@ -6383,7 +6647,10 @@ class Game {
     this.syncFootBtn();
     this.syncTouch(dt);
     this.updateBoard(dt);
-    const T = this.phys.tele;
+    // (at the wheel of a mate's boat: that boat's gauges, as my hands have it)
+    const hp = this.isCar ? null : this.helm.live;
+    const P = hp || this.phys, S = hp ? this.helm.r.spec : this.spec;
+    const T = P.tele;
     const u = this.ui;
     const cch = this.uiCache;
     const set = (k, el, v) => {
@@ -6392,20 +6659,23 @@ class Game {
         el.textContent = v;
       }
     };
-    set('speed', u.speed, String(Math.round(T.speed * 3.6)));
+    set('speed', u.speed, String(Math.round((this.aboard.driving ? this.aboard.speed() : T.speed) * 3.6)));
     if (this.isCar) return this.updateCarHud(T, set, dt);
     const rn = clamp((T.rpmN - 0.11) / 0.89, 0, 1.03);
     u.rpmFill.style.transform = `scaleX(${clamp(0.08 + rn * 0.92, 0, 1).toFixed(3)})`;
-    const lim = this.audio.limiter || (T.rpmN > 1.02 && this.phys.ctrl.throttle > 0.5 ? 1 : 0);
-    const rpmTop = T.lcArmed ? this.spec.idleRpm + (this.spec.maxRpm - this.spec.idleRpm) * (((this.spec.launchRpm ?? 0.62) - 0.11) / 0.89) : this.spec.maxRpm;
-    const rpmShow = lim > 0.5 ? rpmTop - (Math.sin(performance.now() * 0.069) > 0 ? 0 : 350) : this.spec.idleRpm + (this.spec.maxRpm - this.spec.idleRpm) * Math.min(rn, 1);
+    const lim = this.audio.limiter || (T.rpmN > 1.02 && P.ctrl.throttle > 0.5 ? 1 : 0);
+    const rpmTop = T.lcArmed ? S.idleRpm + (S.maxRpm - S.idleRpm) * (((S.launchRpm ?? 0.62) - 0.11) / 0.89) : S.maxRpm;
+    // (a cammed motor at idle: the revs jump with every bark)
+    const lopeRpm = (S.lopeRpm || 0) * (T.lope || 0) * (T.lopeQ || 0);
+    const rpmShow = lim > 0.5 ? rpmTop - (Math.sin(performance.now() * 0.069) > 0 ? 0 : 350) : S.idleRpm + (S.maxRpm - S.idleRpm) * Math.min(rn, 1) + lopeRpm;
     set('rpm', u.rpmVal, String(Math.round(rpmShow / 50) * 50));
+    if (lopeRpm) u.rpmFill.style.transform = `scaleX(${clamp(0.08 + (rn + lopeRpm / (S.maxRpm - S.idleRpm)) * 0.92, 0, 1).toFixed(3)})`;
     u.rpmFill.classList.toggle('lim', lim > 0.5);
-    const trim = this.phys.trim;
+    const trim = P.trim;
     const lit = Math.round(trim * 4);
     // (a boat's power trim reads out like the gauge on the dash: trimmed in
     // below zero, up to 100% of the trim range, then the tilt)
-    const propBoat = this.spec.boat && this.spec.drive !== 'jet';
+    const propBoat = S.boat && S.drive !== 'jet';
     const fine = propBoat ? Math.round(trim * 40) : lit;
     if (cch.trim !== fine) {
       cch.trim = fine;
@@ -6413,17 +6683,17 @@ class Game {
         const k = i - 4;
         b.classList.toggle('on', k === 0 || (lit > 0 && k > 0 && k <= lit) || (lit < 0 && k < 0 && k >= lit));
       });
-      u.trimVal.textContent = this.spec.standup ? '—' : propBoat ? (trim > 0.7 ? 'TILT ' + Math.round(((trim - 0.7) / 0.3) * 100) + '%' : Math.round((trim / (trim < 0 ? 1 : 0.7)) * 100) + '%') : (lit > 0 ? '+' : '') + lit;
+      u.trimVal.textContent = S.standup ? '—' : propBoat ? (trim > 0.7 ? 'TILT ' + Math.round(((trim - 0.7) / 0.3) * 100) + '%' : Math.round((trim / (trim < 0 ? 1 : 0.7)) * 100) + '%') : (lit > 0 ? '+' : '') + lit;
     }
     // (a boat's prop: biting, venting near the surface, or right out)
-    const pump = this.spec.boat && this.spec.drive !== 'jet' ? (T.pumpLoad > 0.85 ? 'BITING' : T.pumpLoad > 0.3 ? 'VENTING' : 'AIR') : T.pumpLoad > 0.5 ? 'LOADED' : 'AIR';
+    const pump = S.boat && S.drive !== 'jet' ? (T.pumpLoad > 0.85 ? 'BITING' : T.pumpLoad > 0.3 ? 'VENTING' : 'AIR') : T.pumpLoad > 0.5 ? 'LOADED' : 'AIR';
     if (cch.pump !== pump) {
       cch.pump = pump;
       u.pumpVal.textContent = pump;
       u.pumpVal.classList.toggle('warn', pump === 'AIR' || pump === 'VENTING');
     }
     set('mode', u.modeVal, T.lcArmed ? 'LAUNCH' : T.lcLaunch > 0 ? 'GO' : lim > 0.5 ? 'LIMIT' : T.reverse > 0.05 ? (T.u < 0.5 ? 'R' : 'BRK') : T.power > 0.02 ? 'F' : 'N');
-    if (this.spec.turbo) set('boost', u.boostVal, Math.round((T.boost || 0) * 32) + ' psi');
+    if (S.turbo) set('boost', u.boostVal, Math.round((T.boost || 0) * 32) + ' psi');
     set('score', u.score, this.tricks.score.toLocaleString());
     set('best', u.best, this.tricks.best.toLocaleString());
     const live = this.tricks.live;
@@ -6524,6 +6794,8 @@ class Game {
     else if (inp.was('Enter') && this.state === 'ride' && this.mp.status === 'ready' && !this.chatOff) this.openChat();
     if (inp.was('KeyM')) this.toggleMute();
     if (inp.was('KeyY') && this.adOffer) this.doubleRace();
+    // (a mate asking to drive my boat: yes)
+    else if (inp.was('KeyY') && this.state === 'ride') this.crew.yes();
     // time and water belong to the shared world: only the admin moves them
     if ((inp.was('KeyT') && !(this.state === 'ride' && this.surf.on)) || inp.was('KeyV')) {
       if (!this.mp.adminKey) this.showHint('The time and the water are the same for everyone. The admin sets them.', 2.2);
@@ -6560,6 +6832,10 @@ class Game {
       if (inp.was('KeyB')) this.toggleLookBack();
       if (inp.was('KeyR') && !this.wipe.on) this.respawn(true);
       if (inp.was('Tab')) this.swapCraft();
+      // (aboard a boat: E sits you down and stands you up, Q by a mate's
+      // wheel asks for it. At that wheel they are the trim, as on your own)
+      if (inp.was('KeyE') && this.aboard.on && !this.aboard.driving) this.aboard.use();
+      if (inp.was('KeyQ') && this.aboard.on && !this.aboard.driving) this.aboard.useWheel();
     } else if (this.state === 'ride') {
       // (in a 4WD, C is 2WD/4WD and F works the cameras)
       if (this.isCar) {
@@ -6626,6 +6902,8 @@ class Game {
         if (inp.padPressed.has(PAD.LEFT)) this.toggleLookBack();
         if (inp.padPressed.has(PAD.DOWN) && !this.wipe.on) this.respawn(true);
         if (inp.padPressed.has(PAD.UP)) this.photo.enter();
+        if (inp.padWas(PAD.X) && this.aboard.on) this.aboard.driving ? this.aboard.useWheel() : this.aboard.use();
+        if (inp.padWas(PAD.B) && this.aboard.on && !this.aboard.driving) this.aboard.useWheel();
         return;
       }
       if (inp.padWas(PAD.VIEW)) this.isCar ? this.carLow() : this.toggleAls();
@@ -6724,6 +7002,11 @@ class Game {
       if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LT') + ' brake (hold when stopped to reverse) · ' + pb('LS') + ' steer · ' + pb('RB') + pb('LB') + ' gears · ' + pb('A') + ' boost · ' + pb('B') + ' handbrake · ' + pb('X') + ' diff locks · ' + pb('VIEW') + ' low range · ' + pb('DOWN') + ' recover';
       return this.mobile ? 'GAS to go, BRAKE to stop (hold it when stopped to reverse). <b>4WD</b>, <b>LOW</b> and <b>LOCKS</b> for the soft and steep stuff.' : '<kbd>W</kbd> gas · <kbd>S</kbd> brake (hold when stopped to reverse) · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>E</kbd><kbd>Q</kbd> gears · <kbd>Shift</kbd> boost · <kbd>Space</kbd> handbrake · <kbd>C</kbd> 2WD/4WD · <kbd>Z</kbd> low range · <kbd>X</kbd> diff locks · <kbd>R</kbd> recover';
     }
+    if (this.spec.tunnel) {
+      // (a racing cat: it stands up from a jog, floats off waves, and must not be stood up flat out)
+      if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LS') + ' steer · hold ' + pb('B') + ' to pop the bow up and steer to balance · let go and it drops · <b>not flat out</b>: above 110 km/h the wind gets under it and blows it over backwards · off a wave ' + pb('B') + ' floats it further, ' + pb('A') + ' puts the nose down';
+      return this.mobile ? 'Hold GAS to get going, then PULL BACK to pop the bow up. STEER to balance, let go and it drops. <b>Not flat out</b>: above 110 km/h the wind gets under it and blows it over backwards. Off a wave PULL BACK floats it further, LEAN FWD puts the nose down.' : '<kbd>W</kbd> gas, then hold <kbd>Space</kbd> to pop the bow up · <kbd>A</kbd><kbd>D</kbd> to balance · let go and it drops · <b>not flat out</b>: above 110 km/h the wind gets under it and blows it over backwards · off a wave <kbd>Space</kbd> floats it further, <kbd>Shift</kbd> puts the nose down (and slides it on the water)';
+    }
     if (this.spec.bash) {
       if (this.input.usingGamepad) return pb('RT') + ' gas · ' + pb('LS') + ' steer · get going, then hold ' + pb('B') + ' to stand it up and steer to balance · let go to slam it down, and hold again on the slam to bash · ' + pb('A') + ' slide';
       return this.mobile ? 'Hold GAS to get going, then move your thumb to PULL BACK to stand it up (it keeps the gas on). STEER to balance. Let go to slam it down, and pull again on the slam to bash.' : '<kbd>W</kbd> gas, then hold <kbd>Space</kbd> to stand it up · <kbd>A</kbd><kbd>D</kbd> to balance · let go to slam it down, and hold it again on the slam to bash · hold <kbd>Shift</kbd> to slide · <kbd>S</kbd> reverse';
@@ -6780,6 +7063,7 @@ class Game {
     if (document.activeElement !== nameEl && nameEl.value !== mp.nick) nameEl.value = mp.nick;
     nameEl.disabled = mp.status !== 'ready';
     $('mpPanel').hidden = !mp.lobbyId;
+    if (this.invite) this.invite.sync();
     $('btnChat').hidden = mp.status !== 'ready' || !!this.chatOff;
     this.boardT = 0;
   }
@@ -6794,18 +7078,21 @@ class Game {
     const r = await mp.joinLobby(id);
     if (r === 'kicked') this.showHint('The admin removed you from the lobbies. Try again in ' + Math.ceil(mp.kickedFor() / 60000) + ' min.', 3);
     else if (r === 'full') this.showHint('That lobby is full.', 2);
-    else if (r === 'ok') {
-      // spread everyone out at the start line
-      const off = (Math.random() - 0.5) * 30;
-      const s0 = this.startSpot();
-      // a 4WD stays in the car park (a little apart from the others)
-      if (this.isCar) this.resetAt(s0.x + off * 0.5, s0.z + (Math.random() - 0.5) * 6, s0.yaw);
-      else this.resetAt(SPAWN.x + off, SPAWN.z + Math.random() * 10, SPAWN.yaw);
-      this.safe.x = this.phys.px;
-      this.safe.z = this.phys.pz;
-      this.syncSki();
-      this.snapCamera();
-    } else if (r === 'error') this.showHint('Could not join right now. Try again in a moment.', 2.5);
+    else if (r === 'ok') this.lobbySpot();
+    else if (r === 'error') this.showHint('Could not join right now. Try again in a moment.', 2.5);
+  }
+
+  // just joined a lobby: spread everyone out at the start line
+  lobbySpot() {
+    const off = (Math.random() - 0.5) * 30;
+    const s0 = this.startSpot();
+    // a 4WD stays in the car park (a little apart from the others)
+    if (this.isCar) this.resetAt(s0.x + off * 0.5, s0.z + (Math.random() - 0.5) * 6, s0.yaw);
+    else this.resetAt(SPAWN.x + off, SPAWN.z + Math.random() * 10, SPAWN.yaw);
+    this.safe.x = this.phys.px;
+    this.safe.z = this.phys.pz;
+    this.syncSki();
+    this.snapCamera();
   }
 
   updateBoard(dt) {
@@ -6968,7 +7255,12 @@ class Game {
     const walking = live && !!this.walker;
     const surfing = live && this.surf.on;
     const riding = live && !walking && !surfing;
-    const ctl = this.input.update(dt, T.speed / this.spec.top);
+    // (at the wheel of a mate's boat: its speed is what the steering goes by)
+    const wheel = walking && this.aboard.driving;
+    // (my boat, me up from the wheel and a mate driving it)
+    const crewed = this.state === 'ride' && !this.wipe.on && !!this.walker && !!this.spec.boat && !!this.crew.driving;
+    const ctl = this.input.update(dt, wheel ? this.aboard.speed() / (this.aboard.spec().top || 30) : T.speed / this.spec.top);
+    if (wheel) this.aboard.drive(ctl);
     // on foot: the same controls walk you about (Shift runs, Space jumps)
     const wIn = this._wIn || (this._wIn = { fwd: 0, side: 0, run: false, jump: false, tank: false });
     if (walking) {
@@ -7017,33 +7309,61 @@ class Game {
       if (this.isCar) p.ctrl.boost = p.ctrl.handbrake = 0;
       // (parked: the handbrake's on while you're out)
       if (this.isCar && this.walker) p.ctrl.handbrake = 1;
+      // (my boat with a mate at the wheel: their hands on it, crew.js. A
+      // menu open over my game does not take the boat out of their hands)
+      if (crewed) this.crew.steer(p.ctrl, dt);
     }
+    // (my boat under way with me up from the wheel: it still hits things)
+    const adrift = (walking || crewed) && !!this.spec.boat && T.speed > 1.5;
     this.input.endFrame();
     // anchored, rafted up or beached (skis and boats)
-    this.mooring.update(dt, riding);
+    // (a mate at the wheel: their gas takes it off the anchor, as mine would)
+    this.mooring.update(dt, riding || crewed);
 
     PAINT_T.value = now / 1000;
     if (this.ui) this.tickTrial();
     // --- simulate ----------------------------------------------------------
     // wave-riding help in the wave zone
-    p.assist = MAP.noZone || params.get('assist') === '0' ? 0 : smoothstep(0.02, 0.3, this.waves.zoneMask(p.px, p.pz));
+    p.assist = this.waveHelp(p.px, p.pz);
     const steps = clamp(Math.round(dt / FIXED), 1, 12);
     const h = dt / steps;
     this.wakeClock = (this.wakeClock || 0) + dt; // (steady: the game clock is nudged to match the world's)
-    this.traffic.extra = this.driverWakes(riding);
+    this.traffic.extra = this.driverWakes(riding || adrift);
     this.traffic.update(p.time + dt, dt, this.camera.position, this.state === 'ride' ? { x: p.px, z: p.pz } : null);
     if (this.isCar) p.tow = this.towLoad();
     for (let i = 0; i < steps; i++) {
       p.step(h);
-      if (this.harbourScene && riding) this.wallHit(i === steps - 1);
+      if (this.harbourScene && (riding || adrift)) this.wallHit(i === steps - 1);
     }
-    if (riding) this.boatHit();
+    if (riding || adrift) this.boatHit();
+    // (my boat with a mate at the wheel goes where their copy of it goes)
+    if (crewed) this.crew.follow(p, dt);
+    // (and a mate's boat with me at its wheel is run here, from my hands)
+    if (this.helm.on && !this.aboard.driving) this.helm.stop();
+    if (this.helm.on) this.helm.step(steps, h, wheel ? ctl : null);
     this.syncWorldClock(dt);
     this.waves.update(dt);
     const time = p.time;
 
     this.syncSki();
     this.model.update(T, dt);
+    // a big cam's idle: the hull hops and rocks with each bark, and the engine
+    // sound keeps the same time (src/lope.js)
+    const lope = this.model.lope;
+    T.lope = lope ? lope.e : 0;
+    T.lopeQ = lope ? lope.q : 0;
+    // (at the wheel of a mate's cammed boat: its beat, for the rev counter
+    // and the engine I hear, which are that boat's while I drive it)
+    const hl = this.helm.live;
+    if (hl) {
+      const ml = this.helm.r.model && this.helm.r.model.lope;
+      hl.tele.lope = ml ? ml.e : 0;
+      hl.tele.lopeQ = ml ? ml.q : 0;
+    }
+    if (lope) {
+      lope.pose(this.skiGroup);
+      if (lope.beat && riding) this.input.rumble(0.2, 0.42, 110, false);
+    }
     if (this.walker) this.updateWalk(dt, wIn, walking);
     if (this.surf.on) this.surf.update(dt, ctl, surfing);
     // (surfing: the effects, the surf and the light follow you, not the craft)
@@ -7094,13 +7414,15 @@ class Game {
       }
       if (T.slam > 0) {
         const s = clamp(T.slam, 0.15, 1);
-        this.audio.tinSlam(s);
+        // (a tin belly bangs, an inflatable's tubes whump)
+        if (this.spec.tunnel) this.audio.tubeSlam(s);
+        else this.audio.tinSlam(s);
         this.cam.shake = Math.max(this.cam.shake, s * 0.9);
         this.input.rumble(0.4 + 0.6 * s, 0.6 * s + 0.2, 140 + 160 * s);
         this.effects.impactFlag = this.effects.smallImpact = 0;
       }
       if (T.lost) this.tricks.bashLost = true;
-      T.dig = T.slam = T.lost = 0;
+      T.dig = T.slam = T.lost = T.blown = 0;
     }
     if (this.effects.impactFlag > 2.4) {
       const s = clamp((this.effects.impactFlag - 2) / 9, 0.1, 1);
@@ -7186,7 +7508,9 @@ class Game {
     }
     if (this.cops.active) {
       if (this.cops.busy && (this.spec.id !== this.copSpecId || this.isCar)) this.cops.cancel('swap');
-      this.cops.update(dt, time, p, this.spec, this.state === 'ride' && !this.wipe.on && !this.walker, smoothstep(0.55, 0.22, this.sky.time.ambient));
+      // (a mate at the wheel of my boat is driving my getaway for me: it is
+      // still being driven, not left sitting)
+      this.cops.update(dt, time, p, this.spec, this.state === 'ride' && !this.wipe.on && (!this.walker || !!this.crew.driving), smoothstep(0.55, 0.22, this.sky.time.ambient));
     }
     this.audio.siren(this.state === 'ride' ? this.cops.siren() : 0, this.cops.near < 70);
     // money jobs: a taxi fare, lost cargo, the ski hire shacks' takings
@@ -7232,8 +7556,9 @@ class Game {
         } else if (this.isBike) {
           this.bikeTricks.update(dt, p);
           this.bikeAirHint(dt);
-        } else if (!this.isCar) this.tricks.update(dt, p);
-        this.progressTick(dt);
+        } else if (!this.isCar && !adrift) this.tricks.update(dt, p);
+        // (up from the wheel, or a mate driving: nothing earned or counted)
+        if (!adrift) this.progressTick(dt);
         if (!this.surf.on) this.checkWipeout(dt);
         // top 3 this week? (a crown over your name online)
         this.crownT = (this.crownT ?? 5) - dt;
@@ -7244,7 +7569,7 @@ class Game {
         this.missionT = (this.missionT || 0) - dt;
         if (this.missionT <= 0) {
           this.missionT = 0.25;
-          this.missionEvent('speed', T.speed * 3.6);
+          if (!adrift) this.missionEvent('speed', T.speed * 3.6);
         }
         if (T.trickTry) this.trickTryHint();
         // remember a safe spot to reset to (a 4WD: all four wheels down,
@@ -7326,6 +7651,11 @@ class Game {
 
     // other riders, their name tags and the lobby board
     this.mp.update(dt, this.camera.position);
+    // (on a mate's boat: carried along with it, camera and all)
+    this.aboard.sync();
+    this.aboard.watch(dt);
+    this.crew.update(dt);
+    this.invite.watch(dt);
     if (this.state === 'ride' && !this.wipe.on) this.sprayHits(dt);
     this.wildlife.update(dt, time, p, this.state === 'ride' && !this.wipe.on);
     this.wetLens.update(dt);
@@ -7362,9 +7692,11 @@ class Game {
     // (out walking: the engine ticks over quietly behind you)
     // (surfing: the engine you hear is the tow buddy's, or your own ticking
     // over where you left it, quieter the further off it is)
-    const eng = this.surf.on ? this.surf.engine(T, p) : null;
+    // (at the wheel of a mate's boat: that boat's engine, as my hands have it)
+    const eng = this.surf.on ? this.surf.engine(T, p) : null, hp = this.helm.live;
     this.audio.far = eng ? eng.vol : 1;
-    this.audio.update(eng ? eng.T : T, eng ? eng.ctrl : p.ctrl, this.effects.sprayLevel, this.state !== 'ride' || !!this.walker || (this.surf.on && !eng.on), dt);
+    if (hp && !eng) this.audio.update(hp.tele, hp.ctrl, 0, this.state !== 'ride', dt);
+    else this.audio.update(eng ? eng.T : T, eng ? eng.ctrl : p.ctrl, this.effects.sprayLevel, this.state !== 'ride' || (!!this.walker && !(this.aboard.on && this.aboard.on.own && T.speed > 1.5)) || (this.surf.on && !eng.on), dt);
     // controller rumble follows the engine; hits and landings jolt it
     const rumbling = this.state === 'ride' && !this.wipe.on;
     this.input.rumbleEngine(rumbling ? 0.12 + 0.55 * T.power * T.pumpLoad + (this.audio.limiter || 0) * 0.6 + (T.lcArmed ? 0.35 : 0) : 0, dt);
@@ -7385,20 +7717,23 @@ class Game {
   // where: 'lagoon', 'zone', 'circle' (the race circle) or 'race' with the
   // start-grid spot
   // ran into a boat: bounce off it, and a hard hit is a wipeout
-  boatHit() {
-    const p = this.phys;
+  // (p: my own craft, or a mate's boat that is run here while I hold its
+  // wheel: that one bounces off things too, but a wipeout is its owner's)
+  boatHit(p = this.phys) {
+    const mine = p === this.phys;
     const hit = this.traffic.hit(p.px, p.py, p.pz) || this.cops.hit(p.px, p.py, p.pz);
     if (!hit) return;
-    if (this.cops.boats.includes(hit.boat)) this.cops.bumped();
     p.px += hit.nx * hit.pen;
     p.pz += hit.nz * hit.pen;
     const rvx = p.vx - hit.vx, rvz = p.vz - hit.vz;
     const vn = rvx * hit.nx + rvz * hit.nz;
+    // (the police: a bump counts towards being busted, and a ski hit hard spins out)
+    if (mine && hit.cop) this.cops.bumped(hit, -vn);
     if (vn < 0) {
       p.vx -= 1.4 * vn * hit.nx;
       p.vz -= 1.4 * vn * hit.nz;
     }
-    if (-vn > 7) this.startWipeout('HIT A BOAT');
+    if (mine && -vn > (hit.ski ? 12 : 7)) this.startWipeout(hit.ski ? 'HIT A POLICE SKI' : 'HIT A BOAT');
     else if (-vn > 1.5) {
       this.cam.shake = Math.max(this.cam.shake, 0.5);
       this.audio.slap(0.8);
@@ -7408,8 +7743,8 @@ class Game {
 
   // HARBOUR CITY: the quay walls, pontoons and moored boats are solid (you
   // bounce off them), and the bridges have a roof: mind your head
-  wallHit(last) {
-    const H = MAP.harbour, p = this.phys, sp = this.spec;
+  wallHit(last, p = this.phys, sp = this.spec, top = this.craftTop || 1.6) {
+    const H = MAP.harbour, mine = p === this.phys;
     const L = sp.L || 3.3, B = sp.B || 1.2;
     const fx = p.fhx, fz = p.fhz, rx = -fz, rz = fx;
     const n = this._wn || (this._wn = { x: 0, z: 0 });
@@ -7436,11 +7771,10 @@ class Game {
           p.vz *= 0.985;
           this.wallVn = Math.max(this.wallVn || 0, -vn);
         }
-        if (this.race.state === 'run') this.raceTouched = true;
+        if (mine && this.race.state === 'run') this.raceTouched = true;
       }
     }
     // the bridges: the arch over a canal is a roof
-    const top = this.craftTop || 1.6;
     const bx = p.px + fx * L * 0.42, bz = p.pz + fz * L * 0.42;
     const ceil = Math.min(H.ceilingAt(bx, bz), H.ceilingAt(p.px, p.pz));
     if (ceil < 1e6 && p.py + top > ceil) {
@@ -7466,16 +7800,18 @@ class Game {
     }
     if (!last) return;
     // under a bridge right now? (the trick book and the challenges count them)
-    const r = H.bridgeAt(p.px, p.pz);
-    const under = r && Math.abs(r.u) < CANAL_W / 2 ? r.b : null;
-    if (under !== this.underBridge) {
-      if (under) this.passBridge(under);
-      this.underBridge = under;
+    if (mine) {
+      const r = H.bridgeAt(p.px, p.pz);
+      const under = r && Math.abs(r.u) < CANAL_W / 2 ? r.b : null;
+      if (under !== this.underBridge) {
+        if (under) this.passBridge(under);
+        this.underBridge = under;
+      }
     }
     if (this.wallVn) {
       const v = this.wallVn;
       this.wallVn = 0;
-      if (v > 9.5 && !this.wipe.on) this.startWipeout('HIT THE QUAY');
+      if (mine && v > 9.5 && !this.wipe.on) this.startWipeout('HIT THE QUAY');
       else if (v > 1.5) {
         this.cam.shake = Math.max(this.cam.shake, Math.min(1, v / 8));
         this.audio.slap(Math.min(1, v / 6));
@@ -7485,7 +7821,7 @@ class Game {
     if (this.bonk) {
       const v = this.bonk;
       this.bonk = 0;
-      if (v > 6 && !this.wipe.on) this.startWipeout('HIT THE BRIDGE');
+      if (mine && v > 6 && !this.wipe.on) this.startWipeout('HIT THE BRIDGE');
       else this.cam.shake = Math.max(this.cam.shake, 0.6);
     }
     if (this.tooTall) {
@@ -7528,11 +7864,18 @@ class Game {
       const f = this._dwv || (this._dwv = new THREE.Vector3());
       f.set(1, 0, 0).applyQuaternion(r.quat);
       const l = Math.hypot(f.x, f.z) || 1;
-      slot(id, sp, r.pos.x, r.pos.z, f.x / l, f.z / l, Math.hypot(r.vel.x, r.vel.z), false);
+      // (a mate's boat with me at its wheel is run here: its own wake does
+      // not push it, the same as mine does not push me)
+      slot(id, sp, r.pos.x, r.pos.z, f.x / l, f.z / l, Math.hypot(r.vel.x, r.vel.z), this.helm.r === r);
     }
-    // (the police boats on a police job)
+    // (the police boats on a police job: the nearest that is under way, two on
+    // Ultra, none on the light graphics. Every wake costs every wave sample, so
+    // not the parked roadblock or the far ones. Their white water shows anyway.)
+    let copWakes = this.quality.lite ? 0 : this.quality.ultra ? 2 : 1;
     this.cops.boats.forEach((b, i) => {
-      if (b.on) slot('cop' + i, COP_WAKE, b.x, b.z, b.dx, b.dz, b.v, false);
+      if (!b.on || b.v < 3 || copWakes <= 0 || Math.hypot(b.x - p.px, b.z - p.pz) > 320) return;
+      copWakes--;
+      slot('cop' + i, COP_WAKE, b.x, b.z, b.dx, b.dz, b.v, false);
     });
     // forget boats that have gone (or a different boat of yours)
     for (const [k, c] of cache) if (now - c.seen > 5) cache.delete(k);
@@ -7617,7 +7960,7 @@ class Game {
     if (this.rigT < RIG_LIMIT) m.push({ x: ((MAP.coast && MAP.coast.park) || CAR_PARK).x, z: ((MAP.coast && MAP.coast.park) || CAR_PARK).z, c: '#e8c43a', bay: true });
     if (this.school && this.school.mark) m.push(this.school.mark);
     if (this.drag.on && !this.isCar) m.push({ x: this.drag.mark.x, z: this.drag.mark.z, c: '#ff8a1f', label: 'DRAG' });
-    if (this.cops.busy && this.cops.drop) m.push({ x: this.cops.drop.x, z: this.cops.drop.z, c: '#3dff7a', label: 'DROP' });
+    this.cops.marks(m);
     const tx = this.taxi.mark();
     if (tx) m.push(tx);
     for (const it of this.salvage.dots()) m.push({ x: it.x, z: it.z, c: it.kind === 'gold' ? '#ffd23a' : '#c48cff', bay: true });
@@ -7733,13 +8076,15 @@ class Game {
     }
     if (this.cops.on && !car) {
       head('POLICE MISSIONS · START HERE');
-      const c = this.career.data.cops[MAP.id] || [0, 0, 0];
       const fits = this.cops.fits(this.spec);
-      COP_JOBS.forEach((j, i) => {
-        const done = i === 2 ? (c[2] ? 'survived ' + c[2] + '×' : '') : c[i] ? 'best ' + clock(c[i]) : '';
-        const pay = money(Math.round(j.pay * this.mapMult()));
-        big(j.name, fits ? pay + (done ? ' · ' + done : '') + ' · ' + j.text : 'Too big to run from anyone', () => this.goCops(j.id), !fits).classList.add('rg-cop');
-      });
+      for (const j of COP_JOBS) {
+        // (the stars: how hot it gets; a mission's first time pays more)
+        const r = this.career.copDone(j.id);
+        const pay = money(Math.round(j.pay * (r ? 1 : FIRST_BONUS) * this.mapMult()));
+        const b = big(j.name + ' ' + '★'.repeat(j.stars), fits ? pay + (r ? ' · done ' + r[0] + '× · best ' + clock(r[1]) : ' the first time') + ' · ' + j.text : 'Too big to run from anyone', () => this.goCops(j.id), !fits);
+        b.classList.add('rg-cop');
+        if (r) b.classList.add('rg-done');
+      }
     }
     head('OTHER MAPS');
     for (const m of MAPS) {
