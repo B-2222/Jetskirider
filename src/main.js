@@ -355,6 +355,8 @@ class Game {
       // a gentle beach: the wash is a thin line of foam, not a wide band
       this.ocean.uniforms.uShoreW.value = 0.35;
     }
+    // QUOKKA POINT: a thin line of wash on the rocks and the bay's beach
+    if (MAP.point) this.ocean.uniforms.uShoreW.value = 0.45;
     // HARBOUR CITY: quays, town, bridges, people; spray lands on what is solid
     if (MAP.harbour) {
       this.harbourScene = new HarbourScene({ harbour: MAP.harbour, scene: this.scene });

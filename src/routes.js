@@ -47,6 +47,12 @@ export const TRAFFIC = {
     { type: 'cargo', loop: [0, 1780, 1900, 160, 0], v: 7.5, dir: 1 },
     { type: 'cat37', loop: [-300, 1150, 1100, 260, -0.05], v: 15, dir: 1 },
   ],
+  // (well out to sea: the bay and the point are for the surf)
+  point: [
+    { type: 'fishing', loop: [900, 900, 420, 240, 0.3], v: 4.5, dir: 1 },
+    { type: 'sail', loop: [-700, 1300, 280, 160, -0.2], v: 3.4, dir: -1 },
+    { type: 'cargo', loop: [200, 1500, 1500, 300, 0.1], v: 7.5, dir: 1 },
+  ],
   gorge: [], // only jet skis on the river
   // (paths are laid by hand round the quays, through the harbour mouth)
   harbour: [
