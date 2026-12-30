@@ -30,8 +30,13 @@
 // and, to tell which half of the fix does it (?probe=why):
 //   cuttop   the new cut, thrown away first as it used to be (water.js)
 //   cutoldfn the cut worked out as it was at first, thrown away last (surf.js)
-// Every test start is on the same graphics (the light ones from their first
-// step: quality.js), so the starts differ in the switch alone.
+// Every one of those test starts is on the same graphics (the light ones from
+// their first step: quality.js), so the starts differ in the switch alone.
+// A computer plays on the full graphics unless it is a slow one, and no test
+// start had ever been on them. So on a computer, once the fix has kept its
+// picture on the light graphics, two more starts follow (2026-12-30):
+//   full     the game as it is now, on the full graphics (quality.js)
+//   ultra    and on ULTRA (quality.js)
 export const PROBE = (typeof window !== 'undefined' && window.jrProbe) || {};
 // how long a start has to keep its picture to pass
 export const PROBE_MS = PROBE.ms || 40000;

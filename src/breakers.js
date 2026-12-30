@@ -395,7 +395,12 @@ export class Breakers {
     // a device its whole 3D picture: main.js sets it)
     this.ocean.uniforms.uSurfCut.value = n > 0 && !PROBE.nocut && !this.noCut ? 1 : 0;
 
+    // (the white water a wave throws is drawn more solid on the light graphics:
+    // the full ones have a glow that fills it out into a cloud, and without
+    // it the same drops look thin and grey: quality.js sets sprayGain)
+    this.spray.gain = this.sprayGain || 1;
     this.effects(dt, t, ski, density);
+    this.spray.gain = 1;
     this.rider(t, ski);
   }
 

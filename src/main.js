@@ -5379,6 +5379,16 @@ class Game {
     this.setCam((this.camMode + 1) % 7);
   }
 
+  // How much of a breaking wave's spray is thrown. The light graphics halve
+  // every other spray, but a wave with half its spray looks like a smaller
+  // wave with holes in its white water, and all of it is under two thousand
+  // drops: the light graphics have room for six thousand. So a wave keeps all
+  // of its spray on their first step, and loses it slowly on the lower ones.
+  get surfSpray() {
+    const d = this.effects.density;
+    return this.quality && this.quality.lite ? Math.min(1, d * 2) : d;
+  }
+
   // is the drone the camera right now? (on foot and on a surfboard the
   // cameras are their own; at the wheel of a mate's boat it films that boat)
   droneOn() {
@@ -7461,7 +7471,7 @@ class Game {
     this.effects.wash.update(dt, surfAt, this.foam, null, this.effects.density);
     // breaking surf: lips, barrels, spray and whitewater foam (only nearby)
     if (Math.hypot(fx0 - WAVE_ZONE.x, fz0 - WAVE_ZONE.z) < 2400) {
-      this.breakers.update(dt, time, this.surf.on ? this.surf.proxy : p, this.effects.density);
+      this.breakers.update(dt, time, this.surf.on ? this.surf.proxy : p, this.surfSpray);
       if (this.surf.on) this.surf.lip(this.breakers);
       else if (this.breakers.lipHit > 0.06 && this.state === 'ride' && !this.wipe.on) this.lipHit(dt);
     } else this.breakers.hide();
