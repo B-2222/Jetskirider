@@ -10,6 +10,8 @@ const { judge, read, notesFor, BURST, RATE } = await import('../src/save-rules.j
 const { SKIS } = await import('../../src/specs.js');
 const { BOOK, CHALLENGES } = await import('../../src/progress.js');
 const { MISSIONS, TRICK_SCHOOL } = await import('../../src/missions.js');
+const { shopStock, stockedBetween } = await import('../../src/pearlshop.js');
+const { PEARL_KEYS } = await import('../../src/cosmetics.js');
 
 const raw = (c) => JSON.parse(Career.pack(c.data));
 const T0 = Date.now();
@@ -336,6 +338,236 @@ test('the monthly wrap needs the riding, not just the word for it', () => {
   e.data.cos.push('wrap:' + m.wrap);
   const q = judge(s.P, s.M, raw(e), T0 + 60000);
   assert.ok(q.changed && !q.d.cos.includes('wrap:' + m.wrap));
+});
+
+// ------------------------------------------------------------ season pass, Pearls
+const { itemOf } = await import('../../src/cosmetics.js');
+const itemOfTest = (k) => !!itemOf(...k.split(':'));
+const { SEASONS, TIER_AT, PASS_TOTAL, PASS_DAY_MAX, PTS, tierOf, tierLoot } = await import('../../src/pass.js');
+const S1 = SEASONS[0];
+const inSeason = TODAY >= S1.from && TODAY <= S1.to;
+// a day as the game plays it: the streak, some riding, the dailies
+const passDay = (c, day, mins, dailies) => {
+  c.ridden(mins * 60, 900);
+  c.passEvent(day, 'streak');
+  for (let i = 0; i < mins; i++) c.passEvent(day, 'ride', 60);
+  for (let i = 0; i < dailies; i++) c.passEvent(day, 'daily');
+  if (dailies === 3) c.passEvent(day, 'sweep');
+};
+
+test('pass: the tiers add up, and every tier gives something', () => {
+  assert.equal(TIER_AT.length, 51);
+  assert.equal(PASS_TOTAL, 4000);
+  assert.equal(PASS_DAY_MAX, 130);
+  assert.equal(tierOf(39), 0);
+  assert.equal(tierOf(40), 1);
+  assert.equal(tierOf(PASS_TOTAL + 5000), 50);
+  for (const s of SEASONS) {
+    assert.equal(s.tiers.length, 50);
+    for (const rs of s.tiers) {
+      assert.ok(rs.length >= 1);
+      for (const r of rs) assert.ok(r.p > 0 || r.c > 0 || r.e > 0 || (r.i && itemOfTest(r.i)), JSON.stringify(r));
+    }
+    // (every pass item in the shop is on a tier of its season, and the other way round)
+    const all = tierLoot(s, 0, 50);
+    assert.equal(new Set(all.items).size, all.items.length);
+    assert.equal(all.pearls, 1740);
+    // (the Galaxy wrap is the last thing on the pass)
+    assert.ok(s.tiers[49].some((r) => r.i === 'wrap:galaxy'));
+  }
+});
+
+test('pass: an honest day of riding and dailies goes through untouched', { skip: !inSeason }, () => {
+  const c = rich();
+  let { P, M } = start(raw(c));
+  passDay(c, TODAY, 25, 3);
+  assert.equal(c.data.pass.pts, 10 + 25 + 60 + 30);
+  assert.equal(c.data.pass.t, tierOf(125));
+  const r = judge(P, M, raw(c), T0 + 25 * 60000);
+  assert.deepEqual([r.changed, r.flags], [false, []]);
+  assert.equal(r.d.pass.pts, 125);
+  assert.equal(r.d.prl.n, 40);
+  assert.ok(r.d.cos.includes('fit:s1-boardwalk'));
+  assert.equal(r.d.crates, c.data.crates);
+});
+
+test('pass: riding points stop at the day\'s limit, and need the riding', { skip: !inSeason }, () => {
+  const c = rich();
+  passDay(c, TODAY, 90, 0);
+  assert.equal(c.data.pass.rd, PTS.rideMax);
+  assert.equal(c.data.pass.pts, PTS.streak + PTS.rideMax);
+  // the same points claimed with no time ridden: only the part that needs no riding
+  const e = rich();
+  const { P, M } = start(raw(e));
+  e.data.pass = { id: S1.id, pts: 125, t: 3, b: 0, day: TODAY, rd: 25, rs: 0 };
+  const r = judge(P, M, raw(e), T0 + 30000);
+  assert.ok(r.changed && r.flags.some((f) => f[0] === 'pass'));
+  assert.ok(r.d.pass.pts <= 103);
+});
+
+test('pass: points typed in by hand are cut to a day\'s worth, and the rewards go back', { skip: !inSeason }, () => {
+  const c = rich();
+  const { P, M } = start(raw(c));
+  c.ridden(3600, 900);
+  c.data.pass = { id: S1.id, pts: PASS_TOTAL, t: 30, b: 0, day: TODAY, rd: 30, rs: 0 };
+  const loot = tierLoot(S1, 0, 30);
+  c.data.prl = { n: loot.pearls, e: loot.pearls, s: 0, b: 0 };
+  c.data.cos.push(...loot.items);
+  c.data.crates += loot.crates;
+  c.data.elite += loot.elite;
+  const r = judge(P, M, raw(c), T0 + 3600000);
+  assert.ok(r.changed);
+  assert.ok(r.d.pass.pts <= PASS_DAY_MAX + 20);
+  assert.equal(r.d.pass.t, tierOf(r.d.pass.pts));
+  assert.equal(r.d.prl.e, tierLoot(S1, 0, r.d.pass.t).pearls);
+  assert.ok(r.d.prl.n <= r.d.prl.e);
+  assert.ok(!r.d.cos.includes('wrap:s1-swell') && !r.d.cos.includes('fit:s1-champ'));
+  assert.ok(r.d.elite <= 1);
+  // and saving again and again the same day gets no further
+  let s = { P: read(JSON.parse(Career.pack(r.d))), M: r.notes };
+  for (let i = 0; i < 5; i++) {
+    const d = new Career();
+    d.data = JSON.parse(JSON.stringify(s.P));
+    d.data.pass.pts += 100;
+    const q = judge(s.P, s.M, raw(d), T0 + 3600000 + (i + 1) * 60000);
+    s = { P: read(JSON.parse(Career.pack(q.d))), M: q.notes };
+  }
+  assert.ok(s.P.pass.pts <= PASS_DAY_MAX + 20, s.P.pass.pts + ' points');
+});
+
+test('pass: a whole honest season is never touched, and finishes the pass', { skip: !inSeason }, () => {
+  const c = rich();
+  let { P, M } = start(raw(c));
+  let now = T0;
+  const realNow = Date.now;
+  try {
+    for (let day = TODAY; day <= Math.min(S1.to, TODAY + 55); day++) {
+      // (the server's clock moves on with the days)
+      now = T0 + (day - TODAY) * 86400000 + 30 * 60000;
+      Date.now = () => now;
+      passDay(c, day, 25, day % 3 === 0 ? 3 : 2);
+      const r = judge(P, M, raw(c), now);
+      assert.deepEqual([r.changed, r.flags, day], [false, [], day]);
+      P = read(JSON.parse(Career.pack(r.d)));
+      M = r.notes;
+    }
+  } finally {
+    Date.now = realNow;
+  }
+  // (the pass takes about six weeks of days like these: not once the season is nearly over)
+  if (S1.to - TODAY < 45) return;
+  assert.equal(c.data.pass.t, 50);
+  assert.ok(c.data.cos.includes('wrap:s1-swell'));
+  assert.ok(c.data.cos.includes('wrap:galaxy'));
+  assert.ok(c.data.prl.e >= 1740);
+});
+
+test('Pearls: the shop takes Pearls, never cash, and the server checks the sums', { skip: !inSeason }, () => {
+  const c = rich();
+  let { P, M } = start(raw(c));
+  // (three good days: tiers 1 to 6, 130 Pearls)
+  const realNow = Date.now;
+  let now = T0;
+  try {
+    for (let d = 0; d < 3; d++) {
+      now = T0 + d * 86400000 + 30 * 60000;
+      Date.now = () => now;
+      passDay(c, TODAY + d, 30, 3);
+      const r = judge(P, M, raw(c), now);
+      assert.deepEqual([r.changed, r.flags], [false, []]);
+      P = read(JSON.parse(Career.pack(r.d)));
+      M = r.notes;
+    }
+    assert.equal(c.pearls, 130);
+    const cash = c.cash;
+    // (what the shop has in on that day: something dear, something cheap,
+    // and something it does not have)
+    const day = dayNow();
+    const stock = shopStock(day);
+    const byCost = [...stock.featured, ...stock.daily].map((k) => ({ k, it: itemOf(...k.split(':')) })).sort((a, b) => a.it.pearls - b.it.pearls);
+    const cheap = byCost[0], dear = byCost[byCost.length - 1];
+    const out = PEARL_KEYS.find((k) => !stockedBetween(k, day - 2, day + 2));
+    assert.ok(cheap.it.pearls <= 130 && dear.it.pearls > 130 && out);
+    assert.equal(c.buyCos(...dear.k.split(':')), 'poor');
+    assert.equal(c.buyCos('fit', 's1-champ'), 'owned'); // (a pass item is never for sale)
+    assert.equal(c.buyCos(...out.split(':')), 'gone'); // (not in today)
+    assert.equal(c.buyCos(...cheap.k.split(':')), 'ok');
+    assert.equal(c.pearls, 130 - cheap.it.pearls);
+    assert.equal(c.cash, cash);
+    const r = judge(P, M, raw(c), now + 60000);
+    assert.deepEqual([r.changed, r.flags], [false, []]);
+    assert.ok(r.d.cos.includes(cheap.k));
+    const keep = () => read(JSON.parse(Career.pack(r.d)));
+    const cheat = (f) => {
+      const e = new Career();
+      e.data = JSON.parse(JSON.stringify(r.d));
+      f(e.data);
+      return judge(keep(), r.notes, raw(e), now + 120000);
+    };
+    // a shop item with nothing paid, and Pearls out of thin air
+    let q = cheat((d) => {
+      d.cos.push(dear.k);
+      d.prl.n = 99999;
+      d.prl.b = 99999;
+    });
+    assert.ok(q.changed && !q.d.cos.includes(dear.k));
+    assert.equal(q.d.prl.n, 130 - cheap.it.pearls);
+    assert.equal(q.d.prl.b, 0);
+    // "spent" Pearls that were never paid out do not buy anything
+    q = cheat((d) => {
+      d.cos.push(dear.k);
+      d.prl.s += dear.it.pearls;
+    });
+    assert.ok(q.changed && !q.d.cos.includes(dear.k));
+    assert.ok(q.flags.some((f) => f[0] === 'pearls spent'));
+    assert.equal(q.d.prl.s, 130);
+    // something the shop has not had in, even with the Pearls for it
+    const left = 130 - cheap.it.pearls;
+    const oi = itemOf(...out.split(':'));
+    const small = PEARL_KEYS.map((k) => ({ k, it: itemOf(...k.split(':')) })).find((x) => x.it.pearls <= left && !stockedBetween(x.k, day - 2, day + 2));
+    if (small) {
+      q = cheat((d) => {
+        d.cos.push(small.k);
+        d.prl.n -= small.it.pearls;
+        d.prl.s += small.it.pearls;
+      });
+      assert.ok(q.changed && !q.d.cos.includes(small.k));
+      assert.ok(q.flags.some((f) => f[0] === 'not in shop'));
+    } else assert.ok(oi);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('pass: a game page from before the pass does not lose it', { skip: !inSeason }, () => {
+  const c = rich();
+  passDay(c, TODAY, 30, 3);
+  const { P, M } = start(raw(c));
+  // (the old page: the same save without the pass, Pearls or their items)
+  const old = raw(c);
+  delete old.pass;
+  delete old.prl;
+  old.cos = old.cos.filter((k) => !/:(s1|q)-/.test(k));
+  const r = judge(P, M, old, T0 + 60000);
+  assert.equal(r.changed, false);
+  assert.equal(r.quiet, true);
+  assert.equal(r.d.pass.pts, c.data.pass.pts);
+  assert.deepEqual(r.d.prl, c.data.prl);
+  assert.ok(r.d.cos.includes('fit:s1-boardwalk'));
+});
+
+test('pass: saves from before the pass load as they were', () => {
+  const c = rich();
+  const old = raw(c);
+  delete old.pass;
+  delete old.prl;
+  const d = read(old);
+  assert.deepEqual(d.pass, { id: '', pts: 0, t: 0, b: 0, day: 0, rd: 0, rs: 0 });
+  assert.deepEqual(d.prl, { n: 0, e: 0, s: 0, b: 0 });
+  assert.equal(d.cash, c.cash);
+  const { P, M } = start(old);
+  const r = judge(P, M, raw(c), T0 + 60000);
+  assert.deepEqual([r.changed, r.flags], [false, []]);
 });
 
 // ------------------------------------------------------------ 4WD tracks

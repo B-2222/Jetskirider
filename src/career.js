@@ -8,9 +8,12 @@ import { SKIS, TRIMX, trimxBase } from './specs.js';
 import { MAX_LEVEL, MAX_PRESTIGE, xpFor, levelPay, newTitleAt } from './levels.js';
 import { dailyFor, dailyStep, monthFor, SWEEP_PAY, streakPay, STREAK_DAYS, STREAK_WRAP } from './daily.js';
 import { itemOf } from './cosmetics.js';
+import { inStock } from './pearlshop.js';
+import { dayNow } from './daily.js';
 import { masteryOf, masteryPay, masteryCrate, masteryElite, tierOf, tierKey, tiersClaimed, MASTERY_XP_CAP, rollCrate, DUPE_PAY, CRATE_PRICE, ELITE_PRICE, ELITE_EVERY, CRATE_EVERY } from './progress.js';
 import { kv } from './storage.js';
 import { cleanChar } from './look.js';
+import { seasonFor, cleanPass, cleanPearls, freshPass, freshPearls, passStep, tierOf as passTierOf, bonusOf, tierLoot, TIERS, BONUS_PEARLS } from './pass.js';
 
 const KEY = 'jetski-rider-career';
 export const START_SKI = 'trixx';
@@ -149,6 +152,8 @@ export class Career {
       daily: { day: 0, prog: {}, done: {}, sweep: false },
       streak: { last: 0, n: 0, p: 0 }, // last day ridden, days in a row, the day the one pause was used
       month: { id: '', prog: {} }, // the monthly challenge
+      pass: freshPass(), // the season pass (pass.js)
+      prl: freshPearls(), // Pearls: { n held, e earned, s spent, b bought }
       cos: [], // style items bought, as 'kind:id'
       eq: {}, // style items worn: { wrap, jet, dec, glow, fit, tag }
       char: cleanChar(null), // your character: skin, hair, hat, shades, beard
@@ -231,6 +236,8 @@ export class Career {
       out.month.id = d.month.id;
       if (d.month.prog && typeof d.month.prog === 'object') for (const [k, v] of Object.entries(d.month.prog)) if (Number.isFinite(v) && v > 0) out.month.prog[k.slice(0, 16)] = v;
     }
+    out.pass = cleanPass(d.pass);
+    out.prl = cleanPearls(d.prl);
     if (Array.isArray(d.cos)) {
       // items taken out of the shop are refunded
       for (const [k, v] of Object.entries(REFUNDS)) if (d.cos.includes(k)) out.cash += v;
@@ -616,6 +623,54 @@ export class Career {
     return out;
   }
 
+  // ------------------------------------------------------------ season pass
+  // the season that is on (starting its pass when it is a new one), or null
+  season(day) {
+    const s = seasonFor(day);
+    if (s && this.data.pass.id !== s.id) {
+      this.data.pass = freshPass(s.id);
+      this.save();
+    }
+    return s;
+  }
+
+  get pearls() {
+    return this.data.prl.n;
+  }
+
+  // something that earns pass points happened (pass.js, passStep). Returns
+  // null when it added nothing, or { add: points, tiers: [{ t, loot }] for
+  // each tier reached, bonus: Pearls from past the last tier }
+  passEvent(day, kind, v) {
+    const s = this.season(day);
+    if (!s) return null;
+    const p = this.data.pass;
+    const add = passStep(p, day, kind, v);
+    if (!add) return null;
+    const out = { add, tiers: [], bonus: 0 };
+    const q = this.data.prl;
+    const top = passTierOf(p.pts);
+    while (p.t < top) {
+      p.t++;
+      const loot = tierLoot(s, p.t - 1, p.t);
+      q.n += loot.pearls;
+      q.e += loot.pearls;
+      this.data.crates = Math.min(999, this.data.crates + loot.crates);
+      this.data.elite = Math.min(999, this.data.elite + loot.elite);
+      for (const k of loot.items) if (!this.data.cos.includes(k)) this.data.cos.push(k);
+      out.tiers.push({ t: p.t, loot });
+    }
+    const lots = p.t >= TIERS ? bonusOf(p.pts) : 0;
+    if (lots > p.b) {
+      out.bonus = (lots - p.b) * BONUS_PEARLS;
+      q.n += out.bonus;
+      q.e += out.bonus;
+      p.b = lots;
+    }
+    this.save();
+    return out;
+  }
+
   // the first ride of a day: the streak goes on, or starts again if a day was
   // missed. The first time that would happen to a player the one pause they
   // have covers it (a single missed day, and not a one-day streak: there is
@@ -656,15 +711,22 @@ export class Career {
     if (it.admin) return !!this.isAdmin; // the admin's own, with the code only
     // master the ski to wear it (and take it to a tier for that tier's edition)
     if (it.mastery) return it.tier ? this.mastery(it.mastery).tier >= it.tier : this.mastery(it.mastery).max;
-    if (it.crate || it.earn) return this.data.cos.includes(kind + ':' + id); // only from crates, or won
+    if (it.crate || it.earn || it.pass || it.pearls) return this.data.cos.includes(kind + ':' + id); // only from crates, won, or bought with Pearls
     if (it.lv && (this.data.pr > 0 || this.data.lv >= it.lv)) return true;
     return this.data.cos.includes(kind + ':' + id);
   }
 
   buyCos(kind, id) {
     const it = itemOf(kind, id);
-    if (!it || it.admin || it.mastery || it.crate || it.earn || this.hasCos(kind, id)) return 'owned';
-    if (!this.spend(it.price)) return 'poor';
+    if (!it || it.admin || it.mastery || it.crate || it.earn || it.pass || this.hasCos(kind, id)) return 'owned';
+    if (it.pearls) {
+      // (the Pearl shop: Pearls only, never cash, and only what it has in today)
+      if (!inStock(kind + ':' + id, dayNow())) return 'gone';
+      const q = this.data.prl;
+      if (q.n < it.pearls) return 'poor';
+      q.n -= it.pearls;
+      q.s += it.pearls;
+    } else if (!this.spend(it.price)) return 'poor';
     this.data.cos.push(kind + ':' + id);
     this.data.eq[kind] = id;
     this.save();
