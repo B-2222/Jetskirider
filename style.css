@@ -2296,3 +2296,128 @@ body:has(#site):has(#nogo:not([hidden]):not(.late)) #nogo { position: relative; 
 @media (pointer: coarse) and (orientation: landscape) {
   .crew { left: 40%; top: 112px; }
 }
+
+/* ------------------------------------------------------------------------
+   The map screen (PLAY opens it): a bird's eye of every map. Each map is a
+   pin on the picture with its riders; the card says what the place is like,
+   who is on its leaderboards, and takes you there.
+   ------------------------------------------------------------------------ */
+#mapScreen { position: absolute; inset: 0; z-index: 27; overflow: hidden; background: #0f62ad; animation: ms-in 0.2s ease-out; }
+@keyframes ms-in { from { opacity: 0; } }
+.ms-world { position: absolute; inset: 0; background: linear-gradient(180deg, #9cc9df 0%, #2d93d2 34%, #0f62ad 100%); }
+.ms-land { position: absolute; inset: 0; }
+.ms-world canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; animation: ms-in 0.35s ease-out; }
+.ms-pins { position: absolute; inset: 0; }
+.ms-pin { position: absolute; z-index: 1; transform: translate(-50%, -100%); display: grid; justify-items: center; background: none; border: 0; padding: 0 0 15px; color: var(--foam); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ms-chip { display: grid; justify-items: start; gap: 2px; text-align: left; background: rgba(4, 18, 26, 0.9); border: 1px solid rgba(241, 247, 249, 0.24); border-radius: 7px; padding: 6px 12px 5px; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.38); transition: transform 0.14s, background 0.14s, border-color 0.14s; }
+.ms-pin b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 21px; line-height: 0.95; letter-spacing: 0.02em; white-space: nowrap; }
+.ms-pin small { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; line-height: 1.2; color: var(--mist); white-space: nowrap; }
+.ms-pin small i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #5b7482; }
+.ms-pin.busy small i { background: #39ff6a; box-shadow: 0 0 0 3px rgba(57, 255, 106, 0.2); }
+.ms-pin::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 2px; height: 13px; margin-left: -1px; background: rgba(4, 18, 26, 0.9); }
+.ms-pin::before { content: ''; position: absolute; left: 50%; bottom: -3px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: var(--foam); box-shadow: 0 0 0 2px rgba(4, 18, 26, 0.9); }
+.ms-pin:hover .ms-chip, .ms-pin:focus-visible .ms-chip { border-color: var(--accent); transform: translateY(-2px) scale(1.04); }
+.ms-pin:focus-visible { outline: 0; }
+.ms-pin.here b::after { content: 'YOU'; margin-left: 7px; padding: 1px 5px 0; border-radius: 3px; background: var(--foam); color: var(--accent-ink); font-style: normal; font-weight: 800; font-size: 11px; letter-spacing: 0.08em; vertical-align: 3px; }
+.ms-pin[aria-pressed="true"] { z-index: 3; }
+.ms-pin[aria-pressed="true"] .ms-chip { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); transform: scale(1.12); transform-origin: 50% 100%; }
+.ms-pin[aria-pressed="true"] small { color: rgba(7, 19, 26, 0.78); }
+.ms-pin[aria-pressed="true"] small i { background: rgba(7, 19, 26, 0.45); box-shadow: none; }
+.ms-pin[aria-pressed="true"].busy small i { background: #0a7d32; }
+.ms-pin[aria-pressed="true"].here b::after { background: var(--accent-ink); color: var(--accent); }
+.ms-pin[aria-pressed="true"]::after { background: var(--accent); }
+.ms-pin[aria-pressed="true"]::before { background: var(--accent); animation: ms-ping 1.7s ease-out infinite; }
+@keyframes ms-ping {
+  0% { box-shadow: 0 0 0 2px rgba(4, 18, 26, 0.9), 0 0 0 3px rgba(216, 255, 47, 0.75); }
+  100% { box-shadow: 0 0 0 2px rgba(4, 18, 26, 0.9), 0 0 0 18px rgba(216, 255, 47, 0); }
+}
+.ms-top { position: absolute; z-index: 4; left: 0; top: 0; right: 0; display: flex; align-items: center; gap: 14px; padding: max(12px, env(safe-area-inset-top, 0px)) 18px 30px max(16px, env(safe-area-inset-left, 0px)); background: linear-gradient(180deg, rgba(4, 18, 26, 0.72), rgba(4, 18, 26, 0)); pointer-events: none; }
+.ms-top > * { pointer-events: auto; }
+.ms-back { display: flex; align-items: center; gap: 4px; background: rgba(4, 18, 26, 0.86); border: 1px solid var(--line); border-radius: 6px; padding: 8px 13px 7px 8px; font-family: var(--display); font-weight: 700; letter-spacing: 0.12em; font-size: 15px; }
+.ms-back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.ms-back:hover { border-color: var(--accent); }
+.ms-head h2 { margin: 0; font-family: var(--display); font-style: italic; font-weight: 900; font-size: 34px; line-height: 0.9; letter-spacing: 0.02em; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.5); }
+.ms-head p { margin: 3px 0 0; font-size: 13px; font-weight: 600; color: var(--foam); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); }
+.ms-card { position: absolute; z-index: 5; top: 0; right: 0; bottom: 0; width: min(372px, 42vw); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: linear-gradient(180deg, rgba(5, 20, 29, 0.95), rgba(4, 18, 26, 0.985)); border-left: 1px solid var(--line); box-shadow: -18px 0 44px rgba(0, 0, 0, 0.38); padding-right: env(safe-area-inset-right, 0px); }
+.ms-shot { position: relative; aspect-ratio: 16 / 9; background: #0b2a3a center / cover no-repeat; }
+.ms-shot::after { content: ''; position: absolute; inset: 40% 0 0; background: linear-gradient(180deg, rgba(5, 20, 29, 0), rgba(5, 20, 29, 0.94)); }
+.ms-shot h3 { position: absolute; z-index: 1; left: 16px; right: 12px; bottom: 4px; margin: 0; font-family: var(--display); font-style: italic; font-weight: 900; font-size: 42px; line-height: 0.88; letter-spacing: 0.01em; text-shadow: 0 2px 14px rgba(0, 0, 0, 0.55); }
+.ms-here { position: absolute; z-index: 1; left: 16px; top: max(12px, env(safe-area-inset-top, 0px)); padding: 3px 8px 2px; border-radius: 4px; background: var(--accent); color: var(--accent-ink); font-family: var(--display); font-weight: 800; letter-spacing: 0.1em; font-size: 12px; }
+.ms-body { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding: 10px 16px 12px; display: grid; gap: 10px; align-content: start; }
+.ms-on { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 600; }
+.ms-on i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #5b7482; }
+.ms-on.busy i { background: #39ff6a; box-shadow: 0 0 0 4px rgba(57, 255, 106, 0.18); }
+.ms-blurb { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--foam); opacity: 0.92; }
+.ms-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; margin: 0; padding: 9px 11px; background: rgba(241, 247, 249, 0.05); border-radius: 6px; font-size: 13px; line-height: 1.3; }
+.ms-facts dt { font-family: var(--display); font-weight: 600; letter-spacing: 0.14em; color: var(--mist); font-size: 13px; }
+.ms-facts dd { margin: 0; }
+.ms-facts dd.pay { color: var(--cash); font-weight: 600; }
+.ms-board { display: grid; gap: 6px; }
+.ms-board .row { gap: 8px; }
+.ms-board .row > .lbl { width: auto; }
+.ms-board .seg button { padding: 5px 9px 4px; font-size: 12.5px; }
+.ms-go { display: grid; gap: 8px; padding: 12px 16px max(14px, env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); }
+.ms-play { display: grid; justify-items: center; gap: 0; width: 100%; background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 8px; padding: 9px 12px 8px; transition: transform 0.12s; }
+.ms-play b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 42px; line-height: 0.9; letter-spacing: 0.04em; }
+.ms-play small { font-size: 12.5px; font-weight: 600; opacity: 0.85; }
+.ms-play:hover { transform: scale(1.02); }
+.ms-play:active { transform: scale(0.98); }
+.ms-play:disabled { opacity: 0.5; }
+.ms-alt { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ms-alt button { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 9px 8px 8px; font-family: var(--display); font-weight: 700; letter-spacing: 0.1em; font-size: 15px; }
+.ms-alt button:hover:not(:disabled) { border-color: var(--accent); }
+.ms-alt button:disabled { opacity: 0.45; }
+/* a phone on its side: a slimmer card, smaller pins */
+@media (max-height: 520px) {
+  .ms-card { width: min(300px, 40vw); }
+  .ms-shot { aspect-ratio: auto; height: 74px; }
+  .ms-shot h3 { font-size: 30px; left: 12px; }
+  .ms-here { left: 12px; top: 8px; font-size: 10.5px; padding: 2px 6px 1px; }
+  .ms-body { padding: 8px 12px; gap: 8px; }
+  .ms-blurb { font-size: 12.5px; line-height: 1.38; }
+  .ms-facts { font-size: 12px; padding: 7px 9px; }
+  .ms-go { padding: 8px 12px max(8px, env(safe-area-inset-bottom, 0px)); gap: 6px; grid-template-columns: 1.15fr 1fr; align-items: stretch; }
+  .ms-go .mp-status { grid-column: 1 / -1; }
+  .ms-play { padding: 6px 8px 5px; }
+  .ms-play b { font-size: 30px; }
+  .ms-play small { font-size: 10.5px; }
+  .ms-alt { grid-template-columns: 1fr; gap: 5px; }
+  .ms-alt button { padding: 5px 6px 4px; font-size: 12.5px; }
+  .ms-pin { padding-bottom: 12px; }
+  .ms-pin b { font-size: 15px; }
+  .ms-pin small { font-size: 10px; gap: 4px; }
+  .ms-pin small i { width: 6px; height: 6px; }
+  .ms-chip { padding: 4px 8px 3px; border-radius: 6px; }
+  .ms-pin::after { height: 10px; }
+  .ms-pin.here b::after { font-size: 9px; margin-left: 5px; vertical-align: 2px; }
+  .ms-top { padding-top: max(8px, env(safe-area-inset-top, 0px)); gap: 10px; }
+  .ms-head h2 { font-size: 24px; }
+  .ms-head p { font-size: 11.5px; margin-top: 1px; }
+  .ms-back { padding: 6px 10px 5px 6px; font-size: 13px; }
+}
+/* an upright phone: the world on top, the card under it */
+@media (max-width: 760px) and (min-height: 521px) {
+  /* (the world is wider than the phone: drag it sideways, and it slides to the map you pick) */
+  .ms-world { inset: 0 0 auto 0; height: 46%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .ms-world::-webkit-scrollbar { display: none; }
+  .ms-land { position: relative; inset: auto; width: 172%; height: 100%; }
+  .ms-card { top: 46%; left: 0; width: auto; border-left: 0; border-top: 1px solid var(--line); box-shadow: 0 -14px 30px rgba(0, 0, 0, 0.35); padding-right: 0; }
+  .ms-shot { aspect-ratio: auto; height: 78px; background-position: center 38%; }
+  .ms-shot h3 { font-size: 34px; }
+  .ms-here { top: 8px; left: auto; right: 12px; }
+  .ms-pin { padding-bottom: 12px; }
+  .ms-pin b { font-size: 16px; }
+  .ms-pin small { font-size: 10.5px; gap: 4px; }
+  .ms-pin small i { width: 6px; height: 6px; }
+  .ms-chip { padding: 4px 7px 3px; border-radius: 6px; }
+  .ms-pin::after { height: 10px; }
+  .ms-pin.here b::after { font-size: 9px; margin-left: 4px; vertical-align: 2px; }
+  .ms-head h2 { font-size: 26px; }
+  .ms-head p { font-size: 12px; }
+  .ms-top { gap: 10px; padding-bottom: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #mapScreen, .ms-world canvas { animation: none; }
+  .ms-pin[aria-pressed="true"]::before { animation: none; }
+  .ms-chip, .ms-play { transition: none; }
+}

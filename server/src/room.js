@@ -11,7 +11,8 @@
 //           p            still here (answered with q without waking the room)
 //           A{k, j, g}   who I am, when asked: my login, or the admin's signature
 //                        (and the admin's own page says it once unasked)
-//   server: H{id,t,peers:[[id, age in ms, presence JSON]],adm:[ids]}   on joining
+//   server: H{id,t,peers:[[id, age in ms, presence JSON]],adm:[ids],v}   on joining
+//                        (v: what this server can do, see SERVER_V)
 //           U<id><server ms>|<presence JSON>                 an update
 //           L<id>        a rider left
 //           T<ms>|<server ms>
@@ -32,8 +33,13 @@ import { verify } from '../../src/world.js';
 import { ADMIN_CRAFT, note } from './watch.js';
 import { digest, str, hadName } from './util.js';
 import { reservedName } from '../../src/filter.js';
+import { roomMax } from '../../src/rooms.js';
 
-export const ROOM_MAX = { lobby: 1000, 'lobby-1': 32, 'lobby-2': 32, 'lobby-3': 8, 'lobby-4': 8, 'lobby-5': 8, test: 100 };
+// (the rooms there are, and how many each holds: src/rooms.js, shared with the game)
+export { roomMax };
+// What this server can do, told to every page as it joins: 2 = each map has
+// its own lobbies, there are private lobbies, and every map has leaderboards
+export const SERVER_V = 2;
 const MAX_S = 1200; // characters (the game stops at 1100)
 const STALE_MS = 8000; // a rider who has said nothing for this long does not hold a place
 const LOBBY_STALE_MS = 45000; // the room everyone is in: they check in every 15 s
@@ -65,7 +71,7 @@ export class Room extends DurableObject {
   async fetch(req) {
     const url = new URL(req.url);
     const name = url.pathname.split('/').pop();
-    const max = ROOM_MAX[name];
+    const max = roomMax(name);
     const id = await peerId(url.searchParams.get('k'));
     if (!max || !id) return new Response('no such room', { status: 404 });
     const general = name === 'lobby';
@@ -116,7 +122,7 @@ export class Room extends DurableObject {
       if (a !== me && a.s && now - a.t < stale) peers.push([a.id, now - a.t, a.s]);
       if (a !== me && a.adm) adm.push(a.id);
     }
-    server.send('H' + JSON.stringify({ id, t: now, peers, adm }));
+    server.send('H' + JSON.stringify({ id, t: now, peers, adm, v: SERVER_V }));
     return new Response(null, { status: 101, webSocket: client });
   }
 
