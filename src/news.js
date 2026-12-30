@@ -4,7 +4,7 @@
 import { NEWS_ART } from './newsart.js';
 
 export const NEWS = [
-  { id: 'point', title: 'QUOKKA POINT', body: 'A new map: a point break where one wave runs for over a minute, barrel after barrel. Longer waves on Thunder Reef, Storm Coast and Palm Bay too.', go: { tab: 'map' } },
+  { id: 'point', title: 'QUOKKA POINT', body: 'A point break map: ride one wave for over a minute. Longer waves on three more maps too.', go: { tab: 'map' } },
   { id: 'surf', title: 'SURFING, REBUILT', body: 'New waves with real barrels, six kinds of wave, timed airs and two new leaderboards. Stop, tap SURF (or U) and jump in.', go: { help: true } },
   { id: 'cops', title: 'POLICE MISSIONS', body: 'Six chases, from Getaway to Most Wanted. Soak the police skis, thread the roadblocks, lose the helicopter, get paid.', go: { races: true } },
   { id: 'boats3', title: 'THREE NEW BOATS', body: 'The TAIPAN 185 bullet boat, the SQUALL CAT 420 racing inflatable, and the LUMPY 19: a jet boat with a cam so big it rocks at idle.', go: { ski: 'taipan' } },
