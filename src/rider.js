@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { clamp, damp, smoothstep } from './util.js';
 import { SKINS, HAIR_COLORS, cleanChar } from './look.js';
 import { Body, Skel, CAP_Y } from './riderbody.js';
-import { take, give, hex, jacketTex, pfdTex, shortsTex, shoeTex, capTex, faceTex, eyeTex, clothBump, strands } from './riderkit.js';
+import { take, give, hex, jacketTex, pfdTex, shortsTex, shoeTex, capTex, faceTex, eyeTex, clothBump, strands, maskKit, glowTex, lightUp, glowOn, glowOff } from './riderkit.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _a = new THREE.Vector3();
@@ -60,14 +60,23 @@ export class Rider {
     // your look: skin, hair, hat, shades, beard
     const ch = cleanChar(colorway.char);
     this.char = ch;
-    const id = JSON.stringify([kit.pattern, kit.vest, kit.panel, kit.text, kit.chest, kit.tee]);
+    const id = JSON.stringify([kit.pattern, kit.vest, kit.panel, kit.text, kit.chest, kit.tee, kit.sleeve, kit.camo]);
     const skin = SKINS[ch.skin], skinC = new THREE.Color(skin);
     const skinO = { color: skinC, vertexColors: true, roughness: 0.56, sheen: 0.3, sheenColor: skinC.clone().lerp(new THREE.Color(0xff9a78), 0.4), sheenRoughness: 0.5 };
     const mSkin = M(skinO);
     const bump = clothBump();
     const cloth = (o) => M({ vertexColors: true, roughness: 0.74, bumpMap: bump, bumpScale: 5, ...o });
     const mJacket = cloth({ map: tex('jk' + id, () => jacketTex(kit)), roughness: surf ? 0.5 : 0.62, bumpScale: surf ? 0.5 : 5 });
-    const mShorts = cloth({ map: tex('sh' + [kit.shorts, kit.shortsPanel, kit.stripe], () => shortsTex(kit)), side: THREE.DoubleSide, roughness: 0.82 });
+    const shId = [kit.shorts, kit.shortsPanel, kit.stripe, kit.whole ? id : ''];
+    const mShorts = cloth({ map: tex('sh' + shId, () => shortsTex(kit)), side: THREE.DoubleSide, roughness: 0.82 });
+    // an outfit that moves: light sliding over the jacket and the shorts
+    if (kit.fx) {
+      const fxId = JSON.stringify(kit.fx), mk = maskKit(kit);
+      const glow = tex('gl' + fxId, () => glowTex(kit.fx));
+      lightUp(mJacket, glow, tex('jm' + id + fxId, () => jacketTex(mk, { mask: true })));
+      lightUp(mShorts, glow, tex('sm' + shId + fxId, () => shortsTex(mk, { mask: true })));
+      this.lit = glowOn(kit.fx, glow, [mJacket, mShorts]);
+    }
     const mPfd = cloth({ map: tex('pf' + [kit.pfd ?? kit.accent], () => pfdTex(kit)), roughness: 0.6, bumpScale: 1.6 });
     const mShoe = M({ vertexColors: true, map: tex('so' + [kit.shoe, kit.accent], () => shoeTex(kit)), roughness: 0.78 });
     // riding gloves, or bare hands
@@ -638,6 +647,7 @@ export class Rider {
 
   // (the shapes are everyone's: only what is this rider's own goes)
   dispose() {
+    if (this.lit) glowOff(this.lit);
     this.skel.dispose();
     for (const m of this.mats) m.dispose();
     for (const k of this.keys) give(k);

@@ -32,9 +32,9 @@ import { CLOUD } from './backend.js';
 import { makeCloudRoom } from './cloudroom.js';
 import { JetStream } from './jetstream.js';
 import { SkiEffects, boilParticles, streamVel, tailParticles, tailSize, bashSpray } from './effects.js';
-import { itemOf, skiLook, applyFinish, riderLook } from './cosmetics.js';
+import { itemOf, skiLook, applyFinish, riderLook, jetAt } from './cosmetics.js';
 import { addFlair } from './flair.js';
-import { applyPaint } from './paint.js';
+import { applyPaint, PAINT_T } from './paint.js';
 import { addLights } from './lights.js';
 import { DEFAULT_WORLD, cleanWorld, sign, verify } from './world.js';
 import { fingerprint, signAct, verifyAct, HELPER_COOLDOWN, HELPER_BANNER_MAX, ACT_KEEP } from './helpers.js';
@@ -170,9 +170,12 @@ export class Remote {
     if (jetKey !== this.jetKey) {
       this.jetKey = jetKey;
       this.jet.setTint(jetI ? jetI.color : gold ? 0xffc531 : null);
+      // (a colour-changing spray: moved on each frame, update())
+      this.jetCycle = jetI && jetI.cycle ? jetI : null;
     }
     const tag = typeof st.tag === 'string' ? itemOf('tag', st.tag) : null;
     this.tagColor = tag ? tag.color : '';
+    this.tagFx = (tag && tag.fx) || '';
     const dec = typeof st.dec === 'string' && itemOf('dec', st.dec) ? st.dec : '';
     const glow = typeof st.glow === 'string' && itemOf('glow', st.glow) ? st.glow : '';
     const char = unpackChar(ch);
@@ -1034,6 +1037,7 @@ export class Remote {
     }
     if (surf) {
       const dn = budget * (g.effects.density || 1);
+      if (this.jetCycle) this.jet.setTint(jetAt(this.jetCycle, PAINT_T.value));
       this.jet.update(dt, surf, dist < 160 ? g.foam : null, dist < 120 ? g.spray : null, dn);
       this.wash.update(dt, surf, dist < 160 ? g.foam : null, null, dn);
     }
@@ -2216,6 +2220,16 @@ export class Multiplayer {
     // clears it when the jet stops)
     const J = g.effects.tailNet;
     st.jt = !idle && !g.spec.boat && !g.isCar && J && J.on && performance.now() - J.t < 400 ? packTail(J, p) : null;
+    // (a style being tried on in the garage, tryon.js: the craft drives about
+    // for my own camera only; everyone else keeps seeing it parked where it was)
+    const park = g.preview && g.preview.on && g.preview.on.speed ? g.preview.on : null;
+    if (park) {
+      st.p = [r2(park.x), r2(park.y), r2(park.z)];
+      st.q = park.q.map(r4);
+      st.u = [0, 0, 0];
+      st.st = st.pw = st.jo = st.jw = 0;
+      if (st.bp) st.bp = [0, 0, st.bp[2]];
+    }
     // a 4WD: how far each wheel is up or down, the steering, the brake lights
     // and what it's driving on (for the dust)
     if (g.isCar && T.wheels) {
@@ -2341,13 +2355,16 @@ export class Multiplayer {
       }
       r.tag.hidden = false;
       r.tag.style.transform = `translate(${((v.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-v.y * 0.5 + 0.5) * h).toFixed(1)}px) translate(-50%, -100%)`;
-      // name, level, their tag colour, a crown if they are top 3 this week
-      // and the LEGEND title (a craft taken all the way up its mastery)
-      const key = r.name + '|' + r.lv + '|' + r.pr + '|' + r.tagColor + '|' + r.cr + '|' + r.staff + '|' + r.lg;
+      // name, level, their tag colour (and how it moves), a crown if they are
+      // top 3 this week and the LEGEND title (a craft taken all the way up its mastery)
+      const key = r.name + '|' + r.lv + '|' + r.pr + '|' + r.tagColor + '|' + r.tagFx + '|' + r.cr + '|' + r.staff + '|' + r.lg;
       if (r.tagKey !== key) {
         r.tagKey = key;
         r.tagName.textContent = r.name;
         r.tagName.style.color = r.tagColor || '';
+        // (an animated name tag: style.css)
+        if (r.tagFx) r.tagName.dataset.fx = r.tagFx;
+        else delete r.tagName.dataset.fx;
         if (!r.tagLv) {
           r.tagLv = document.createElement('em');
           r.tag.insertBefore(r.tagLv, r.tagName);

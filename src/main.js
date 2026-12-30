@@ -46,7 +46,7 @@ import { Locker } from './locker.js';
 import { MapScreen } from './mapscreen.js';
 import { Career, START_SKI, START_CASH, REFUND_MAX, CASH_PER_POINT, RACE_PAY, SPRAY_PAY, HIRE, money, checkReport } from './career.js';
 import { Accounts, authError } from './accounts.js';
-import { SHOP, WRAPS, itemOf, skiLook, applyFinish, riderLook, RARITY, tierWrapOf } from './cosmetics.js';
+import { SHOP, WRAPS, itemOf, skiLook, applyFinish, riderLook, RARITY, tierWrapOf, jetAt } from './cosmetics.js';
 import { Walker, WADE, FLOAT } from './walker.js';
 import { SurfMode } from './surfmode.js';
 import { PhotoMode } from './photo.js';
@@ -90,6 +90,8 @@ import { FarDetail } from './fardetail.js';
 import { Install } from './install.js';
 import { FullScreen } from './fullscreen.js';
 import { Earn } from './earn.js';
+import { Pass } from './passui.js';
+import { TryOn } from './tryon.js';
 import { FirstRide, SCHOOL_MAP } from './firstride.js';
 import { BlackBox } from './blackbox.js';
 import { PROBE } from './probe.js';
@@ -105,7 +107,7 @@ import { JetskiModel } from './jetski.js';
 import { BoatModel } from './boatmodels.js';
 import { Rider } from './rider.js';
 import { setRiderDetail } from './riderbody.js';
-import { setKitSize } from './riderkit.js';
+import { setKitSize, tickKits } from './riderkit.js';
 import { cleanChar } from './look.js';
 import { RiderUI } from './riderui.js';
 import { News } from './news.js';
@@ -688,6 +690,8 @@ class Game {
     this.full = new FullScreen(this);
     // what you're saving for and every way to earn it; and a new player's first minute
     this.earn = new Earn(this);
+    this.preview = new TryOn(this);
+    this.pass = new Pass(this); // the free season pass and Pearls
     this.firstRide = new FirstRide(this);
     // a dirt bike's keys, and what each does right now
     this.keyGuide = new KeyGuide(this);
@@ -815,7 +819,8 @@ class Game {
       this.model = new JetskiModel(spec, cw);
       applyFinish(this.model.group, look.finish, cw);
       applyPaint(this.model.group, look.paint, THREE);
-      const has = (k) => (eq[k] && ((tr && tr.kind === k) || this.career.hasCos(k, eq[k])) ? eq[k] : null);
+      // (tryEq: a decal, an underglow or a jet colour being shown off in a preview, tryon.js)
+      const has = (k) => (this.tryEq && this.tryEq.kind === k ? this.tryEq.id : eq[k] && ((tr && tr.kind === k) || this.career.hasCos(k, eq[k])) ? eq[k] : null);
       this.flair = addFlair(this.model, look, spec, this.scene, { dec: has('dec'), glow: has('glow') });
     }
     addLights(this.model, look.lights, spec);
@@ -830,7 +835,8 @@ class Game {
     this.setHudLabels(spec);
     this.skiGroup.add(this.model.group);
     // (your outfit and your character: skin, hair, hat, shades)
-    this.riderLk = { ...riderLook(cw, eq.fit), char: this.career.data.char };
+    // (previewFit: an outfit being tried on from the PASS tab)
+    this.riderLk = { ...riderLook(cw, this.previewFit || eq.fit), char: this.career.data.char };
     this.rider = new Rider(this.riderLk);
     this._fpArms = undefined;
     this.skiGroup.add(this.rider.group);
@@ -839,9 +845,12 @@ class Game {
     this.kit = bike ? this.motoKit(cw) : null;
     if (this.kit) this.rider.setMoto(this.kit);
     this.rider.group.visible = this.riderShown(spec);
-    const jet = eq.jet && itemOf('jet', eq.jet);
+    const jetId = this.tryEq && this.tryEq.kind === 'jet' ? this.tryEq.id : eq.jet;
+    const jet = jetId && itemOf('jet', jetId);
     // the Barsa Edition throws gold water unless you picked a jet colour
     this.effects.jet.setTint(jet ? jet.color : look.flair === 'barsa' ? 0xffc531 : null);
+    // (a colour-changing spray: moved on each frame)
+    this.jetCycle = jet && jet.cycle ? jet : null;
     if (!this.carPreview) this.phys.setSpec(spec);
     // (the gearbox the way you left it: automatic or manual)
     if (spec.car && this.phys instanceof CarPhysics) this.phys.manual = !!(spec.tune && spec.tune.manual);
@@ -2221,6 +2230,8 @@ class Game {
     const lg = this.legendCount();
     $('tagTitle').hidden = !lg;
     $('tagTitle').textContent = legendTitle(lg);
+    if (tag && tag.fx) $('mpName').dataset.fx = tag.fx;
+    else delete $('mpName').dataset.fx;
     const cr = $('tagCrown');
     cr.hidden = !this.crown;
     cr.style.fill = ['', '#ffd54a', '#d9e2e8', '#e0a36a'][this.crown || 0] || '';
@@ -2229,12 +2240,16 @@ class Game {
   // ------------------------------------------------------------- daily
   dailyEvent(ev, v) {
     const r = this.career.dailyEvent(dayNow(), ev, v, MAP.id);
+    // (the season pass: riding time, each daily, all three)
+    if (ev === 'ride') this.pass.event('ride', v);
     for (const c of r.done) {
       this.career.earn(c.pay, 'd');
       this.gainXp(500);
       this.toast('DAILY CHALLENGE', c.text, c.pay);
+      this.pass.event('daily');
     }
     if (r.sweep) {
+      this.pass.event('sweep');
       this.career.earn(SWEEP_PAY, 'd');
       this.gainXp(1500);
       this.toast('ALL 3 DAILIES DONE', 'Come back tomorrow for new ones · +1 mystery crate', SWEEP_PAY);
@@ -2357,6 +2372,7 @@ class Game {
     else if (n > 1) this.toast('DAY ' + n + ' STREAK', party || 'Ride every day for a bigger bonus (up to day 10)', pay);
     else this.toast('DAY 1', (r.lost > 1 ? 'Your ' + r.lost + '-day streak ended. ' : '') + (party || 'Ride tomorrow to start a streak'), pay);
     if (r.wrap) this.wonWrap(r.wrap, n + ' DAYS IN A ROW');
+    this.pass.event('streak');
   }
 
   // ------------------------------------------------------------- leaderboards
@@ -3974,6 +3990,7 @@ class Game {
   // next to RIDE: your crates and this ski's mastery, always in view
   refreshPlaySide() {
     const C = this.career;
+    if (this.pass) this.pass.refresh();
     const n = C.data.crates;
     const e = C.data.elite;
     $('pinCrateN').textContent = n + e;
@@ -6255,7 +6272,9 @@ class Game {
     const W = innerWidth, H = innerHeight;
     // (CUSTOMISE: the clear space beside the tiles, and close on you for the outfits)
     const lk = !!this.locker && this.locker.isOpen;
-    const riderTab = lk ? this.locker.kind === 'fit' && !this.spec.car : this.menuTab === 'rider';
+    // (a style being shown off has the screen to itself: tryon.js)
+    const tr = this.preview ? this.preview.on : null;
+    const riderTab = tr ? tr.cam === 'you' : lk ? this.locker.kind === 'fit' && !this.spec.car : this.menuTab === 'rider';
     // where on the screen: the middle of the clear space (none on small
     // screens, where the panels cover the middle)
     this.stageT = (this.stageT || 0) - dt;
@@ -6265,7 +6284,7 @@ class Game {
       const st = lk ? $('lkStage') : $('stage');
       this.stageRect = st && st.offsetParent !== null ? st.getBoundingClientRect() : null;
     }
-    const sr = this.stageRect && this.stageRect.width > 60 && this.stageRect.height > 60 ? this.stageRect : null;
+    const sr = !tr && this.stageRect && this.stageRect.width > 60 && this.stageRect.height > 60 ? this.stageRect : null;
     // boats are three or four times longer than a ski: stand back to match
     const big = this.spec.boat ? 1 + Math.max(0, (this.spec.L || 3.4) / 3.6 - 1) * 0.75 : isBike(this.spec) ? 1.1 : this.spec.car ? 1.5 : 1;
     const des = this._mcd || (this._mcd = new THREE.Vector3());
@@ -6282,12 +6301,15 @@ class Game {
       const base = mw ? mw.yaw : p.yaw;
       const a = base + 0.5 + Math.sin(c.rOrbit) * 0.5;
       fov = 34;
-      const span = mw ? 2.0 : 1.25; // metres to fit
-      const mid = mw ? 0.78 : 0.36; // how far below the head the middle is
+      // (a name tag being tried on sits over the head: room for it)
+      const span = mw ? 2.0 + (tr && tr.span ? 0.7 : 0) : (tr && tr.span) || 1.25; // metres to fit
+      const mid = mw ? 0.78 - (tr && tr.span ? 0.3 : 0) : tr && tr.mid !== undefined ? tr.mid : 0.36; // how far below the head the middle is
       const room = (sr ? Math.min(sr.height, sr.width * 1.4) : H * 0.55) * 0.82;
       const d = clamp((H * span) / (room * 2 * Math.tan((fov * Math.PI) / 360)), 1.6, 14);
       des.set(hp.x + Math.cos(a) * d, hp.y - mid + 0.12 + d * 0.06, hp.z - Math.sin(a) * d);
       lookAt.set(hp.x, hp.y - mid, hp.z);
+    } else if (tr && this.preview.camera(des, lookAt, big)) {
+      fov = 46;
     } else {
       c.orbit += dt * 0.22;
       let r = (this.mobile || innerWidth < 760 ? 7.2 : 8.2) * big;
@@ -6297,7 +6319,8 @@ class Game {
       lookAt.set(p.px, p.py + 0.35 + 0.35 * (big - 1), p.pz);
       if (mw) lookAt.lerp(mw.pos, 0.25);
     }
-    const k = snap ? 1 : 1 - Math.exp(-dt * 3);
+    // (keeping up with a craft that is moving)
+    const k = snap ? 1 : 1 - Math.exp(-dt * (tr && tr.speed ? 7 : 3));
     c.pos.lerp(des, k);
     c.look.lerp(lookAt, k);
     c.fov = damp(c.fov, fov, 0.3, dt);
@@ -6321,6 +6344,11 @@ class Game {
     o.y += (ty - o.y) * ko;
     if (Math.abs(o.x) > 0.5 || Math.abs(o.y) > 0.5) cam.setViewOffset(W, H, -o.x, -o.y, W, H);
     else if (cam.view && cam.view.enabled) cam.clearViewOffset();
+    // (a name tag being tried on: over your head, where the camera now is)
+    if (tr && tr.kind === 'tag') {
+      cam.updateMatrixWorld();
+      this.preview.place(cam, (mw ? mw.rider : this.rider).head, this._mct || (this._mct = new THREE.Vector3()));
+    }
   }
 
   // a 4WD in the garage: you stand by the driver's door, arms crossed (on
@@ -6810,6 +6838,13 @@ class Game {
     const inp = this.input;
     // (Tab launches and loads boats at the ramp, not the browser's focus)
     inp.grabTab = this.state === 'ride' && !!MAP.coast;
+    // (a style being tried on: Esc, P or B goes back, A does what its button
+    // says, and nothing else gets the keys)
+    if (this.preview.on) {
+      if (inp.was('Escape') || inp.was('KeyP') || inp.padWas(PAD.B)) this.preview.stop();
+      else if (inp.padWas(PAD.A)) this.preview.act();
+      return;
+    }
     if ((inp.was('Escape') || inp.was('KeyP')) && this.showcaseOn) this.closeShowcase(false);
     else if ((inp.was('Escape') || inp.was('KeyP')) && this.watching) this.stopSpectate();
     else if (inp.was('KeyP') && this.state === 'ride' && $('authBox').hidden && $('help').hidden && $('settings').hidden && !this.mapScreen.isOpen && $('raceGo').hidden) this.photo.enter();
@@ -7376,6 +7411,8 @@ class Game {
       // (my boat with a mate at the wheel: their hands on it, crew.js. A
       // menu open over my game does not take the boat out of their hands)
       if (crewed) this.crew.steer(p.ctrl, dt);
+      // (a style being tried on: the craft pulls away so it can be seen moving)
+      if (this.preview.on) this.preview.drive(p.ctrl, dt);
     }
     // (my boat under way with me up from the wheel: it still hits things)
     const adrift = (walking || crewed) && !!this.spec.boat && T.speed > 1.5;
@@ -7385,6 +7422,8 @@ class Game {
     this.mooring.update(dt, riding || crewed);
 
     PAINT_T.value = now / 1000;
+    tickKits(PAINT_T.value);
+    if (this.jetCycle) this.effects.jet.setTint(jetAt(this.jetCycle, PAINT_T.value));
     if (this.ui) this.tickTrial();
     // --- simulate ----------------------------------------------------------
     // wave-riding help in the wave zone
