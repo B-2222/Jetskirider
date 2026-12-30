@@ -711,7 +711,7 @@ test('the surfboards: free ones for everyone, the rest priced, and every id fits
 // The best a perfect rider made in the tests (a machine that never misses,
 // on Storm Coast, where waves pay half as much again): the server has to let
 // that through for the board's owner, and still hold everyone else to RATE.
-const BEST = { free: 55300, opal: 73700 };
+const BEST = { free: 55300, club: 69100, pro: 72100, opal: 82600 };
 const surfFor = (c, perMin, mins, P, M, t0) => {
   let now = t0, bad = 0;
   for (let i = 0; i < mins * 2; i++) {
@@ -728,11 +728,21 @@ const surfFor = (c, perMin, mins, P, M, t0) => {
 };
 
 test('an hour of perfect surfing on the Black Opal is never touched', () => {
-  assert.equal(payLift(['board:opal']), 1.5);
-  assert.equal(payLift(['board:galah', 'board:willy']), 1.25);
+  assert.equal(payLift(['board:opal']), 1.65);
+  assert.equal(payLift(['board:southerly', 'board:galah']), 1.65);
+  assert.equal(payLift(['board:galah', 'board:willy']), 1.45);
+  assert.equal(payLift(['board:skipjack']), 1.35);
+  assert.equal(payLift(['board:nope']), 1);
   assert.equal(payLift(['wrap:pink']), 1);
   assert.equal(payLift(undefined), 1);
   assert.ok(RATE * payLift(['board:opal']) > BEST.opal * 1.05, 'room over the best measured');
+  assert.ok(RATE * payLift(['board:galah']) > BEST.club * 1.03 && RATE * payLift(['board:willy']) > BEST.pro * 1.05);
+  for (const [id, per] of [['petrel', BEST.club], ['willy', BEST.pro]]) {
+    const e = rich();
+    e.data.cos.push('board:' + id);
+    const q = start(raw(e));
+    assert.equal(surfFor(e, per, 60, q.P, q.M, T0).bad, 0, id);
+  }
   const c = rich();
   c.data.cos.push('board:opal');
   const s = start(raw(c));
