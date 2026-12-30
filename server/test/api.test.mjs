@@ -475,6 +475,38 @@ test("a lobby asks who is on the admin's craft, lets them ride, and notes everyb
   for (const s of [w, x, y]) s.close();
 });
 
+test('the surf shop: a board is paid for and kept, and a score names it only when it is yours', async () => {
+  const a = await account(), c = new Career();
+  await post('/save', { k: a.k, c: pack(c), n: 'Surfer' });
+  c.ridden(240, 900);
+  c.earn(250000, 't');
+  assert.deepEqual(Object.keys(await post('/save', { k: a.k, c: pack(c), n: 'Surfer' })).sort(), ['ok', 'rev']);
+  const cash = c.cash;
+  assert.equal(c.buyBoard('galah'), 'ok');
+  assert.equal(c.buyBoard('opal'), 'poor');
+  assert.deepEqual(Object.keys(await post('/save', { k: a.k, c: pack(c), n: 'Surfer' })).sort(), ['ok', 'rev']);
+  const me = JSON.parse((await post('/me', { k: a.k })).c);
+  assert.ok(me.cos.includes('board:galah'));
+  assert.equal(me.cash, cash - 200000);
+  // the leaderboard says which board: theirs, a free one, or nothing
+  const v = 7 + Math.random();
+  const row = async (acc) => (await get('/top?b=surf-wave')).rows.find((r) => r.u === acc.uid);
+  assert.equal((await post('/score', { k: a.k, b: 'surf-wave', v, n: 'Surfer', kind: 'galah' })).week, true);
+  assert.equal((await row(a)).k, 'galah');
+  assert.equal((await post('/score', { k: a.k, b: 'surf-wave', v: v + 0.2, n: 'Surfer', kind: 'opal' })).week, true);
+  assert.equal((await row(a)).k, '');
+  assert.equal((await post('/score', { k: a.k, b: 'surf-wave', v: v + 0.4, n: 'Surfer', kind: 'fish' })).week, true);
+  assert.equal((await row(a)).k, 'fish');
+  assert.equal((await post('/score', { k: a.k, b: 'surf-barrel', v: 6.5, n: 'Surfer', kind: 'galah' })).week, true);
+  assert.deepEqual(await notes(a.uid), []);
+  // a board nobody paid for goes back, and the save says so
+  const b = await account(), d = new Career();
+  await post('/save', { k: b.k, c: pack(d) });
+  d.data.cos.push('board:opal');
+  const fixed = await post('/save', { k: b.k, c: pack(d) });
+  assert.ok(fixed.c && !JSON.parse(fixed.c).cos.includes('board:opal'));
+});
+
 test('switched off: the game answers the same, and nothing new is noted', async () => {
   sql("INSERT OR REPLACE INTO settings (k, v) VALUES ('watch', 'off')");
   await new Promise((r) => setTimeout(r, 21000));

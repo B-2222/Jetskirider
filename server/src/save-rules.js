@@ -18,6 +18,7 @@
 import { Career, HIRE, START_CASH, START_SKI, REFUND_MAX, CASH_PER_POINT } from '../../src/career.js';
 import { SKIS, TRIMX, trimxBase } from '../../src/specs.js';
 import { itemOf } from '../../src/cosmetics.js';
+import { payLift } from '../../src/surfboards.js';
 import { MISSIONS, TRICK_SCHOOL, BIKE_SCHOOL } from '../../src/missions.js';
 import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_EVERY, CRATE_PRICE, ELITE_PRICE, DUPE_PAY, masteryOf, masteryPay, masteryCrate, masteryElite, tiersClaimed, pageDone } from '../../src/progress.js';
 import { MAX_LEVEL, PRESTIGE_BONUS, levelPay, xpFor } from '../../src/levels.js';
@@ -288,9 +289,14 @@ export function judge(P, M, raw, now, gifts = {}) {
   // (fuller than a burst only for time really ridden since: somebody who lost
   // the server for an hour and kept riding has an hour's money to bring in)
   const rode = Math.max(0, Math.min(N.rt - P.rt, secs)) / 60;
-  M.bank = first ? M.bank : Math.min((BURST + rode * RATE) * star, M.bank + mins * RATE * star);
+  // (a board from the surf shop scores higher on every wave, so its owner
+  // makes more a minute than anyone on a free board can: the ceilings go up
+  // by what a perfect rider gains on the best board the last save had,
+  // surfboards.js payLift. A board bought since counts from the next save.)
+  const lift = star * payLift(P.cos);
+  M.bank = first ? M.bank : Math.min((BURST + rode * RATE) * lift, M.bank + mins * RATE * lift);
   M.td = Math.max(0, M.td - days * DAY_MAX);
-  const room = Math.max(0, Math.min(M.bank, first ? Infinity : DAY_MAX * star - M.td));
+  const room = Math.max(0, Math.min(M.bank, first ? Infinity : DAY_MAX * lift - M.td));
   let over = Math.max(0, Math.ceil(riding - room));
   if (over > 0) flag('earned', '$' + Math.round(riding) + ' by riding in ' + mins.toFixed(1) + ' min, $' + over + ' over');
   M.bank = Math.max(0, M.bank - riding + over);

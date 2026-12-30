@@ -22,6 +22,7 @@ import { poseWalker } from './walker.js';
 import { seatRig, poseSeated, poseAtWheel } from './aboard.js';
 import { SurfModel, Rope } from './surfmodel.js';
 import { BOARDS, ROPE_LEN } from './surfing.js';
+import { boardOfCode } from './surfboards.js';
 import { packChar, unpackChar } from './look.js';
 import { skiById } from './specs.js';
 import { clamp, smoothstep } from './util.js';
@@ -453,7 +454,7 @@ export class Remote {
       o.roll = a[5];
     }
     o.mode = SURF_MODES[clamp(a[6] | 0, 0, SURF_MODES.length - 1)];
-    o.board = clamp(a[7] | 0, 0, BOARDS.length - 1);
+    o.board = boardOfCode(a[7]);
     o.lean = clamp(a[8], -1.2, 1.2);
     o.crouch = clamp(a[9], 0, 1.6);
     o.k = clamp(a[10], 0, 2);

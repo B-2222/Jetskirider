@@ -15,10 +15,11 @@ export class CloudBoards extends Boards {
     return this.accounts.state === 'in';
   }
 
-  async submit(board, value, name) {
+  // (kind: for a surfing score, the surfboard it was ridden on)
+  async submit(board, value, name, kind) {
     if (!this.ok() || !possible(board, value)) return false;
     try {
-      await ask('/score', { k: this.accounts.k, b: board, v: value, n: name || 'Rider' });
+      await ask('/score', { k: this.accounts.k, b: board, v: value, n: name || 'Rider', ...(kind ? { kind } : {}) });
       this.cache.delete(board);
       return true;
     } catch (e) {

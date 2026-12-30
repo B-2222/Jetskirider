@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import { SurfRider, SurfJudge, BOARDS, boardById, TowBot, ROPE_LEN, wavePay } from './surfing.js';
+import { boardCode } from './surfboards.js';
 import { SurfModel, Rope } from './surfmodel.js';
 import { Remote } from './multiplayer.js';
 import { kv } from './storage.js';
@@ -161,7 +162,7 @@ export class SurfMode {
       }
     }
     if (!spot) return g.showHint('Too shallow to surf here. Head out to the waves.', 2.2);
-    const r = new SurfRider(boardById(this.boardId), this.env);
+    const r = new SurfRider(this.myBoard(), this.env);
     r.place(spot.x, spot.z, p.yaw, p.time);
     this.rider = r;
     this.t = p.time;
@@ -300,22 +301,70 @@ export class SurfMode {
     this.camera(1, true, false);
   }
 
-  swapBoard(d) {
+  // Is this board yours? The four free ones are everyone's; the surf shop's
+  // are in your save once bought (surfboards.js, career.js)
+  owns(b) {
+    return !!b && (!b.price || this.g.career.hasBoard(b.id));
+  }
+
+  // the boards you can ride, in the order Q and E go through them
+  myBoards() {
+    return BOARDS.filter((b) => this.owns(b));
+  }
+
+  // the board you picked, if it is yours (else the free shortboard: a save
+  // that has not loaded yet, or a board picked on this device by someone else)
+  myBoard() {
+    const b = boardById(this.boardId);
+    return this.owns(b) ? b : BOARDS[0];
+  }
+
+  // (sitting, paddling or lying on it: the only times you can change board)
+  canSwap() {
     const r = this.rider;
-    if (!r || (r.mode !== 'sit' && r.mode !== 'paddle' && r.mode !== 'lie')) return;
-    const i = BOARDS.findIndex((b) => b.id === r.board.id);
-    const b = BOARDS[(i + d + BOARDS.length) % BOARDS.length];
-    r.setBoard(b);
-    this.model.setBoard(b);
-    this.model.setLight(this.g.sky.time.ambient * 1.05);
+    return !!r && (r.mode === 'sit' || r.mode === 'paddle' || r.mode === 'lie');
+  }
+
+  // onto this board now (only one of yours; quiet: no hint about it)
+  putOn(b, quiet) {
+    const r = this.rider;
     this.boardId = b.id;
     try {
       kv.setItem('surf-board', b.id);
     } catch {
       /* ignore */
     }
-    this.g.showHint(`<b>${b.name}</b>. ${b.about}`, 3.5);
+    if (!r || r.board === b) return;
+    r.setBoard(b);
+    this.model.setBoard(b);
+    this.model.setLight(this.g.sky.time.ambient * 1.05);
+    if (!quiet) this.g.showHint(`<b>${b.name}</b>. ${b.about}`, 3.5);
     this.syncUi(true);
+  }
+
+  // Q and E (TRIM on a phone): the next or the last of your boards
+  swapBoard(d) {
+    if (!this.canSwap()) return;
+    const mine = this.myBoards();
+    const i = Math.max(0, mine.indexOf(this.rider.board));
+    this.putOn(mine[(i + d + mine.length) % mine.length]);
+  }
+
+  // Ride this one (the surf shop's USE, Surf School's longboard). Up and
+  // riding, it is under you the next time you are sitting on it (update)
+  useBoard(id, quiet) {
+    const b = boardById(id);
+    if (b.id !== id || !this.owns(b)) return false;
+    if (!this.rider || this.canSwap()) this.putOn(b, quiet);
+    else {
+      this.boardId = b.id;
+      try {
+        kv.setItem('surf-board', b.id);
+      } catch {
+        /* ignore */
+      }
+    }
+    return true;
   }
 
   // every frame (after the craft's physics): live = the controls are yours
@@ -335,6 +384,13 @@ export class SurfMode {
     const tc = live ? Math.sign(ctl.trimCmd || 0) : 0;
     if (tc && tc !== this.prevTrim) this.swapBoard(tc);
     this.prevTrim = tc;
+    // (a board picked in the surf shop while you were up and riding: under
+    // you now that you are sitting again)
+    if (r.board.id !== this.boardId && this.canSwap()) {
+      const b = this.myBoard();
+      if (b !== r.board) this.putOn(b, true);
+      else this.boardId = b.id;
+    }
     // the surfer's physics runs on the craft's clock (the waves do)
     const t1 = g.phys.time;
     let t0 = this.t;
@@ -620,7 +676,7 @@ export class SurfMode {
     const f3 = (v) => Math.round(v * 1000) / 1000;
     // (a flip goes out as part of the pitch: everyone's game turns it the short way round)
     const pitch = m === 'air' && r.air.flip ? wrap(r.pitch + r.air.flip) : r.pitch;
-    return [f2(r.x), f2(r.yD), f2(r.z), f3(wrap(r.drawYaw)), f3(pitch), f3(r.roll), MODES.indexOf(m), Math.max(0, BOARDS.indexOf(r.board)), f2(r.leanD), f2(r.crouch), f2(k), f2(r.nose), m === 'air' ? (Math.round(r.air.grab * 100) * 10 + (r.air.gk || 0)) / 1000 : 0];
+    return [f2(r.x), f2(r.yD), f2(r.z), f3(wrap(r.drawYaw)), f3(pitch), f3(r.roll), MODES.indexOf(m), boardCode(r.board), f2(r.leanD), f2(r.crouch), f2(k), f2(r.nose), m === 'air' ? (Math.round(r.air.grab * 100) * 10 + (r.air.gk || 0)) / 1000 : 0];
   }
 
   // whose rope you're on (a mate's peer id, or 'bot' for your tow buddy's), for
@@ -804,7 +860,7 @@ export class SurfMode {
     this.showScore = 4;
     // this week's leaderboards: the best wave and the longest barrel (not in
     // Surf School, where the waves are made easy)
-    const wk = school || this.rider.easy ? null : g.weekSurf(res.score, res.barrel || 0);
+    const wk = school || this.rider.easy ? null : g.weekSurf(res.score, res.barrel || 0, this.rider.board.id);
     if (wk && wk.barrel) g.toast('LONGEST BARREL THIS WEEK', res.barrel.toFixed(1) + ' s in the tube' + (g.boards.ok() ? ': it is on the leaderboard' : ''), 0);
     else if (wk && wk.wave && res.score >= 4) g.toast('BEST WAVE THIS WEEK', res.score.toFixed(2) + ' out of 10' + (g.boards.ok() ? ': it is on the leaderboard' : ''), 0);
     else if (res.score > 0 && heat.n > 1 && res.score >= heat.a) this.tip('Your best wave yet.', 2);

@@ -2,6 +2,8 @@
 // off online (everyone sees your wrap, jet colour, outfit and name tag).
 // Some unlock for free at a level (lv). Three-free (the save uses it).
 
+import { shopBoard } from './surfboards.js';
+
 // Wraps go on whichever ski you ride. finish: how the paint looks.
 export const WRAPS = [
   { id: 'pink', name: 'Hot Pink', price: 8000, cw: { hull: 0xf4f6f8, deck: 0xff2f92, accent: 0xffffff, seat: 0x1a1d21, trim: 0xff2f92 } },
@@ -186,6 +188,9 @@ export const SHOP = [
 ];
 
 export const itemOf = (kind, id) => {
+  // (a surfboard from the surf shop is kept in the save with the style items,
+  // as 'board:<id>': not one of the STYLE tab's lists, but priced the same way)
+  if (kind === 'board') return shopBoard(id);
   const s = SHOP.find((x) => x.kind === kind);
   return (s && s.items.find((i) => i.id === id)) || null;
 };

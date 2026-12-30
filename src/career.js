@@ -671,6 +671,22 @@ export class Career {
     return 'ok';
   }
 
+  // ------------------------------------------------------------ surfboards
+  // The surf shop's boards (surfboards.js): bought once, kept with the style
+  // items as 'board:<id>'. The four free boards are everyone's.
+  hasBoard(id) {
+    return this.data.cos.includes('board:' + id);
+  }
+
+  buyBoard(id) {
+    const it = itemOf('board', id);
+    if (!it || this.hasBoard(id)) return 'owned';
+    if (!this.spend(it.price)) return 'poor';
+    this.data.cos.push('board:' + id);
+    this.save();
+    return 'ok';
+  }
+
   wear(kind, id) {
     if (id && !this.hasCos(kind, id)) return;
     if (id) this.data.eq[kind] = id;

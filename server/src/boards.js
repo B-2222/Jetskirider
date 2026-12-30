@@ -2,7 +2,8 @@
 // week, takes only scores the game can really make, only ever a better one,
 // and nothing from a banned account. Everyone can look; posting needs an
 // account.
-import { BOARDS, MX_BOARDS, possible, thisWeek } from '../../src/boards.js';
+import { BOARDS, MX_BOARDS, SURF_BOARDS, possible, thisWeek } from '../../src/boards.js';
+import { scoreBoard } from '../../src/surfboards.js';
 import { cleanWords, reservedName } from '../../src/filter.js';
 import { who } from './saves.js';
 import { over, str, hadName, Bad } from './util.js';
@@ -11,6 +12,16 @@ import { act } from './desk.js';
 
 const low = (b) => b.startsWith('race-') || b.startsWith('mx-');
 const kind = (k) => (typeof k === 'string' && /^[a-z0-9]{1,12}$/.test(k) ? k : '');
+// (the surfboard a surfing score was ridden on: surfboards.js scoreBoard)
+const surfKind = (k, c) => {
+  let d = null;
+  try {
+    d = JSON.parse(c || 'null');
+  } catch {
+    /* no save yet */
+  }
+  return scoreBoard(k, d && d.cos);
+};
 const UID = /^[A-Za-z0-9]{6,64}$/;
 const KEEP = 8000; // ms a board is remembered for
 const seen = new Map();
@@ -67,7 +78,7 @@ export async function post(env, b, ctx) {
   const n = r.admin || n0 === (r.n || '') || !reservedName(n0) || (await hadName(env, r.uid, n0)) ? n0 : 'Rider';
   const now = Date.now();
   const st = (span) =>
-    env.DB.prepare(`INSERT INTO scores (span, board, uid, n, v, k, t) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (span, board, uid) DO UPDATE SET n = excluded.n, v = excluded.v, k = excluded.k, t = excluded.t WHERE excluded.v ${low(board) ? '<' : '>'} scores.v`).bind(span, board, r.uid, n, v, mx ? kind(b.kind) : '', now);
+    env.DB.prepare(`INSERT INTO scores (span, board, uid, n, v, k, t) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (span, board, uid) DO UPDATE SET n = excluded.n, v = excluded.v, k = excluded.k, t = excluded.t WHERE excluded.v ${low(board) ? '<' : '>'} scores.v`).bind(span, board, r.uid, n, v, mx ? kind(b.kind) : SURF_BOARDS.includes(board) ? surfKind(b.kind, r.c) : '', now);
   const week = thisWeek();
   const best = r.admin ? null : await before(env, board, v, r.uid);
   const res = await env.DB.batch(mx ? [st(week), st(0)] : [st(week)]);
