@@ -10,10 +10,14 @@
 // view beside the tiles (#lkStage is the clear space the menu camera aims
 // at: main.js, menuCamera).
 //
-// Room for more: an item with `pass` (won on a season pass) or `pearls`
-// (bought with Pearls) gets its own section here with no other change, and
-// #lkMore in the header is an empty slot for buttons to those screens.
+// What the season pass gives and what the Pearl shop sells are here too, each
+// in a section of its own: a pass item says which tier it is on and takes you
+// to it, a Pearl item says whether the shop has it in today (and is bought
+// right here when it has). The pass and the shop are a tap away in the bar
+// under the kinds (passui.js).
 import { SHOP, RARITY } from './cosmetics.js';
+import { passTier, seasonFor, TIER_AT } from './pass.js';
+import { shopStock, nextIn } from './pearlshop.js';
 import { SKIS } from './specs.js';
 import { money } from './career.js';
 import { MASTERY_TIERS } from './progress.js';
@@ -33,14 +37,16 @@ const STOCK = { wrap: 'Stock paint', jet: 'White water', dec: 'No decal', glow: 
 // the sections of a category, in the order they are shown
 const SECTIONS = [
   ['win', 'TO WIN', 'Free for turning up: a riding streak, or the month’s challenge'],
-  ['pass', 'SEASON PASS', 'Won on the season pass'],
+  ['pass', 'SEASON PASS', 'Free on the season pass: you win them by riding'],
   ['shop', 'SHOP', 'Buy with cash. Some are free once you reach a level'],
-  ['pearl', 'PEARL SHOP', 'Bought with Pearls'],
+  ['pearl', 'PEARL SHOP', 'Bought with Pearls. A few are in the shop each day'],
   ['mast', 'MASTERY', 'Master a ski to win its animated wrap, then its GOLD, DIAMOND and LEGEND editions'],
   ['crate', 'CRATES', 'Only found in Mystery Crates and Elite crates'],
 ];
 const RARE = ['common', 'rare', 'epic', 'legendary', 'mythic'];
 const sectionOf = (it) => (it.earn ? 'win' : it.pass ? 'pass' : it.pearls ? 'pearl' : it.mastery ? 'mast' : it.crate ? 'crate' : 'shop');
+const PEARL = '<i class="pearl" aria-hidden="true"></i>';
+const num = (n) => n.toLocaleString('en-US');
 const LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/></svg>';
 
 export class Locker {
@@ -61,12 +67,31 @@ export class Locker {
       b.addEventListener('click', () => this.show(cat.kind));
       $('lkCats').append(b);
     }
-    for (const b of $('lkFilters').children) {
+    for (const b of $('lkFilters').querySelectorAll('button[data-f]')) {
       b.addEventListener('click', () => {
         this.filter = b.dataset.f;
         this.draw();
       });
     }
+    $('lkToPass').addEventListener('click', () => this.hop('pass'));
+    $('lkToShop').addEventListener('click', () => this.hop('shop'));
+  }
+
+  // over to the season pass or the Pearl shop (passui.js)
+  hop(which, arg) {
+    this.close();
+    this.game.pass.show(which, arg);
+  }
+
+  // is the Pearl shop selling it today? (pearlshop.js; worked out once a day)
+  inToday(key) {
+    const day = dayNow();
+    if (this.stockDay !== day) {
+      const s = shopStock(day);
+      this.stockDay = day;
+      this.stockNow = new Set([...s.featured, ...s.daily]);
+    }
+    return this.stockNow.has(key);
   }
 
   get isOpen() {
@@ -76,6 +101,7 @@ export class Locker {
   open(kind) {
     const g = this.game;
     if (g.state !== 'menu') return;
+    if (g.pass && g.pass.isOpen) g.pass.close();
     if (kind && SHOP.some((c) => c.kind === kind)) this.kind = kind;
     $('locker').hidden = false;
     $('menu').classList.add('in-locker');
@@ -130,6 +156,10 @@ export class Locker {
     const C = this.game.career;
     if (it.admin) return !!C.isAdmin;
     const has = C.hasCos(kind, it.id);
+    if (it.pass && !has) {
+      const S = seasonFor(dayNow());
+      if (!S || S.id !== it.pass) return false;
+    }
     if (it.earn && it.earn !== 'streak') {
       const now = monthFor(dayNow());
       return has || !!(now && now.id === it.earn);
@@ -181,8 +211,24 @@ export class Locker {
       const name = sk ? sk.name : 'that ski';
       return { state: 'locked', label: tier || 'MASTERY', how: (tier ? 'Take the ' + name + ' to ' + tier : 'Master the ' + name) + ' to win it' + (C.owns(it.mastery) ? ' (it is at M' + Math.min(m.lv, 10) + (m.tier ? ', ' + MASTERY_TIERS[m.tier - 1].name : ' of 10') + ').' : '. You do not own it yet.'), go: sk && g.inGarage(sk) ? 'ski' : '', goText: 'SEE THE ' + name.toUpperCase(), ski: sk };
     }
-    if (it.pass) return { state: 'locked', label: 'SEASON PASS', how: 'Won on the season pass.' };
-    if (it.pearls) return { state: 'locked', label: it.pearls + ' PEARLS', how: 'Bought with Pearls.' };
+    if (it.pass) {
+      const w = passTier(kind + ':' + it.id);
+      const S = C.season(dayNow());
+      if (!w || !S || w.s.id !== S.id) return { state: 'locked', label: 'PAST SEASON', how: 'Won on a season pass that has ended.' };
+      const away = TIER_AT[w.t] - C.data.pass.pts;
+      return { state: 'locked', label: 'PASS · TIER ' + w.t, how: 'Free at tier ' + w.t + ' of the ' + S.name + ' season pass' + (away > 0 ? ': ' + num(away) + (away === 1 ? ' point' : ' points') + ' to go.' : '.') + ' You win it by riding.', go: 'pass', goText: 'SEE IT ON THE PASS', tier: w.t };
+    }
+    if (it.pearls) {
+      const key = kind + ':' + it.id;
+      const R = RARITY[it.rar] || RARITY.common;
+      const what = R.name[0] + R.name.slice(1).toLowerCase() + ' · ';
+      if (this.inToday(key)) {
+        const short = it.pearls - C.pearls;
+        return { state: 'buy', cur: 'pearls', rarity: it.rar, html: PEARL + ' ' + num(it.pearls) + ' · IN TODAY', price: it.pearls, short, how: what + 'in the Pearl shop today for ' + num(it.pearls) + ' Pearls. You have ' + num(C.pearls) + (short > 0 ? '. The season pass pays more.' : '.') };
+      }
+      const d = nextIn(key, dayNow()) - dayNow();
+      return { state: 'locked', rarity: it.rar, html: PEARL + ' ' + num(it.pearls), how: what + num(it.pearls) + ' Pearls in the Pearl shop. It is not in today' + (d === 1 ? ': back tomorrow.' : d > 1 ? ': back in ' + d + ' days.' : '. Everything comes back round.'), go: 'shop', goText: 'SEE THE PEARL SHOP' };
+    }
     const free = it.lv && C.data.pr === 0;
     const short = it.price - C.cash;
     return { state: 'buy', label: money(it.price), price: it.price, short, how: 'Costs ' + money(it.price) + '. You have ' + money(C.cash) + '.' + (free ? ' Free at level ' + it.lv + ' (you are level ' + C.data.lv + ').' : '') };
@@ -204,6 +250,9 @@ export class Locker {
       const cw = it ? it.cw : g.spec.colorways[g.cwIndex[g.spec.id] || 0] || g.spec.colorways[0];
       return { style: `linear-gradient(118deg, ${hex(cw.deck)} 0 46%, ${hex(cw.accent)} 46% 55%, ${hex(cw.trim)} 55% 60%, ${hex(cw.hull)} 60% 100%)`, cls: it && it.finish ? 'fin-' + it.finish : '' };
     }
+    if (kind === 'jet' && it && it.cycle) {
+      return { style: `radial-gradient(120% 95% at 50% 112%, transparent 0 66%, #06202c 67%), linear-gradient(90deg, ${it.cycle.map(hex).join(', ')}), linear-gradient(#0c3346, #06202c)`, cls: 'cycle' };
+    }
     if (kind === 'jet') {
       const c = it ? hex(it.color) : '#ffffff';
       return { style: `radial-gradient(120% 95% at 50% 112%, ${c} 0, ${c}99 34%, transparent 68%), linear-gradient(#0c3346, #06202c)`, cls: '' };
@@ -224,7 +273,7 @@ export class Locker {
       return { style: `linear-gradient(90deg, ${hex(k.vest ?? it.color)} 0 36%, ${hex(k.panel ?? it.color)} 36% 44%, ${hex(k.vest ?? it.color)} 44% 62%, ${hex(k.shorts ?? '#14181d')} 62% 88%, ${hex(k.shortsPanel ?? k.stripe ?? it.color)} 88% 100%)`, cls: '' };
     }
     // a name tag: your name, in its colour
-    return { style: 'linear-gradient(#0f1a22, #0a1218)', cls: 'tagname', text: g.mp.nick || 'Rider', color: it ? hex(it.color) : '#ffffff' };
+    return { style: 'linear-gradient(#0f1a22, #0a1218)', cls: 'tagname', text: g.mp.nick || 'Rider', color: it ? hex(it.color) : '#ffffff', fx: (it && it.fx) || '' };
   }
 
   // can the craft you are on show this kind? (a sentence if not)
@@ -241,7 +290,7 @@ export class Locker {
   draw() {
     const g = this.game, C = g.career;
     const kind = this.kind;
-    this.key = [C.cash, C.data.cos.length, JSON.stringify(C.data.eq), C.data.lv, C.data.pr, C.data.crates, C.data.elite, g.spec.id, g.mp.nick].join('|');
+    this.key = [C.cash, C.pearls, C.data.pass.pts, dayNow(), C.data.cos.length, JSON.stringify(C.data.eq), C.data.lv, C.data.pr, C.data.crates, C.data.elite, g.spec.id, g.mp.nick].join('|');
     const cat = SHOP.find((c) => c.kind === kind);
     // the top: what you own of it all
     let have = 0, all = 0;
@@ -254,7 +303,8 @@ export class Locker {
     }
     $('lkSum').textContent = 'You own ' + have + ' of ' + all + ' · everyone online sees your style';
     $('lkCash').textContent = money(C.cash);
-    for (const b of $('lkFilters').children) b.setAttribute('aria-pressed', b.dataset.f === this.filter ? 'true' : 'false');
+    $('lkPearls').textContent = num(C.pearls);
+    for (const b of $('lkFilters').querySelectorAll('button[data-f]')) b.setAttribute('aria-pressed', b.dataset.f === this.filter ? 'true' : 'false');
 
     const worn = C.data.eq[kind] || '';
     if (this.sel[kind] === undefined) this.sel[kind] = worn;
@@ -271,8 +321,9 @@ export class Locker {
       b.type = 'button';
       b.dataset.id = id;
       b.dataset.state = st.state;
-      if (it && it.crate) b.dataset.rarity = it.crate;
+      if (it && (it.crate || it.rar)) b.dataset.rarity = it.crate || it.rar;
       if (it && it.tier) b.dataset.tier = it.tier;
+      if (st.cur) b.dataset.cur = st.cur;
       b.setAttribute('aria-pressed', st.state === 'worn' ? 'true' : 'false');
       if (id === sel) b.classList.add('sel');
       const sw = this.swatch(kind, it);
@@ -281,12 +332,16 @@ export class Locker {
       if (sw.text) {
         const t = el('i', '', sw.text);
         t.style.color = sw.color;
+        if (sw.fx) t.dataset.fx = sw.fx;
         s.append(t);
       }
       if (st.state === 'locked') s.insertAdjacentHTML('beforeend', '<em class="lk-lock">' + LOCK + '</em>');
-      if (it && (it.paint || it.lights || (kind === 'dec' && it)) && st.state !== 'worn') s.append(el('em', 'lk-anim', 'ANIMATED'));
+      const moves = it && it.kit && it.kit.fx;
+      if (it && (it.paint || it.lights || it.cycle || it.fx !== undefined || moves) && st.state !== 'worn') s.append(el('em', 'lk-anim', moves ? 'MOVES' : 'ANIMATED'));
       if (st.state === 'worn') s.append(el('em', 'lk-on', 'ON'));
-      const lab = el('small', '', st.label);
+      const lab = el('small');
+      if (st.html) lab.innerHTML = st.html;
+      else lab.textContent = st.label;
       b.append(s, el('b', '', it ? it.name : STOCK[kind]), lab);
       b.addEventListener('click', () => this.pick(id));
       return b;
@@ -301,6 +356,9 @@ export class Locker {
     for (const [key, title, note] of SECTIONS) {
       let list = items.filter((it) => sectionOf(it) === key);
       if (key === 'crate') list.sort((a, b) => RARE.indexOf(a.crate) - RARE.indexOf(b.crate));
+      // (the pass in the order it is won; the Pearl shop with what is in today first)
+      if (key === 'pass') list.sort((a, b) => ((passTier(kind + ':' + a.id) || {}).t || 99) - ((passTier(kind + ':' + b.id) || {}).t || 99));
+      if (key === 'pearl') list.sort((a, b) => (this.inToday(kind + ':' + b.id) ? 1 : 0) - (this.inToday(kind + ':' + a.id) ? 1 : 0) || RARE.indexOf(a.rar) - RARE.indexOf(b.rar));
       list = list.filter(want);
       // (what your craft came with leads the shop)
       const stock = key === 'shop' && want(null);
@@ -328,19 +386,24 @@ export class Locker {
     this.selSt = st;
     $('lkSelName').textContent = it ? it.name : STOCK[kind];
     const tag = $('lkSelTag');
-    tag.hidden = !(it && (it.crate || it.tier));
-    tag.textContent = it && it.crate ? RARITY[it.crate].name : it && it.tier ? MASTERY_TIERS[it.tier - 1].name : '';
-    tag.style.color = it && it.crate ? RARITY[it.crate].color : it && it.tier ? MASTERY_TIERS[it.tier - 1].color : '';
+    const rar = it && (it.crate || it.rar);
+    tag.hidden = !(it && (rar || it.tier));
+    tag.textContent = rar ? RARITY[rar].name : it && it.tier ? MASTERY_TIERS[it.tier - 1].name : '';
+    tag.style.color = rar ? RARITY[rar].color : it && it.tier ? MASTERY_TIERS[it.tier - 1].color : '';
     $('lkSelHow').textContent = st.how;
     const b = $('lkAct');
     b.classList.toggle('arm', this.armed);
     b.classList.toggle('buy', st.state === 'buy');
+    b.classList.toggle('prl', st.cur === 'pearls');
     if (st.state === 'worn') {
       b.textContent = it ? 'TAKE IT OFF' : 'WEARING';
       b.disabled = !it;
     } else if (st.state === 'owned') {
       b.textContent = 'WEAR IT';
       b.disabled = false;
+    } else if (st.state === 'buy' && st.cur === 'pearls') {
+      b.innerHTML = st.short > 0 ? PEARL + num(st.short) + ' MORE TO GO' : (this.armed ? 'SURE? BUY · ' : 'BUY · ') + PEARL + num(st.price);
+      b.disabled = st.short > 0;
     } else if (st.state === 'buy') {
       b.textContent = st.short > 0 ? 'NEED ' + money(st.short) + ' MORE' : this.armed ? 'SURE? BUY FOR ' + money(st.price) : 'BUY ' + money(st.price);
       b.disabled = st.short > 0;
@@ -352,26 +415,31 @@ export class Locker {
     const trying = !!g.tryOn && g.tryOn.kind === kind && g.tryOn.id === id;
     $('lkTry').hidden = !trying;
     $('lkTry').textContent = trying ? (kind === 'jet' || kind === 'tag' ? 'PREVIEW · ' : 'TRYING ON · ') + (it ? it.name.toUpperCase() : '') + ' · NOT YOURS YET' : '';
-    // what a still craft cannot show: your name as everyone sees it over
-    // you, and the water your ski throws when you ride
-    const plate = $('lkPlate');
+    this.fillPlate($('lkPlate'), kind, it);
+  }
+
+  // what a still craft cannot show: your name as everyone sees it over you,
+  // and the water your ski throws when you ride (the pass and the shop use
+  // this too, with a plate of their own)
+  fillPlate(plate, kind, it) {
+    const g = this.game;
     plate.hidden = kind !== 'tag' && kind !== 'jet';
-    if (!plate.hidden) {
-      plate.textContent = '';
-      plate.dataset.kind = kind;
-      if (kind === 'tag') {
-        const d = g.career.data;
-        const name = el('b', '', (g.mp.nick || 'Rider').toUpperCase());
-        name.style.color = it ? hex(it.color) : '';
-        const row = el('span', 'lk-plate-name');
-        row.append(el('i', '', (d.pr ? '★' + d.pr + ' ' : '') + 'LV ' + d.lv), name);
-        plate.append(row, el('small', '', 'Your name over your craft, as everyone else sees it'));
-      } else {
-        const sw = this.swatch('jet', it);
-        const s = el('span', 'lk-sw');
-        s.style.background = sw.style;
-        plate.append(s, el('small', '', 'The water your ski throws. You see it when you ride'));
-      }
+    if (plate.hidden) return;
+    plate.textContent = '';
+    plate.dataset.kind = kind;
+    if (kind === 'tag') {
+      const d = g.career.data;
+      const name = el('b', '', (g.mp.nick || 'Rider').toUpperCase());
+      name.style.color = it ? hex(it.color) : '';
+      if (it && it.fx) name.dataset.fx = it.fx;
+      const row = el('span', 'lk-plate-name');
+      row.append(el('i', '', (d.pr ? '★' + d.pr + ' ' : '') + 'LV ' + d.lv), name);
+      plate.append(row, el('small', '', 'Your name over your craft, as everyone else sees it'));
+    } else {
+      const sw = this.swatch('jet', it);
+      const s = el('span', 'lk-sw ' + sw.cls);
+      s.style.background = sw.style;
+      plate.append(s, el('small', '', it && it.cycle ? 'The water your ski throws, changing colour as you ride' : 'The water your ski throws. You see it when you ride'));
     }
   }
 
@@ -419,7 +487,8 @@ export class Locker {
       clearTimeout(this.armT);
       const it = SHOP.find((c) => c.kind === kind).items.find((x) => x.id === id);
       const r = C.buyCos(kind, id);
-      if (r === 'poor') g.toast('NOT YET', 'You need ' + money(it.price - C.cash) + ' more for ' + it.name, 0);
+      if (r === 'poor') g.toast('NOT YET', it.pearls ? 'You need ' + num(it.pearls - C.pearls) + ' more Pearls for ' + it.name + '. The season pass pays them' : 'You need ' + money(it.price - C.cash) + ' more for ' + it.name, 0);
+      else if (r === 'gone') g.toast('GONE FOR NOW', it.name + ' has left the shop. Everything comes back round', 0);
       else if (r === 'ok') g.toast('NEW ' + ONE[kind].toUpperCase(), it.name + ' is yours, and it is on', 0);
       g.tryOn = null;
       g.afterStyle(kind);
@@ -434,6 +503,10 @@ export class Locker {
         g.showTab('style');
         g.showHint('Ride for 15 minutes for a free crate, earn them from mastery, the trick book and challenges, or buy one here.', 4);
       }
+    } else if (st.go === 'pass') {
+      this.hop('pass', st.tier);
+    } else if (st.go === 'shop') {
+      this.hop('shop');
     } else if (st.go === 'progress') {
       this.close();
       g.showTab('progress');
@@ -448,7 +521,7 @@ export class Locker {
   refresh() {
     if (!this.isOpen) return;
     const C = this.game.career, d = C.data;
-    const key = [C.cash, d.cos.length, JSON.stringify(d.eq), d.lv, d.pr, d.crates, d.elite, this.game.spec.id, this.game.mp.nick].join('|');
+    const key = [C.cash, C.pearls, d.pass.pts, dayNow(), d.cos.length, JSON.stringify(d.eq), d.lv, d.pr, d.crates, d.elite, this.game.spec.id, this.game.mp.nick].join('|');
     if (key === this.key) return;
     this.draw();
   }

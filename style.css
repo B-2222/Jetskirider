@@ -2425,7 +2425,7 @@ body:has(#site):has(#nogo:not([hidden]):not(.late)) #nogo { position: relative; 
    Everything you can wear as picture tiles, with your craft in full view
    beside them. The menu's own panels step aside while it is open. */
 #menu.in-locker { background: none; overflow: hidden; }
-#menu.in-locker > :not(#locker) { visibility: hidden; }
+#menu.in-locker > :not(#locker):not(#passScreen):not(#shopScreen) { visibility: hidden; }
 #locker { position: fixed; inset: 0; z-index: 27; display: grid; grid-template-columns: minmax(420px, 640px) minmax(0, 1fr); animation: ms-in 0.18s ease-out; }
 .lk-panel { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; background: linear-gradient(180deg, rgba(5, 20, 29, 0.95), rgba(4, 18, 26, 0.985)); border-right: 1px solid var(--line); box-shadow: 18px 0 44px rgba(0, 0, 0, 0.38); padding-left: env(safe-area-inset-left, 0px); }
 .lk-stage { position: relative; min-width: 0; min-height: 0; pointer-events: none; }
@@ -2607,80 +2607,173 @@ body:has(#site):has(#nogo:not([hidden]):not(.late)) #nogo { position: relative; 
 /* ===================== the season pass and Pearls ===================== */
 :root { --pearl: #e9defc; --pearl-hi: #bff7ff; }
 .pearl { display: inline-block; width: 0.9em; height: 0.9em; flex: none; border-radius: 50%; vertical-align: -0.08em; background: radial-gradient(circle at 34% 30%, #ffffff 0 14%, #f1e9ff 30%, #b9a6ee 68%, #6f5aa8 100%); box-shadow: 0 0 6px rgba(191, 247, 255, 0.55); }
-.tabs button.tab-pass { color: var(--pearl); }
+/* (PASS and SHOP in the strip of tabs: each opens a screen of its own) */
+.tabs button.tab-pass, .tabs button.tab-shop { color: var(--pearl); }
 .tabs button.tab-pass svg { stroke: var(--pearl-hi); fill: rgba(191, 247, 255, 0.18); }
-.tabs button.tab-pass[aria-selected="true"] { border-bottom-color: var(--pearl-hi); }
-.pass { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.pass #passOn { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.pass #passOn[hidden] { display: none; }
-.pass .row > .lbl { width: auto; }
-.pass-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
-.pass-title small { display: block; font-family: var(--display); font-weight: 700; letter-spacing: 0.14em; font-size: 12.5px; color: var(--pearl-hi); }
-.pass-title h2 { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 34px; line-height: 0.92; margin: 2px 0 0; }
+.tabs button.tab-shop svg { stroke: var(--pearl-hi); }
+.tabs button.tab-pass:hover, .tabs button.tab-shop:hover { color: var(--pearl-hi); }
 .pass-purse { display: grid; grid-template-columns: auto auto; align-items: center; gap: 0 7px; padding: 5px 11px 4px; border: 1px solid rgba(233, 222, 252, 0.4); border-radius: 9px; background: rgba(4, 18, 26, 0.7); }
 .pass-purse .pearl { font-size: 20px; }
 .pass-purse b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 26px; line-height: 1; color: var(--pearl); font-variant-numeric: tabular-nums; }
 .pass-purse small { grid-column: 1 / -1; font-family: var(--display); font-weight: 600; letter-spacing: 0.14em; font-size: 10.5px; color: var(--mist); text-align: right; }
-.pass-now { display: grid; gap: 5px; padding: 10px 12px; border-radius: 6px; border: 1px solid rgba(191, 247, 255, 0.35); background: linear-gradient(100deg, rgba(120, 96, 190, 0.28), rgba(5, 20, 29, 0.78) 75%); }
-.pass-now-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
-.pass-now-top b { font-family: var(--display); font-style: italic; font-weight: 900; letter-spacing: 0.05em; font-size: 22px; }
-.pass-now small { color: var(--mist); font-size: 12px; }
 .pass-bar { display: block; height: 8px; border-radius: 4px; background: rgba(241, 247, 249, 0.14); overflow: hidden; }
 .pass-bar i { display: block; height: 100%; width: 100%; transform-origin: left; transform: scaleX(0); background: linear-gradient(90deg, #9d86e8, var(--pearl-hi)); transition: transform 0.4s; }
-.pass-today { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-.pass-today li { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 6px 9px 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; font-size: 13px; }
-.pass-today li small { grid-column: 1; color: var(--mist); font-size: 11px; }
-.pass-today li b { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-family: var(--display); font-weight: 800; font-size: 15px; color: var(--pearl); }
-.pass-today li.done { opacity: 0.62; }
-.pass-today li.done b { color: var(--accent); }
-.pass-track { list-style: none; margin: 0; padding: 0 0 7px; display: flex; gap: 5px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: rgba(233, 222, 252, 0.45) transparent; }
-.pass-track li { flex: 0 0 104px; display: grid; grid-template-rows: auto 1fr; gap: 4px; padding: 5px 6px 7px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
-.pass-track li.two { flex-basis: 200px; }
-.pass-track li em { font-style: normal; font-family: var(--display); font-weight: 900; font-size: 15px; letter-spacing: 0.06em; color: var(--mist); }
-.pass-track li.done { border-color: rgba(216, 255, 47, 0.3); }
-.pass-track li.done em { color: var(--accent); }
-.pass-track li.next { border-color: var(--pearl-hi); background: linear-gradient(100deg, rgba(120, 96, 190, 0.3), rgba(5, 20, 29, 0.78) 80%); }
-.pass-track li.next em { color: var(--pearl-hi); }
-.pt-list { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; min-width: 0; }
-.pt-rew { display: grid; justify-items: center; align-content: start; gap: 2px; min-width: 0; text-align: center; font-size: 12.5px; line-height: 1.15; }
-.pt-rew b { max-width: 100%; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.pt-rew small { color: var(--mist); font-size: 10.5px; white-space: nowrap; }
-.pt-rew .pearl { font-size: 30px; margin: 2px 0 1px; }
-.pt-rew .pt-sw { width: 32px; height: 32px; border-radius: 8px; margin: 1px 0; }
-.pt-rew .pt-crate { width: 34px; height: 28px; margin: 3px 0 2px; }
-.pt-rew button { margin-top: 3px; background: transparent; border: 1px solid var(--pearl); color: var(--pearl); border-radius: 4px; padding: 4px 8px 2px; font-family: var(--display); font-weight: 800; letter-spacing: 0.08em; font-size: 12.5px; }
-.pt-rew button:hover { background: var(--pearl); color: var(--abyss); }
-.pt-rew button.on { border-color: var(--accent); color: var(--accent); }
-.pt-sw { display: inline-block; width: 18px; height: 18px; flex: none; border-radius: 5px; border: 1px solid rgba(255, 255, 255, 0.45); }
 .pt-crate { display: inline-block; width: 18px; height: 15px; flex: none; border-radius: 3px; background: linear-gradient(#ffc04a 0 34%, #a8701a 34% 44%, #e09a2a 44%); }
 .pt-crate.elite { background: linear-gradient(#ff5a5a 0 34%, #7a1414 34% 44%, #d92b2b 44%); }
-.pearl-shop { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
-.pearl-shop button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 1px 8px; text-align: left; padding: 7px 9px 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--foam); }
-.pearl-shop button:hover { border-color: var(--pearl); }
-.pearl-shop button .pt-sw { grid-row: 1 / span 2; width: 26px; height: 26px; }
-.pearl-shop button b { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pearl-shop button small { grid-column: 2; color: var(--mist); font-size: 11px; }
-.pearl-shop button em { grid-column: 3; grid-row: 1 / span 2; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-style: normal; font-family: var(--display); font-weight: 800; letter-spacing: 0.06em; font-size: 15px; color: var(--pearl); }
-.pearl-shop button.own em { color: var(--mist); }
-.pearl-shop button.on { border-color: var(--accent); }
-.pearl-shop button.on em { color: var(--accent); }
-/* the SHOP tab: bigger cards, the whole name */
-.tabs button.tab-shop { color: var(--pearl); }
-.tabs button.tab-shop svg { stroke: var(--pearl-hi); }
-.tabs button.tab-shop[aria-selected="true"] { border-bottom-color: var(--pearl-hi); }
-.shop .pearl-shop { gap: 8px; }
-.shop .pearl-shop button { grid-template-columns: auto minmax(0, 1fr); gap: 2px 11px; padding: 10px 11px 9px; }
-.shop .pearl-shop button .pt-sw { grid-row: 1 / span 3; width: 38px; height: 38px; align-self: center; }
-.shop .pearl-shop button b { font-size: 14.5px; white-space: normal; }
-.shop .pearl-shop button em { grid-column: 2; grid-row: auto; justify-self: start; }
-/* (the rotating stock: a rarity colour down the side of each card, a sweep
-   of colours on the swatch of anything animated) */
-.shop .pearl-shop button { border-left: 3px solid var(--rar, var(--line)); }
-.shop .pearl-shop button small span { color: var(--rar); font-family: var(--display); font-weight: 800; letter-spacing: 0.08em; font-size: 10.5px; margin-right: 2px; }
-.shop .pearl-shop.feat button { background: linear-gradient(100deg, color-mix(in srgb, var(--rar) 16%, transparent), rgba(5, 20, 29, 0.78) 70%), var(--panel); }
-.shop-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 4px; }
-.shop-head b { font-family: var(--display); font-style: italic; font-weight: 900; letter-spacing: 0.08em; font-size: 17px; color: var(--pearl); }
-.shop-head small { font-family: var(--display); font-weight: 700; letter-spacing: 0.08em; font-size: 12px; color: var(--pearl-hi); font-variant-numeric: tabular-nums; }
+
+/* --- what the three pop-out screens share (CUSTOMISE, the pass, the shop) --- */
+/* from one to another */
+.hops { margin-left: auto; display: flex; gap: 6px; }
+.hop { display: inline-flex; align-items: center; gap: 6px; background: rgba(120, 96, 190, 0.24); border: 1px solid rgba(191, 247, 255, 0.4); border-radius: 999px; padding: 5px 12px 4px 9px; font-family: var(--display); font-weight: 800; font-size: 13px; letter-spacing: 0.1em; color: var(--pearl); white-space: nowrap; }
+.hop svg { width: 15px; height: 15px; flex: none; fill: none; stroke: var(--pearl-hi); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.hop i { font-style: normal; }
+.hop:hover { border-color: var(--pearl-hi); background: rgba(120, 96, 190, 0.42); }
+/* the moving preview (tryon.js) */
+.see { background: rgba(4, 18, 26, 0.5); border: 1.5px solid var(--pearl-hi); color: var(--pearl-hi); border-radius: 8px; padding: 10px 14px 8px; font-family: var(--display); font-style: italic; font-weight: 900; font-size: 16px; line-height: 1; letter-spacing: 0.05em; white-space: nowrap; }
+.see:hover { background: rgba(191, 247, 255, 0.16); }
+/* (while it runs the craft has the screen to itself) */
+.trying #locker, .trying #passScreen, .trying #shopScreen { visibility: hidden; }
+/* Pearls on a tile and on the big button */
+.lk-item[data-cur="pearls"] > small { display: flex; align-items: center; gap: 4px; }
+.lk-item[data-cur="pearls"][data-state="buy"] > small, .lk-item[data-cur="pearls"][data-state="locked"] > small { color: var(--pearl); }
+.lk-act.prl, #shAct.buy { background: linear-gradient(100deg, #b9a6ee, var(--pearl-hi)); color: #150f2c; }
+.lk-act .pearl { font-size: 0.72em; margin-right: 3px; vertical-align: 0.02em; box-shadow: none; }
+.lk-act:disabled .pearl { opacity: 0.6; }
+.lk-prl { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 5px; font-family: var(--display); font-style: italic; font-weight: 900; font-size: 20px; line-height: 1; color: var(--pearl); }
+.lk-prl .pearl { font-size: 15px; }
+.lk-filters { align-items: center; }
+/* a spray that changes colour; a name tag that moves, on its tile and its plate */
+.lk-sw.tagname i[data-fx="rainbow"], .lk-plate-name b[data-fx="rainbow"] { animation: tagRainbow 4s linear infinite; }
+.lk-sw.tagname i[data-fx="fire"], .lk-plate-name b[data-fx="fire"] { animation: tagFire 1.3s ease-in-out infinite; }
+.lk-sw.tagname i[data-fx="ice"], .lk-plate-name b[data-fx="ice"] { animation: tagIce 2.2s ease-in-out infinite; }
+.lk-sw.tagname i[data-fx="pulse"], .lk-plate-name b[data-fx="pulse"] { animation: tagPulse 1.5s ease-in-out infinite; }
+/* the STYLE tab: the ways in to the pass and the shop, under CUSTOMISE */
+.lk-ways { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.lk-way { display: flex; align-items: center; gap: 9px; min-width: 0; text-align: left; padding: 10px 12px 9px; border-radius: 10px; border: 1px solid rgba(191, 247, 255, 0.4); background: linear-gradient(120deg, rgba(120, 96, 190, 0.36), rgba(4, 18, 26, 0.6) 80%); color: var(--foam); }
+.lk-way svg { flex: none; width: 22px; height: 22px; fill: none; stroke: var(--pearl-hi); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.lk-way span { display: grid; gap: 2px; min-width: 0; }
+.lk-way b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 17px; line-height: 1; letter-spacing: 0.04em; color: var(--pearl); }
+.lk-way small { font-size: 11px; color: var(--mist); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lk-way:hover { border-color: var(--pearl-hi); }
+
+/* ------------------------------------------------------------------------
+   THE SEASON PASS (passui.js): you and your craft in the middle, the season
+   and your tier on the left, the reward you are looking at on the right and
+   every tier along the bottom. No blur anywhere: it sits over the 3D picture.
+   ------------------------------------------------------------------------ */
+#passScreen { position: fixed; inset: 0; z-index: 27; display: grid; grid-template-columns: minmax(270px, 336px) minmax(0, 1fr) minmax(270px, 336px); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "top top top" "side stage card" "rail rail rail"; animation: ms-in 0.18s ease-out; }
+.ps-top { grid-area: top; display: flex; align-items: center; gap: 14px; padding: max(12px, env(safe-area-inset-top, 0px)) 18px 16px; background: linear-gradient(180deg, rgba(4, 18, 26, 0.94), rgba(4, 18, 26, 0.6) 68%, rgba(4, 18, 26, 0)); }
+.ps-head { min-width: 0; }
+.ps-head small { display: block; font-family: var(--display); font-weight: 700; letter-spacing: 0.14em; font-size: 12.5px; color: var(--pearl-hi); }
+.ps-head h2 { margin: 1px 0 0; padding-right: 10px; font-family: var(--display); font-style: italic; font-weight: 900; font-size: 46px; line-height: 0.92; letter-spacing: 0.02em; white-space: nowrap; background: linear-gradient(100deg, #ffffff 8%, var(--pearl-hi) 52%, #b9a6ee); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.ps-left { flex: none; align-self: flex-end; margin-bottom: 5px; padding: 4px 10px 3px; border-radius: 999px; border: 1px solid rgba(191, 247, 255, 0.4); background: rgba(4, 18, 26, 0.6); font-size: 12px; font-weight: 700; letter-spacing: 0.06em; color: var(--pearl); white-space: nowrap; }
+.ps-left:empty { display: none; }
+.ps-stage { grid-area: stage; }
+.ps-side { grid-area: side; align-self: start; min-height: 0; display: grid; gap: 10px; margin-left: max(18px, env(safe-area-inset-left, 0px)); }
+.ps-now, .ps-today, .ps-finish, .ps-card { background: linear-gradient(160deg, rgba(44, 33, 86, 0.9), rgba(4, 18, 26, 0.93) 72%); border: 1px solid rgba(191, 247, 255, 0.28); border-radius: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3); }
+.ps-now { display: grid; gap: 7px; padding: 12px 14px; }
+.ps-tier { display: flex; align-items: baseline; gap: 8px; }
+.ps-tier small { font-family: var(--display); font-weight: 700; letter-spacing: 0.16em; font-size: 13px; color: var(--pearl-hi); }
+.ps-tier b { padding-right: 6px; font-family: var(--display); font-style: italic; font-weight: 900; font-size: 60px; line-height: 0.8; }
+.ps-tier em { font-style: normal; font-family: var(--display); font-weight: 700; letter-spacing: 0.12em; font-size: 14px; color: var(--mist); }
+.ps-now .pass-bar { height: 10px; border-radius: 5px; }
+.ps-now > small { font-size: 12.5px; color: var(--foam); }
+.ps-today { display: grid; gap: 7px; padding: 11px 14px 9px; }
+.ps-today h4 { margin: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font: inherit; }
+.ps-today h4 span { font-family: var(--display); font-weight: 700; letter-spacing: 0.14em; font-size: 12px; color: var(--mist); }
+.ps-today h4 b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 19px; line-height: 1; color: var(--pearl); white-space: nowrap; }
+.ps-today ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ps-today li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 8px; padding: 5px 9px 4px; border-radius: 7px; background: rgba(241, 247, 249, 0.05); }
+.ps-today li span { font-size: 13px; font-weight: 600; }
+.ps-today li small { grid-column: 1; font-size: 11px; color: var(--mist); }
+.ps-today li b { grid-column: 2; grid-row: 1 / span 2; font-family: var(--display); font-weight: 800; font-size: 15px; color: var(--pearl); white-space: nowrap; }
+.ps-today li.done b { color: var(--accent); }
+.ps-today li.done span, .ps-today li.done small { opacity: 0.6; }
+.ps-today .link { justify-self: start; padding: 2px 0; font-size: 12px; }
+/* the finish: what the last tier gives, always in sight */
+.ps-finish { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 11px; padding: 10px 12px; text-align: left; color: var(--foam); border-color: rgba(180, 140, 255, 0.6); background: linear-gradient(120deg, rgba(90, 44, 200, 0.62), rgba(4, 18, 26, 0.93) 78%); }
+.ps-finish:hover { border-color: var(--pearl-hi); }
+.ps-fin-art { display: flex; gap: 5px; }
+.ps-fin-art .lk-sw { width: 52px; height: 52px; border-radius: 9px; }
+.ps-fin-art .lk-sw.paint, .ps-card-art .lk-sw.paint, .ps-rew.sel .lk-sw.paint, .ps-rew:hover .lk-sw.paint, .pp-art .lk-sw.paint { animation: lk-shift 3s linear infinite; }
+.ps-fin-txt { display: grid; gap: 2px; min-width: 0; }
+.ps-fin-txt small { font-family: var(--display); font-weight: 700; letter-spacing: 0.14em; font-size: 11px; color: #c9b3ff; }
+.ps-fin-txt b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 17px; line-height: 1.05; }
+.ps-fin-txt em { font-style: normal; font-size: 11.5px; color: var(--mist); }
+/* the reward you are looking at */
+.ps-card { grid-area: card; align-self: center; display: grid; gap: 8px; margin-right: max(18px, env(safe-area-inset-right, 0px)); padding: 14px; }
+.ps-card-k { font-family: var(--display); font-weight: 700; letter-spacing: 0.13em; font-size: 12px; color: var(--pearl-hi); }
+.ps-card[data-state="done"] .ps-card-k { color: var(--accent); }
+.ps-card-art .lk-sw, .ps-card-art .ps-icon { height: 112px; border-radius: 11px; }
+.ps-card-art .lk-sw.tagname i { font-size: 27px; }
+.ps-card h3 { margin: 2px 0 0; font-family: var(--display); font-style: italic; font-weight: 900; font-size: 34px; line-height: 0.95; letter-spacing: 0.01em; }
+.ps-card p { margin: 0; font-size: 13px; line-height: 1.4; color: var(--mist); }
+.ps-card-btns { display: grid; gap: 7px; margin-top: 4px; }
+.ps-card-btns .lk-act { min-width: 0; width: 100%; font-size: 22px; white-space: normal; }
+.ps-card-btns .see { width: 100%; }
+/* Pearls and crates as pictures */
+.ps-icon { display: grid; place-items: center; align-content: center; gap: 4px; height: 62px; border-radius: 7px; background: radial-gradient(90% 100% at 50% 42%, rgba(120, 96, 190, 0.55), rgba(4, 18, 26, 0.35)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
+.ps-icon .pearl { font-size: 24px; }
+.ps-icon b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 17px; line-height: 1; color: var(--pearl); }
+.ps-icon.crate { background: radial-gradient(90% 100% at 50% 42%, rgba(255, 192, 74, 0.3), rgba(4, 18, 26, 0.35)); }
+.ps-icon .pt-crate { width: 42px; height: 34px; border-radius: 5px; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35); }
+.ps-icon.big .pearl { font-size: 50px; }
+.ps-icon.big b { font-size: 30px; }
+.ps-icon.big .pt-crate { width: 86px; height: 70px; border-radius: 9px; }
+/* the tiers */
+.ps-rail { grid-area: rail; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 14px 12px max(12px, env(safe-area-inset-bottom, 0px)); background: linear-gradient(0deg, rgba(4, 18, 26, 0.97), rgba(4, 18, 26, 0.88) 76%, rgba(4, 18, 26, 0)); }
+.ps-arrow { width: 36px; height: 68px; display: grid; place-items: center; background: rgba(4, 18, 26, 0.86); border: 1px solid var(--line); border-radius: 9px; }
+.ps-arrow svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.ps-arrow:hover { border-color: var(--pearl-hi); color: var(--pearl-hi); }
+.ps-track { list-style: none; margin: 0; padding: 6px 4px 4px; display: flex; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: rgba(191, 247, 255, 0.3) transparent; }
+.ps-t { position: relative; flex: 0 0 132px; min-width: 0; display: grid; grid-template-rows: auto 1fr; gap: 5px; padding-bottom: 13px; }
+.ps-t.two { flex-basis: 272px; }
+/* (the line the season climbs along: full under the tiers won, part way under the next) */
+.ps-t::after { content: ''; position: absolute; left: -4px; right: -4px; bottom: 3px; height: 5px; background: linear-gradient(90deg, var(--pearl-hi) var(--into, 0%), rgba(241, 247, 249, 0.14) var(--into, 0%)); }
+.ps-t:first-child::after { left: 0; border-radius: 3px 0 0 3px; }
+.ps-t:last-child::after { right: 0; border-radius: 0 3px 3px 0; }
+.ps-t.done::after { background: var(--pearl-hi); }
+.ps-t-n { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 4px; }
+.ps-t-n b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 20px; line-height: 1; color: var(--mist); }
+.ps-t-n i { display: grid; place-items: center; font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: 0.1em; color: var(--mist); }
+.ps-t-n i svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.ps-t.done .ps-t-n b, .ps-t.done .ps-t-n i { color: var(--accent); }
+.ps-t.next .ps-t-n b { color: var(--pearl-hi); }
+.ps-t.next .ps-t-n i { padding: 2px 6px 1px; border-radius: 3px; background: var(--pearl-hi); color: #150f2c; }
+.ps-t-rews { min-width: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.ps-rew { min-width: 0; display: grid; gap: 3px; align-content: start; text-align: left; padding: 6px 6px 7px; background: rgba(8, 26, 37, 0.92); border: 1.5px solid var(--line); border-radius: 10px; color: var(--foam); transition: transform 0.1s, border-color 0.1s; }
+.ps-rew:hover { border-color: rgba(241, 247, 249, 0.5); transform: translateY(-2px); }
+.ps-rew > b { padding: 2px 5px 0 3px; font-family: var(--display); font-style: italic; font-weight: 800; font-size: 16px; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ps-rew > small { padding: 0 3px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; color: var(--mist); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ps-rew.item { background: linear-gradient(160deg, rgba(64, 48, 118, 0.62), rgba(8, 26, 37, 0.94) 72%); }
+.ps-t.todo .ps-rew .lk-sw, .ps-t.todo .ps-rew .ps-icon { filter: saturate(0.85) brightness(0.84); }
+.ps-t.done .ps-rew { border-color: rgba(216, 255, 47, 0.4); }
+.ps-t.next .ps-rew { border-color: var(--pearl-hi); box-shadow: 0 0 18px rgba(191, 247, 255, 0.24); }
+.ps-rew.sel, .ps-rew:focus-visible { outline: 2px solid var(--foam); outline-offset: 1px; }
+/* between seasons */
+.ps-off { grid-column: 1 / -1; grid-row: 2; place-self: center; max-width: 440px; margin: 0 16px; padding: 16px 18px; border-radius: 14px; background: rgba(4, 18, 26, 0.9); border: 1px solid rgba(191, 247, 255, 0.28); text-align: center; line-height: 1.45; color: var(--foam); }
+
+/* ------------------------------------------------------------------------
+   THE PEARL SHOP (passui.js): CUSTOMISE's own layout, with what is in today
+   ------------------------------------------------------------------------ */
+#shopScreen { position: fixed; inset: 0; z-index: 27; display: grid; grid-template-columns: minmax(420px, 640px) minmax(0, 1fr); animation: ms-in 0.18s ease-out; }
+.sh-panel { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.sh-panel .lk-head h2 { padding-right: 8px; background: linear-gradient(100deg, #ffffff 8%, var(--pearl-hi) 55%, #b9a6ee); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.sh-panel .lk-top .pass-purse { margin-left: auto; flex: none; }
+.sh-bar .hops { margin-left: 0; }
+.lk-tiles.sh-feat { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sh-item { border-color: color-mix(in srgb, var(--rar, #9fb6c2) 50%, transparent); }
+.sh-item.big { background: linear-gradient(150deg, color-mix(in srgb, var(--rar, #9fb6c2) 24%, transparent), rgba(241, 247, 249, 0.03) 72%); }
+.sh-item.big .lk-sw { height: 92px; }
+.sh-item.big > b { font-size: 20px; }
+.sh-item > small span { margin-left: auto; font-size: 9.5px; letter-spacing: 0.08em; color: var(--rar); }
+.sh-item .lk-sw.paint { animation: lk-shift 3s linear infinite; }
+.sh-kind { position: absolute; right: 5px; top: 5px; padding: 2px 5px 1px; border-radius: 3px; background: rgba(4, 18, 26, 0.8); font-style: normal; font-size: 8.5px; font-weight: 800; letter-spacing: 0.1em; color: var(--foam); }
+.lk-sec i.sh-when { color: var(--pearl-hi); font-variant-numeric: tabular-nums; }
+.sh-note { margin: 14px 0 0; font-size: 12px; line-height: 1.45; color: var(--mist); }
+.sh-note .link { padding: 0; font-size: 12px; color: var(--pearl-hi); }
+.sh-btns { display: flex; align-items: center; gap: 8px; }
+
 /* ANIMATED NAME TAGS (cosmetics.js, a tag with fx): over your rider for
    everyone, on the pinned tag in the menu and in the shop's preview. Only the
    colour or the glow of a few words moves: nothing here costs a slow computer. */
@@ -2692,9 +2785,6 @@ body:has(#site):has(#nogo:not([hidden]):not(.late)) #nogo { position: relative; 
 .tag b[data-fx="fire"], #mpName[data-fx="fire"] { animation: tagFire 1.3s ease-in-out infinite; }
 .tag b[data-fx="ice"], #mpName[data-fx="ice"] { animation: tagIce 2.2s ease-in-out infinite; }
 .tag b[data-fx="pulse"], #mpName[data-fx="pulse"] { animation: tagPulse 1.5s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) {
-  .tag b[data-fx], #mpName[data-fx] { animation: none; }
-}
 /* trying a style on (tryon.js): the wrap showcase's frame, in pearl */
 #tryOn { --rar: #bff7ff; position: absolute; inset: 0; z-index: 44; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
 #tryOn > .sc-bottom { pointer-events: auto; }
@@ -2702,22 +2792,132 @@ body:has(#site):has(#nogo:not([hidden]):not(.late)) #nogo { position: relative; 
 #tryBuy { display: inline-flex; align-items: center; gap: 6px; }
 #tryBuy:disabled { opacity: 0.6; filter: grayscale(0.7); cursor: default; }
 #tryTag { transform-origin: 50% 100%; }
-/* beside RIDE: where you are on the pass, always in view */
-.pin-pass { display: grid; gap: 5px; text-align: left; padding: 7px 9px 8px; border-radius: 12px; border: 1px solid rgba(191, 247, 255, 0.45); border-left: 3px solid var(--pearl-hi); background: linear-gradient(100deg, rgba(120, 96, 190, 0.34), rgba(4, 18, 26, 0.8) 72%); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: var(--foam); }
+/* beside PLAY: where you are on the pass and the next thing it gives, always in view */
+.pin-pass { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; text-align: left; padding: 8px 10px 8px 8px; border-radius: 12px; border: 1px solid rgba(191, 247, 255, 0.5); border-left: 3px solid var(--pearl-hi); background: linear-gradient(100deg, rgba(120, 96, 190, 0.5), rgba(4, 18, 26, 0.84) 76%); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); color: var(--foam); }
 .pin-pass:hover { filter: brightness(1.12); }
-.pp-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.pp-top b { font-family: var(--display); font-weight: 900; font-style: italic; letter-spacing: 0.06em; font-size: 15px; color: var(--pearl-hi); }
-.pp-pearls { display: inline-flex; align-items: center; gap: 5px; }
+.pp-art { width: 46px; height: 46px; }
+.pp-art .lk-sw { width: 46px; height: 46px; border-radius: 9px; }
+.pp-art .lk-sw.tagname i { font-size: 9px; letter-spacing: 0.04em; }
+.pp-main { display: grid; gap: 5px; min-width: 0; }
+.pp-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
+.pp-top b { min-width: 0; font-family: var(--display); font-weight: 900; font-style: italic; letter-spacing: 0.05em; font-size: 15px; color: var(--pearl-hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 3px; }
+.pp-pearls { flex: none; display: inline-flex; align-items: center; gap: 5px; }
 .pp-pearls em { font-style: normal; font-family: var(--display); font-weight: 900; font-size: 16px; color: var(--pearl); }
 .pin-pass .pass-bar { height: 5px; }
 .pin-pass small { font-size: 10.5px; color: var(--mist); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pin-pass.off .pass-bar { display: none; }
-@media (max-width: 520px) {
-  .pass-title h2 { font-size: 28px; }
-  .pass-today, .pearl-shop { grid-template-columns: 1fr; }
-  .shop .pearl-shop { grid-template-columns: 1fr 1fr; }
-  .shop .pearl-shop button { padding: 9px 9px 8px; gap: 2px 9px; }
-  .shop .pearl-shop button .pt-sw { width: 30px; height: 30px; }
+.pp-go { padding: 6px 9px 4px; border-radius: 6px; background: var(--pearl-hi); color: #10202b; font-family: var(--display); font-style: italic; font-weight: 900; font-size: 13px; line-height: 1; letter-spacing: 0.08em; }
+
+/* phones on their side: everything smaller, the tiers a short row */
+@media (max-height: 520px) {
+  #shopScreen { grid-template-columns: minmax(0, 58%) minmax(0, 1fr); }
+  .hop { padding: 4px 9px 3px 7px; font-size: 11.5px; }
+  .hop i { display: none; }
+  .lk-prl { font-size: 16px; }
+  .see { padding: 7px 10px 5px; font-size: 13px; }
+  .sh-item.big .lk-sw { height: 54px; }
+  .sh-item.big > b { font-size: 16px; }
+  .sh-panel .lk-top .pass-purse, .ps-top .pass-purse { padding: 2px 8px 1px; }
+  .sh-panel .lk-top .pass-purse small, .ps-top .pass-purse small { display: none; }
+  .sh-panel .lk-top .pass-purse b, .ps-top .pass-purse b { font-size: 19px; }
+  .sh-panel .lk-top .pass-purse .pearl, .ps-top .pass-purse .pearl { font-size: 15px; }
+  #passScreen { grid-template-columns: minmax(0, 214px) minmax(0, 1fr) minmax(0, 240px); }
+  .ps-top { padding: max(5px, env(safe-area-inset-top, 0px)) 10px 4px; gap: 8px; }
+  .ps-top .ms-back { padding: 5px 10px 4px 6px; font-size: 13px; }
+  .ps-head small { display: none; }
+  .ps-head h2 { font-size: 24px; }
+  .ps-left { align-self: center; margin: 0; padding: 2px 8px 1px; font-size: 10.5px; }
+  .ps-side { gap: 6px; margin-left: max(10px, env(safe-area-inset-left, 0px)); }
+  .ps-now { padding: 7px 10px; gap: 4px; }
+  .ps-tier b { font-size: 34px; }
+  .ps-now .pass-bar { height: 7px; }
+  .ps-now > small { font-size: 11px; }
+  .ps-today { padding: 7px 10px 6px; }
+  .ps-today ul, .ps-today .link, .ps-finish { display: none; }
+  .ps-card { margin-right: max(10px, env(safe-area-inset-right, 0px)); padding: 8px 10px; gap: 4px; }
+  .ps-card-art { display: none; }
+  .ps-card-k { font-size: 10.5px; }
+  .ps-card h3 { font-size: 21px; }
+  .ps-card p { font-size: 11px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .ps-card-btns { gap: 5px; margin-top: 2px; }
+  .ps-card-btns .lk-act { font-size: 16px; padding: 8px 10px 6px; }
+  .ps-card-btns .see { padding: 6px 10px 5px; }
+  .ps-rail { grid-template-columns: minmax(0, 1fr); padding: 4px 8px max(5px, env(safe-area-inset-bottom, 0px)); }
+  .ps-arrow { display: none; }
+  .ps-track { padding: 3px 2px 2px; gap: 6px; scrollbar-width: none; }
+  .ps-track::-webkit-scrollbar { display: none; }
+  .ps-t { flex-basis: 104px; gap: 2px; padding-bottom: 8px; }
+  .ps-t.two { flex-basis: 214px; }
+  .ps-t::after { left: -3px; right: -3px; bottom: 1px; height: 4px; }
+  .ps-t-n b { font-size: 15px; }
+  .ps-t-n i { font-size: 8.5px; }
+  .ps-t-n i svg { width: 11px; height: 11px; }
+  .ps-rew { padding: 4px 4px 5px; gap: 2px; }
+  .ps-rew .lk-sw, .ps-rew .ps-icon { height: 34px; }
+  .ps-rew .ps-icon { grid-auto-flow: column; gap: 5px; }
+  .ps-rew .ps-icon .pearl { font-size: 16px; }
+  .ps-rew .ps-icon b { font-size: 14px; }
+  .ps-rew .ps-icon .pt-crate { width: 30px; height: 24px; }
+  .ps-rew > b { font-size: 13.5px; }
+  .ps-rew > small { display: none; }
+}
+/* an upright phone: you on top, then your tier, the tiers, and the reward along the bottom */
+@media (max-width: 760px) and (min-height: 521px) {
+  #shopScreen { grid-template-columns: minmax(0, 1fr); grid-template-rows: 30vh minmax(0, 1fr); }
+  .hop i { display: none; }
+  .hop { padding: 5px 10px 4px 8px; font-size: 12px; }
+  .lk-prl { font-size: 17px; }
+  .lk-filters .hops { gap: 4px; }
+  .lk-tiles.sh-feat { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sh-item.big .lk-sw { height: 66px; }
+  .sh-item.big > b { font-size: 17px; }
+  .sh-btns { flex-direction: column-reverse; align-items: stretch; gap: 5px; max-width: 46vw; }
+  .sh-btns .see { padding: 7px 8px 5px; font-size: 12.5px; white-space: normal; text-align: center; }
+  .sh-panel .lk-top .pass-purse, .ps-top .pass-purse { padding: 3px 9px 2px; }
+  .sh-panel .lk-top .pass-purse small, .ps-top .pass-purse small { display: none; }
+  .sh-panel .lk-top .pass-purse b, .ps-top .pass-purse b { font-size: 21px; }
+  .sh-panel .lk-top .pass-purse .pearl, .ps-top .pass-purse .pearl { font-size: 16px; }
+  #passScreen { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(110px, 1fr) auto auto auto; grid-template-areas: "top" "stage" "side" "rail" "card"; }
+  .ps-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "back head purse"; align-items: center; gap: 6px 9px; padding: max(8px, env(safe-area-inset-top, 0px)) 12px 8px; }
+  .ps-top .ms-back { grid-area: back; padding: 7px 8px 6px; }
+  .ps-top .ms-back span { display: none; }
+  .ps-head { grid-area: head; }
+  .ps-head small { font-size: 10px; letter-spacing: 0.1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ps-head h2 { font-size: 28px; }
+  .ps-top .pass-purse { grid-area: purse; }
+  .ps-left { grid-column: 1 / span 2; grid-row: 2; justify-self: start; align-self: center; margin: 0; }
+  .ps-top .hops { grid-column: 2 / span 2; grid-row: 2; justify-self: end; margin: 0; }
+  .ps-side { align-self: end; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin: 0 12px; }
+  .ps-now { padding: 8px 12px; gap: 5px; }
+  .ps-tier b { font-size: 36px; }
+  .ps-now .pass-bar { height: 8px; }
+  .ps-now > small { font-size: 11.5px; }
+  .ps-today { align-content: center; padding: 8px 12px; }
+  .ps-today h4 { display: grid; justify-items: end; gap: 3px; }
+  .ps-today ul, .ps-today .link, .ps-finish { display: none; }
+  .ps-rail { grid-template-columns: minmax(0, 1fr); padding: 8px 8px 6px; background: none; }
+  .ps-arrow { display: none; }
+  .ps-track { padding: 4px 4px 2px; gap: 7px; scrollbar-width: none; }
+  .ps-track::-webkit-scrollbar { display: none; }
+  .ps-t { flex-basis: 112px; padding-bottom: 10px; }
+  .ps-t.two { flex-basis: 231px; }
+  .ps-t-n b { font-size: 17px; }
+  .ps-rew .lk-sw, .ps-rew .ps-icon { height: 48px; }
+  .ps-rew > b { font-size: 14.5px; }
+  .ps-rew > small { font-size: 9.5px; }
+  .ps-card { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; margin: 0; padding: 10px 12px max(10px, env(safe-area-inset-bottom, 0px)); border-width: 1px 0 0; border-radius: 16px 16px 0 0; }
+  .ps-card-art { display: none; }
+  .ps-card-k { grid-column: 1 / -1; font-size: 10.5px; }
+  .ps-card h3 { grid-column: 1; margin: 0; font-size: 22px; }
+  .ps-card p { grid-column: 1; font-size: 11.5px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .ps-card-btns { grid-column: 2; grid-row: 2 / span 2; width: 40vw; margin: 0; gap: 5px; }
+  .ps-card-btns .lk-act { font-size: 17px; padding: 10px 8px 7px; }
+  .ps-card-btns .see { padding: 7px 6px 5px; font-size: 12.5px; white-space: normal; text-align: center; }
+  .lk-ways { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tag b[data-fx], #mpName[data-fx], .lk-sw.tagname i[data-fx], .lk-plate-name b[data-fx] { animation: none; }
+  #passScreen, #shopScreen, .ps-fin-art .lk-sw.paint, .ps-card-art .lk-sw.paint, .ps-rew .lk-sw.paint, .sh-item .lk-sw.paint, .pp-art .lk-sw.paint { animation: none !important; }
 }
 /* (nine tabs across an upright phone: the longest word still fits its tab) */
 @media (max-width: 430px) and (min-height: 521px) {
