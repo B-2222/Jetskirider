@@ -30,6 +30,7 @@ import { Spray } from './particles.js';
 import { Breakers } from './breakers.js';
 import { SkiEffects } from './effects.js';
 import { JetStream } from './jetstream.js';
+import { TestMoney } from './testmoney.js';
 import { WetLens } from './wetlens.js';
 import { todAt, DAY_LEN, PRESET_PHASE, clockText, hourOf, phaseOfHour } from './daycycle.js';
 import { FUN } from './world.js';
@@ -386,6 +387,7 @@ class Game {
     this.map = MAP;
     this.box.stage = 'craft and rider';
     this.career = new Career();
+    this.testMoney = new TestMoney(this); // (test links only: a code for test money, src/testmoney.js)
     this.career.onChange = () => this.refreshCareerUi();
     // an email account keeps it (on our own server, or Firebase: backend.js)
     this.accounts = new (CLOUD ? CloudAccounts : Accounts)(this.career);
