@@ -41,6 +41,7 @@ import { fingerprint, signAct, verifyAct, HELPER_COOLDOWN, HELPER_BANNER_MAX, AC
 import { cleanWords, setRenames, renamed, sameName, reservedName } from './filter.js';
 import { SEA_STATES } from './waves.js';
 import { kv } from './storage.js';
+import { step } from './steps.js';
 import { legendTitle } from './progress.js';
 
 // two big lobbies and three small ones (max: riders it holds)
@@ -1414,6 +1415,7 @@ export class Multiplayer {
       const room = await this.room.join(id);
       this.lobby = room;
       this.lobbyId = id;
+      step('lobby');
       this.unsub = room.onPeers((ch) => this.onPeers(ch), () => this.leaveLobby());
       this.room.presence({ lobby: id }).catch(() => {});
       this.sendT = 0;

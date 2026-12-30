@@ -29,6 +29,19 @@ Cloudflare dashboard > Storage & databases > D1 > `jetski` > Console:
 - Who was given a reset link by hand: `SELECT datetime(h.t/1000,'unixepoch','+8 hours') AS time, u.email FROM helped h JOIN users u ON u.uid = h.uid ORDER BY h.t DESC LIMIT 50`
 - Make an account an admin: `INSERT INTO admins (uid) SELECT uid FROM users WHERE email = '...'`
 
+## Where new players stop (totals only)
+
+The game counts a new player's first steps (`src/steps.js`: the game loaded, RIDE pressed, on the water, Trick School and each lesson, first craft bought, first lobby, account made, came back) and posts them to `/step` (`src/steps.js` here), which adds one to a total in the table `steps` for the day that device first played, phone or computer, and step. Nothing else is read or kept: no name, account, address or device. A device that had played before this went in is never counted, each step counts once a device, and a device stops after 30 days. The privacy page says so.
+
+- Reading them: `node tools/steps.mjs` (the last 14 days; `--days 30`, `--local`). It only reads.
+- Needs migration `0005_steps.sql` before the deploy. An older server answers "Not found" and the game simply keeps the steps for later, so the order of going live does not matter much: database, server, game.
+- Not counted on this computer, a branch's test link or inside claude.ai (`countSteps` in the game's `src/main.js`), unless the page is opened with `?api=local`.
+- Tests: `node --test test/steps.test.mjs` (the second half needs the local server).
+
+## Crowd tests
+
+`test/crowd.mjs` plays a crowd of pretend players (everyone in the room all players share, the first 88 in the five lobbies, sending as often as the game does) and `test/crowd-saves.mjs` saves at crowd speed. Both refuse the live server: run them against `npx wrangler dev` on this computer (good to about 300 players; past that the local dev server itself gives up) or a separate test deployment with its own empty database, deleted afterwards. What the 30 December 2026 runs found is in the comment at the top of `test/crowd.mjs`.
+
 ## Cheat watch (log only)
 
 `src/watch.js` writes notes about odd saves, scores and lobbies into `flags`. It never changes or refuses anything: what is enforced is in `src/save-rules.js` and `src/boards.js`, as before. Admin accounts are never noted. The admin reads the list, and bans, unbans or takes items off, under the admin panel in the game (CHEAT WATCH; `src/desk.js`). What an admin did is kept in `acts` for a year, notes for 120 days.

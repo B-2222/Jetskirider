@@ -81,6 +81,7 @@ import { Traffic } from './traffic.js';
 import { MiniMap } from './minimap.js';
 import { Wildlife } from './wildlife.js';
 import { kv } from './storage.js';
+import { initSteps, step } from './steps.js';
 import { Quality, gfxStart } from './quality.js';
 import { Ultra } from './ultra.js';
 import { FarDetail } from './fardetail.js';
@@ -689,12 +690,30 @@ class Game {
     this.box.stage = 'running';
     this.renderer.setAnimationLoop((t) => this.frame(t));
     this.claimTiers();
+    this.countSteps();
     // On a test build only (a branch's preview link, or this computer):
     // ?try=<craft id> lends you that craft for the visit, so a new one can be
     // driven before the server knows its price. Never on the live game.
     if (params.get('try') && /^(localhost|127\.0\.0\.1)$|^[a-z0-9-]+\.jetskirider\.pages\.dev$/.test(location.hostname)) this.lend(params.get('try'));
     if (params.get('autostart')) this.ride();
     else if (this.jumpHint !== undefined || this.surfSchool.want || tsGo) this.rideClick();
+  }
+
+  // Where new players stop (steps.js): anonymous totals of the first steps.
+  // Only on the real game: not on this computer, a branch's test link or
+  // inside claude.ai, and only for a save that has never been played.
+  countSteps() {
+    const test = /^(localhost|127\.0\.0\.1)$|^[a-z0-9-]+\.jetskirider\.pages\.dev$/.test(location.hostname) && params.get('api') !== 'local';
+    if (!CLOUD || window.claude || test) return;
+    const d = this.career.data;
+    let rode = true;
+    try {
+      rode = !!kv.getItem('jetski-rider-counted');
+    } catch {
+      /* no storage: nothing is counted */
+    }
+    const fresh = !rode && d.rt < 90 && d.owned.length === 1 && !d.stats.races && !Object.keys(d.missions).length && d.lv === 1;
+    initSteps({ fresh, touch: this.mobile, send: (body, last) => ask('/step', body, { keepalive: last }) });
   }
 
   makeBuoyList() {
@@ -1919,6 +1938,7 @@ class Game {
     const r = this.career.buy(spec);
     if (r === 'poor') return this.toast('NOT YET', 'You need ' + money(spec.price - this.career.cash) + ' more for the ' + spec.name, 0);
     if (r !== 'ok') return;
+    step('buy');
     store.set('ski-id', spec.id);
     this.audio.cash?.();
     this.toast('NEW SKI', spec.name + ' is yours!', 0);
@@ -4372,6 +4392,7 @@ class Game {
 
   // RIDE: back on the water if you were riding; the first time, pick where
   rideClick() {
+    step('press');
     // the 4WDs live on the coast: take this one there
     if (this.carPreview) {
       if (this.career.owns(this.spec.id)) store.set('ski-id', this.spec.id);
@@ -4698,6 +4719,7 @@ class Game {
     this.hasRidden = true;
     this.rideAt = performance.now();
     this.accounts.countRider();
+    step('ride');
     this.checkStreak();
     $('menu').hidden = true;
     $('help').hidden = true;

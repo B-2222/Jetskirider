@@ -13,6 +13,7 @@ import { oldLogin, oldProof, forgetOld } from './oldlogin.js';
 import { roomSecret } from './cloudroom.js';
 import { GUEST_KEY, Career } from './career.js';
 import { kv } from './storage.js';
+import { step } from './steps.js';
 import { CG } from './crazy.js';
 import { reservedName } from './filter.js';
 
@@ -323,6 +324,7 @@ export class CloudAccounts extends Accounts {
 
   async signUp(email, pass) {
     await this.enter(await ask('/auth/signup', { email: String(email).trim(), pass }, { ms: 20000 }));
+    step('acct');
   }
 
   async logIn(email, pass) {
