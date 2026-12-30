@@ -238,7 +238,7 @@ export const MAPS = [
     zone: { x: 100, z: 300, rIn: 330, rOut: 520, dir: -1.9 },
     // (slow, even lines, a long way apart: three walls peeling down the point
     // at once, every one of them a right)
-    surf: { A0: 2.6, c: 7.5, setN: 3, gap: 15, lull: 40, spawnS: -420, endS: 400, sBreak: -230, mix: ['long'], way: 1 },
+    surf: { A0: 3.3, c: 7.5, setN: 3, gap: 15, lull: 40, spawnS: -420, endS: 400, sBreak: -230, mix: ['long'], way: 1 },
     setShape: [0.94, 1.06, 1.0],
     sea: 1,
     spots: ['The bay', 'The point', 'Race circle'],
