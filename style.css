@@ -2296,3 +2296,95 @@ body:has(#site):has(#nogo:not([hidden]):not(.late)) #nogo { position: relative; 
 @media (pointer: coarse) and (orientation: landscape) {
   .crew { left: 40%; top: 112px; }
 }
+
+/* --- the surf shop (src/surfshop.js): a screen of its own ------------------ */
+#surfShop { position: absolute; inset: 0; z-index: 27; background: rgba(4, 18, 26, 0.78); display: grid; place-items: center; padding: 16px; overflow-y: auto; }
+#surfShop .ss-panel { width: min(100%, 900px); gap: 10px; padding: 16px 18px; }
+#surfShop .t0 { --tier: #8fa3ad; }
+#surfShop .t1 { --tier: #3fd2ff; }
+#surfShop .t2 { --tier: #b388ff; }
+#surfShop .t3 { --tier: #ffd54a; }
+.ss-head { display: flex; align-items: center; gap: 12px; }
+.ss-head h2 { flex: 1; }
+.ss-cash { display: inline-flex; align-items: baseline; gap: 8px; }
+.ss-cash b { font-family: var(--display); font-weight: 900; font-style: italic; font-size: 24px; line-height: 1; color: var(--cash); font-variant-numeric: tabular-nums; }
+.ss-body { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 14px; min-height: 0; }
+.ss-list { display: grid; gap: 4px; align-content: start; max-height: calc(100vh - 130px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding-right: 2px; }
+.ss-sep { font-family: var(--display); font-weight: 700; letter-spacing: 0.14em; font-size: 11px; color: var(--tier); margin-top: 6px; }
+.ss-sep:first-child { margin-top: 0; }
+.ss-row { display: grid; grid-template-columns: 84px minmax(0, 1fr); grid-template-areas: 'pic name' 'pic price'; align-items: center; column-gap: 8px; text-align: left; background: rgba(5, 20, 29, 0.65); border: 1px solid var(--line); border-left: 3px solid var(--tier); border-radius: 5px; padding: 5px 8px 4px 4px; color: var(--foam); cursor: pointer; }
+.ss-row:hover { border-color: var(--mist); border-left-color: var(--tier); }
+.ss-row.sel { border-color: var(--accent); border-left-color: var(--tier); background: rgba(216, 255, 47, 0.08); }
+.ss-thumb { grid-area: pic; display: block; }
+.ss-thumb canvas { width: 84px; height: 22px; display: block; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.5)); }
+.ss-rn { grid-area: name; align-self: end; font-family: var(--display); font-weight: 800; letter-spacing: 0.06em; font-size: 15px; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ss-rp { grid-area: price; align-self: start; font-size: 11px; line-height: 1.2; color: var(--cash); font-variant-numeric: tabular-nums; }
+.ss-row.poor .ss-rp { opacity: 0.7; }
+.ss-row.own .ss-rp { color: var(--mist); }
+.ss-row.riding .ss-rp { color: var(--accent); font-weight: 700; letter-spacing: 0.06em; }
+.ss-card { display: grid; gap: 8px; align-content: start; min-width: 0; }
+.ss-pic { display: grid; place-items: center; background: radial-gradient(ellipse at 50% 60%, rgba(63, 210, 255, 0.16), rgba(5, 20, 29, 0.2) 70%); border: 1px solid var(--line); border-radius: 8px; padding: 10px 8px; }
+.ss-pic canvas { width: 100%; max-width: 560px; height: auto; display: block; filter: drop-shadow(0 6px 6px rgba(0, 0, 0, 0.45)); }
+.ss-name { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.ss-name b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 30px; line-height: 0.95; letter-spacing: 0.02em; }
+.ss-tier { font-family: var(--display); font-weight: 800; letter-spacing: 0.14em; font-size: 12px; line-height: 1; color: #04121a; background: var(--tier); border-radius: 3px; padding: 3px 6px 2px; }
+.ss-facts { color: var(--mist); font-size: 12px; margin-top: -4px; }
+.ss-about { margin: 0; font-size: 13px; line-height: 1.4; }
+.ss-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
+.ss-bar { display: grid; grid-template-columns: 108px minmax(0, 1fr) 28px; align-items: center; gap: 8px; }
+.ss-bar span { font-family: var(--display); font-weight: 700; letter-spacing: 0.1em; font-size: 12px; color: var(--mist); white-space: nowrap; }
+.ss-track { position: relative; height: 8px; border-radius: 4px; background: rgba(241, 247, 249, 0.12); }
+.ss-track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: #3fd2ff; transition: width 0.25s; }
+.ss-track u { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--foam); opacity: 0.8; text-decoration: none; }
+.ss-bar b { font-family: var(--display); font-weight: 800; font-size: 15px; line-height: 1; text-align: right; font-variant-numeric: tabular-nums; }
+.ss-bar.up .ss-track i { background: var(--accent); }
+.ss-bar.up b { color: var(--accent); }
+.ss-bar.down .ss-track i { background: #ff8a65; }
+.ss-bar.down b { color: #ff8a65; }
+.ss-buy { display: flex; align-items: center; gap: 16px; margin-top: 4px; }
+.ss-buy .go { flex: none; margin-left: 6px; white-space: nowrap; }
+.ss-buy .go:disabled { opacity: 0.45; }
+.ss-buy .go.poor { background: #4b5a62; color: var(--foam); }
+.ss-buy .go.armed { background: var(--cash); }
+.ss-buy small { color: var(--mist); font-size: 12px; line-height: 1.35; }
+/* (the way in: the panel at the top of the STYLE tab, and the board's name on the water) */
+.crate-panel.ss-door { background: linear-gradient(100deg, rgba(63, 210, 255, 0.14), rgba(5, 20, 29, 0.6) 55%); border-color: rgba(63, 210, 255, 0.5); }
+.ss-door-pic canvas { width: 132px; height: 34px; margin: 0 -24px; display: block; transform: rotate(-8deg); filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.5)); }
+.ss-door .go.small { background: #3fd2ff; }
+#surfBoard.ss-link { pointer-events: auto; cursor: pointer; }
+#surfBoard.ss-link::after { content: 'SHOP'; margin-left: 7px; font-size: 10px; letter-spacing: 0.1em; color: #04121a; background: #3fd2ff; border-radius: 3px; padding: 1px 4px 0; }
+/* an upright phone: the boards in a strip along the top, the one you picked under it */
+@media (max-width: 720px) and (orientation: portrait) {
+  #surfShop { padding: 8px; place-items: start center; }
+  #surfShop .ss-panel { padding: 12px; gap: 8px; }
+  #surfShop .ss-panel h2 { font-size: 26px; }
+  .ss-cash b { font-size: 20px; }
+  .ss-body { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .ss-list { display: flex; gap: 6px; max-height: none; overflow-x: auto; overflow-y: hidden; padding: 0 0 5px; scroll-snap-type: x proximity; }
+  .ss-sep { display: none; }
+  .ss-row { flex: none; width: 116px; grid-template-columns: minmax(0, 1fr); grid-template-areas: 'pic' 'name' 'price'; row-gap: 2px; border-left-width: 1px; border-top: 3px solid var(--tier); padding: 6px 6px 4px; scroll-snap-align: start; }
+  .ss-row:hover, .ss-row.sel { border-left-color: inherit; border-top-color: var(--tier); }
+  .ss-row.sel { border-left-color: var(--accent); }
+  .ss-thumb canvas { width: 102px; height: 27px; }
+  .ss-rn { font-size: 14px; }
+  .ss-name b { font-size: 24px; }
+  .ss-bars { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .ss-buy { flex-wrap: wrap; gap: 8px 14px; }
+}
+/* a phone on its side: everything smaller, and the card scrolls */
+@media (max-height: 480px) and (orientation: landscape) {
+  #surfShop { padding: 6px; place-items: start center; }
+  #surfShop .ss-panel { padding: 8px 12px; gap: 6px; }
+  #surfShop .ss-panel h2 { font-size: 22px; }
+  .ss-cash b { font-size: 19px; }
+  .ss-body { grid-template-columns: 200px minmax(0, 1fr); gap: 10px; }
+  .ss-list { max-height: calc(100vh - 62px); }
+  .ss-card { max-height: calc(100vh - 62px); overflow-y: auto; overscroll-behavior: contain; gap: 5px; padding-right: 2px; }
+  .ss-pic { padding: 4px 6px; }
+  .ss-pic canvas { max-width: 380px; }
+  .ss-name b { font-size: 22px; }
+  .ss-about { font-size: 12px; line-height: 1.3; }
+  .ss-bars { gap: 4px 14px; }
+  .ss-bar { grid-template-columns: 96px minmax(0, 1fr) 26px; gap: 6px; }
+  .ss-bar span { font-size: 11px; }
+}

@@ -46,6 +46,8 @@ import { Accounts, authError } from './accounts.js';
 import { SHOP, WRAPS, itemOf, skiLook, applyFinish, riderLook, RARITY, tierWrapOf } from './cosmetics.js';
 import { Walker, WADE, FLOAT } from './walker.js';
 import { SurfMode } from './surfmode.js';
+import { BOARDS as SURF_DECKS } from './surfboards.js';
+import { SurfShop } from './surfshop.js';
 import { PhotoMode } from './photo.js';
 import { addFlair } from './flair.js';
 import { applyPaint, PAINT_T } from './paint.js';
@@ -668,6 +670,8 @@ class Game {
     this.full = new FullScreen(this);
     // what you're saving for and every way to earn it; and a new player's first minute
     this.earn = new Earn(this);
+    // (the surf shop: its own screen, surfshop.js)
+    this.surfShop = new SurfShop(this);
     this.firstRide = new FirstRide(this);
     // a dirt bike's keys, and what each does right now
     this.keyGuide = new KeyGuide(this);
@@ -2359,7 +2363,8 @@ class Game {
   // (seconds, one you came out of). Kept in this browser, so only a better one
   // is ever sent; the server only ever takes a better one too. Which were new
   // bests for me this week: { wave, barrel }
-  weekSurf(score, barrel) {
+  // (board: the surfboard it was ridden on, shown beside the score)
+  weekSurf(score, barrel, board) {
     const out = { wave: false, barrel: false };
     const w = thisWeek();
     let wk = null;
@@ -2383,8 +2388,8 @@ class Game {
     } catch {
       /* ignore */
     }
-    if (out.wave) this.boards.submit('surf-wave', wk.wave, this.mp.nick);
-    if (out.barrel) this.boards.submit('surf-barrel', wk.barrel, this.mp.nick);
+    if (out.wave) this.boards.submit('surf-wave', wk.wave, this.mp.nick, board);
+    if (out.barrel) this.boards.submit('surf-barrel', wk.barrel, this.mp.nick, board);
     return out;
   }
 
@@ -2418,10 +2423,11 @@ class Game {
     const rows = await this.boards.top(board, 8000, all);
     if (tok !== this.boardTok) return;
     const fmt = (v) => (kind === 'tricks' ? Math.round(v).toLocaleString() : mx ? lapClock(v) : surf ? (sb === 'surf-wave' ? v.toFixed(2) : v.toFixed(1) + ' s') : clock(v));
-    // (an MX lap says what it was ridden on)
+    // (an MX lap says what it was ridden on, and a surfing score which
+    // surfboard: a board from the surf shop is better than a free one)
     const rode = (k) => {
-      const s = mx && k ? SKIS.find((x) => x.id === k) : null;
-      return s ? ' <small>' + s.name.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()) + '</small>' : '';
+      const s = mx && k ? SKIS.find((x) => x.id === k) : surf && k ? SURF_DECKS.find((x) => x.id === k) : null;
+      return s ? ' <small>' + (s.short || s.name).toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()) + '</small>' : '';
     };
     const ol = $('boardList');
     ol.innerHTML = rows.length ? rows.map((r, i) => `<li class="${r.me ? 'me' : ''}${i < 3 ? ' top' + (i + 1) : ''}"><span>${i + 1}. ${r.name}${rode(r.k)}</span><b>${fmt(r.v)}</b></li>`).join('') : `<li class="empty">${all ? 'Nobody yet. Be first!' : 'Nobody yet this week. Be first!'}</li>`;
@@ -6794,6 +6800,7 @@ class Game {
       else if (!$('help').hidden) $('help').hidden = true;
       else if (!$('lobbyPick').hidden) this.closePick(true);
       else if (!$('raceGo').hidden) this.closeRaces();
+      else if (this.surfShop.isOpen) this.surfShop.close();
       else if (this.earn.isOpen) this.earn.close();
       else if (this.state === 'ride') this.openMenu();
       else if (this.hasRidden) this.ride();
@@ -6941,6 +6948,7 @@ class Game {
     if (inp.padWas(PAD.A) && this.padFocusEl && document.contains(this.padFocusEl)) this.padFocusEl.click();
     if (inp.padWas(PAD.B)) {
       if (helpOpen) $('help').hidden = true;
+      else if (this.surfShop.isOpen) this.surfShop.close();
       else if (this.earn.isOpen) this.earn.close();
       else if (!$('lobbyPick').hidden) this.closePick(true);
       else if (this.hasRidden) this.ride();
@@ -6955,7 +6963,7 @@ class Game {
   }
 
   padNav(dx, dy) {
-    const root = !$('settings').hidden ? $('settings') : !$('help').hidden ? $('help') : this.earn.isOpen ? $('earnBox') : !$('raceGo').hidden ? $('raceGo') : !$('lobbyPick').hidden ? $('lobbyPick') : $('menu');
+    const root = !$('settings').hidden ? $('settings') : !$('help').hidden ? $('help') : this.surfShop.isOpen ? $('surfShop') : this.earn.isOpen ? $('earnBox') : !$('raceGo').hidden ? $('raceGo') : !$('lobbyPick').hidden ? $('lobbyPick') : $('menu');
     const items = [...root.querySelectorAll('button, input')].filter((el) => el.offsetParent !== null && !el.disabled);
     if (!items.length) return;
     let cur = this.padFocusEl;
