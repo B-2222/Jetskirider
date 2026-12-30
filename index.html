@@ -858,7 +858,7 @@
         </div>
         <div class="tab" data-tab="online" role="tabpanel" hidden>
         <section class="mp" aria-label="Ride online">
-          <div class="row"><span class="lbl">ONLINE</span><div class="seg" id="mpLobbies"><button id="mpL1" disabled>Lobby 1</button><button id="mpL2" disabled>Lobby 2</button><button id="mpL3" disabled>Lobby 3</button><button id="mpL4" disabled>Lobby 4</button><button id="mpL5" disabled>Lobby 5</button></div></div>
+          <div class="row"><span class="lbl">ONLINE</span><div class="seg" id="mpLobbies"><button id="mpPublic" type="button" disabled>JOIN THIS MAP'S LOBBY</button><button id="mpPrivate" type="button" disabled title="A lobby only mates with your invite link can join">PRIVATE LOBBY</button><button id="mpLeave" type="button" hidden>LEAVE · RIDE SOLO</button><button id="mpMaps" type="button">ALL MAPS</button></div></div>
           <p class="mp-status" id="mpStatus">Connecting…</p>
           <div class="row invite-row" id="inviteRow" hidden><span class="lbl">INVITE</span><button id="btnInvite" type="button" disabled>COPY INVITE LINK</button><span class="world-val dim" id="inviteNote">Join a lobby, then send your mate the link.</span><input class="invite-link" id="inviteLink" type="text" readonly hidden aria-label="Your invite link"></div>
           <p class="mp-status mp-stats" id="mpStats"></p>
@@ -936,14 +936,38 @@
     <div class="keep-note app-note" id="appNote" role="region" aria-label="Add to your home screen" hidden><p id="appText"></p><span class="app-btns"><button id="appAdd" type="button">ADD</button><button id="appNo" class="no" type="button">Not now</button></span></div>
     <!-- /web only -->
 
-    <!-- pressing RIDE: where to ride -->
-    <div id="lobbyPick" hidden>
-      <div class="pick-panel" role="dialog" aria-label="Where to ride">
-        <h2>WHERE TO RIDE?</h2>
-        <div class="pick-list" id="pickList"></div>
-        <p class="mp-status" id="pickNote"></p>
-        <button class="link" id="pickClose">Back</button>
+    <!-- pressing PLAY: a bird's eye of every map. Pick one, read about it, go -->
+    <div id="mapScreen" role="dialog" aria-label="Choose your map" hidden>
+      <div class="ms-world" id="msWorld">
+        <div class="ms-land" id="msLand"><div class="ms-pins" id="msPins"></div></div>
       </div>
+      <header class="ms-top">
+        <button class="ms-back" id="msBack" type="button" aria-label="Back to the garage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>BACK</span></button>
+        <div class="ms-head"><h2>CHOOSE YOUR MAP</h2><p id="msOnline"></p></div>
+      </header>
+      <aside class="ms-card" id="msCard">
+        <div class="ms-shot" id="msShot"
+          data-bay="./shots/map-bay.jpg" data-reef="./shots/map-reef.jpg" data-bombie="./shots/tow-in.jpg" data-lake="./shots/map-lake.jpg" data-storm="./shots/map-storm.jpg"
+          data-gorge="./shots/map-gorge.jpg" data-beach="./shots/map-beach.jpg" data-harbour="./shots/map-harbour.jpg" data-coast="./shots/motocross.jpg" data-range="./shots/map-range.jpg">
+          <span class="ms-here" id="msHere" hidden>YOU ARE HERE</span>
+          <h3 id="msName"></h3>
+        </div>
+        <div class="ms-body" id="msBody">
+          <p class="ms-on" id="msOn"><i></i><span></span></p>
+          <p class="ms-blurb" id="msBlurb"></p>
+          <dl class="ms-facts" id="msFacts"></dl>
+          <section class="ms-board" aria-label="This map's leaderboards">
+            <div class="row"><span class="lbl">THIS WEEK</span><div class="seg" id="msBoardTabs"></div></div>
+            <ol class="board-list" id="msBoardList"></ol>
+            <p class="mp-status" id="msBoardNote"></p>
+          </section>
+        </div>
+        <div class="ms-go">
+          <button class="ms-play" id="msPlay" type="button"><b>PLAY</b><small id="msPlaySub"></small></button>
+          <div class="ms-alt"><button id="msSolo" type="button">RIDE SOLO</button><button id="msPrivate" type="button">PRIVATE LOBBY</button></div>
+          <p class="mp-status" id="msNote" hidden></p>
+        </div>
+      </aside>
     </div>
   </div>
 

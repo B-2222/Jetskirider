@@ -46,7 +46,7 @@ export class BackupBox {
     this.later = 0;
     const A = this.game.accounts;
     if (this.asked || this.game.state !== 'menu' || A.state !== 'in' || A.backup || A.wait || !isSchool(A.email)) return;
-    if (['authBox', 'help', 'lobbyPick', 'raceGo'].some((id) => !$(id).hidden) || this.game.showcaseOn) return;
+    if (['authBox', 'help', 'mapScreen', 'raceGo'].some((id) => !$(id).hidden) || this.game.showcaseOn) return;
     let n = 0, t = 0;
     try {
       [n, t] = JSON.parse(kv.getItem(ASKED)) || [0, 0];

@@ -5,8 +5,8 @@
 // rider who went quiet is dropped here after the same few seconds as before.
 
 import { api } from './backend.js';
+import { roomMax } from './rooms.js';
 
-const ROOMS = new Set(['lobby', 'lobby-1', 'lobby-2', 'lobby-3', 'lobby-4', 'lobby-5']);
 const MAX_S = 1100; // presence JSON, characters
 const STALE_MS = 8000; // a joined rider who has said nothing for this long is gone
 const LOBBY_STALE_MS = 45000; // the general lobby: riders check in every 15 s
@@ -39,6 +39,9 @@ export async function makeCloudRoom() {
   let me = await label();
   // the server's clock less mine, from the quickest answer so far
   let skew = 0, best = Infinity;
+  // what the server said it can do when the general room let us in (1: the
+  // numbered lobbies only; 2: a lobby for each map, and private lobbies)
+  let serverV = 0;
   const serverNow = () => Date.now() + skew;
 
   function room(name, stale) {
@@ -177,6 +180,7 @@ export async function makeCloudRoom() {
         return;
       }
       tries = 0;
+      if (general) serverV = Number(h.v) || 1;
       if (best === Infinity) skew = h.t - Date.now();
       staff.clear();
       for (const id of Array.isArray(h.adm) ? h.adm : []) staff.add(String(id));
@@ -337,8 +341,9 @@ export async function makeCloudRoom() {
     ...lobby,
     transport: 'cloudflare',
     sendHz: 12,
+    serverV: () => serverV,
     async join(name) {
-      if (!ROOMS.has(name) || name === 'lobby') throw new Error('unknown room');
+      if (!roomMax(name) || name === 'lobby') throw new Error('unknown room');
       let r = joined.get(name);
       if (r) return r;
       r = room(name, STALE_MS);
