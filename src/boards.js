@@ -42,9 +42,10 @@ export const MX_BOARDS = ['mx-bike', 'mx-4wd'];
 export const MX_MIN = { 'mx-bike': 40, 'mx-4wd': 45 };
 export const MX_MAX = 600;
 // Surfing: a wave is scored out of 10 (src/surfing.js: never more than 9.99).
-// A wave breaks along its length for about 22 s (its crest is at most 170 m
-// from the peak to the far end, and the break runs along it at 7.5 m/s), so
-// nobody can be in one barrel for longer than that; half a second is no barrel.
+// The longest one barrel can be is just under 25 s: a tall point break ridden
+// from the first second it breaks to the very end of its crest (src/surf.js,
+// TUBE_MAX). A long wall's barrels are a section each, under 16 s. So nobody
+// can be in one barrel for longer than 26 s; half a second is no barrel.
 export const SURF_BOARDS = ['surf-wave', 'surf-barrel'];
 export const WAVE_MAX = 10;
 export const BARREL_MIN = 0.6, BARREL_MAX = 26;

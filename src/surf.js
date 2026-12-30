@@ -91,8 +91,12 @@ export const KINDS = {
   // (Surf School's: the one plain wave its lessons were written on)
   plain: { id: 'plain', name: 'A-FRAME', plain: true, peak: 0, pk: 0, vp: [7.5, 7.5], tube: 2.4, hol: 1, lip: 1, amp: 1, fw: 1, tr: 0.1 },
 };
-// no barrel can last longer than this on any wave (the crest is cut to
-// length): the BARREL leaderboard takes up to 26 s and looks twice at 21
+// the break runs along one crest for no longer than this, s (the crest is cut
+// to length). A barrel can outlast it: the tube is some 3 s long itself and
+// carries on into the crest's fading end, so a perfect ride on a tall point
+// break counts up to 24.6 s in one (the Bombie's peaks 23.3 s, a long wall's
+// sections under 16 s). The BARREL leaderboard takes up to 26 s and the
+// server looks twice over 25
 const TUBE_MAX = 20;
 // a long wall's sections: this much of each is barrel and the rest open wall,
 // and the lip comes and goes over this many metres. (So its longest barrel is
