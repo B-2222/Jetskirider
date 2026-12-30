@@ -499,6 +499,10 @@ test('the surf shop: a board is paid for and kept, and a score names it only whe
   assert.equal((await row(a)).k, 'fish');
   assert.equal((await post('/score', { k: a.k, b: 'surf-barrel', v: 6.5, n: 'Surfer', kind: 'galah' })).week, true);
   assert.deepEqual(await notes(a.uid), []);
+  // (a barrel board has more room before a long barrel is worth a look, but
+  // only when it is really theirs: naming one is not enough)
+  assert.equal((await post('/score', { k: a.k, b: 'surf-barrel', v: 22, n: 'Surfer', kind: 'opal' })).week, true);
+  assert.deepEqual(await notes(a.uid), ['long barrel']);
   // a board nobody paid for goes back, and the save says so
   const b = await account(), d = new Career();
   await post('/save', { k: b.k, c: pack(d) });

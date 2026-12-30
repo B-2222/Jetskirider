@@ -77,14 +77,15 @@ export async function post(env, b, ctx) {
   // (a kept name: the admin's own account, or a name this account already went by)
   const n = r.admin || n0 === (r.n || '') || !reservedName(n0) || (await hadName(env, r.uid, n0)) ? n0 : 'Rider';
   const now = Date.now();
+  const kd = mx ? kind(b.kind) : SURF_BOARDS.includes(board) ? surfKind(b.kind, r.c) : '';
   const st = (span) =>
-    env.DB.prepare(`INSERT INTO scores (span, board, uid, n, v, k, t) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (span, board, uid) DO UPDATE SET n = excluded.n, v = excluded.v, k = excluded.k, t = excluded.t WHERE excluded.v ${low(board) ? '<' : '>'} scores.v`).bind(span, board, r.uid, n, v, mx ? kind(b.kind) : SURF_BOARDS.includes(board) ? surfKind(b.kind, r.c) : '', now);
+    env.DB.prepare(`INSERT INTO scores (span, board, uid, n, v, k, t) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (span, board, uid) DO UPDATE SET n = excluded.n, v = excluded.v, k = excluded.k, t = excluded.t WHERE excluded.v ${low(board) ? '<' : '>'} scores.v`).bind(span, board, r.uid, n, v, kd, now);
   const week = thisWeek();
   const best = r.admin ? null : await before(env, board, v, r.uid);
   const res = await env.DB.batch(mx ? [st(week), st(0)] : [st(week)]);
   seen.delete(week + '|' + board);
   seen.delete('0|' + board);
-  if (!r.admin && (res[0].meta.changes > 0 || (mx && res[1].meta.changes > 0))) ctx.waitUntil(note(env, r.uid, lookScore(board, v, best, ridden(r.c))));
+  if (!r.admin && (res[0].meta.changes > 0 || (mx && res[1].meta.changes > 0))) ctx.waitUntil(note(env, r.uid, lookScore(board, v, best, ridden(r.c), kd)));
   return { ok: true, week: res[0].meta.changes > 0, all: mx && res[1].meta.changes > 0 };
 }
 

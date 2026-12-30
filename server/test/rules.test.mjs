@@ -728,10 +728,10 @@ const surfFor = (c, perMin, mins, P, M, t0) => {
 };
 
 test('an hour of perfect surfing on the Black Opal is never touched', () => {
-  assert.equal(payLift(['board:opal']), 1.65);
-  assert.equal(payLift(['board:southerly', 'board:galah']), 1.65);
-  assert.equal(payLift(['board:galah', 'board:willy']), 1.45);
-  assert.equal(payLift(['board:skipjack']), 1.35);
+  assert.equal(payLift(['board:opal']), 1.7);
+  assert.equal(payLift(['board:southerly', 'board:galah']), 1.7);
+  assert.equal(payLift(['board:galah', 'board:willy']), 1.5);
+  assert.equal(payLift(['board:skipjack']), 1.4);
   assert.equal(payLift(['board:nope']), 1);
   assert.equal(payLift(['wrap:pink']), 1);
   assert.equal(payLift(undefined), 1);

@@ -307,11 +307,14 @@ export function boardOfCode(v) {
 // boards (server/src/save-rules.js): by the tier of the best board it has
 // (cos: the save's style items). It changes nothing in the game.
 // Measured 2026-12-31 with test riders that never miss, on Storm Coast, where
-// waves pay half as much again: the free shortboard made $55,200 a minute at
-// its best, the best club board $69,000, the best pro board $72,000 and the
-// two treasures $82,500. Each tier's number is its best over the free
-// board's, and 5% more.
-export const LIFT = [1, 1.35, 1.45, 1.65];
+// waves pay half as much again. Going for airs, the free shortboard made
+// $48,000 to $55,000 a minute (two sessions), the best club board $68,000,
+// the best pro board $72,000 and the two treasures $82,500; carving, the
+// free board $55,000, the best club board $69,000 and the Razorback up to
+// $64,000. Each tier's number is how much more its best board made than the
+// free board riding the same way, and 5% more. (Real players make about a
+// third of what those riders do.)
+export const LIFT = [1, 1.4, 1.5, 1.7];
 export function payLift(cos) {
   let k = 1;
   if (Array.isArray(cos)) for (const b of SHOP_BOARDS) if (LIFT[b.tier] > k && cos.includes('board:' + b.id)) k = LIFT[b.tier];

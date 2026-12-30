@@ -88,6 +88,15 @@ test('scores: the best real ones are fine, the odd ones are noted', () => {
   assert.equal(lookScore('tricks', 200000, 1500, 9000)[0][0], 'score jump');
   assert.equal(lookScore('tricks', 200000, null, 20)[0][0], 'score jump');
   assert.equal(lookScore('race-bay', 20, null, 9000)[0][0], 'fast time');
+  // (surfing: a barrel board from the surf shop has more room before a look)
+  assert.equal(lookScore('surf-barrel', 21.5, null, 9000)[0][0], 'long barrel');
+  assert.equal(lookScore('surf-barrel', 21.5, null, 9000, 'short')[0][0], 'long barrel');
+  assert.equal(lookScore('surf-barrel', 21.5, null, 9000, 'galah')[0][0], 'long barrel', 'not a barrel board');
+  assert.deepEqual(lookScore('surf-barrel', 21, null, 9000, 'short'), []);
+  assert.deepEqual(lookScore('surf-barrel', 21.5, null, 9000, 'opal'), []);
+  assert.deepEqual(lookScore('surf-barrel', 23, null, 9000, 'keyhole'), []);
+  assert.equal(lookScore('surf-barrel', 24, null, 9000, 'opal')[0][0], 'long barrel');
+  assert.equal(lookScore('surf-barrel', 23.5, null, 9000, 'keyhole')[0][0], 'long barrel');
 });
 
 test('broken saves never throw', () => {
