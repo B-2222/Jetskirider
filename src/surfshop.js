@@ -447,6 +447,13 @@ export class SurfShop {
       this.bear = g.cam.orbit || 0;
       this.spin = Math.PI / 2;
       g.scene.add(this.pivot);
+      // (the race circle's floating sign and its green light would stand beside
+      // the board: a new rider's craft is parked right at the circle)
+      const cg = g.race && g.race.circleGroup;
+      if (cg) {
+        this.sign = cg.visible;
+        cg.visible = false;
+      }
     }
   }
 
@@ -463,7 +470,12 @@ export class SurfShop {
       this.pivot.remove(this.model);
       this.model = null;
     }
-    if (!swap && this.pivot && this.pivot.parent) this.pivot.parent.remove(this.pivot);
+    if (!swap && this.pivot && this.pivot.parent) {
+      this.pivot.parent.remove(this.pivot);
+      const cg = this.g.race && this.g.race.circleGroup;
+      if (cg && this.sign !== undefined) cg.visible = this.sign;
+      this.sign = undefined;
+    }
   }
 
   // For the menu's camera (main.js popOut and menuCamera): the clear space to
