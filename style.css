@@ -3009,6 +3009,7 @@ body:has(#site):has(#nogo:not([hidden]):not(.late)) #nogo { position: relative; 
 .tabs button.tab-surf { color: var(--surf-hi); }
 .tabs button.tab-surf svg { stroke: var(--surf); }
 .tabs button.tab-surf:hover { color: #ffffff; }
+.tabs button.tab-surf i { font-style: inherit; }
 .lk-way.surf { grid-column: 1 / -1; border-color: rgba(63, 210, 255, 0.5); background: linear-gradient(120deg, rgba(63, 210, 255, 0.24), rgba(4, 18, 26, 0.6) 80%); }
 .lk-way.surf svg { stroke: var(--surf); }
 .lk-way.surf b { color: var(--surf-hi); }
@@ -3040,6 +3041,8 @@ body:has(#site):has(#nogo:not([hidden]):not(.late)) #nogo { position: relative; 
 /* an upright phone: the board on top with its bars under it, then the tiles */
 @media (max-width: 760px) and (min-height: 521px) {
   #surfShop { grid-template-columns: minmax(0, 1fr); grid-template-rows: 32vh minmax(0, 1fr); }
+  /* (ten small tabs in the bar: just SURF, under its board) */
+  .tabs button.tab-surf i { display: none; }
   /* (CUSTOMISE's row of buttons is full on an upright phone: the surf shop is in the bar at the top, the STYLE tab and the Pearl shop) */
   #lkToSurf { display: none; }
   .ss-card { width: calc(100% - 16px); margin-bottom: 6px; padding: 6px 10px 7px; gap: 3px; border-radius: 9px; }

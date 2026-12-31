@@ -511,6 +511,7 @@ test('the surf shop: a board is paid for and kept, and a score names it only whe
   d.data.cos.push('board:opal');
   const fixed = await post('/save', { k: b.k, c: pack(d) });
   assert.ok(fixed.c && !JSON.parse(fixed.c).cos.includes('board:opal'));
+});
 
 test('every map has its own lobbies, a private lobby has a code, and the server says what it can do', async () => {
   const join = (name) => new Promise((yes) => {
