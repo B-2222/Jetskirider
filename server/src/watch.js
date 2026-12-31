@@ -10,7 +10,6 @@
 // Nothing in here may ever break a save: every way in catches its own errors.
 import { SKIS } from '../../src/specs.js';
 import { itemOf } from '../../src/cosmetics.js';
-import { shopBoard } from '../../src/surfboards.js';
 import { PRESTIGE_BONUS } from '../../src/levels.js';
 import { dayNow } from '../../src/daily.js';
 import { RATE, FIRST_MAX, XP_RATE, XP_BURST, MAST_RATE, MAST_BURST, climb } from './save-rules.js';
@@ -90,23 +89,18 @@ const FASTEST = { 'race-bay': 44.3, 'race-reef': 55.4, 'race-lake': 55, 'race-st
 const TRICKS = 300000;
 export const BIG_TRICK = 100000;
 
-// How long a barrel is worth a look. A surf shop board made for the barrel
-// stays in one longer, so it gets more room, by how well it holds one (its
-// tube number, surfboards.js). Measured 2026-12-31 with a test rider that
-// never leaves the barrel: 19.2 s at most on the free shortboard, 20.3 s on
-// the Keyhole and 21.0 s on the Black Opal. kind: the board the score names,
-// which is a shop board only when the save owns it (boards.js)
-export const longBarrel = (kind) => 21 + 3 * ((shopBoard(kind) || {}).tube || 0);
-
 // a score that went on. before: their best this week until now (null: none, or
-// not looked up), rt: seconds ridden, kind: the board or craft it names
-export function lookScore(board, v, before, rt, kind = '') {
+// not looked up), rt: seconds ridden
+export function lookScore(board, v, before, rt) {
   const out = [];
   if (FASTEST[board] && v < FASTEST[board] * 0.85) out.push(['fast time', board + ' in ' + v + ' s (the best so far is about ' + FASTEST[board] + ' s)']);
   if (board === 'tricks' && v > TRICKS) out.push(['high score', big(v) + ' trick points (the best so far is about ' + big(285000) + ')']);
-  // surfing: a barrel as long as a wave can make one, or a near-perfect wave
-  // from somebody who has hardly ridden
-  if (board === 'surf-barrel' && v > longBarrel(kind)) out.push(['long barrel', v + ' s in one barrel (a wave breaks for about 22 s)']);
+  // surfing: a barrel longer than any wave can hold one (a perfect ride on a
+  // tall point break, in from its first second to its last, is just under
+  // 25 s; the board refuses anything over 26), or a near-perfect wave from
+  // somebody who has hardly ridden. The same for every surfboard: a barrel
+  // board from the surf shop sits deeper, but no wave breaks longer for it
+  if (board === 'surf-barrel' && v > 25) out.push(['long barrel', v + ' s in one barrel (the longest a wave can hold one is just under 25 s)']);
   if (board === 'surf-wave' && v >= 9 && Number.isFinite(rt) && rt < 600) out.push(['score jump', 'a ' + v + ' wave with ' + Math.round(rt / 60) + ' min ridden']);
   if (board === 'tricks' && v > BIG_TRICK) {
     if (before && v > before * 10) out.push(['score jump', big(v) + ' trick points, from ' + big(before)]);

@@ -89,7 +89,7 @@ export async function post(env, b, ctx) {
   seen.delete('0|' + board);
   if (mt) seen.delete(week + '|tricks');
   // (what is worth a note is the all-maps best: a map's board alone never is)
-  if (!r.admin && (mt ? res[1].meta.changes > 0 : res[0].meta.changes > 0 || (mx && res[1].meta.changes > 0))) ctx.waitUntil(note(env, r.uid, lookScore(mt ? 'tricks' : board, v, best, ridden(r.c), kd)));
+  if (!r.admin && (mt ? res[1].meta.changes > 0 : res[0].meta.changes > 0 || (mx && res[1].meta.changes > 0))) ctx.waitUntil(note(env, r.uid, lookScore(mt ? 'tricks' : board, v, best, ridden(r.c))));
   return { ok: true, week: res[0].meta.changes > 0, all: mx && res[1].meta.changes > 0 };
 }
 
