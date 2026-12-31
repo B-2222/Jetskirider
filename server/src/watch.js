@@ -95,9 +95,11 @@ export function lookScore(board, v, before, rt) {
   const out = [];
   if (FASTEST[board] && v < FASTEST[board] * 0.85) out.push(['fast time', board + ' in ' + v + ' s (the best so far is about ' + FASTEST[board] + ' s)']);
   if (board === 'tricks' && v > TRICKS) out.push(['high score', big(v) + ' trick points (the best so far is about ' + big(285000) + ')']);
-  // surfing: a barrel as long as a wave can make one, or a near-perfect wave
-  // from somebody who has hardly ridden
-  if (board === 'surf-barrel' && v > 21) out.push(['long barrel', v + ' s in one barrel (a wave breaks for about 22 s)']);
+  // surfing: a barrel longer than any wave can hold one (a perfect ride on a
+  // tall point break, in from its first second to its last, is just under
+  // 25 s; the board refuses anything over 26), or a near-perfect wave from
+  // somebody who has hardly ridden
+  if (board === 'surf-barrel' && v > 25) out.push(['long barrel', v + ' s in one barrel (the longest a wave can hold one is just under 25 s)']);
   if (board === 'surf-wave' && v >= 9 && Number.isFinite(rt) && rt < 600) out.push(['score jump', 'a ' + v + ' wave with ' + Math.round(rt / 60) + ' min ridden']);
   if (board === 'tricks' && v > BIG_TRICK) {
     if (before && v > before * 10) out.push(['score jump', big(v) + ' trick points, from ' + big(before)]);

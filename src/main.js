@@ -30,8 +30,6 @@ import { Spray } from './particles.js';
 import { Breakers } from './breakers.js';
 import { SkiEffects } from './effects.js';
 import { JetStream } from './jetstream.js';
-import { TestMoney } from './testmoney.js';
-import { TestPearls } from './testpearls.js';
 import { WetLens } from './wetlens.js';
 import { todAt, DAY_LEN, PRESET_PHASE, clockText, hourOf, phaseOfHour } from './daycycle.js';
 import { FUN } from './world.js';
@@ -378,6 +376,8 @@ class Game {
       // a gentle beach: the wash is a thin line of foam, not a wide band
       this.ocean.uniforms.uShoreW.value = 0.35;
     }
+    // QUOKKA POINT: a thin line of wash on the rocks and the bay's beach
+    if (MAP.point) this.ocean.uniforms.uShoreW.value = 0.45;
     // HARBOUR CITY: quays, town, bridges, people; spray lands on what is solid
     if (MAP.harbour) {
       this.harbourScene = new HarbourScene({ harbour: MAP.harbour, scene: this.scene });
@@ -406,7 +406,6 @@ class Game {
     this.map = MAP;
     this.box.stage = 'craft and rider';
     this.career = new Career();
-    this.testMoney = new TestMoney(this); // (test links only: a code for test money, src/testmoney.js)
     this.career.onChange = () => this.refreshCareerUi();
     // an email account keeps it (on our own server, or Firebase: backend.js)
     this.accounts = new (CLOUD ? CloudAccounts : Accounts)(this.career);
@@ -693,7 +692,6 @@ class Game {
     this.earn = new Earn(this);
     this.preview = new TryOn(this);
     this.pass = new Pass(this); // the free season pass and Pearls
-    this.testPearls = new TestPearls(this); // (test links only: test Pearls and test tiers, src/testpearls.js)
     this.firstRide = new FirstRide(this);
     // a dirt bike's keys, and what each does right now
     this.keyGuide = new KeyGuide(this);

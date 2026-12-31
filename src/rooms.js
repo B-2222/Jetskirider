@@ -8,8 +8,6 @@
 //                      the code (six letters and digits)
 //   lobby-1 … lobby-5  the numbered lobbies from before maps had their own
 //                      (pages that have not reloaded yet, and old invite links)
-// (point: the point break, a map on its way. Listed here already so the
-// server that goes out with these lobbies knows its lobby and leaderboards too)
 export const MAP_IDS = ['bay', 'reef', 'bombie', 'lake', 'storm', 'gorge', 'beach', 'point', 'harbour', 'coast', 'range'];
 export const MAP_MAX = 32; // riders in one map lobby
 export const MAP_ROOMS = 3; // public lobbies a map can fill

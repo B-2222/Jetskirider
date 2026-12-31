@@ -79,7 +79,7 @@ const VERT = /* glsl */ `
   attribute vec4 iA; // this wave: crest position, height, face width, back width
   attribute vec4 iB; // ... its peak, peel distance, half length, middle
   attribute vec4 iD; // ... its peel speed, tube length, how hollow, how much lower at its shoulders
-  attribute vec4 iE; // ... whether it throws a lip, its trough's depth
+  attribute vec4 iE; // ... whether it throws a lip, its trough's depth, its sections
   attribute float iS; // which side of the peak this strip is (1 or -1)
   uniform sampler2D uHeightMap;
   uniform float uWorldSize;
@@ -136,7 +136,7 @@ const VERT = /* glsl */ `
     // how far the lip has got (as time since it left the crest)
     float tip = d > 0.0 ? min(d / iD.x / sqrt(Aw / ${f(G)}), LAND + 0.1) : 0.0;
     // (a soft wave throws no lip: its crest crumbles down its face)
-    float lipK = k * iE.x * smoothstep(SURF_MINA, 2.0 * SURF_MINA, H);
+    float lipK = k * surfLip(iE, al) * smoothstep(SURF_MINA, 2.0 * SURF_MINA, H);
     float fall = smoothstep(${f(SHAPE.fall0)}, ${f(SHAPE.fall1)}, q);
     info = vec4(0.0);
     more = vec4(0.0, 0.0, 0.0, q);
@@ -448,8 +448,10 @@ export class Breakers {
       const big = Math.min(2.6, Math.sqrt(Aw / 2.4));
       const envAt = (l) => S.env(w, l);
       // (a soft wave throws no lip: nothing lands, there is no tube to boil
-      // or to fall in or to spit, and it is quieter)
-      const lip = w.lip > 0;
+      // or to fall in or to spit, and it is quieter. So is the open wall
+      // between a long wave's barrels: what counts is where the lip would be
+      // landing now)
+      const lip = S.lipAt(w, Math.max(0, w.pd - dLand)) > 0.5;
       for (const side of [1, -1]) {
         const lf = w.lp + side * w.pd;
         // a point d metres behind the peel point, sl metres in front of the crest

@@ -1336,6 +1336,7 @@ export class SurfMode {
     const go = w.way || (Math.abs(l - w.lp) > 6 ? Math.sign(l - w.lp) : 0);
     const way = go > 0 ? 'go RIGHT' : go < 0 ? 'go LEFT' : 'go LEFT or RIGHT';
     o.tip = K.plain ? 'get ready to paddle'
+      : K.id === 'long' ? 'a very long ride: barrels, then open wall, ' + way
       : K.id === 'point' ? 'a long fast wall, ' + way
       : K.id === 'slab' ? 'a heavy barrel, ' + way
       : K.id === 'wedge' ? 'a steep peak for airs, ' + way
