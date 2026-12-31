@@ -2956,3 +2956,107 @@ body:has(#site):has(#nogo:not([hidden]):not(.late)) #nogo { position: relative; 
   .tabs button:not([aria-selected="true"]):not(.tab-pass) svg { display: none; }
   .mbar .account span { display: none; }
 }
+
+/* --- the surf shop (src/surfshop.js): a pop-out screen in the look of CUSTOMISE --- */
+:root { --surf: #3fd2ff; --surf-hi: #bfefff; }
+#surfShop { position: fixed; inset: 0; z-index: 27; display: grid; grid-template-columns: minmax(420px, 640px) minmax(0, 1fr); animation: ms-in 0.18s ease-out; }
+#surfShop .t0 { --tier: #8fa3ad; }
+#surfShop .t1 { --tier: #3fd2ff; }
+#surfShop .t2 { --tier: #b388ff; }
+#surfShop .t3 { --tier: #ffd54a; }
+/* (one column no wider than the panel, in every pop-out screen: a long line
+   in its heading was pushing CUSTOMISE past the edge of an upright phone,
+   cutting off your cash, the third row of tiles and the button) */
+.lk-panel { grid-template-columns: minmax(0, 1fr); }
+.ss-panel { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.ss-panel .lk-head h2 { padding-right: 8px; background: linear-gradient(100deg, #ffffff 8%, var(--surf-hi) 45%, var(--surf)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.ss-panel .lk-cash { margin-left: auto; }
+.ss-bar .hops { margin-left: 0; }
+.ss-tip { display: none; font-size: 11.5px; line-height: 1.3; color: var(--mist); }
+#surfShop[data-where="ride"] .hops { display: none; }
+#surfShop[data-where="ride"] .ss-tip { display: block; }
+#surfShop .lk-sec b { color: var(--tier); }
+.ss-item { border-color: color-mix(in srgb, var(--tier) 42%, transparent); }
+.ss-item.t3 { background: linear-gradient(150deg, color-mix(in srgb, var(--tier) 17%, transparent), rgba(241, 247, 249, 0.03) 72%); }
+.ss-item[data-state="poor"] > small { color: var(--cash); opacity: 0.62; }
+.ss-sw { display: grid; place-items: center; background: radial-gradient(ellipse at 50% 62%, color-mix(in srgb, var(--tier) 30%, transparent), rgba(5, 20, 29, 0.55) 78%); }
+.ss-sw canvas { width: 96%; height: auto; display: block; transform: rotate(-9deg); filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.55)); }
+#ssSelTag { color: var(--tier); }
+/* the clear space: the board (a model in the garage, a picture over the game) over its card */
+.ss-stage { display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-items: center; }
+.ss-clear { width: 100%; min-height: 0; display: grid; place-items: center; }
+.ss-pic { display: none; }
+/* (over the game: nothing of it shows through the panel, and little beside it) */
+#surfShop[data-where="ride"] .lk-panel { background: #05141d; }
+#surfShop[data-where="ride"] .ss-stage { pointer-events: auto; background: rgba(4, 18, 26, 0.86); }
+#surfShop[data-where="ride"] .ss-pic { display: block; width: min(92%, 620px); }
+.ss-pic canvas { width: 100%; height: auto; display: block; transform: rotate(-6deg); filter: drop-shadow(0 8px 8px rgba(0, 0, 0, 0.5)); }
+.ss-card { width: min(92%, 560px); margin: 0 0 max(18px, env(safe-area-inset-bottom, 0px)); display: grid; gap: 7px; padding: 13px 16px 14px; border-radius: 12px; background: rgba(4, 18, 26, 0.8); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
+.ss-name { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.ss-name b { font-family: var(--display); font-style: italic; font-weight: 900; font-size: 30px; line-height: 0.95; letter-spacing: 0.02em; }
+.ss-tier { font-family: var(--display); font-weight: 800; letter-spacing: 0.14em; font-size: 12px; line-height: 1; color: #04121a; background: var(--tier); border-radius: 3px; padding: 3px 6px 2px; }
+.ss-facts { color: var(--mist); font-size: 12px; margin-top: -3px; }
+.ss-about { margin: 0; font-size: 13px; line-height: 1.4; }
+.ss-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin-top: 2px; }
+.ss-bar-row { display: grid; grid-template-columns: 108px minmax(0, 1fr) 28px; align-items: center; gap: 8px; }
+.ss-bar-row span { font-family: var(--display); font-weight: 700; letter-spacing: 0.1em; font-size: 12px; color: var(--mist); white-space: nowrap; }
+.ss-track { position: relative; height: 8px; border-radius: 4px; background: rgba(241, 247, 249, 0.12); }
+.ss-track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--surf); transition: width 0.25s; }
+.ss-track u { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--foam); opacity: 0.8; text-decoration: none; }
+.ss-bar-row b { font-family: var(--display); font-weight: 800; font-size: 15px; line-height: 1; text-align: right; font-variant-numeric: tabular-nums; }
+.ss-bar-row.up .ss-track i { background: var(--accent); }
+.ss-bar-row.up b { color: var(--accent); }
+.ss-bar-row.down .ss-track i { background: #ff8a65; }
+.ss-bar-row.down b { color: #ff8a65; }
+/* the ways in: the bar at the top of the garage, the STYLE tab, the other pop-out screens, and the board's name on the water */
+.tabs button.tab-surf { color: var(--surf-hi); }
+.tabs button.tab-surf svg { stroke: var(--surf); }
+.tabs button.tab-surf:hover { color: #ffffff; }
+.tabs button.tab-surf i { font-style: inherit; }
+.lk-way.surf { grid-column: 1 / -1; border-color: rgba(63, 210, 255, 0.5); background: linear-gradient(120deg, rgba(63, 210, 255, 0.24), rgba(4, 18, 26, 0.6) 80%); }
+.lk-way.surf svg { stroke: var(--surf); }
+.lk-way.surf b { color: var(--surf-hi); }
+.lk-way.surf:hover { border-color: var(--surf-hi); }
+.lk-way .lk-way-pic { display: block; flex: none; margin-left: auto; }
+.lk-way-pic canvas { width: 132px; height: 34px; display: block; transform: rotate(-8deg); filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.5)); }
+.hop.surf { background: rgba(63, 210, 255, 0.16); border-color: rgba(63, 210, 255, 0.5); color: var(--surf-hi); }
+.hop.surf svg { stroke: var(--surf); }
+.hop.surf:hover { border-color: var(--surf-hi); background: rgba(63, 210, 255, 0.3); }
+#surfBoard.ss-link { pointer-events: auto; cursor: pointer; }
+/* (a bigger place to tap on a phone, without moving anything) */
+@media (pointer: coarse) { #surfBoard.ss-link { padding: 9px 6px; margin: -9px -6px; } }
+#surfBoard.ss-link::after { content: 'SHOP'; margin-left: 7px; font-size: 10px; letter-spacing: 0.1em; color: #04121a; background: #3fd2ff; border-radius: 3px; padding: 1px 4px 0; }
+/* phones on their side: the tiles on the left, the board and its bars on the right */
+@media (max-height: 520px) {
+  #surfShop { grid-template-columns: minmax(0, 58%) minmax(0, 1fr); }
+  .ss-tip { font-size: 10.5px; }
+  .ss-card { width: 94%; margin-bottom: max(6px, env(safe-area-inset-bottom, 0px)); padding: 7px 10px 8px; gap: 4px; border-radius: 9px; }
+  .ss-name b { font-size: 19px; }
+  .ss-tier { font-size: 10.5px; }
+  .ss-facts, .ss-about { display: none; }
+  .ss-bars { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+  .ss-bar-row { grid-template-columns: 84px minmax(0, 1fr) 24px; gap: 6px; }
+  .ss-bar-row span { font-size: 10.5px; }
+  .ss-bar-row b { font-size: 13px; }
+  .ss-track { height: 6px; }
+  .lk-way-pic canvas { width: 104px; height: 27px; }
+}
+/* an upright phone: the board on top with its bars under it, then the tiles */
+@media (max-width: 760px) and (min-height: 521px) {
+  #surfShop { grid-template-columns: minmax(0, 1fr); grid-template-rows: 32vh minmax(0, 1fr); }
+  /* (ten small tabs in the bar: just SURF, under its board) */
+  .tabs button.tab-surf i { display: none; }
+  /* (CUSTOMISE's row of buttons is full on an upright phone: the surf shop is in the bar at the top, the STYLE tab and the Pearl shop) */
+  #lkToSurf { display: none; }
+  .ss-card { width: calc(100% - 16px); margin-bottom: 6px; padding: 6px 10px 7px; gap: 3px; border-radius: 9px; }
+  .ss-name, .ss-facts, .ss-about { display: none; }
+  .ss-bars { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 12px; margin-top: 0; }
+  .ss-bar-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'l n' 't t'; gap: 1px 4px; }
+  .ss-bar-row span { grid-area: l; font-size: 9.5px; letter-spacing: 0.05em; overflow: hidden; text-overflow: ellipsis; }
+  .ss-bar-row b { grid-area: n; font-size: 12px; }
+  .ss-track { grid-area: t; height: 5px; }
+  .ss-tip { font-size: 10.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #surfShop { animation: none !important; }
+}

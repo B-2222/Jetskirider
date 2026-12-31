@@ -98,7 +98,8 @@ export function lookScore(board, v, before, rt) {
   // surfing: a barrel longer than any wave can hold one (a perfect ride on a
   // tall point break, in from its first second to its last, is just under
   // 25 s; the board refuses anything over 26), or a near-perfect wave from
-  // somebody who has hardly ridden
+  // somebody who has hardly ridden. The same for every surfboard: a barrel
+  // board from the surf shop sits deeper, but no wave breaks longer for it
   if (board === 'surf-barrel' && v > 25) out.push(['long barrel', v + ' s in one barrel (the longest a wave can hold one is just under 25 s)']);
   if (board === 'surf-wave' && v >= 9 && Number.isFinite(rt) && rt < 600) out.push(['score jump', 'a ' + v + ' wave with ' + Math.round(rt / 60) + ' min ridden']);
   if (board === 'tricks' && v > BIG_TRICK) {

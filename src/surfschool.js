@@ -1090,8 +1090,7 @@ export class SurfSchool {
       label: 'TRY THE LONGBOARD: IT\'S EASIER',
       main: true,
       fn: () => {
-        const at = (id) => BOARDS.findIndex((b) => b.id === id);
-        this.g.surf.swapBoard(at('long') - at(this.r.board.id));
+        this.g.surf.useBoard('long');
         this.renderActs(this.acts());
       },
     }];

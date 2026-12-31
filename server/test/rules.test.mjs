@@ -879,3 +879,132 @@ test('every tier claim fits where it is kept', () => {
   // (and no challenge is named like one)
   for (const ch of CHALLENGES) assert.ok(!ch.id.includes(':'));
 });
+
+// ------------------------------------------------------------ the surf shop
+// (surfboards bought once and kept with the style items: src/surfboards.js)
+const { SHOP_BOARDS, BOARDS: SURF_DECKS, shopBoard, scoreBoard, payLift } = await import('../../src/surfboards.js');
+
+test('a surfboard costs what the surf shop says', () => {
+  const c = rich(), s = start(raw(c));
+  c.earn(400000, 't');
+  assert.equal(c.buyBoard('skipjack'), 'ok');
+  assert.equal(c.buyBoard('skipjack'), 'owned');
+  assert.equal(c.buyBoard('opal'), 'poor');
+  const r = judge(s.P, s.M, raw(c), T0 + 600000);
+  assert.deepEqual([r.changed, r.flags], [false, []]);
+  assert.ok(r.d.cos.includes('board:skipjack'));
+  assert.equal(r.d.spent - s.P.spent, shopBoard('skipjack').price);
+});
+
+test('a surfboard that was not paid for goes back', () => {
+  const c = rich(), { P, M } = start(raw(c));
+  c.data.cos.push('board:opal', 'board:southerly');
+  const r = judge(P, M, raw(c), T0 + 5000);
+  assert.ok(!r.d.cos.includes('board:opal') && !r.d.cos.includes('board:southerly'));
+  assert.ok(r.flags.some((f) => f[0] === 'unpaid'));
+  // (nor with made-up money)
+  const e = rich(), q = start(raw(e));
+  e.earn(3e7, 't');
+  assert.equal(e.buyBoard('opal'), 'ok');
+  const v = judge(q.P, q.M, raw(e), T0 + 5000);
+  assert.ok(!v.d.cos.includes('board:opal'));
+});
+
+test('a game page from before the surf shop does not lose a board', () => {
+  const c = rich();
+  c.earn(400000, 't');
+  let s = start(raw(c));
+  assert.equal(c.buyBoard('galah'), 'ok');
+  const r = judge(s.P, s.M, raw(c), T0 + 600000);
+  assert.ok(r.d.cos.includes('board:galah'));
+  // (an old page knows no boards: what it sends has none)
+  const old = raw(c);
+  old.cos = old.cos.filter((k) => !k.startsWith('board:'));
+  old.cash += 500;
+  old.earned += 500;
+  old.src.t += 500;
+  const v = judge(read(raw(c)), r.notes, old, T0 + 660000);
+  assert.ok(v.d.cos.includes('board:galah'));
+  assert.equal(v.stale, undefined);
+  // (kept quietly: sent back, the old page would only drop it again, and
+  // build its craft anew at every save)
+  assert.equal(v.changed, false);
+  assert.equal(v.quiet, true);
+});
+
+test('the surfboards: free ones for everyone, the rest priced, and every id fits a score', () => {
+  assert.deepEqual(SURF_DECKS.slice(0, 4).map((b) => [b.id, b.price]), [['short', undefined], ['fish', undefined], ['step', undefined], ['long', undefined]]);
+  assert.equal(SHOP_BOARDS.length, SURF_DECKS.length - 4);
+  for (const b of SHOP_BOARDS) {
+    assert.ok(b.price >= 100000 && /^[a-z0-9]{1,12}$/.test(b.id), b.id);
+    assert.ok(b.name === b.name.toUpperCase() && b.about.length > 20, b.id);
+  }
+  // (dearer is never worse at the thing a board is for)
+  const prices = SHOP_BOARDS.map((b) => b.price);
+  assert.deepEqual(prices, [...prices].sort((a, b) => a - b));
+});
+
+// The best a perfect rider made in the tests (a machine that never misses,
+// on Storm Coast, where waves pay half as much again): the server has to let
+// that through for the board's owner, and still hold everyone else to RATE.
+const BEST = { free: 55300, club: 69100, pro: 72100, opal: 82600 };
+const surfFor = (c, perMin, mins, P, M, t0) => {
+  let now = t0, bad = 0;
+  for (let i = 0; i < mins * 2; i++) {
+    now += 30000;
+    c.ridden(30, 900);
+    c.earn(perMin / 2, 't');
+    const r = judge(P, M, raw(c), now);
+    if (r.changed || r.flags.length) bad++;
+    P = read(JSON.parse(Career.pack(r.d)));
+    M = r.notes;
+    if (r.changed) c.use(JSON.parse(Career.pack(r.d)), c.key);
+  }
+  return { bad, P, M, now };
+};
+
+test('an hour of perfect surfing on the Black Opal is never touched', () => {
+  assert.equal(payLift(['board:opal']), 1.7);
+  assert.equal(payLift(['board:southerly', 'board:galah']), 1.7);
+  assert.equal(payLift(['board:galah', 'board:willy']), 1.5);
+  assert.equal(payLift(['board:skipjack']), 1.4);
+  assert.equal(payLift(['board:nope']), 1);
+  assert.equal(payLift(['wrap:pink']), 1);
+  assert.equal(payLift(undefined), 1);
+  assert.ok(RATE * payLift(['board:opal']) > BEST.opal * 1.05, 'room over the best measured');
+  assert.ok(RATE * payLift(['board:galah']) > BEST.club * 1.03 && RATE * payLift(['board:willy']) > BEST.pro * 1.05);
+  for (const [id, per] of [['petrel', BEST.club], ['willy', BEST.pro]]) {
+    const e = rich();
+    e.data.cos.push('board:' + id);
+    const q = start(raw(e));
+    assert.equal(surfFor(e, per, 60, q.P, q.M, T0).bad, 0, id);
+  }
+  const c = rich();
+  c.data.cos.push('board:opal');
+  const s = start(raw(c));
+  const r = surfFor(c, BEST.opal, 60, s.P, s.M, T0);
+  assert.equal(r.bad, 0);
+});
+
+test('the same money without the board is still held to the old limit', () => {
+  const c = rich(), s = start(raw(c));
+  const r = surfFor(c, BEST.opal, 60, s.P, s.M, T0);
+  assert.ok(r.bad > 0);
+  assert.ok(r.P.earned < 60000 + BURST + 61 * RATE, String(r.P.earned));
+  // (and what a perfect rider makes on a free board is not far over it: the
+  // bank's burst covers a very good half hour)
+  const e = rich(), q = start(raw(e));
+  assert.equal(surfFor(e, RATE * 0.98, 60, q.P, q.M, T0).bad, 0);
+});
+
+test('a surfing score says which board only when it could have been that one', () => {
+  const has = ['wrap:pink', 'board:opal'];
+  assert.equal(scoreBoard('short', null), 'short');
+  assert.equal(scoreBoard('long', []), 'long');
+  assert.equal(scoreBoard('opal', has), 'opal');
+  assert.equal(scoreBoard('opal', []), '');
+  assert.equal(scoreBoard('opal', 'board:opal'), '');
+  assert.equal(scoreBoard('southerly', has), '');
+  assert.equal(scoreBoard('nope', has), '');
+  assert.equal(scoreBoard(undefined, has), '');
+});

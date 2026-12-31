@@ -9,6 +9,7 @@ import { signUp, logIn, logOut, forgot, reset, swap, moveCode, arrive, backup, b
 import { me, save } from './saves.js';
 import * as boards from './boards.js';
 import * as desk from './desk.js';
+import { count as countSteps } from './steps.js';
 import { Bad, str, over } from './util.js';
 export { Room };
 
@@ -73,6 +74,7 @@ const POST = {
   '/admin/back': atDesk('back', desk.back),
   '/report': note('reports', ['who', 'who', 16], ['why', 'why', 12]),
   '/idea': note('ideas', ['idea', 'm', 200]),
+  '/step': (env, b) => countSteps(env, b),
   '/rider': async (env, b, ip) => {
     if (await over(env, 'rider:' + ip, 200, 86400)) return { ok: false };
     await env.DB.prepare("INSERT INTO stats (k, v) VALUES ('players', 1) ON CONFLICT (k) DO UPDATE SET v = v + 1").run();

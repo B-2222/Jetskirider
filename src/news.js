@@ -4,6 +4,7 @@
 import { NEWS_ART } from './newsart.js';
 
 export const NEWS = [
+  { id: 'surfshop', title: 'SURF SHOP', body: 'Ten surfboards that really ride better, from $120,000 to the $25,000,000 Black Opal.', go: { surfShop: true } },
   { id: 'menu', title: 'A NEW MENU', body: 'PLAY shows every map from above and who is riding where. All your style is in CUSTOMISE.', go: { locker: true } },
   { id: 'pass', title: 'FREE SEASON PASS', body: '50 tiers of free rewards won just by riding: outfits that move, Pearls, the Galaxy wrap.', go: { tab: 'pass' } },
   { id: 'point', title: 'QUOKKA POINT', body: 'A point break map: ride one wave for over a minute. Longer waves on three more maps too.', go: { tab: 'map' } },
@@ -106,6 +107,7 @@ export class News {
       else g.openRaces();
     }
     if (go.surfSchool) g.openSurfSchool();
+    if (go.surfShop) g.surfShop.open();
     if (go.school) {
       // (your 4WD, or the Musterer to look at if you've none yet)
       const id = g.storeGet('car-id', '') || 'lc80';

@@ -22,6 +22,7 @@ import { poseWalker } from './walker.js';
 import { seatRig, poseSeated, poseAtWheel } from './aboard.js';
 import { SurfModel, Rope } from './surfmodel.js';
 import { BOARDS, ROPE_LEN } from './surfing.js';
+import { boardOfCode } from './surfboards.js';
 import { packChar, unpackChar } from './look.js';
 import { skiById } from './specs.js';
 import { clamp, smoothstep } from './util.js';
@@ -41,6 +42,7 @@ import { fingerprint, signAct, verifyAct, HELPER_COOLDOWN, HELPER_BANNER_MAX, AC
 import { cleanWords, setRenames, renamed, sameName, reservedName } from './filter.js';
 import { SEA_STATES } from './waves.js';
 import { kv } from './storage.js';
+import { step } from './steps.js';
 import { legendTitle } from './progress.js';
 import { MAP_IDS, mapRooms, roomMap, roomMax, isPrivate, newCode } from './rooms.js';
 
@@ -459,7 +461,7 @@ export class Remote {
       o.roll = a[5];
     }
     o.mode = SURF_MODES[clamp(a[6] | 0, 0, SURF_MODES.length - 1)];
-    o.board = clamp(a[7] | 0, 0, BOARDS.length - 1);
+    o.board = boardOfCode(a[7]);
     o.lean = clamp(a[8], -1.2, 1.2);
     o.crouch = clamp(a[9], 0, 1.6);
     o.k = clamp(a[10], 0, 2);
@@ -1494,6 +1496,7 @@ export class Multiplayer {
       const room = await this.room.join(id);
       this.lobby = room;
       this.lobbyId = id;
+      step('lobby');
       this.unsub = room.onPeers((ch) => this.onPeers(ch), () => this.leaveLobby());
       // (which map I am on rides along, so the map screen can count a private lobby's riders too)
       this.room.presence({ lobby: id, mp: this.game.mapId || null }).catch(() => {});
@@ -1546,10 +1549,26 @@ export class Multiplayer {
     this.changed();
   }
 
-  // The rider with the lowest peer label keeps the wave clock; everyone else
-  // lines their surf up with it so the same waves break for everybody.
+  // ms added to Date.now() for the shared clock that the waves, the sky and
+  // the weather run on. On our own server it is the server's clock, the same
+  // for every rider whoever is in the lobby, so somebody joining or leaving
+  // never moves it (it used to follow whichever rider had the lowest label:
+  // a newcomer with a lower one handed everybody a new clock, and the sets
+  // and the sky jumped under riders already on a wave).
+  get clockOffset() {
+    const sk = this.room && this.room.clockSkew ? this.room.clockSkew() : null;
+    return sk === null ? this.hostOffset : sk;
+  }
+  set clockOffset(ms) {
+    this.hostOffset = ms;
+  }
+
+  // Without a server clock (the other ways online): the rider with the lowest
+  // peer label keeps the wave clock; everyone else lines their surf up with
+  // it so the same waves break for everybody.
   syncClock() {
     if (!this.lobby) return;
+    if (this.room && this.room.clockSkew && this.room.clockSkew() !== null) return;
     const peers = this.lobby.peers();
     if (!peers.length) return;
     let host = null;

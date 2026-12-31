@@ -30,8 +30,6 @@ import { Spray } from './particles.js';
 import { Breakers } from './breakers.js';
 import { SkiEffects } from './effects.js';
 import { JetStream } from './jetstream.js';
-import { TestMoney } from './testmoney.js';
-import { TestPearls } from './testpearls.js';
 import { WetLens } from './wetlens.js';
 import { todAt, DAY_LEN, PRESET_PHASE, clockText, hourOf, phaseOfHour } from './daycycle.js';
 import { FUN } from './world.js';
@@ -51,6 +49,8 @@ import { Accounts, authError } from './accounts.js';
 import { SHOP, WRAPS, itemOf, skiLook, applyFinish, riderLook, RARITY, tierWrapOf, jetAt } from './cosmetics.js';
 import { Walker, WADE, FLOAT } from './walker.js';
 import { SurfMode } from './surfmode.js';
+import { BOARDS as SURF_DECKS } from './surfboards.js';
+import { SurfShop } from './surfshop.js';
 import { PhotoMode } from './photo.js';
 import { addFlair } from './flair.js';
 import { applyPaint, PAINT_T } from './paint.js';
@@ -86,6 +86,7 @@ import { Traffic } from './traffic.js';
 import { MiniMap } from './minimap.js';
 import { Wildlife } from './wildlife.js';
 import { kv } from './storage.js';
+import { initSteps, step } from './steps.js';
 import { Quality, gfxStart } from './quality.js';
 import { Ultra } from './ultra.js';
 import { FarDetail } from './fardetail.js';
@@ -408,7 +409,6 @@ class Game {
     this.map = MAP;
     this.box.stage = 'craft and rider';
     this.career = new Career();
-    this.testMoney = new TestMoney(this); // (test links only: a code for test money, src/testmoney.js)
     this.career.onChange = () => this.refreshCareerUi();
     // an email account keeps it (on our own server, or Firebase: backend.js)
     this.accounts = new (CLOUD ? CloudAccounts : Accounts)(this.career);
@@ -693,9 +693,10 @@ class Game {
     this.full = new FullScreen(this);
     // what you're saving for and every way to earn it; and a new player's first minute
     this.earn = new Earn(this);
+    // (the surf shop: a pop-out screen of the garage, and over the water, surfshop.js)
+    this.surfShop = new SurfShop(this);
     this.preview = new TryOn(this);
     this.pass = new Pass(this); // the free season pass and Pearls
-    this.testPearls = new TestPearls(this); // (test links only: test Pearls and test tiers, src/testpearls.js)
     this.firstRide = new FirstRide(this);
     // a dirt bike's keys, and what each does right now
     this.keyGuide = new KeyGuide(this);
@@ -719,6 +720,7 @@ class Game {
     this.box.stage = 'running';
     this.renderer.setAnimationLoop((t) => this.frame(t));
     this.claimTiers();
+    this.countSteps();
     // On a test build only (a branch's preview link, or this computer):
     // ?try=<craft id> lends you that craft for the visit, so a new one can be
     // driven before the server knows its price. Never on the live game.
@@ -728,6 +730,23 @@ class Game {
     else if (this.jumpHint !== undefined || this.surfSchool.want || tsGo) this.rideClick();
     // (PLAY on the map screen, for a map that had to load first: straight in)
     else if (go && this.career.owns(this.spec.id) && !this.carPreview) this.playMap(MAP.id, go.how);
+  }
+
+  // Where new players stop (steps.js): anonymous totals of the first steps.
+  // Only on the real game: not on this computer, a branch's test link or
+  // inside claude.ai, and only for a save that has never been played.
+  countSteps() {
+    const test = /^(localhost|127\.0\.0\.1)$|^[a-z0-9-]+\.jetskirider\.pages\.dev$/.test(location.hostname) && params.get('api') !== 'local';
+    if (!CLOUD || window.claude || test) return;
+    const d = this.career.data;
+    let rode = true;
+    try {
+      rode = !!kv.getItem('jetski-rider-counted');
+    } catch {
+      /* no storage: nothing is counted */
+    }
+    const fresh = !rode && d.rt < 90 && d.owned.length === 1 && !d.stats.races && !Object.keys(d.missions).length && d.lv === 1;
+    initSteps({ fresh, touch: this.mobile, send: (body, last) => ask('/step', body, { keepalive: last }) });
   }
 
   makeBuoyList() {
@@ -1960,6 +1979,7 @@ class Game {
     const r = this.career.buy(spec);
     if (r === 'poor') return this.toast('NOT YET', 'You need ' + money(spec.price - this.career.cash) + ' more for the ' + spec.name, 0);
     if (r !== 'ok') return;
+    step('buy');
     store.set('ski-id', spec.id);
     this.audio.cash?.();
     this.toast('NEW SKI', spec.name + ' is yours!', 0);
@@ -2437,7 +2457,8 @@ class Game {
   // (seconds, one you came out of). Kept in this browser, so only a better one
   // is ever sent; the server only ever takes a better one too. Which were new
   // bests for me this week: { wave, barrel }
-  weekSurf(score, barrel) {
+  // (board: the surfboard it was ridden on, shown beside the score)
+  weekSurf(score, barrel, board) {
     const out = { wave: false, barrel: false };
     const w = thisWeek();
     let wk = null;
@@ -2461,8 +2482,8 @@ class Game {
     } catch {
       /* ignore */
     }
-    if (out.wave) this.boards.submit('surf-wave', wk.wave, this.mp.nick);
-    if (out.barrel) this.boards.submit('surf-barrel', wk.barrel, this.mp.nick);
+    if (out.wave) this.boards.submit('surf-wave', wk.wave, this.mp.nick, board);
+    if (out.barrel) this.boards.submit('surf-barrel', wk.barrel, this.mp.nick, board);
     return out;
   }
 
@@ -2496,10 +2517,11 @@ class Game {
     const rows = await this.boards.top(board, 8000, all);
     if (tok !== this.boardTok) return;
     const fmt = (v) => (kind === 'tricks' ? Math.round(v).toLocaleString() : mx ? lapClock(v) : surf ? (sb === 'surf-wave' ? v.toFixed(2) : v.toFixed(1) + ' s') : clock(v));
-    // (an MX lap says what it was ridden on)
+    // (an MX lap says what it was ridden on, and a surfing score which
+    // surfboard: a board from the surf shop is better than a free one)
     const rode = (k) => {
-      const s = mx && k ? SKIS.find((x) => x.id === k) : null;
-      return s ? ' <small>' + s.name.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()) + '</small>' : '';
+      const s = mx && k ? SKIS.find((x) => x.id === k) : surf && k ? SURF_DECKS.find((x) => x.id === k) : null;
+      return s ? ' <small>' + (s.short || s.name).toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()) + '</small>' : '';
     };
     const ol = $('boardList');
     ol.innerHTML = rows.length ? rows.map((r, i) => `<li class="${r.me ? 'me' : ''}${i < 3 ? ' top' + (i + 1) : ''}"><span>${i + 1}. ${r.name}${rode(r.k)}</span><b>${fmt(r.v)}</b></li>`).join('') : `<li class="empty">${all ? 'Nobody yet. Be first!' : 'Nobody yet this week. Be first!'}</li>`;
@@ -2556,6 +2578,7 @@ class Game {
     $('wallet').textContent = c;
     if (this.ui) this.ui.cash.textContent = c;
     if (this.earn) this.earn.refresh();
+    if (this.surfShop) this.surfShop.refresh();
     if (this.state === 'menu') this.refreshMenu();
   }
 
@@ -3554,7 +3577,7 @@ class Game {
     }
     this.vtsBars = [...bars.children];
 
-    $('btnRide').addEventListener('click', () => this.rideClick());
+    $('btnRide').addEventListener('click', () => this.playClick());
     // the race teleporter: Z, or tap the RACE pointer
     $('circleDir').addEventListener('click', () => this.openRaces());
     $('jobDir').addEventListener('click', () => this.openRaces());
@@ -4377,14 +4400,15 @@ class Game {
     } catch {
       /* ignore */
     }
-    // (PASS and SHOP are not tabs: each opens a screen of its own, passui.js)
-    for (const b of $('menuTabs').children) b.addEventListener('click', () => (b.dataset.pop ? this.pass.show(b.dataset.pop) : this.showTab(b.dataset.tab)));
+    // (PASS, SHOP and SURF SHOP are not tabs: each opens a screen of its own, passui.js and surfshop.js)
+    for (const b of $('menuTabs').children) b.addEventListener('click', () => this.showTab(b.dataset.pop || b.dataset.tab));
     this.showTab(last === 'pass' || last === 'shop' ? 'garage' : last);
   }
 
   showTab(name) {
     // (the season pass and the Pearl shop have screens of their own: passui.js)
     if ((name === 'pass' || name === 'shop') && this.pass) return void this.pass.show(name);
+    if (name === 'surf' && this.surfShop) return void this.surfShop.open();
     if (!document.querySelector('.tab[data-tab="' + name + '"]')) name = 'garage';
     this.menuTab = name;
     $('menu').dataset.tab = name;
@@ -4405,9 +4429,20 @@ class Game {
     }
   }
 
-  // PLAY: back on the water if you were riding; the first time, the map
-  // screen (every map from above: pick one, read about it, go)
+  // The big PLAY button (and Enter, and the pad's menu button): the map
+  // screen, every time. Once you have ridden, the map you are on is already
+  // picked there and its button is RESUME, so carrying on is one more press.
+  // (Escape goes straight back to the ride, and so does this in Track School,
+  // whose lesson says to press it.)
+  playClick() {
+    if (!this.hasRidden || (this.school && this.school.on) || this.carPreview || !this.career.owns(this.spec.id) || params.get('autostart') || params.get('nopick')) return this.rideClick();
+    this.mapScreen.open(MAP.id);
+  }
+
+  // Everything else that starts a ride (the schools, GO on the ways to earn):
+  // back on the water if you were riding; the first time, the map screen
   rideClick() {
+    step('press');
     // the 4WDs live on the coast: take this one there
     if (this.carPreview) {
       if (this.career.owns(this.spec.id)) store.set('ski-id', this.spec.id);
@@ -4452,6 +4487,7 @@ class Game {
   // The map screen's PLAY (how: 'public', with everyone on that map),
   // RIDE SOLO ('solo') or PRIVATE LOBBY ('private', for mates with the
   // link). Another map than this one loads first, then carries on from here.
+  // 'resume': carry on exactly where you were, in the lobby you were in.
   async playMap(id, how) {
     const mp = this.mp;
     if (id !== MAP.id) {
@@ -4462,7 +4498,9 @@ class Game {
       }
       return this.switchMap(id);
     }
-    if (how === 'solo') {
+    if (how === 'resume') {
+      // (nothing to change)
+    } else if (how === 'solo') {
       if (mp.lobbyId) await mp.leaveLobby();
     } else {
       // (the page has only just loaded: give the connection a moment)
@@ -4692,7 +4730,7 @@ class Game {
       const el = $(id);
       [...el.children].forEach((b, i) => b.setAttribute('aria-pressed', i === el._get() ? 'true' : 'false'));
     }
-    const rl = this.carPreview ? (isBike(this.spec) ? 'RIDE ON THE COAST' : 'DRIVE ON THE COAST') : (this.invite && this.invite.label()) || (this.hasRidden ? 'RESUME' : this.career.owns(this.spec.id) ? 'PLAY' : this.isCar && !this.isBike ? 'DRIVE' : 'RIDE');
+    const rl = this.carPreview ? (isBike(this.spec) ? 'RIDE ON THE COAST' : 'DRIVE ON THE COAST') : (this.invite && this.invite.label()) || (this.career.owns(this.spec.id) ? 'PLAY' : this.hasRidden ? 'RESUME' : this.isCar && !this.isBike ? 'DRIVE' : 'RIDE');
     $('btnRide').textContent = rl;
     $('btnRide').classList.toggle('long', rl.length > 8);
     // the ride card: what you're on and where
@@ -4745,6 +4783,7 @@ class Game {
     this.hasRidden = true;
     this.rideAt = performance.now();
     this.accounts.countRider();
+    step('ride');
     this.checkStreak();
     $('menu').hidden = true;
     $('help').hidden = true;
@@ -5295,6 +5334,8 @@ class Game {
     if (this.bikeSchool) this.bikeSchool.pause();
     if (this.photo && this.photo.on) this.photo.exit();
     if (this.walker) this.endWalk();
+    // (the surf shop, open over the water: shut, it opens again as one of the garage's screens)
+    if (this.surfShop && this.surfShop.isOpen) this.surfShop.close();
     if (this.surf.on) this.surf.stop(true);
     // back in the garage after a proper ride: a natural break for an ad
     if (this.state === 'ride' && performance.now() - (this.rideAt || 0) > 60000) this.breakAd();
@@ -6274,19 +6315,22 @@ class Game {
   // the menu: a slow orbit round your craft, or (on the RIDER tab) close on
   // you. The picture is shifted so you sit in the clear middle of the screen,
   // between the open tab and the right-hand column.
-  // a pop-out screen over the menu: CUSTOMISE, the season pass or the Pearl shop
+  // a pop-out screen over the menu: CUSTOMISE, the season pass, the Pearl shop or the surf shop
   get popOpen() {
-    return (!!this.locker && this.locker.isOpen) || (!!this.pass && this.pass.isOpen);
+    return (!!this.locker && this.locker.isOpen) || (!!this.pass && this.pass.isOpen) || (!!this.surfShop && this.surfShop.inMenu);
   }
 
   closePop() {
     if (this.locker && this.locker.isOpen) this.locker.close();
     if (this.pass && this.pass.isOpen) this.pass.close();
+    if (this.surfShop && this.surfShop.inMenu) this.surfShop.close();
   }
 
   // (the one that is open: { stage: its clear space, kind: what is being looked at }, or null)
   popOut() {
     if (this.locker && this.locker.isOpen) return { stage: $('lkStage'), kind: this.locker.kind };
+    // (the surf shop: a surfboard held up where your craft is, surfshop.js)
+    if (this.surfShop && this.surfShop.inMenu) return this.surfShop.stage();
     return this.pass ? this.pass.stage() : null;
   }
 
@@ -6334,6 +6378,9 @@ class Game {
       lookAt.set(hp.x, hp.y - mid, hp.z);
     } else if (tr && this.preview.camera(des, lookAt, big)) {
       fov = 46;
+    } else if (lk && pop.board && pop.board.camera(des, lookAt, sr, dt)) {
+      // (the surf shop: the board you are looking at, turning in the clear space)
+      fov = 34;
     } else {
       c.orbit += dt * 0.22;
       let r = (this.mobile || innerWidth < 760 ? 7.2 : 8.2) * big;
@@ -6360,7 +6407,7 @@ class Game {
     let tx = 0, ty = 0;
     if (sr) {
       tx = sr.left + sr.width / 2 - W / 2;
-      ty = sr.top + sr.height * (riderTab ? 0.5 : 0.55) - H / 2;
+      ty = sr.top + sr.height * (riderTab || (lk && pop.board) ? 0.5 : 0.55) - H / 2;
     }
     const o = this._stageOff || (this._stageOff = { x: 0, y: 0 });
     const ko = snap ? 1 : 1 - Math.exp(-dt * 5);
@@ -6880,14 +6927,15 @@ class Game {
       else if (this.popOpen) this.closePop();
       else if (this.mapScreen.isOpen) this.mapScreen.close(true);
       else if (!$('raceGo').hidden) this.closeRaces();
+      else if (this.surfShop.isOpen) this.surfShop.close();
       else if (this.earn.isOpen) this.earn.close();
       else if (this.state === 'ride') this.openMenu();
       else if (this.hasRidden) this.ride();
     }
     if (this.state === 'ride') this.padY();
     else this.padYAt = null;
-    if (inp.was('Enter') && this.mapScreen.isOpen) this.mapScreen.go('public');
-    else if (inp.was('Enter') && this.state === 'menu' && !this.popOpen) this.rideClick();
+    if (inp.was('Enter') && this.mapScreen.isOpen) this.mapScreen.play();
+    else if (inp.was('Enter') && this.state === 'menu' && !this.popOpen) this.playClick();
     else if (inp.was('Enter') && this.state === 'ride' && this.mp.status === 'ready' && !this.chatOff) this.openChat();
     if (inp.was('KeyM')) this.toggleMute();
     if (inp.was('KeyY') && this.adOffer) this.doubleRace();
@@ -7033,6 +7081,7 @@ class Game {
     if (inp.padWas(PAD.A) && this.padFocusEl && document.contains(this.padFocusEl)) this.padFocusEl.click();
     if (inp.padWas(PAD.B)) {
       if (helpOpen) $('help').hidden = true;
+      else if (this.surfShop.isOpen) this.surfShop.close();
       else if (this.earn.isOpen) this.earn.close();
       else if (this.popOpen) this.closePop();
       else if (this.mapScreen.isOpen) this.mapScreen.close(true);
@@ -7041,8 +7090,8 @@ class Game {
     if (inp.padWas(PAD.MENU)) {
       if (helpOpen) $('help').hidden = true;
       else if (this.popOpen) this.closePop();
-      else if (this.mapScreen.isOpen) this.mapScreen.go('public');
-      else this.rideClick();
+      else if (this.mapScreen.isOpen) this.mapScreen.play();
+      else this.playClick();
     }
     if (!helpOpen && !this.popOpen && inp.padWas(PAD.RB)) this.stepSki(1);
     if (!helpOpen && !this.popOpen && inp.padWas(PAD.LB)) this.stepSki(-1);
@@ -7050,7 +7099,7 @@ class Game {
   }
 
   padNav(dx, dy) {
-    const root = !$('settings').hidden ? $('settings') : !$('help').hidden ? $('help') : this.earn.isOpen ? $('earnBox') : !$('raceGo').hidden ? $('raceGo') : this.locker.isOpen ? $('locker') : this.pass.isOpen ? $(this.pass.screen === 'pass' ? 'passScreen' : 'shopScreen') : this.mapScreen.isOpen ? $('mapScreen') : $('menu');
+    const root = !$('settings').hidden ? $('settings') : !$('help').hidden ? $('help') : this.surfShop.isOpen ? $('surfShop') : this.earn.isOpen ? $('earnBox') : !$('raceGo').hidden ? $('raceGo') : this.locker.isOpen ? $('locker') : this.pass.isOpen ? $(this.pass.screen === 'pass' ? 'passScreen' : 'shopScreen') : this.mapScreen.isOpen ? $('mapScreen') : $('menu');
     const items = [...root.querySelectorAll('button, input')].filter((el) => el.offsetParent !== null && !el.disabled);
     if (!items.length) return;
     let cur = this.padFocusEl;

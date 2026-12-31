@@ -526,7 +526,7 @@ export class CarSchool {
           : []),
         {
           title: 'Back on the road',
-          text: () => 'Press <b>RIDE</b> to get back in your 4WD.',
+          text: () => 'Press <b>PLAY</b> to get back in your 4WD.',
           hl: '#btnRide',
           check: () => g.state === 'ride' && owned4wd(),
         },

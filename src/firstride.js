@@ -20,6 +20,7 @@
 import { el } from './tutorial.js';
 import { money } from './career.js';
 import { TRICK_SCHOOL } from './missions.js';
+import { step } from './steps.js';
 import { skiById } from './specs.js';
 import { SURF } from './surf.js';
 
@@ -131,6 +132,7 @@ export class FirstRide {
     document.getElementById('hud').classList.add('fr-on');
     this.ui.card.hidden = false;
     this.ui.card.classList.remove('end');
+    step('school');
     this.lesson(from, true);
   }
 
@@ -336,6 +338,7 @@ export class FirstRide {
     const L = TRICK_SCHOOL[this.li];
     const pay = g.career.complete(L.id) ? g.career.earn(L.pay, 'm') : 0;
     this.passed[this.li] = true;
+    step('l' + (this.li + 1));
     this.phase = 'paid';
     this.pt = 0;
     u.card.classList.remove('now');
@@ -364,6 +367,7 @@ export class FirstRide {
     this.fade.classList.add('on');
     g.storeSet(AT, '');
     g.storeSet(DONE, '1');
+    step('grad');
     this.pending = () => {
       this.giveBack();
       g.teleport('lagoon');

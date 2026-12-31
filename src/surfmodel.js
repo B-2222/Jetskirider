@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { Rider, DIM } from './rider.js';
+import { halfWidth, boardPaint } from './surfboards.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -17,18 +18,7 @@ const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-dt / k));
 const TAU = Math.PI * 2;
 
 // --- the board's shape (shared with the physics: deck height under a foot)
-// u: 0 at the tail, 1 at the nose
-function halfWidth(b, u) {
-  const tail = b.tail === 'pin' ? 0.2 : b.tail === 'swallow' ? 0.4 : b.tail === 'square' ? 0.42 : 0.34;
-  if (u <= 0.48) {
-    const k = u / 0.48;
-    return (b.W / 2) * lerp(tail, 1, Math.pow(Math.sin((k * Math.PI) / 2), 0.8));
-  }
-  const k = (u - 0.48) / 0.52;
-  // (a round longboard nose stays wide until near the end)
-  const p = 2.0 + 4 * b.nose;
-  return (b.W / 2) * Math.pow(Math.max(0, 1 - Math.pow(k, p)), 0.55 + 0.25 * (1 - b.nose));
-}
+// u: 0 at the tail, 1 at the nose (its outline, halfWidth, is in surfboards.js)
 function thick(b, u) {
   return b.T * (0.3 + 0.7 * Math.pow(Math.sin(Math.PI * clamp(u * 0.92 + 0.04, 0, 1)), 0.55));
 }
@@ -41,9 +31,47 @@ export function deckY(b, x) {
   return rocker(b, u) + thick(b, u);
 }
 
+// A painted board (one from the surf shop: b.art) is drawn from two small
+// pictures, its deck and its bottom, painted once for each board and shared
+// by everyone riding one (surfboards.js boardPaint). Along the picture: tail
+// to nose; up it: one rail to the other.
+const PAINT = new Map();
+function boardPictures(b) {
+  let p = PAINT.get(b.id);
+  if (p) return p;
+  const W = 512, H = 128;
+  const paint = boardPaint(b), c = [0, 0, 0];
+  p = [true, false].map((top) => {
+    const cv = document.createElement('canvas');
+    cv.width = W;
+    cv.height = H;
+    const ctx = cv.getContext('2d');
+    const img = ctx.createImageData(W, H), d = img.data;
+    for (let y = 0; y < H; y++) {
+      const e = 1 - (2 * (y + 0.5)) / H;
+      for (let x = 0; x < W; x++) {
+        paint((x + 0.5) / W, e, top, c);
+        const i = (y * W + x) * 4;
+        d[i] = c[0] * 255;
+        d[i + 1] = c[1] * 255;
+        d[i + 2] = c[2] * 255;
+        d[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  });
+  PAINT.set(b.id, p);
+  return p;
+}
+
 function boardGeometry(b) {
   const NU = 48, NV = 28;
-  const pos = [], col = [], idx = [];
+  const pos = [], col = [], idx = [], uv = [], idxB = [];
+  const art = !!b.art;
   const cDeck = new THREE.Color(b.deck), cRail = new THREE.Color(b.rails), cBot = new THREE.Color(b.deck).lerp(new THREE.Color(0xffffff), 0.25);
   const c = new THREE.Color();
   for (let i = 0; i <= NU; i++) {
@@ -64,7 +92,11 @@ function boardGeometry(b) {
       else xx = x;
       pos.push(xx, y, z);
       const edge = Math.abs(z) / hw;
-      if (sa > 0.1) c.copy(cDeck).lerp(cRail, smooth(0.78, 0.97, edge) * 0.85);
+      // (a painted board: where on its picture this is. The same spot on the
+      // deck's picture and the bottom's, so the two meet at the rail)
+      uv.push(u, 0.5 + (0.5 * z) / hw);
+      if (art) c.setRGB(1, 1, 1);
+      else if (sa > 0.1) c.copy(cDeck).lerp(cRail, smooth(0.78, 0.97, edge) * 0.85);
       else c.copy(cBot).lerp(cRail, smooth(0.8, 0.98, edge) * 0.6);
       col.push(c.r, c.g, c.b);
     }
@@ -72,16 +104,22 @@ function boardGeometry(b) {
   for (let i = 0; i < NU; i++) {
     for (let j = 0; j < NV; j++) {
       const a = i * NV + j, bq = i * NV + ((j + 1) % NV), cq = (i + 1) * NV + j, d = (i + 1) * NV + ((j + 1) % NV);
-      idx.push(a, cq, bq, bq, cq, d);
+      // (a painted board: its deck first, then its bottom, each with its own
+      // picture)
+      (art && j >= NV / 2 ? idxB : idx).push(a, cq, bq, bq, cq, d);
     }
   }
   // close the ends
   const capT = pos.length / 3;
   pos.push(-b.L / 2 + (b.tail === 'swallow' ? 0.0 : 0), rocker(b, 0) + thick(b, 0) * 0.4, 0);
-  col.push(cRail.r, cRail.g, cRail.b);
+  if (art) col.push(1, 1, 1);
+  else col.push(cRail.r, cRail.g, cRail.b);
+  uv.push(0, 1);
   const capN = pos.length / 3;
   pos.push(b.L / 2, rocker(b, 1) + thick(b, 1) * 0.4, 0);
-  col.push(cDeck.r, cDeck.g, cDeck.b);
+  if (art) col.push(1, 1, 1);
+  else col.push(cDeck.r, cDeck.g, cDeck.b);
+  uv.push(1, 0.5);
   for (let j = 0; j < NV; j++) {
     idx.push(capT, j, (j + 1) % NV);
     idx.push(capN, NU * NV + ((j + 1) % NV), NU * NV + j);
@@ -89,7 +127,12 @@ function boardGeometry(b) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(idx);
+  if (art) {
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.addGroup(0, idx.length, 0);
+    g.addGroup(idx.length, idxB.length, 1);
+    g.setIndex(idx.concat(idxB));
+  } else g.setIndex(idx);
   g.computeVertexNormals();
   return g;
 }
@@ -128,8 +171,22 @@ function finGeometry(h, base, rake) {
 
 export function buildBoard(b) {
   const group = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.0 });
-  const body = new THREE.Mesh(boardGeometry(b), mat);
+  // (a painted board: its deck and its bottom, glossier the dearer it is. The
+  // free ones: their two colours, as they always were)
+  const rough = 0.32 - 0.2 * (b.gloss || 0);
+  const skin = (map) => {
+    const m = new THREE.MeshStandardMaterial({ map, roughness: rough, metalness: 0.0 });
+    // (the opal's flecks catch the light even in the shade of the barrel)
+    if (b.glow) {
+      m.emissive = new THREE.Color(0xffffff);
+      m.emissiveMap = map;
+      m.emissiveIntensity = b.glow;
+    }
+    return m;
+  };
+  const skins = b.art ? boardPictures(b).map(skin) : null;
+  const mat = skins ? skins[0] : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.0 });
+  const body = new THREE.Mesh(boardGeometry(b), skins || mat);
   body.castShadow = true;
   group.add(body);
   const dark = new THREE.MeshStandardMaterial({ color: 0x3a3226, roughness: 0.6 });
@@ -147,7 +204,7 @@ export function buildBoard(b) {
     group.add(kick);
   }
   // fins
-  const finM = new THREE.MeshStandardMaterial({ color: 0x1f2328, roughness: 0.4, transparent: true, opacity: 0.92 });
+  const finM = new THREE.MeshStandardMaterial({ color: b.finC ?? 0x1f2328, roughness: 0.4, transparent: true, opacity: b.finC != null ? 0.8 : 0.92 });
   const fin = (u, z, h, base, rake, toe, cant) => {
     const f = new THREE.Mesh(finGeometry(h, base, rake), finM);
     const x = (u - 0.5) * b.L;
@@ -169,7 +226,7 @@ export function buildBoard(b) {
   const plug = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.012, 8), dark);
   plug.position.set((0.03 - 0.5) * b.L, deckY(b, (0.03 - 0.5) * b.L) + 0.004, 0);
   group.add(plug);
-  group.userData.mats = [mat, dark, finM];
+  group.userData.mats = skins ? [...skins, dark, finM] : [mat, dark, finM];
   return group;
 }
 
@@ -624,7 +681,8 @@ export class SurfModel {
 
   setLight(k) {
     const set = (o) => {
-      if (o.material && 'envMapIntensity' in o.material) o.material.envMapIntensity = k;
+      // (a painted board has two: its deck and its bottom)
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m && 'envMapIntensity' in m) m.envMapIntensity = k;
     };
     this.rider.group.traverse(set);
     this.boardGroup.traverse(set);
