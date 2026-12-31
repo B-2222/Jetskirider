@@ -136,14 +136,14 @@ export function judge(P, M, raw, now, gifts = {}) {
       changed = true;
     }
   };
-  // (a game page from before the streak wraps drops them from what it sends:
-  // put back without calling it a change, or it would be sent round and round)
+  // (a game page from before the streak wraps, the pass or the surf shop's
+  // boards drops them from what it sends: put back without calling it a change, or it would be sent round and round)
   // (quiet: what is kept is not what was sent, but the game is not told to
   // take it back, as an old page would only drop it again)
   let quiet = false;
   const won = (k) => {
     const it = itemOf(...k.split(':')) || {};
-    return !!(it.earn || it.pass || it.pearls);
+    return !!(it.earn || it.pass || it.pearls) || k.startsWith('board:');
   };
   const had = N.cos.length;
   N.cos = union(N.cos, P.cos.filter(won));

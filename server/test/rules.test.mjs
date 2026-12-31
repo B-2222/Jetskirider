@@ -926,6 +926,10 @@ test('a game page from before the surf shop does not lose a board', () => {
   const v = judge(read(raw(c)), r.notes, old, T0 + 660000);
   assert.ok(v.d.cos.includes('board:galah'));
   assert.equal(v.stale, undefined);
+  // (kept quietly: sent back, the old page would only drop it again, and
+  // build its craft anew at every save)
+  assert.equal(v.changed, false);
+  assert.equal(v.quiet, true);
 });
 
 test('the surfboards: free ones for everyone, the rest priced, and every id fits a score', () => {
