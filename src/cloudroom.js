@@ -39,9 +39,9 @@ export async function makeCloudRoom() {
   let me = await label();
   // the server's clock less mine, from the quickest answer so far
   let skew = 0, best = Infinity;
+  const serverNow = () => Date.now() + skew;
   let skewKnown = false; // the server has told us its time at least once
   let asks = 0; // extra times we have asked, to find a quicker answer
-  const serverNow = () => Date.now() + skew;
 
   function room(name, stale) {
     const general = name === 'lobby';
@@ -180,8 +180,8 @@ export async function makeCloudRoom() {
       }
       tries = 0;
       if (best === Infinity) skew = h.t - Date.now();
-      skewKnown = true;
       staff.clear();
+      skewKnown = true;
       for (const id of Array.isArray(h.adm) ? h.adm : []) staff.add(String(id));
       if (h.id !== me) {
         peers.delete(me);
@@ -344,13 +344,13 @@ export async function makeCloudRoom() {
   const joined = new Map();
   return {
     ...lobby,
-    transport: 'cloudflare',
-    sendHz: 12,
     // the server's clock less this device's, or null until the server has
     // said: the one clock every rider's waves, sky and weather run on. It
     // does not depend on who is in a lobby, so nobody joining or leaving can
     // move it.
     clockSkew: () => (skewKnown ? skew : null),
+    transport: 'cloudflare',
+    sendHz: 12,
     async join(name) {
       if (!ROOMS.has(name) || name === 'lobby') throw new Error('unknown room');
       let r = joined.get(name);
