@@ -17,7 +17,7 @@ import { dayNow } from './daily.js';
 // in the order a new player meets them
 export const STEPS = [
   'load', // the game finished loading
-  'press', // pressed RIDE for the first time (the lobby list comes up)
+  'press', // pressed PLAY for the first time (the map screen comes up)
   'ride', // on the water for the first time
   'school', // Trick School started
   'l1', // its lessons, each one passed

@@ -13,7 +13,7 @@ const days = Number(args[args.indexOf('--days') + 1]) || 14;
 const from = dayNow() - days + 1;
 const rows = query(`SELECT day, kind, step, n FROM steps WHERE day >= ${from} ORDER BY day`, local);
 const NAMES = {
-  load: 'The game loaded', press: 'Pressed RIDE', ride: 'On the water', school: 'Trick School started', l1: 'Lesson 1 passed', l2: 'Lesson 2 passed', l3: 'Lesson 3 passed',
+  load: 'The game loaded', press: 'Pressed PLAY', ride: 'On the water', school: 'Trick School started', l1: 'Lesson 1 passed', l2: 'Lesson 2 passed', l3: 'Lesson 3 passed',
   grad: 'Trick School finished', buy: 'Bought a first craft', lobby: 'Rode in a lobby', acct: 'Made an account', back1: 'Came back on a later day', back7: 'Came back a week or more later',
 };
 const sum = (pick) => { const t = {}; for (const r of rows) if (pick(r)) t[r.step] = (t[r.step] || 0) + r.n; return t; };

@@ -31,7 +31,7 @@ Cloudflare dashboard > Storage & databases > D1 > `jetski` > Console:
 
 ## Where new players stop (totals only)
 
-The game counts a new player's first steps (`src/steps.js`: the game loaded, RIDE pressed, on the water, Trick School and each lesson, first craft bought, first lobby, account made, came back) and posts them to `/step` (`src/steps.js` here), which adds one to a total in the table `steps` for the day that device first played, phone or computer, and step. Nothing else is read or kept: no name, account, address or device. A device that had played before this went in is never counted, each step counts once a device, and a device stops after 30 days. The privacy page says so.
+The game counts a new player's first steps (`src/steps.js`: the game loaded, PLAY pressed, on the water, Trick School and each lesson, first craft bought, first lobby, account made, came back) and posts them to `/step` (`src/steps.js` here), which adds one to a total in the table `steps` for the day that device first played, phone or computer, and step. Nothing else is read or kept: no name, account, address or device. A device that had played before this went in is never counted, each step counts once a device, and a device stops after 30 days. The privacy page says so.
 
 - Reading them: `node tools/steps.mjs` (the last 14 days; `--days 30`, `--local`). It only reads.
 - Needs migration `0005_steps.sql` before the deploy. An older server answers "Not found" and the game simply keeps the steps for later, so the order of going live does not matter much: database, server, game.
