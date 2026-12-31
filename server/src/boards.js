@@ -2,7 +2,7 @@
 // week, takes only scores the game can really make, only ever a better one,
 // and nothing from a banned account. Everyone can look; posting needs an
 // account.
-import { BOARDS, MX_BOARDS, SURF_BOARDS, possible, thisWeek } from '../../src/boards.js';
+import { BOARDS, MX_BOARDS, SURF_BOARDS, MAP_TRICKS, possible, thisWeek } from '../../src/boards.js';
 import { scoreBoard } from '../../src/surfboards.js';
 import { cleanWords, reservedName } from '../../src/filter.js';
 import { who } from './saves.js';
@@ -78,14 +78,18 @@ export async function post(env, b, ctx) {
   const n = r.admin || n0 === (r.n || '') || !reservedName(n0) || (await hadName(env, r.uid, n0)) ? n0 : 'Rider';
   const now = Date.now();
   const kd = mx ? kind(b.kind) : SURF_BOARDS.includes(board) ? surfKind(b.kind, r.c) : '';
-  const st = (span) =>
+  // (a trick on a map's own board goes on the all-maps board too, if it beats what is there)
+  const mt = MAP_TRICKS.includes(board);
+  const st = (span, board = b.b) =>
     env.DB.prepare(`INSERT INTO scores (span, board, uid, n, v, k, t) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (span, board, uid) DO UPDATE SET n = excluded.n, v = excluded.v, k = excluded.k, t = excluded.t WHERE excluded.v ${low(board) ? '<' : '>'} scores.v`).bind(span, board, r.uid, n, v, kd, now);
   const week = thisWeek();
-  const best = r.admin ? null : await before(env, board, v, r.uid);
-  const res = await env.DB.batch(mx ? [st(week), st(0)] : [st(week)]);
+  const best = r.admin ? null : await before(env, mt ? 'tricks' : board, v, r.uid);
+  const res = await env.DB.batch(mx ? [st(week), st(0)] : mt ? [st(week), st(week, 'tricks')] : [st(week)]);
   seen.delete(week + '|' + board);
   seen.delete('0|' + board);
-  if (!r.admin && (res[0].meta.changes > 0 || (mx && res[1].meta.changes > 0))) ctx.waitUntil(note(env, r.uid, lookScore(board, v, best, ridden(r.c), kd)));
+  if (mt) seen.delete(week + '|tricks');
+  // (what is worth a note is the all-maps best: a map's board alone never is)
+  if (!r.admin && (mt ? res[1].meta.changes > 0 : res[0].meta.changes > 0 || (mx && res[1].meta.changes > 0))) ctx.waitUntil(note(env, r.uid, lookScore(mt ? 'tricks' : board, v, best, ridden(r.c), kd)));
   return { ok: true, week: res[0].meta.changes > 0, all: mx && res[1].meta.changes > 0 };
 }
 

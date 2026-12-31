@@ -13,6 +13,12 @@
 //    than the finishes counted in the save pay (see the tracks' part of judge).
 // Anything past that is taken back off, and noted for the admin (flags).
 //
+// The season pass and Pearls (src/pass.js) are worked out here, not taken on
+// trust: pass points come in no faster than a day's riding, dailies and streak
+// can give; tiers follow from points; Pearls, crates and pass items follow
+// from tiers; Pearl shop items have to be paid for in Pearls; and "bought"
+// Pearls (none are sold today) are only ever added by the server itself.
+//
 // When craft, prices or pay change in the game, deploy the server as well
 // (server/README.md): a craft it has never heard of is kept, and noted.
 import { Career, HIRE, START_CASH, START_SKI, REFUND_MAX, CASH_PER_POINT } from '../../src/career.js';
@@ -24,6 +30,8 @@ import { BOOK, BOOK_ENTRY_PAY, BOOK_PAGE_PAY, CHALLENGES, CRATE_EVERY, CRATE_PRI
 import { MAX_LEVEL, PRESTIGE_BONUS, levelPay, xpFor } from '../../src/levels.js';
 import { dayNow, weekOf, streakPay, MONTHS, STREAK_DAYS, SWEEP_PAY } from '../../src/daily.js';
 import { TRAILS, trackMedal, trackPay } from '../../src/rangetracks.js';
+import { stockedBetween } from '../../src/pearlshop.js';
+import { seasonOf, tierOf, bonusOf, tierLoot, passTier, freshPass, TIERS, PTS, PASS_DAY_MAX, PASS_DAY_OTHER, BONUS_PEARLS } from '../../src/pass.js';
 
 // riding money: the best players averaged up to $34,000 a minute when a trick
 // point paid $0.06. Nearly all of that is trick cash, so these ceilings go up
@@ -130,8 +138,16 @@ export function judge(P, M, raw, now, gifts = {}) {
   };
   // (a game page from before the streak wraps drops them from what it sends:
   // put back without calling it a change, or it would be sent round and round)
-  const won = (k) => !!(itemOf(...k.split(':')) || {}).earn;
+  // (quiet: what is kept is not what was sent, but the game is not told to
+  // take it back, as an old page would only drop it again)
+  let quiet = false;
+  const won = (k) => {
+    const it = itemOf(...k.split(':')) || {};
+    return !!(it.earn || it.pass || it.pearls);
+  };
+  const had = N.cos.length;
   N.cos = union(N.cos, P.cos.filter(won));
+  if (N.cos.length !== had) quiet = true;
   for (const k of ['owned', 'cos', 'book', 'chal']) keep(k, union(P[k], N[k]));
   // (nor is mastery XP: a game page from before the tiers keeps at most
   // 1,033,000 for a craft and would cut back what was ridden past that,
@@ -174,6 +190,56 @@ export function judge(P, M, raw, now, gifts = {}) {
     // (a week over, for somebody who finished it with no connection)
     return !!m && N.month.id === m.id && today >= m.from - 1 && today <= m.to + 7 && m.tasks.every((t) => (N.month.prog[t.id] || 0) >= t.n);
   };
+  // ------------------------------------------------------------ season pass
+  let passLoot = { pearls: 0, crates: 0, elite: 0, items: [] };
+  {
+    // a game page from before the pass, or a device that is behind: what is
+    // here stays (pass and Pearls only ever go up)
+    if (!first && P.pass.id && (N.pass.id < P.pass.id || (N.pass.id === P.pass.id && N.pass.pts < P.pass.pts))) {
+      N.pass = { ...P.pass };
+      quiet = true;
+    }
+    if (!first && (N.prl.e < P.prl.e || N.prl.s < P.prl.s)) {
+      N.prl = { ...P.prl };
+      quiet = true;
+    }
+    const S = seasonOf(N.pass.id);
+    if (!S) {
+      if (N.pass.id) (N.pass = freshPass()), (changed = true);
+    } else {
+      const same = !first && P.pass.id === N.pass.id;
+      const base = same ? P.pass.pts : 0;
+      // points: a day gives PASS_DAY_MAX at most, and the riding part of it
+      // takes that many minutes really ridden (pp: points taken today)
+      const open = today >= S.from - 1 && today <= S.to + 1;
+      const dayN = first ? Math.max(1, Math.min(today - S.from + 1, 400)) : days + 1;
+      const pp = same ? M.pp || 0 : 0;
+      const rodeMin = (first ? N.rt : Math.max(0, Math.min(N.rt - P.rt, secs))) / 60;
+      const room = !open ? 0 : Math.max(0, Math.floor(Math.min(dayN * PASS_DAY_MAX + 20 - pp, dayN * PASS_DAY_OTHER + Math.min(rodeMin + 2, dayN * PTS.rideMax) * PTS.ride)));
+      if (N.pass.pts - base > room) {
+        flag('pass', N.pass.pts - base + ' points, ' + room + ' possible');
+        N.pass.pts = base + room;
+        changed = true;
+      }
+      M.pp = Math.max(0, pp - days * PASS_DAY_MAX) + (N.pass.pts - base);
+      // tiers follow from points, never ahead of them and never back
+      const t0 = same ? P.pass.t : 0, b0 = same ? P.pass.b : 0;
+      const tMax = tierOf(N.pass.pts), bMax = tMax >= TIERS ? bonusOf(N.pass.pts) : 0;
+      const t = Math.max(t0, Math.min(N.pass.t, tMax)), b = Math.max(b0, Math.min(N.pass.b, bMax));
+      if (t !== N.pass.t || b !== N.pass.b) (N.pass.t = t), (N.pass.b = b), (changed = true);
+      passLoot = tierLoot(S, t0, t);
+      passLoot.pearls += (b - b0) * BONUS_PEARLS;
+    }
+    // Pearls: earned only on the pass, and none are sold (b is the server's)
+    const peMax = (first ? 0 : P.prl.e) + passLoot.pearls;
+    if (N.prl.e > peMax) {
+      flag('pearls', N.prl.e + ' earned, ' + peMax + ' possible');
+      N.prl.e = peMax;
+      changed = true;
+    }
+    const bought = first ? 0 : P.prl.b;
+    if (N.prl.b !== bought) (N.prl.b = bought), (changed = true);
+  }
   for (const k in P.missions) if (!N.missions[k]) (N.missions[k] = true), (changed = true);
   for (const k in P.trimx) if ((N.trimx[k] || 0) < P.trimx[k]) (N.trimx[k] = P.trimx[k]), (changed = true);
   for (const k in P.hire) if ((N.hire[k] || 0) < P.hire[k]) (N.hire[k] = P.hire[k]), (changed = true);
@@ -318,11 +384,25 @@ export function judge(P, M, raw, now, gifts = {}) {
     for (let i = from + 1; i <= st; i++) if (TRIMX[i]) buys.push({ cost: TRIMX[i].price || 0, undo: () => (N.trimx[id] = Math.min(N.trimx[id], i - 1)) });
   }
   const crateItems = [];
+  const pearlBuys = [];
   for (const key of added(P.cos, N.cos)) {
     const it = itemOf(...key.split(':'));
     if (!it) continue;
     const drop = () => (N.cos = N.cos.filter((x) => x !== key));
     if (it.admin || it.mastery) drop(), (changed = true);
+    else if (it.pass) {
+      // a pass item: the tier it sits on has been reached, in its season
+      // (a guest's save moving in may bring one from a season that is over)
+      const w = passTier(key);
+      const ok = !!w && N.pass.id === w.s.id && N.pass.t >= w.t;
+      if (!ok && !(first && w && today > w.s.to && N.rt >= 7200)) flag('not won', key), drop(), (changed = true);
+    } else if (it.pearls) {
+      // the Pearl shop: only what it had in since the last save (a day either
+      // side, for a clock that is out; a guest's save moving in may bring
+      // things from any day)
+      if (!first && !stockedBetween(key, M.day - 1, today + 1)) flag('not in shop', key), drop(), (changed = true);
+      else pearlBuys.push({ cost: it.pearls, undo: drop });
+    }
     else if (it.earn) {
       // (a guest's save moving in may bring one won in an earlier month)
       if (!wonOk(it) && !(first && N.rt >= 7200)) flag('not won', key), drop(), (changed = true);
@@ -343,6 +423,36 @@ export function judge(P, M, raw, now, gifts = {}) {
   if (need > spent) {
     flag('unpaid', '$' + need + ' of new things, $' + spent + ' spent');
     while (buys.length && need > spent) takeBack(buys.pop());
+  }
+
+  // the Pearl shop: paid for in Pearls, and no more Pearls held than add up
+  {
+    pearlBuys.sort((a, b) => a.cost - b.cost);
+    let pNeed = pearlBuys.reduce((a, b) => a + b.cost, 0);
+    // (and nobody spends Pearls they were never paid)
+    const s0 = first ? 0 : P.prl.s;
+    const canSpend = Math.max(0, N.prl.e + N.prl.b - s0);
+    if (N.prl.s - s0 > canSpend) {
+      flag('pearls spent', N.prl.s - s0 + ' spent, ' + canSpend + ' held');
+      N.prl.s = s0 + canSpend;
+      changed = true;
+    }
+    const pSpent = N.prl.s - s0;
+    if (pNeed > pSpent) {
+      flag('unpaid pearls', pNeed + ' Pearls of new things, ' + pSpent + ' spent');
+      while (pearlBuys.length && pNeed > pSpent) {
+        const b = pearlBuys.pop();
+        b.undo();
+        pNeed -= b.cost;
+      }
+      changed = true;
+    }
+    const held = Math.max(0, N.prl.e + N.prl.b - N.prl.s);
+    if (N.prl.n > held) {
+      flag('pearls held', N.prl.n + ' held, ' + held + ' adds up');
+      N.prl.n = held;
+      changed = true;
+    }
   }
 
   // the money over the top goes: out of cash, or by handing back what it bought
@@ -380,8 +490,8 @@ export function judge(P, M, raw, now, gifts = {}) {
   const freeMax = Math.floor((P.play + Math.min(N.rt - P.rt, secs + 300) + 60) / CRATE_EVERY) + 1;
   const free = first ? Math.floor(N.rt / CRATE_EVERY) + 60 : Math.max(0, Math.min(N.freeN - P.freeN, freeMax));
   const spare = Math.max(0, spent - need);
-  const elites = free + mast.reduce((a, lv) => a + masteryElite(lv), 0);
-  const gain = free + up.lvs.filter((lv) => lv % 5 === 0).length + newC.reduce((a, c) => a + c.crates, 0) + pages + mast.filter((lv) => masteryCrate(lv)).length + elites - free + days + 1;
+  const elites = free + mast.reduce((a, lv) => a + masteryElite(lv), 0) + passLoot.elite;
+  const gain = passLoot.crates + free + up.lvs.filter((lv) => lv % 5 === 0).length + newC.reduce((a, c) => a + c.crates, 0) + pages + mast.filter((lv) => masteryCrate(lv)).length + elites - free + days + 1;
   const may = P.crates + P.elite + gain + Math.floor(spare / CRATE_PRICE) + 2;
   if (crateItems.length + N.crates + N.elite > may) {
     flag('crates', crateItems.length + ' items, ' + (N.crates + N.elite) + ' waiting, ' + may + ' possible');
@@ -414,5 +524,5 @@ export function judge(P, M, raw, now, gifts = {}) {
   if (!N.owned.includes(START_SKI)) N.owned.unshift(START_SKI);
   M.at = now;
   M.day = today;
-  return { d: N, changed, notes: M, flags };
+  return { d: N, changed, quiet: quiet && !changed, notes: M, flags };
 }

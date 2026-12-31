@@ -72,6 +72,41 @@ export async function look(env, by, o) {
   };
 }
 
+// Who is on right now: everyone with the game open, by the name they ride
+// under, with where they are and, for a logged-in player, their numbers from
+// their save (level, cash, what they have earned and spent, hours ridden,
+// craft and style items owned). Game names and game numbers only: no emails
+// and nothing else from the account. A page that is not logged in is a
+// guest: it is in the list, marked, with no numbers (a guest's save lives in
+// their own browser, the server never sees it).
+export async function online(env) {
+  const r = await env.ROOM.get(env.ROOM.idFromName('lobby'), { locationHint: 'oc' }).fetch('https://room/who', { method: 'POST' });
+  const here = ((await r.json()).rows || []).slice(0, 1200);
+  const uids = [...new Set(here.map((x) => x.u).filter(Boolean))];
+  const saves = new Map();
+  for (let i = 0; i < uids.length; i += 50) {
+    const part = uids.slice(i, i + 50);
+    const got = await env.DB.prepare(
+      `SELECT v.uid, v.n, v.c, a.uid IS NOT NULL AS admin, b.uid IS NOT NULL AS banned
+       FROM saves v LEFT JOIN admins a ON a.uid = v.uid LEFT JOIN bans b ON b.uid = v.uid WHERE v.uid IN (${part.map(() => '?').join(', ')})`
+    ).bind(...part).all();
+    for (const x of got.results) saves.set(x.uid, x);
+  }
+  const rows = here.map((x) => {
+    const p = json(x.s) || {};
+    const row = { id: x.id, n: str(p.n, 16) || 'Rider', lobby: str(p.lobby, 16), map: str(p.mp, 10), guest: !x.u, wait: !!x.wait, admin: !!x.adm };
+    const v = x.u && saves.get(x.u);
+    if (!v) return row;
+    const raw = json(v.c) || {}, d = read(raw);
+    return {
+      ...row, u: v.uid, acct: v.n || '', admin: !!v.admin || row.admin, banned: !!v.banned,
+      lv: d.lv, pr: d.pr, cash: d.cash, earned: d.earned, spent: d.spent, rt: d.rt, crates: d.crates + d.elite,
+      craft: Array.isArray(raw.owned) ? raw.owned.length : 0, style: Array.isArray(raw.cos) ? raw.cos.length : 0,
+    };
+  });
+  return { ok: true, t: Date.now(), rows };
+}
+
 // change one save, however many times it is saved while we do
 async function change(env, uid, fn) {
   for (let i = 0; i < 4; i++) {

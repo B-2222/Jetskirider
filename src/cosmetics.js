@@ -178,6 +178,175 @@ export const GLOWS = [
   { id: 'c-ruby', name: 'Ruby Chase', crate: 'epic', price: 0, color: 0xff3355, mode: 'chase' },
 ];
 
+// SEASON PASS ITEMS: won on the free season pass (pass: the season's id; the
+// tier each one sits on is in pass.js). Never sold, never in a crate, and gone
+// from the pass when the season ends (whoever won one keeps it).
+// PEARL SHOP ITEMS: bought with Pearls (pearls: the price), the currency the
+// pass pays. Style only. Both kinds are kept in the save like anything bought.
+const KIT = (pattern, vest, panel, text, tee, shorts, shortsPanel, stripe, cap, accent, gloves, shoe, camo) => ({ pattern, vest, panel, text, tee, shorts, shortsPanel, stripe, cap, accent, gloves, shoe, ...(camo ? { camo } : {}) });
+export const PASS_ITEMS = {
+  wrap: [
+    { id: 's1-swell', name: 'Summer Swell', pass: 's01', price: 0, color: 0x1fb6d8, cw: CW(0x06283a, 0x0a4a66, 0xffc04a, 0x7fe8ff), paint: { fx: 7, a: 0x05303f, b: 0x1290b0, c: 0xffd98a } },
+    // deep space inside the hull: a turning spiral galaxy, gas and stars
+    // (paint.js, fx 11). Never sold: the last tier of the pass
+    { id: 'galaxy', name: 'Galaxy', pass: 's01', price: 0, color: 0x5a2cc8, cw: { hull: 0x05050d, deck: 0x0b0a1a, accent: 0xb48cff, seat: 0x0b0b12, trim: 0x8fdcff }, paint: { fx: 11, a: 0x03030a, b: 0x5a2cc8, c: 0xcfe6ff } },
+    { id: 'q-mother', name: 'Mother of Pearl', pearls: 500, rar: 'legendary', feat: true, price: 0, color: 0xe9e2ff, cw: CW(0xf1ecf7, 0xe4def0, 0xb9a8e8, 0xbff4ff), paint: { fx: 0, a: 0xf3eef8, b: 0xb7a2f0, c: 0xbff7ff } },
+  ],
+  jet: [
+    { id: 's1-coral', name: 'Coral Spray', pass: 's01', price: 0, color: 0xff7a5a },
+    { id: 's1-golden', name: 'Golden Hour', pass: 's01', price: 0, color: 0xffc04a },
+    { id: 's1-dusk', name: 'Dusk Fade', pass: 's01', price: 0, color: 0xff5f8a, cycle: [0xffb347, 0xff5f8a, 0x8a5cff], secs: 4 },
+    { id: 'q-mist', name: 'Pearl Mist', pearls: 150, rar: 'rare', price: 0, color: 0xe2d8ff },
+  ],
+  dec: [{ id: 's1-swell', name: 'Swell Line', pass: 's01', price: 0, fx: 3, color: 0x3fc8ff, c2: 0xfff0c0 }],
+  glow: [
+    { id: 's1-lagoon', name: 'Lagoon', pass: 's01', price: 0, color: 0x2de2c8, mode: 'breathe' },
+    { id: 's1-dawn', name: 'Daybreak', pass: 's01', price: 0, color: 0xff9a3d, mode: 'chase' },
+    { id: 'q-moon', name: 'Moonlight', pearls: 200, rar: 'rare', price: 0, color: 0xdcd4ff, mode: 'breathe' },
+  ],
+  fit: [
+    { id: 's1-boardwalk', name: 'Boardwalk', pass: 's01', price: 0, color: 0xff7a4a, kit: KIT('floral', '#ff7a4a', '#fff1d6', '#fff1d6', 0xfff6ea, '#0f6d7a', '#ff7a4a', '#fff1d6', 0xfff1d6, 0x0f6d7a, 0x0f3a44, 0xfff6ea, ['#fff1d6', '#ffd24a', '#0f6d7a']) },
+    { id: 's1-reef', name: 'Reef Patrol', pass: 's01', price: 0, color: 0x0fb5a8, kit: KIT('swell', '#08384a', '#0fb5a8', '#bff4ee', 0x062a38, '#062a38', '#0fb5a8', '#bff4ee', 0x0fb5a8, 0xbff4ee, 0x062a38, 0x062a38, ['#0a6f8a', '#0fb5a8', '#bff4ee']) },
+    { id: 's1-sunset', name: 'Sunset Session', pass: 's01', price: 0, color: 0xff8a3d, kit: KIT('sunset', '#2a1440', '#ff8a3d', '#ffe9c2', 0x2a1440, '#2a1440', '#ff4f7a', '#ffcf5a', 0xff8a3d, 0xffcf5a, 0x2a1440, 0x2a1440, ['#7a3bb8', '#ff4f7a', '#ff8a3d', '#ffcf5a']) },
+    { id: 's1-night', name: 'Night Surf', pass: 's01', price: 0, color: 0x39e6ff, kit: KIT('swell', '#070b14', '#39e6ff', '#39e6ff', 0x070b14, '#070b14', '#ff3fd0', '#39e6ff', 0x070b14, 0x39e6ff, 0x39e6ff, 0x070b14, ['#1b2a6a', '#ff3fd0', '#39e6ff']) },
+    { id: 's1-patrol', name: 'Beach Patrol', pass: 's01', price: 0, color: 0xe8261f, kit: KIT('split', '#e8261f', '#ffd21f', '#ffffff', 0xffd21f, '#e8261f', '#ffd21f', '#ffffff', 0xe8261f, 0xffd21f, 0xffd21f, 0xe8261f) },
+    // THE LATE TIERS: outfits that move (kit.fx: light sliding over the cloth,
+    // riderkit.js). art the light's picture, c its colours, vx and vy how
+    // fast it slides (round the body, up it), mode how its strength changes,
+    // lit where on the outfit it shows (0 to 1 for each of the kit's colours)
+    { id: 's1-neon', name: 'Neon Tide', pass: 's01', price: 0, color: 0x19e3ff, kit: { ...KIT('wave', '#06080f', '#0e5e70', '#19e3ff', 0x06080f, '#06080f', '#0e5e70', '#19e3ff', 0x06080f, 0x19e3ff, 0x06080f, 0x06080f), fx: { art: 'flow', c: ['#3dff8a', '#19e3ff', '#b05cff'], vx: 0.12, mode: 'breathe', gain: 1.25, lit: { panel: 1, text: 1, shortsPanel: 1, stripe: 1 } } } },
+    { id: 's1-circuit', name: 'Circuit Breaker', pass: 's01', price: 0, color: 0x5dff8a, kit: { ...KIT('circuit', '#111418', '#1f7a3a', '#5dff8a', 0x111418, '#111418', '#1f7a3a', '#5dff8a', 0x111418, 0x5dff8a, 0x111418, 0x111418), sleeve: '#171b21', fx: { art: 'packets', c: ['#5dff8a', '#eafff0'], vx: 0.3, mode: 'steady', gain: 1.5, lit: { panel: 1, text: 0.6, shortsPanel: 1, stripe: 1 } } } },
+    { id: 's1-fire', name: 'Wildfire', pass: 's01', price: 0, color: 0xff6a1a, kit: { ...KIT('flame', '#0d0a0a', '#ff6a1a', '#ffd23a', 0x0d0a0a, '#0d0a0a', '#c8200f', '#ffd23a', 0x0d0a0a, 0xff6a1a, 0x0d0a0a, 0x0d0a0a, ['#a3150a', '#f2590c', '#ffc21a']), sleeve: '#140d0c', fx: { art: 'fire', c: ['#ff5a0a', '#ffd84a'], vx: 0.02, vy: 0.3, mode: 'flicker', gain: 1.3, lit: { camo: [0.45, 0.8, 1], shortsPanel: 0.8, stripe: 1 } } } },
+    { id: 's1-storm', name: 'Storm Front', pass: 's01', price: 0, color: 0x9fd0ff, kit: { ...KIT('bolt', '#161d2b', '#6fb4ff', '#f2fbff', 0x161d2b, '#10151f', '#2c3a52', '#6fb4ff', 0x161d2b, 0x6fb4ff, 0x10151f, 0x10151f, ['#33435e', '#0b0f17']), sleeve: '#1f2838', fx: { art: 'flash', c: ['#cfe8ff'], mode: 'flash', gain: 1.1, lit: { panel: 1, text: 1, shortsPanel: 0.5, stripe: 1 } } } },
+    { id: 's1-champ', name: 'Swell Champion', pass: 's01', price: 0, color: 0xffc04a, kit: { ...KIT('swell', '#0b0c0f', '#ffc04a', '#ffc04a', 0x0b0c0f, '#0b0c0f', '#ffc04a', '#7fe8ff', 0x0b0c0f, 0xffc04a, 0xffc04a, 0x0b0c0f, ['#0a4a66', '#7fe8ff', '#ffc04a']), fx: { art: 'glint', c: ['#ffc04a', '#fff3c8'], vx: 0.2, mode: 'steady', gain: 1.25, lit: { panel: 1, camo: [0, 0.35, 1], text: 1, shortsPanel: 1, stripe: 0.5 } } } },
+    // (goes with the Galaxy wrap, on the last tier)
+    { id: 's1-star', name: 'Stargazer', pass: 's01', price: 0, color: 0x5a2cc8, kit: { ...KIT('space', '#070616', '#5a2cc8', '#eaf2ff', 0x070616, '#070616', '#5a2cc8', '#cfe6ff', 0x0b0a1a, 0xb48cff, 0x070616, 0x070616, ['#5a2cc8', '#c23fd0', '#1f4fd6']), whole: true, fx: { art: 'stars', c: ['#ffffff', '#cfe6ff', '#d9b8ff'], vx: 0.03, vy: 0.012, mode: 'breathe', gain: 1.7, lit: { vest: 1, tee: 1, panel: 1, camo: [1, 1, 1], text: 1, shorts: 1, shortsPanel: 1, stripe: 1 } } } },
+    { id: 'q-diver', name: 'Pearl Diver', pearls: 300, rar: 'epic', price: 0, color: 0xf1ecf7, kit: KIT('wave', '#f1ecf7', '#b7a2f0', '#3a2f55', 0x3a2f55, '#3a2f55', '#f1ecf7', '#bff7ff', 0xf1ecf7, 0xbff7ff, 0x3a2f55, 0xf1ecf7) },
+    { id: 'q-coral', name: 'Coral Camo', pearls: 250, rar: 'rare', price: 0, color: 0xff6f91, kit: KIT('camo', '#c8385e', '#5a1230', '#ffe3ea', 0x5a1230, '#5a1230', '#ff6f91', '#ffb3c4', 0xc8385e, 0xffb3c4, 0x5a1230, 0x5a1230, ['#ff6f91', '#5a1230', '#ffb3c4']) },
+  ],
+  tag: [
+    { id: 's1-seafoam', name: 'Seafoam', pass: 's01', price: 0, color: '#8ff0d0' },
+    { id: 's1-sunset', name: 'Sunset', pass: 's01', price: 0, color: '#ff8a5a' },
+    { id: 's1-heat', name: 'Heatwave', pass: 's01', price: 0, color: '#ff9a3d', fx: 'fire' },
+    { id: 'q-pearl', name: 'Pearl', pearls: 120, rar: 'rare', price: 0, color: '#efe6ff' },
+  ],
+};
+// THE PEARL SHOP'S STOCK (with the q- items above). Pearls are only what you
+// pay with: the stock is whatever people want to wear. Plain solid colours
+// (common), metallic and neon finishes (rare), animated paint, strings of
+// lights, colour-changing spray and name tags (epic and legendary). rar sets
+// the price unless pearls is given. feat: only ever in the FEATURED row. The
+// shop shows a few at a time and changes every day (pearlshop.js, which the
+// server works out too); nothing is random and everything comes back round.
+// A jet colour with cycle fades through those colours (jetAt, below); a name
+// tag with fx is animated (style.css, .tag b[data-fx]).
+export const PEARL_PRICE = { common: 100, rare: 180, epic: 300, legendary: 500 };
+const Q = (id, name, rar, more) => ({ id: 'q-' + id, name, rar, pearls: PEARL_PRICE[rar], price: 0, ...more });
+const hx = (n) => '#' + n.toString(16).padStart(6, '0');
+// one colour head to toe, with a trim colour for the print, stripe and cap badge
+const SOLID = (c, trim) => KIT('plain', hx(c), hx(c), hx(trim), c, hx(c), hx(c), hx(trim), c, trim, c, c);
+const SOLID_WRAP = (id, name, hull, deck, accent, trim, finish) => Q(id, name, finish ? 'rare' : 'common', { color: deck, cw: CW(hull, deck, accent, trim), ...(finish ? { finish } : {}) });
+const FX_WRAP = (id, name, rar, fx, a, b, c, cw, more) => Q(id, name, rar, { color: c, feat: true, cw, paint: { fx, a, b, c }, ...more });
+export const PEARL_ITEMS = {
+  wrap: [
+    // solid colours
+    SOLID_WRAP('blackout', 'Blackout', 0x0b0c0e, 0x121316, 0x1c1e22, 0x2a2d33, 'satin'),
+    SOLID_WRAP('whiteout', 'Whiteout', 0xf4f6f8, 0xeceff2, 0xd0d6dc, 0xffffff),
+    SOLID_WRAP('red', 'Signal Red', 0xd4141e, 0xe01f28, 0x0f1012, 0xffffff),
+    SOLID_WRAP('blue', 'Electric Blue', 0x1456e0, 0x1f66f0, 0x0c0d10, 0x7fd8ff),
+    SOLID_WRAP('orange', 'Safety Orange', 0xff6a13, 0xff7d2a, 0x101114, 0x101114),
+    SOLID_WRAP('yellow', 'Banana', 0xffd21f, 0xffdc4a, 0x101114, 0x101114),
+    SOLID_WRAP('purple', 'Grape', 0x6a2fd8, 0x7a45e6, 0x0e0f12, 0xd8c4ff),
+    SOLID_WRAP('mint', 'Mint', 0x7fe8c4, 0x9af0d2, 0x0f2a24, 0xffffff),
+    SOLID_WRAP('teal', 'Deep Teal', 0x0b6f78, 0x0f8791, 0x06262a, 0x9ff8ff),
+    SOLID_WRAP('lilac', 'Lilac', 0xc9b3ff, 0xd8c8ff, 0x2a2140, 0xffffff),
+    // metal and neon
+    SOLID_WRAP('midnight', 'Midnight Chrome', 0x10203a, 0x16294a, 0x0a0c10, 0x7fb0ff, 'chrome'),
+    SOLID_WRAP('rose', 'Rose Gold', 0xd99a8a, 0xe6ad9c, 0x2a1614, 0xffd8cc, 'gold'),
+    SOLID_WRAP('gunmetal', 'Gunmetal', 0x3a3f46, 0x4a5058, 0x0f1012, 0xff3b1f, 'chrome'),
+    SOLID_WRAP('candy', 'Candy Apple', 0xa80f1a, 0xc21422, 0x0c0c0e, 0xffc0c0, 'chrome'),
+    SOLID_WRAP('neonpink', 'Neon Pink', 0x0b0c0e, 0x101114, 0xff2fd0, 0xff2fd0, 'neon'),
+    SOLID_WRAP('neonblue', 'Neon Blue', 0x0b0c0e, 0x101114, 0x39b8ff, 0x39b8ff, 'neon'),
+    // animated paint (paint.js)
+    FX_WRAP('lava', 'Lava Lamp', 'epic', 1, 0x2a0a4a, 0xff2f92, 0xffa630, CW(0x1c0830, 0x2a0a4a, 0xff2f92, 0xffa630)),
+    FX_WRAP('blaze', 'Blue Blaze', 'epic', 3, 0x05070d, 0x0a1f4a, 0x39b8ff, CW(0x05070d, 0x0a1020, 0x39b8ff, 0x39b8ff)),
+    FX_WRAP('voltage', 'Voltage', 'epic', 6, 0x0d0d10, 0x3a3a1a, 0xfff06a, CW(0x0d0d10, 0x1a1a14, 0xfff06a, 0xfff06a)),
+    FX_WRAP('circuit', 'Night Circuit', 'epic', 4, 0x09060d, 0x2a1030, 0xff3fd0, CW(0x09060d, 0x140a1a, 0xff3fd0, 0xff3fd0)),
+    FX_WRAP('frost', 'Pink Frost', 'epic', 5, 0xf0c8dc, 0xfff4fa, 0xffd8ee, CW(0xf6dbe8, 0xf0c8dc, 0xff6fae, 0xff8fc0)),
+    FX_WRAP('pool', 'Pool Party', 'epic', 7, 0x2a0a3a, 0xb030c0, 0x7ff0ff, CW(0x220830, 0x3a0f50, 0x7ff0ff, 0x7ff0ff)),
+    FX_WRAP('scan', 'Sunset Scan', 'epic', 2, 0x16110c, 0xff8a1f, 0xff8a1f, CW(0x120e0a, 0x1e1710, 0xff8a1f, 0xff8a1f)),
+    // strings of lights (lights.js): over your own colours, on boats too
+    Q('fairy', 'Fairy Lights', 'epic', { color: 0xffe2a0, feat: true, lights: { c: [0xfff0c0, 0xffd88a, 0xffffff], mode: 'twinkle' } }),
+    Q('glowsticks', 'Glow Sticks', 'epic', { color: 0x39ff6a, feat: true, lights: { c: [0x39ff6a, 0xff2fd0, 0x39b8ff, 0xfff06a], mode: 'chase' } }),
+    // paint and lights together
+    FX_WRAP('disco', 'Disco Fever', 'legendary', 0, 0x2a0a4a, 0xff2fd0, 0x39e6ff, CW(0x1a0830, 0x2a0a4a, 0xff2fd0, 0x39e6ff), { lights: { c: [0xff2fd0, 0x39e6ff, 0xfff06a, 0x9b6bff], mode: 'beat' } }),
+    FX_WRAP('aurora', 'Aurora', 'legendary', 1, 0x04100c, 0x1a6a4a, 0xb48cff, CW(0x04100c, 0x0a2018, 0x5dffc4, 0xb48cff), { lights: { c: [0x5dffc4, 0x39b8ff, 0xb48cff], mode: 'wave' } }),
+  ],
+  jet: [
+    Q('cherry', 'Cherry Red', 'common', { color: 0xff1f3a }),
+    Q('ink', 'Midnight Ink', 'common', { color: 0x2a3a9a }),
+    Q('magenta', 'Hot Magenta', 'common', { color: 0xff2fd0 }),
+    Q('turq', 'Turquoise', 'common', { color: 0x1fe0c8 }),
+    Q('blacksmoke', 'Black Smoke', 'rare', { color: 0x2a2d33 }),
+    // colour-changing spray
+    Q('fireice', 'Fire and Ice', 'epic', { color: 0xff5a1f, feat: true, cycle: [0xff5a1f, 0x7fd8ff], secs: 3 }),
+    Q('partymix', 'Party Mix', 'epic', { color: 0xff2fd0, feat: true, cycle: [0xff2fd0, 0x39e6ff, 0xfff06a], secs: 2.4 }),
+    Q('rainbow', 'Rainbow', 'legendary', { color: 0xff3b3b, feat: true, cycle: [0xff3b3b, 0xff9a1f, 0xffe03a, 0x39ff6a, 0x39b8ff, 0xa66bff], secs: 1.6 }),
+  ],
+  dec: [
+    Q('pinkscan', 'Pink Scanner', 'rare', { fx: 0, color: 0xff5fb0, c2: 0xffe0f0 }),
+    Q('toxictide', 'Toxic Tide', 'rare', { fx: 3, color: 0x9dff3a, c2: 0xf0ffd0 }),
+    Q('purpleburn', 'Purple Afterburn', 'epic', { fx: 4, color: 0xb06bff, c2: 0xff2fd0 }),
+    Q('racelights', 'Race Lights', 'epic', { fx: 1, color: 0xff2a2a, c2: 0xffffff }),
+  ],
+  glow: [
+    Q('pinkglow', 'Hot Pink', 'common', { color: 0xff2fd0, mode: 'steady' }),
+    Q('snow', 'Snow', 'common', { color: 0xffffff, mode: 'steady' }),
+    Q('sunsetglow', 'Sunset', 'rare', { color: 0xff7a1f, mode: 'breathe' }),
+    Q('blueflame', 'Blue Flame', 'rare', { color: 0x2a6bff, mode: 'throttle' }),
+    Q('goldrush', 'Gold Rush', 'epic', { color: 0xffc531, mode: 'chase' }),
+  ],
+  fit: [
+    // one colour head to toe
+    Q('allblack', 'All Black', 'common', { color: 0x15171b, kit: SOLID(0x15171b, 0x9aa3ad) }),
+    Q('allwhite', 'All White', 'common', { color: 0xf2f4f6, kit: SOLID(0xf2f4f6, 0x15171b) }),
+    Q('allred', 'Fire Red', 'common', { color: 0xe8261f, kit: SOLID(0xe8261f, 0xffffff) }),
+    Q('allblue', 'Royal Blue', 'common', { color: 0x1f5fe0, kit: SOLID(0x1f5fe0, 0xffffff) }),
+    Q('allorange', 'Bright Orange', 'common', { color: 0xff7a1f, kit: SOLID(0xff7a1f, 0x15171b) }),
+    Q('allgreen', 'Forest Green', 'common', { color: 0x1f7a3a, kit: SOLID(0x1f7a3a, 0xd8ffd0) }),
+    Q('allpink', 'Bubblegum', 'common', { color: 0xff7ac0, kit: SOLID(0xff7ac0, 0xffffff) }),
+    Q('allpurple', 'Violet', 'common', { color: 0x7a45e6, kit: SOLID(0x7a45e6, 0xe6d8ff) }),
+    // prints
+    Q('check', 'Checkmate', 'rare', { color: 0xf2f4f6, kit: KIT('split', '#f2f4f6', '#101114', '#101114', 0x101114, '#101114', '#f2f4f6', '#f2f4f6', 0xf2f4f6, 0x101114, 0xf2f4f6, 0x101114) }),
+    Q('hazard', 'Hazard', 'rare', { color: 0xffd21f, kit: KIT('chevron', '#ffd21f', '#101114', '#101114', 0x101114, '#101114', '#ffd21f', '#ffd21f', 0xffd21f, 0x101114, 0x101114, 0x101114) }),
+    Q('neonracer', 'Neon Racer', 'rare', { color: 0x39ff6a, kit: KIT('race', '#0c0d0f', '#39ff6a', '#39ff6a', 0x0c0d0f, '#0c0d0f', '#39ff6a', '#39ff6a', 0x0c0d0f, 0x39ff6a, 0x39ff6a, 0x0c0d0f) }),
+    Q('tropic', 'Tropic Punch', 'rare', { color: 0xff3f8a, kit: KIT('floral', '#ff3f8a', '#12c4b4', '#ffffff', 0xffffff, '#12c4b4', '#ff3f8a', '#ffffff', 0xff3f8a, 0x12c4b4, 0x0d3a36, 0xffffff, ['#ffffff', '#ffd24a', '#12c4b4']) }),
+    Q('arctic', 'Arctic Camo', 'epic', { color: 0xdfe8ee, kit: KIT('camo', '#dfe8ee', '#8fa0ac', '#2a343c', 0x2a343c, '#2a343c', '#dfe8ee', '#8fa0ac', 0xdfe8ee, 0x5fb8e6, 0x2a343c, 0x2a343c, ['#ffffff', '#8fa0ac', '#b9c8d2']) }),
+    Q('lavacamo', 'Lava Camo', 'epic', { color: 0xff4a1f, kit: KIT('camo', '#1a0a08', '#ff4a1f', '#ffb27a', 0x1a0a08, '#1a0a08', '#ff4a1f', '#ffb27a', 0x1a0a08, 0xff4a1f, 0xff4a1f, 0x1a0a08, ['#ff4a1f', '#3a0f08', '#ffa630']) }),
+    Q('dawn', 'Dawn Patrol', 'epic', { color: 0x7fd8ff, feat: true, kit: KIT('sunset', '#0d1b3a', '#7fd8ff', '#ffffff', 0x0d1b3a, '#0d1b3a', '#ff8fc0', '#ffe9a0', 0x7fd8ff, 0xffe9a0, 0x0d1b3a, 0x0d1b3a, ['#2a4bb8', '#7fd8ff', '#ff8fc0', '#ffe9a0']) }),
+  ],
+  tag: [
+    Q('tred', 'Red', 'common', { pearls: 60, color: '#ff4a4a' }),
+    Q('torange', 'Orange', 'common', { pearls: 60, color: '#ff9a3d' }),
+    Q('tlime', 'Lime', 'common', { pearls: 60, color: '#b6f01e' }),
+    Q('tsky', 'Sky', 'common', { pearls: 60, color: '#5fc8ff' }),
+    Q('tpurple', 'Purple', 'common', { pearls: 60, color: '#b06bff' }),
+    Q('tmagenta', 'Magenta', 'common', { pearls: 60, color: '#ff3fd0' }),
+    // animated
+    Q('tpulse', 'Neon Pulse', 'epic', { pearls: 220, color: '#39ff6a', fx: 'pulse', feat: true }),
+    Q('tfire', 'On Fire', 'epic', { pearls: 220, color: '#ff7a1f', fx: 'fire', feat: true }),
+    Q('tice', 'Ice Shimmer', 'epic', { pearls: 220, color: '#9fe8ff', fx: 'ice', feat: true }),
+    Q('trainbow', 'Rainbow', 'legendary', { pearls: 350, color: '#ff5f5f', fx: 'rainbow', feat: true }),
+  ],
+};
+for (const k in PEARL_ITEMS) PASS_ITEMS[k].push(...PEARL_ITEMS[k]);
+WRAPS.push(...PASS_ITEMS.wrap);
+JETS.push(...PASS_ITEMS.jet);
+DECALS.push(...PASS_ITEMS.dec);
+GLOWS.push(...PASS_ITEMS.glow);
+OUTFITS.push(...PASS_ITEMS.fit);
+TAGS.push(...PASS_ITEMS.tag);
+
 export const SHOP = [
   { kind: 'wrap', title: 'WRAPS', items: WRAPS },
   { kind: 'jet', title: 'JET COLOUR', items: JETS },
@@ -186,6 +355,22 @@ export const SHOP = [
   { kind: 'fit', title: 'OUTFIT', items: OUTFITS },
   { kind: 'tag', title: 'NAME TAG', items: TAGS },
 ];
+
+// everything the Pearl shop ever stocks, as 'kind:id', in a fixed order
+export const PEARL_KEYS = SHOP.flatMap((s) => s.items.filter((i) => i.pearls).map((i) => s.kind + ':' + i.id));
+
+// a jet colour at time t (seconds): its one colour, or where a colour-changing
+// one has got to
+export function jetAt(it, t) {
+  if (!it) return null;
+  const c = it.cycle;
+  if (!c) return it.color;
+  const u = (((t / (it.secs || 2)) % c.length) + c.length) % c.length;
+  const i = Math.floor(u), f = u - i;
+  const a = c[i], b = c[(i + 1) % c.length];
+  const mix = (sh) => Math.round(((a >> sh) & 255) + (((b >> sh) & 255) - ((a >> sh) & 255)) * f);
+  return (mix(16) << 16) | (mix(8) << 8) | mix(0);
+}
 
 export const itemOf = (kind, id) => {
   // (a surfboard from the surf shop is kept in the save with the style items,

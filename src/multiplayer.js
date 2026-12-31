@@ -33,9 +33,9 @@ import { CLOUD } from './backend.js';
 import { makeCloudRoom } from './cloudroom.js';
 import { JetStream } from './jetstream.js';
 import { SkiEffects, boilParticles, streamVel, tailParticles, tailSize, bashSpray } from './effects.js';
-import { itemOf, skiLook, applyFinish, riderLook } from './cosmetics.js';
+import { itemOf, skiLook, applyFinish, riderLook, jetAt } from './cosmetics.js';
 import { addFlair } from './flair.js';
-import { applyPaint } from './paint.js';
+import { applyPaint, PAINT_T } from './paint.js';
 import { addLights } from './lights.js';
 import { DEFAULT_WORLD, cleanWorld, sign, verify } from './world.js';
 import { fingerprint, signAct, verifyAct, HELPER_COOLDOWN, HELPER_BANNER_MAX, ACT_KEEP } from './helpers.js';
@@ -43,8 +43,11 @@ import { cleanWords, setRenames, renamed, sameName, reservedName } from './filte
 import { SEA_STATES } from './waves.js';
 import { kv } from './storage.js';
 import { legendTitle } from './progress.js';
+import { MAP_IDS, mapRooms, roomMap, roomMax, isPrivate, newCode } from './rooms.js';
 
-// two big lobbies and three small ones (max: riders it holds)
+// The numbered lobbies from before each map had its own (src/rooms.js): two
+// big ones and three small ones (max: riders it holds). A server that has
+// not been updated yet only knows these, and old invite links name them.
 export const LOBBIES = [
   { id: 'lobby-1', name: 'Lobby 1', max: 32 },
   { id: 'lobby-2', name: 'Lobby 2', max: 32 },
@@ -53,7 +56,7 @@ export const LOBBIES = [
   { id: 'lobby-5', name: 'Lobby 5', max: 8 },
 ];
 export const MAX_PER_LOBBY = 32; // the biggest
-export const lobbyMax = (id) => (LOBBIES.find((l) => l.id === id) || { max: MAX_PER_LOBBY }).max;
+export const lobbyMax = (id) => roomMax(id) || MAX_PER_LOBBY;
 const SEND_HZ = 15;
 const DELAY = 0.12; // seconds behind real time that remote riders are drawn
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -168,9 +171,12 @@ export class Remote {
     if (jetKey !== this.jetKey) {
       this.jetKey = jetKey;
       this.jet.setTint(jetI ? jetI.color : gold ? 0xffc531 : null);
+      // (a colour-changing spray: moved on each frame, update())
+      this.jetCycle = jetI && jetI.cycle ? jetI : null;
     }
     const tag = typeof st.tag === 'string' ? itemOf('tag', st.tag) : null;
     this.tagColor = tag ? tag.color : '';
+    this.tagFx = (tag && tag.fx) || '';
     const dec = typeof st.dec === 'string' && itemOf('dec', st.dec) ? st.dec : '';
     const glow = typeof st.glow === 'string' && itemOf('glow', st.glow) ? st.glow : '';
     const char = unpackChar(ch);
@@ -1032,6 +1038,7 @@ export class Remote {
     }
     if (surf) {
       const dn = budget * (g.effects.density || 1);
+      if (this.jetCycle) this.jet.setTint(jetAt(this.jetCycle, PAINT_T.value));
       this.jet.update(dt, surf, dist < 160 ? g.foam : null, dist < 120 ? g.spray : null, dn);
       this.wash.update(dt, surf, dist < 160 ? g.foam : null, null, dn);
     }
@@ -1386,9 +1393,82 @@ export class Multiplayer {
     if (!this.room) return c;
     for (const p of this.room.peers()) {
       const id = p.presence && p.presence.lobby;
-      if (typeof id === 'string' && id in c) c[id]++;
+      if (typeof id === 'string' && id !== 'lobby' && roomMax(id)) c[id] = (c[id] || 0) + 1;
     }
     return c;
+  }
+
+  // does the server have a lobby for each map, and private lobbies? (one
+  // from before the map screen only has the numbered lobbies)
+  mapsMode() {
+    return !!(this.room && this.room.serverV && this.room.serverV() >= 2);
+  }
+
+  // Riders on each map right now (in a lobby there), and everyone online:
+  // { at: { bay: 3, ... }, total }. A public map lobby's name says its map;
+  // a private one's riders say which map they are on.
+  mapCounts() {
+    const at = {};
+    let total = 0;
+    if (!this.room) return { at, total };
+    for (const p of this.room.peers()) {
+      total++;
+      const pr = p.presence || {};
+      if (typeof pr.lobby !== 'string' || !pr.lobby) continue;
+      const m = roomMap(pr.lobby) || (typeof pr.mp === 'string' && MAP_IDS.includes(pr.mp) ? pr.mp : '');
+      if (m) at[m] = (at[m] || 0) + 1;
+    }
+    return { at, total };
+  }
+
+  // what to call the lobby I am in: 'Palm Bay', 'Palm Bay 2', 'a private lobby', 'Lobby 3'
+  lobbyTitle(id = this.lobbyId) {
+    if (!id) return '';
+    const map = roomMap(id);
+    if (map) {
+      const n = mapRooms(map).indexOf(id) + 1;
+      return this.game.mapTitleOf(map) + (n > 1 ? ' ' + n : '');
+    }
+    if (isPrivate(id)) return 'a private lobby';
+    // (the numbered lobbies. On a server from before the map lobbies, 1 and 2
+    // stand in for the map's lobby and 3 to 5 for a private one)
+    const old = LOBBIES.find((l) => l.id === id);
+    if (!old) return 'a lobby';
+    if (this.mapsMode()) return old.name;
+    return old.max > 8 ? this.game.mapTitleOf(this.game.mapId) : 'a private lobby';
+  }
+
+  // is this lobby one only mates with the link find? (the numbered small ones stand in for it on an old server)
+  isPrivate(id = this.lobbyId) {
+    return !!id && (isPrivate(id) || (!this.mapsMode() && lobbyMax(id) <= 8));
+  }
+
+  // PLAY on the map screen: into this map's own lobby (the busiest one with
+  // room, so riders end up together), or how === 'private': a lobby of my
+  // own that only mates with the invite link find. On a server from before
+  // maps had lobbies it is the numbered ones: 1 and 2 for everyone (riders on
+  // other maps are in there too, but you only see the ones on yours), 3 to 5
+  // for mates. Answers 'ok', 'full', 'kicked', 'offline' or 'error'.
+  async joinMap(map, how) {
+    if (!this.room || this.status !== 'ready') return 'offline';
+    const c = this.counts();
+    const maps = this.mapsMode();
+    let tries;
+    if (how === 'private') {
+      if (this.isPrivate()) return 'ok';
+      tries = maps ? ['p-' + newCode()] : LOBBIES.filter((l) => l.max <= 8).map((l) => l.id).sort((a, b) => (c[a] || 0) - (c[b] || 0));
+    } else {
+      const all = maps ? mapRooms(map) : LOBBIES.filter((l) => l.max > 8).map((l) => l.id);
+      if (all.includes(this.lobbyId)) return 'ok';
+      tries = all.filter((id) => (c[id] || 0) < lobbyMax(id)).sort((a, b) => (c[b] || 0) - (c[a] || 0));
+      if (!tries.length) return 'full';
+    }
+    let r = 'full';
+    for (const id of tries) {
+      r = (await this.joinLobby(id)) || 'error';
+      if (r !== 'full') break;
+    }
+    return r;
   }
 
   // kicked by the admin: out of the lobbies for ten minutes
@@ -1416,7 +1496,8 @@ export class Multiplayer {
       this.lobby = room;
       this.lobbyId = id;
       this.unsub = room.onPeers((ch) => this.onPeers(ch), () => this.leaveLobby());
-      this.room.presence({ lobby: id }).catch(() => {});
+      // (which map I am on rides along, so the map screen can count a private lobby's riders too)
+      this.room.presence({ lobby: id, mp: this.game.mapId || null }).catch(() => {});
       this.sendT = 0;
     } catch (e) {
       this.lobby = null;
@@ -1438,7 +1519,7 @@ export class Multiplayer {
     this.lobbyId = null;
     this.clockOffset = 0;
     if (room) await room.leave().catch(() => {});
-    if (this.room) this.room.presence({ lobby: null }).catch(() => {});
+    if (this.room) this.room.presence({ lobby: null, mp: null }).catch(() => {});
     if (!quiet) this.changed();
   }
 
@@ -2140,6 +2221,16 @@ export class Multiplayer {
     // clears it when the jet stops)
     const J = g.effects.tailNet;
     st.jt = !idle && !g.spec.boat && !g.isCar && J && J.on && performance.now() - J.t < 400 ? packTail(J, p) : null;
+    // (a style being tried on in the garage, tryon.js: the craft drives about
+    // for my own camera only; everyone else keeps seeing it parked where it was)
+    const park = g.preview && g.preview.on && g.preview.on.speed ? g.preview.on : null;
+    if (park) {
+      st.p = [r2(park.x), r2(park.y), r2(park.z)];
+      st.q = park.q.map(r4);
+      st.u = [0, 0, 0];
+      st.st = st.pw = st.jo = st.jw = 0;
+      if (st.bp) st.bp = [0, 0, st.bp[2]];
+    }
     // a 4WD: how far each wheel is up or down, the steering, the brake lights
     // and what it's driving on (for the dust)
     if (g.isCar && T.wheels) {
@@ -2265,13 +2356,16 @@ export class Multiplayer {
       }
       r.tag.hidden = false;
       r.tag.style.transform = `translate(${((v.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-v.y * 0.5 + 0.5) * h).toFixed(1)}px) translate(-50%, -100%)`;
-      // name, level, their tag colour, a crown if they are top 3 this week
-      // and the LEGEND title (a craft taken all the way up its mastery)
-      const key = r.name + '|' + r.lv + '|' + r.pr + '|' + r.tagColor + '|' + r.cr + '|' + r.staff + '|' + r.lg;
+      // name, level, their tag colour (and how it moves), a crown if they are
+      // top 3 this week and the LEGEND title (a craft taken all the way up its mastery)
+      const key = r.name + '|' + r.lv + '|' + r.pr + '|' + r.tagColor + '|' + r.tagFx + '|' + r.cr + '|' + r.staff + '|' + r.lg;
       if (r.tagKey !== key) {
         r.tagKey = key;
         r.tagName.textContent = r.name;
         r.tagName.style.color = r.tagColor || '';
+        // (an animated name tag: style.css)
+        if (r.tagFx) r.tagName.dataset.fx = r.tagFx;
+        else delete r.tagName.dataset.fx;
         if (!r.tagLv) {
           r.tagLv = document.createElement('em');
           r.tag.insertBefore(r.tagLv, r.tagName);
