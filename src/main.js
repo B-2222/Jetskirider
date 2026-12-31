@@ -30,6 +30,8 @@ import { Spray } from './particles.js';
 import { Breakers } from './breakers.js';
 import { SkiEffects } from './effects.js';
 import { JetStream } from './jetstream.js';
+import { TestMoney } from './testmoney.js';
+import { TestPearls } from './testpearls.js';
 import { WetLens } from './wetlens.js';
 import { todAt, DAY_LEN, PRESET_PHASE, clockText, hourOf, phaseOfHour } from './daycycle.js';
 import { FUN } from './world.js';
@@ -406,6 +408,7 @@ class Game {
     this.map = MAP;
     this.box.stage = 'craft and rider';
     this.career = new Career();
+    this.testMoney = new TestMoney(this); // (test links only: a code for test money, src/testmoney.js)
     this.career.onChange = () => this.refreshCareerUi();
     // an email account keeps it (on our own server, or Firebase: backend.js)
     this.accounts = new (CLOUD ? CloudAccounts : Accounts)(this.career);
@@ -692,6 +695,7 @@ class Game {
     this.earn = new Earn(this);
     this.preview = new TryOn(this);
     this.pass = new Pass(this); // the free season pass and Pearls
+    this.testPearls = new TestPearls(this); // (test links only: test Pearls and test tiers, src/testpearls.js)
     this.firstRide = new FirstRide(this);
     // a dirt bike's keys, and what each does right now
     this.keyGuide = new KeyGuide(this);
