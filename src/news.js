@@ -5,7 +5,8 @@ import { NEWS_ART } from './newsart.js';
 
 export const NEWS = [
   { id: 'surfshop', title: 'SURF SHOP', body: 'Ten surfboards that really ride better, up to the $25,000,000 Black Opal. SURF SHOP, in the bar at the top.', go: { surfShop: true } },
-  { id: 'pass', title: 'FREE SEASON PASS', body: 'Summer Swell: 50 tiers of outfits that move, Pearls and the Galaxy wrap, won just by riding. Free for everyone.', go: { tab: 'pass' } },
+  { id: 'menu', title: 'A NEW MENU', body: 'PLAY shows every map from above and who is riding where. All your style is in CUSTOMISE.', go: { locker: true } },
+  { id: 'pass', title: 'FREE SEASON PASS', body: '50 tiers of free rewards won just by riding: outfits that move, Pearls, the Galaxy wrap.', go: { tab: 'pass' } },
   { id: 'point', title: 'QUOKKA POINT', body: 'A point break map: ride one wave for over a minute. Longer waves on three more maps too.', go: { tab: 'map' } },
   { id: 'surf', title: 'SURFING, REBUILT', body: 'New waves with real barrels, six kinds of wave, timed airs and two new leaderboards. Stop, tap SURF (or U) and jump in.', go: { help: true } },
   { id: 'cops', title: 'POLICE MISSIONS', body: 'Six chases, from Getaway to Most Wanted. Soak the police skis, thread the roadblocks, lose the helicopter, get paid.', go: { races: true } },
@@ -91,6 +92,7 @@ export class News {
     const go = this.items[this.i].go || {};
     const g = this.g;
     if (go.tab) g.showTab(go.tab);
+    if (go.locker) g.locker.open();
     if (go.ski) {
       g.showTab('garage');
       const k = g.skiIndexOf(go.ski);

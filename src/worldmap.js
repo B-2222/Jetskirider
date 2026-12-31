@@ -22,7 +22,6 @@ export const PLACES = {
   beach: [-25, 3, 9],
   bay: [13, 5, 19],
   bombie: [-42, 8.5, 26],
-  // (the point break: its pin shows once the map itself is in the game)
   point: [-15.5, 5, 31.5],
   reef: [47, 16, 23],
 };
