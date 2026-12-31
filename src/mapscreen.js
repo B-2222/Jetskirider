@@ -46,14 +46,14 @@ export class MapScreen {
       b.append(chip);
       b.addEventListener('click', () => this.select(m.id));
       // (a second press on the pin you are on: go)
-      b.addEventListener('dblclick', () => this.go('public'));
+      b.addEventListener('dblclick', () => this.play());
       $('msPins').append(b);
       this.pins.set(m.id, b);
     }
     $('msBack').addEventListener('click', () => this.close(true));
-    $('msPlay').addEventListener('click', () => this.go('public'));
-    $('msSolo').addEventListener('click', () => this.go('solo'));
-    $('msPrivate').addEventListener('click', () => this.go('private'));
+    $('msPlay').addEventListener('click', () => this.play());
+    // (what these two do depends on where you are riding: see refresh)
+    for (const id of ['msSolo', 'msPrivate']) $(id).addEventListener('click', () => this.go($(id).dataset.how));
     // the window changed shape: the picture is fitted again
     if (typeof ResizeObserver !== 'undefined') {
       new ResizeObserver(() => {
@@ -79,6 +79,11 @@ export class MapScreen {
     // (after the screen is laid out, so the picture knows its size)
     requestAnimationFrame(() => this.isOpen && this.draw());
     if (this.game.input.usingGamepad) this.game.setPadFocus($('msPlay'));
+  }
+
+  // the map you were just riding on is picked: its button carries on from there
+  get resuming() {
+    return this.sel === this.game.mapId && this.game.hasRidden;
   }
 
   close(back) {
@@ -208,15 +213,29 @@ export class MapScreen {
     }
     $('msOnline').textContent = !on.ready ? (on.connecting ? 'Connecting to the riders online…' : 'Online is not available right now. You can still ride solo.') : on.total === 1 ? '1 rider online right now' : on.total + ' riders online right now';
     const n = on.at[this.sel] || 0;
-    const here = this.sel === G.mapId;
     const line = $('msOn');
     line.classList.toggle('busy', on.ready && n > 0);
     line.lastChild.textContent = !on.ready ? 'Online is not connected' : n > 0 ? (n === 1 ? '1 rider here now' : n + ' riders here now') : 'Nobody here right now. Be the first!';
-    $('msPlay').firstChild.textContent = here && G.hasRidden ? 'RESUME' : 'PLAY';
-    $('msPlaySub').textContent = !on.ready ? 'Ride solo for now' : n > 0 ? 'Join ' + (n === 1 ? '1 rider' : n + ' riders') + ' here' : "Open this map's lobby";
+    // Three ways to ride there. If you were riding there already, the big one
+    // carries on just as you were, and the other two are the ways to change it.
+    const back = this.resuming;
+    const inLobby = back && !!G.mp.lobbyId;
+    const priv = inLobby && G.mp.isPrivate();
+    const mates = inLobby ? G.mp.remotes.size : 0;
+    $('msPlay').firstChild.textContent = back ? 'RESUME' : 'PLAY';
+    $('msPlaySub').textContent = back
+      ? !inLobby ? 'Carry on, riding solo' : mates ? 'Back with ' + (mates === 1 ? '1 other rider' : mates + ' other riders') : priv ? 'Back to your private lobby' : 'Carry on where you were'
+      : !on.ready ? 'Ride solo for now' : n > 0 ? 'Join ' + (n === 1 ? '1 rider' : n + ' riders') + ' here' : "Open this map's lobby";
     $('msPlay').disabled = !!this.busy;
-    $('msSolo').disabled = !!this.busy;
-    $('msPrivate').disabled = !!this.busy || !on.ready;
+    this.offer($('msSolo'), back && !inLobby ? 'public' : 'solo', on.ready);
+    this.offer($('msPrivate'), priv ? 'public' : 'private', on.ready);
+  }
+
+  // one of the two smaller buttons: what it does, and whether it can right now
+  offer(b, how, online) {
+    b.dataset.how = how;
+    b.textContent = { solo: 'RIDE SOLO', private: 'PRIVATE LOBBY', public: 'JOIN THE LOBBY' }[how];
+    b.disabled = !!this.busy || (how !== 'solo' && !online);
   }
 
   note(text) {
@@ -224,7 +243,12 @@ export class MapScreen {
     $('msNote').hidden = !text;
   }
 
-  // PLAY (with everyone on that map), RIDE SOLO, or a PRIVATE LOBBY for mates
+  // the big button: into that map's lobby, or carry on if you were riding there
+  play() {
+    return this.go(this.resuming ? 'resume' : 'public');
+  }
+
+  // 'public' (with everyone on that map), 'solo', 'private' (a lobby for mates) or 'resume'
   async go(how) {
     if (this.busy) return;
     this.busy = true;

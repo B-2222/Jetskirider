@@ -3577,7 +3577,7 @@ class Game {
     }
     this.vtsBars = [...bars.children];
 
-    $('btnRide').addEventListener('click', () => this.rideClick());
+    $('btnRide').addEventListener('click', () => this.playClick());
     // the race teleporter: Z, or tap the RACE pointer
     $('circleDir').addEventListener('click', () => this.openRaces());
     $('jobDir').addEventListener('click', () => this.openRaces());
@@ -4429,8 +4429,18 @@ class Game {
     }
   }
 
-  // PLAY: back on the water if you were riding; the first time, the map
-  // screen (every map from above: pick one, read about it, go)
+  // The big PLAY button (and Enter, and the pad's menu button): the map
+  // screen, every time. Once you have ridden, the map you are on is already
+  // picked there and its button is RESUME, so carrying on is one more press.
+  // (Escape goes straight back to the ride, and so does this in Track School,
+  // whose lesson says to press it.)
+  playClick() {
+    if (!this.hasRidden || (this.school && this.school.on) || this.carPreview || !this.career.owns(this.spec.id) || params.get('autostart') || params.get('nopick')) return this.rideClick();
+    this.mapScreen.open(MAP.id);
+  }
+
+  // Everything else that starts a ride (the schools, GO on the ways to earn):
+  // back on the water if you were riding; the first time, the map screen
   rideClick() {
     step('press');
     // the 4WDs live on the coast: take this one there
@@ -4477,6 +4487,7 @@ class Game {
   // The map screen's PLAY (how: 'public', with everyone on that map),
   // RIDE SOLO ('solo') or PRIVATE LOBBY ('private', for mates with the
   // link). Another map than this one loads first, then carries on from here.
+  // 'resume': carry on exactly where you were, in the lobby you were in.
   async playMap(id, how) {
     const mp = this.mp;
     if (id !== MAP.id) {
@@ -4487,7 +4498,9 @@ class Game {
       }
       return this.switchMap(id);
     }
-    if (how === 'solo') {
+    if (how === 'resume') {
+      // (nothing to change)
+    } else if (how === 'solo') {
       if (mp.lobbyId) await mp.leaveLobby();
     } else {
       // (the page has only just loaded: give the connection a moment)
@@ -4717,7 +4730,7 @@ class Game {
       const el = $(id);
       [...el.children].forEach((b, i) => b.setAttribute('aria-pressed', i === el._get() ? 'true' : 'false'));
     }
-    const rl = this.carPreview ? (isBike(this.spec) ? 'RIDE ON THE COAST' : 'DRIVE ON THE COAST') : (this.invite && this.invite.label()) || (this.hasRidden ? 'RESUME' : this.career.owns(this.spec.id) ? 'PLAY' : this.isCar && !this.isBike ? 'DRIVE' : 'RIDE');
+    const rl = this.carPreview ? (isBike(this.spec) ? 'RIDE ON THE COAST' : 'DRIVE ON THE COAST') : (this.invite && this.invite.label()) || (this.career.owns(this.spec.id) ? 'PLAY' : this.hasRidden ? 'RESUME' : this.isCar && !this.isBike ? 'DRIVE' : 'RIDE');
     $('btnRide').textContent = rl;
     $('btnRide').classList.toggle('long', rl.length > 8);
     // the ride card: what you're on and where
@@ -6921,8 +6934,8 @@ class Game {
     }
     if (this.state === 'ride') this.padY();
     else this.padYAt = null;
-    if (inp.was('Enter') && this.mapScreen.isOpen) this.mapScreen.go('public');
-    else if (inp.was('Enter') && this.state === 'menu' && !this.popOpen) this.rideClick();
+    if (inp.was('Enter') && this.mapScreen.isOpen) this.mapScreen.play();
+    else if (inp.was('Enter') && this.state === 'menu' && !this.popOpen) this.playClick();
     else if (inp.was('Enter') && this.state === 'ride' && this.mp.status === 'ready' && !this.chatOff) this.openChat();
     if (inp.was('KeyM')) this.toggleMute();
     if (inp.was('KeyY') && this.adOffer) this.doubleRace();
@@ -7077,8 +7090,8 @@ class Game {
     if (inp.padWas(PAD.MENU)) {
       if (helpOpen) $('help').hidden = true;
       else if (this.popOpen) this.closePop();
-      else if (this.mapScreen.isOpen) this.mapScreen.go('public');
-      else this.rideClick();
+      else if (this.mapScreen.isOpen) this.mapScreen.play();
+      else this.playClick();
     }
     if (!helpOpen && !this.popOpen && inp.padWas(PAD.RB)) this.stepSki(1);
     if (!helpOpen && !this.popOpen && inp.padWas(PAD.LB)) this.stepSki(-1);
