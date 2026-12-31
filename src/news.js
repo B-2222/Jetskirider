@@ -4,7 +4,10 @@
 import { NEWS_ART } from './newsart.js';
 
 export const NEWS = [
-  { id: 'surf', title: 'SURFING, REBUILT', body: 'New waves with real barrels, five kinds of wave, timed airs and two new leaderboards. Stop, tap SURF (or U) and jump in.', go: { help: true } },
+  { id: 'menu', title: 'A NEW MENU', body: 'PLAY shows every map from above and who is riding where. All your style is in CUSTOMISE.', go: { locker: true } },
+  { id: 'pass', title: 'FREE SEASON PASS', body: '50 tiers of free rewards won just by riding: outfits that move, Pearls, the Galaxy wrap.', go: { tab: 'pass' } },
+  { id: 'point', title: 'QUOKKA POINT', body: 'A point break map: ride one wave for over a minute. Longer waves on three more maps too.', go: { tab: 'map' } },
+  { id: 'surf', title: 'SURFING, REBUILT', body: 'New waves with real barrels, six kinds of wave, timed airs and two new leaderboards. Stop, tap SURF (or U) and jump in.', go: { help: true } },
   { id: 'cops', title: 'POLICE MISSIONS', body: 'Six chases, from Getaway to Most Wanted. Soak the police skis, thread the roadblocks, lose the helicopter, get paid.', go: { races: true } },
   { id: 'boats3', title: 'THREE NEW BOATS', body: 'The TAIPAN 185 bullet boat, the SQUALL CAT 420 racing inflatable, and the LUMPY 19: a jet boat with a cam so big it rocks at idle.', go: { ski: 'taipan' } },
   { id: 'tiers', title: 'GOLD, DIAMOND, LEGEND', body: 'Mastered a ski? It goes on now: three new mastery tiers, each with a new edition of its wrap, cash and Elite crates.', go: { tab: 'garage' } },
@@ -88,6 +91,7 @@ export class News {
     const go = this.items[this.i].go || {};
     const g = this.g;
     if (go.tab) g.showTab(go.tab);
+    if (go.locker) g.locker.open();
     if (go.ski) {
       g.showTab('garage');
       const k = g.skiIndexOf(go.ski);

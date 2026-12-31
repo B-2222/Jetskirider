@@ -1,20 +1,23 @@
 // Invite a mate: a link that drops them into your lobby, on your map.
 //
-// The ONLINE tab makes the link (…/?join=2&map=coast&mate=Bodhi) and copies
+// The ONLINE tab makes the link (…/?join=m-coast&map=coast&mate=Bodhi, or
+// ?join=p-<code> for a private lobby; an old link's ?join=2 is Lobby 2) and copies
 // it, or opens the phone's share sheet. Whoever opens it gets the same map,
 // a RIDE button that says who they are joining, and on RIDE goes straight
-// into that lobby (no lobby picker) and is put on the water beside the mate
+// into that lobby (no map screen) and is put on the water beside the mate
 // who asked, if there is water there for what they ride. A full lobby, or no
-// connection, falls back to the lobby picker with a line that says why.
+// connection, falls back to the map screen with a line that says why.
 //
 // Nothing here goes through the server: the link only names a lobby, a map
 // and the name the mate rides under.
 import * as THREE from 'three';
 import { LOBBIES, plainName } from './multiplayer.js';
+import { roomMax } from './rooms.js';
 import { mapById } from './maps.js';
 
 const $ = (id) => document.getElementById(id);
 const title = (s) => String(s).split(' ').map((w) => (w ? w[0] + w.slice(1).toLowerCase() : w)).join(' ');
+const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const _v = new THREE.Vector3();
 // how long the new arrival looks for the mate who asked them (s)
 const SEEK = 9;
@@ -22,10 +25,10 @@ const SEEK = 9;
 export class Invite {
   constructor(game, params) {
     this.g = game;
-    this.to = null; // { id, name, mate }: the invite this page was opened with
+    this.to = null; // { id, mate }: the invite this page was opened with
     this.seek = null; // { mate, lobby, t }: joined, now finding them
     this.busy = false;
-    const n = parseInt(params.get('join'), 10);
+    const j = String(params.get('join') || '');
     const mate = plainName(params.get('mate'));
     if (params.has('join') || params.has('mate')) {
       // (used once: a reload, or changing map, is not another invite)
@@ -38,18 +41,19 @@ export class Invite {
         /* a sandboxed frame */
       }
     }
-    const lobby = LOBBIES[n - 1];
-    if (lobby) this.to = { id: lobby.id, name: lobby.name, mate };
+    // (a number is one of the old numbered lobbies; else the room's own name)
+    const id = /^[1-9]$/.test(j) ? (LOBBIES[+j - 1] || {}).id : j !== 'lobby' && j !== 'test' && roomMax(j) ? j : null;
+    if (id) this.to = { id, mate };
   }
 
   // -------------------------------------------------------------- asking
   // the link to where you are riding now ('' out of a lobby)
   link() {
     const g = this.g, mp = g.mp;
+    if (!mp.lobbyId) return '';
     const n = LOBBIES.findIndex((l) => l.id === mp.lobbyId) + 1;
-    if (!n) return '';
     const q = new URLSearchParams();
-    q.set('join', n);
+    q.set('join', n || mp.lobbyId);
     q.set('map', g.mapId);
     if (mp.nick) q.set('mate', mp.nick);
     return location.origin + location.pathname + '?' + q;
@@ -72,13 +76,19 @@ export class Invite {
     if (!row) return;
     const mp = this.g.mp;
     row.hidden = !this.can || mp.status !== 'ready';
-    const lobby = LOBBIES.find((l) => l.id === mp.lobbyId);
+    const lobby = mp.lobbyId ? { name: mp.isPrivate() ? 'your private lobby' : mp.lobbyTitle() } : null;
     $('btnInvite').disabled = !lobby;
     // (a phone hands the link to its share sheet)
     const word = this.g.mobile && navigator.share ? 'SEND INVITE LINK' : 'COPY INVITE LINK';
     if ($('btnInvite').textContent !== word) $('btnInvite').textContent = word;
     if (!lobby) $('inviteLink').hidden = true;
     if (!this.noteT || performance.now() > this.noteT) $('inviteNote').textContent = lobby ? 'A link that drops your mate into ' + lobby.name + ' with you.' : 'Join a lobby, then send your mate the link.';
+  }
+
+  // what to call the lobby the invite is for
+  name() {
+    const mp = this.g.mp, to = this.to;
+    return !to ? '' : mp.isPrivate(to.id) ? 'the private lobby' : mp.lobbyTitle(to.id);
   }
 
   note(text) {
@@ -120,18 +130,19 @@ export class Invite {
     const to = this.to;
     if (!to || this.g.hasRidden) return '';
     if (this.busy) return 'JOINING…';
-    return to.mate && to.mate.length <= 9 ? 'RIDE WITH ' + to.mate.toUpperCase() : 'JOIN ' + to.name.toUpperCase();
+    return to.mate && to.mate.length <= 9 ? 'RIDE WITH ' + to.mate.toUpperCase() : 'JOIN YOUR MATE';
   }
 
   hello() {
     const to = this.to;
-    if (to) this.g.toast('INVITED', (to.mate || 'A mate') + ' asked you to ride in ' + to.name + '. Press ' + this.label() + ' to join.', 0);
+    if (to) this.g.toast('INVITED', (to.mate || 'A mate') + ' asked you to ride on ' + this.g.mapTitleOf(this.g.mapId) + '. Press ' + this.label() + ' to join.', 0);
   }
 
   // RIDE was pressed: into their lobby, then onto the water
   async go() {
     const g = this.g, mp = g.mp, to = this.to;
     if (!to || this.busy) return;
+    const name = this.name();
     this.busy = true;
     g.refreshMenu();
     const t0 = performance.now();
@@ -146,16 +157,17 @@ export class Invite {
     if (g.state !== 'menu') return; // (they went riding some other way meanwhile)
     if (r !== 'ok') {
       g.refreshMenu();
-      g.openPick();
+      g.mapScreen.open();
       const who = to.mate || 'your mate';
-      $('pickNote').textContent =
-        r === 'full' ? to.name + ' is full right now. Pick another lobby and tell ' + who + ' which one.'
+      g.mapScreen.note(
+        r === 'full' ? cap(name) + ' is full right now. PLAY puts you with everyone else on this map: tell ' + who + ' to send a new link.'
         : r === 'kicked' ? 'The admin removed you from the lobbies for a while, so you can only ride solo right now.'
-        : 'Could not reach ' + to.name + ' right now. Pick a lobby, or ride solo and try the link again.';
+        : 'Could not reach ' + name + ' right now. PLAY rides this map with everyone here, or try the link again.'
+      );
       return;
     }
     g.ride();
-    this.seek = { mate: to.mate, lobby: to.name, t: SEEK };
+    this.seek = { mate: to.mate, lobby: mp.isPrivate() ? 'the private lobby' : cap(name), t: SEEK };
   }
 
   find(name) {

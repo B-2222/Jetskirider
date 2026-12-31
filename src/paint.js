@@ -10,6 +10,13 @@
 //   5 frost    ice crystals that glint as the light moves
 //   6 storm    dark cloud drifting over the panels, lit by lightning
 //   7 caustic  light dancing over deep water, like the bottom of a pool
+//   8 nebula   deep space: drifting gas, stars, a shooting star now and then
+//   9 plasma   bands of plasma that flow and surge
+//  10 phantom  near-black; a wave of light leaves a glowing hex pattern behind
+//  11 galaxy   a spiral galaxy inside the hull: its bright core on the bow,
+//              arms sweeping back down the sides, coloured gas and three
+//              depths of stars that slide over one another as you look
+//              round it (the Galaxy wrap)
 //
 // A mastery wrap's tier editions (cosmetics.js TIER_WRAPS) lay the tier's
 // finish over any of these: gold leaf, cut diamond, or every colour at once.
@@ -24,6 +31,7 @@ uniform float uPaintFx;
 uniform float uPaintTier;
 uniform vec3 uPaintA, uPaintB, uPaintC;
 varying vec3 vPaintPos;
+varying vec3 vPaintEye;
 
 float ph(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float pn(vec2 p) {
@@ -47,6 +55,19 @@ vec2 pcell(vec2 p) {
     if (d < d1) { d2 = d1; d1 = d; id = ph(i + g + 3.1); } else if (d < d2) d2 = d;
   }
   return vec2(d2 - d1, id);
+}
+// the hull laid out flat: the deck as seen from above, the sides folded down
+vec2 guv(vec3 p) { return vec2(p.x, p.z + clamp(p.z * 5.0, -1.0, 1.0) * max(0.0, 0.5 - p.y) * 0.9); }
+// round stars, one to a cell at most, each twinkling in its own time
+// (keep: how many cells stay empty; hue: a steady random for its colour)
+float gstar(vec2 uv, float keep, float t, out float hue) {
+  vec2 i = floor(uv), f = fract(uv);
+  float h = ph(i);
+  hue = ph(i + 5.3);
+  vec2 o = 0.25 + 0.5 * vec2(ph(i + 3.7), ph(i + 9.1));
+  float size = 0.07 + 0.13 * ph(i + 1.9);
+  float tw = 0.55 + 0.45 * sin(t * (1.2 + h * 3.5) + h * 61.0);
+  return step(keep, h) * smoothstep(size, 0.0, length(f - o)) * tw;
 }
 `;
 
@@ -183,6 +204,55 @@ const APPLY = /* glsl */ `
     glow = uPaintC * (front * 2.4 + lines * trail * cellPulse * 1.8 + lines * 0.14 * cellPulse);
     metalnessFactor = max(metalnessFactor, 0.7);
     roughnessFactor = min(roughnessFactor, 0.2);
+  } else if (uPaintFx > 10.5 && uPaintFx < 11.5) {
+    // GALAXY: space inside the hull. Each layer sits a little deeper under
+    // the clear coat, so they slide over one another as you look round it
+    vec3 E = normalize(vPaintEye);
+    vec2 u0 = guv(P - E * 0.04); // gas, just under the surface
+    vec2 u1 = guv(P - E * 0.14); // the galaxy's disc
+    vec2 u2 = guv(P - E * 0.3); // the far stars
+    vec3 pink = vec3(1.0, 0.22, 0.62), teal = vec3(0.08, 0.75, 0.95), gold = vec3(1.0, 0.84, 0.6);
+    // the disc, seen tilted: its core up on the bow, two arms winding back
+    // down the hull, turning slowly
+    vec2 g = (u1 - vec2(1.12, 0.0)) * vec2(1.05, 1.35);
+    float r = length(g);
+    float warp = pfbm(u1 * 2.6 + 3.0);
+    float sw = atan(g.y, g.x) * 2.0 - log(r + 0.03) * 3.4 + t * 0.12 + (warp - 0.5) * 1.8;
+    float arm = pow(0.5 + 0.5 * cos(sw), 2.6) * exp(-r * 1.5) * smoothstep(0.02, 0.14, r);
+    float core = exp(-r * r * 130.0);
+    float lanes = 1.0 - 0.65 * smoothstep(0.45, 0.7, pfbm(u1 * 6.0 + 11.0));
+    // clouds of gas over the rest of it, drifting
+    vec2 q = u0 * 1.5 + vec2(t * 0.02, 0.0);
+    float cl = pfbm(q + pfbm(q * 0.7 - t * 0.015) * 1.7);
+    float cl2 = pfbm(q * 2.1 + 7.0);
+    vec3 gas = mix(uPaintB, pink, smoothstep(0.35, 0.7, cl2));
+    gas = mix(gas, teal, smoothstep(0.5, 0.8, pfbm(q * 0.9 + 21.0)));
+    float gasK = smoothstep(0.5, 0.85, cl);
+    vec3 armC = mix(mix(gold, uPaintC, smoothstep(0.03, 0.22, r)), mix(uPaintB, pink, 0.45), smoothstep(0.25, 1.0, r));
+    col = uPaintA + gas * gasK * 0.3 + armC * arm * lanes * 0.3;
+    // stars at three depths: a far dusting, coloured ones among the arms,
+    // and a few big bright ones with a flare
+    float hu;
+    float s1 = gstar(u2 * 46.0, 0.7, t, hu);
+    vec3 sc = mix(vec3(0.72, 0.84, 1.0), vec3(1.0, 0.88, 0.7), hu) * s1 * (1.0 + 2.0 * arm);
+    float s2 = gstar(u1 * 23.0 + 13.0, 0.8, t, hu);
+    sc += mix(teal + 0.45, pink + 0.4, hu) * s2 * 1.5;
+    vec2 bu = u0 * 5.0 + 5.0;
+    vec2 bi = floor(bu), bf = fract(bu) - (0.3 + 0.4 * vec2(ph(bi + 3.7), ph(bi + 9.1)));
+    float big = step(0.8, ph(bi)) * (0.7 + 0.3 * sin(t * 1.7 + ph(bi + 2.0) * 40.0));
+    sc += uPaintC * big * (exp(-dot(bf, bf) * 900.0) * 3.0 + exp(-abs(bf.x) * 90.0 - abs(bf.y) * 9.0) + exp(-abs(bf.y) * 90.0 - abs(bf.x) * 9.0));
+    // a shooting star now and then
+    float tk = floor(t * 0.4);
+    float sx = 2.2 - fract(t * 0.4) * 7.0;
+    float sy = (ph(vec2(tk, 4.0)) - 0.5) * 1.4 + (u0.x - sx) * 0.12;
+    float trail = u0.x - sx;
+    float shoot = step(0.45, ph(vec2(tk, 9.0))) * (trail > 0.0 ? exp(-trail * 3.5) : exp(trail * 60.0)) * (1.0 - smoothstep(0.0, 0.012, abs(u0.y - sy)));
+    // (in the paint as well as in the glow, so they show in full sun)
+    col += sc * 0.7;
+    float rim = pow(1.0 - abs(dot(normal, V)), 3.0);
+    glow = gas * gasK * (0.1 + 0.16 * cl2) + armC * arm * lanes * 0.85 + gold * (core * 2.0 + exp(-r * 9.0) * 0.35) + sc * 1.7 + uPaintC * shoot * 4.0 + uPaintB * rim * 0.2;
+    cover = 0.97;
+    roughnessFactor = min(roughnessFactor, 0.2);
   } else {
     // caustics: light through moving water
     vec2 q = vec2(P.x, P.z + P.y) * 3.4;
@@ -270,7 +340,11 @@ export function applyPaint(group, paint, THREE) {
       sh.uniforms.uPaintA = { value: uA };
       sh.uniforms.uPaintB = { value: uB };
       sh.uniforms.uPaintC = { value: uC };
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPaintPos;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaintPos = position;');
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vPaintPos;\nvarying vec3 vPaintEye;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaintPos = position;')
+        // (which way the eye is from here, in the craft's own space)
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvPaintEye = -mvPosition.xyz * mat3(modelViewMatrix);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GLSL).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + APPLY);
     };
     m.customProgramCacheKey = () => 'paint' + paint.fx;

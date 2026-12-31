@@ -36,14 +36,17 @@ import { FUN } from './world.js';
 import { openAdmin, resumeAdmin, forgetAdmin } from './admin-gate.js';
 import { mountReset } from './admin-reset.js';
 import { mountWatch, whoAmI } from './admin-watch.js';
+import { mountPlayers } from './admin-players.js';
 import { setWhoAmI, setStaffKey } from './cloudroom.js';
 import { BackupBox } from './backupbox.js';
 import { isSchool } from './school.js';
 import { SURF } from './surf.js';
 import { MAPS, mapById, applyMap } from './maps.js';
+import { Locker } from './locker.js';
+import { MapScreen } from './mapscreen.js';
 import { Career, START_SKI, START_CASH, REFUND_MAX, CASH_PER_POINT, RACE_PAY, SPRAY_PAY, HIRE, money, checkReport } from './career.js';
 import { Accounts, authError } from './accounts.js';
-import { SHOP, WRAPS, itemOf, skiLook, applyFinish, riderLook, RARITY, tierWrapOf } from './cosmetics.js';
+import { SHOP, WRAPS, itemOf, skiLook, applyFinish, riderLook, RARITY, tierWrapOf, jetAt } from './cosmetics.js';
 import { Walker, WADE, FLOAT } from './walker.js';
 import { SurfMode } from './surfmode.js';
 import { PhotoMode } from './photo.js';
@@ -88,6 +91,8 @@ import { FarDetail } from './fardetail.js';
 import { Install } from './install.js';
 import { FullScreen } from './fullscreen.js';
 import { Earn } from './earn.js';
+import { Pass } from './passui.js';
+import { TryOn } from './tryon.js';
 import { FirstRide, SCHOOL_MAP } from './firstride.js';
 import { BlackBox } from './blackbox.js';
 import { PROBE } from './probe.js';
@@ -103,13 +108,13 @@ import { JetskiModel } from './jetski.js';
 import { BoatModel } from './boatmodels.js';
 import { Rider } from './rider.js';
 import { setRiderDetail } from './riderbody.js';
-import { setKitSize } from './riderkit.js';
+import { setKitSize, tickKits } from './riderkit.js';
 import { cleanChar } from './look.js';
 import { RiderUI } from './riderui.js';
 import { News } from './news.js';
 import { buildTerrainMesh, buildVegetation, buildRampMesh, buildZoneArch, Buoys } from './scenery.js';
 import { Input, PAD } from './input.js';
-import { Multiplayer, LOBBIES, lobbyMax } from './multiplayer.js';
+import { Multiplayer, lobbyMax } from './multiplayer.js';
 import { Aboard } from './aboard.js';
 import { Crew } from './crew.js';
 import { Helm } from './helm.js';
@@ -218,8 +223,25 @@ const LIFT = (h) => Math.min(0.12, Math.max(0.05, 0.07 + ((h - 664) / 180) * 0.0
 // the garage's kinds of craft
 const SKI_CATS = [['ski', 'JET SKIS'], ['standup', 'STAND-UPS'], ['boat', 'BOATS'], ['car', '4WDS'], ['bike', 'DIRT BIKES']];
 const skiCat = (s) => (isBike(s) ? 'bike' : s.car ? 'car' : s.boat ? 'boat' : s.standup ? 'standup' : 'ski');
-// this map's name, in title case (Turquoise Coast)
-const mapTitle = () => MAP.name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ');
+// PLAY on the map screen for another map: the page loads that map, and this
+// note (kept for this tab only, used once, and only for a minute) says what
+// to do when it has
+const GO_KEY = 'jetski-rider-go';
+function mapGo() {
+  try {
+    const o = JSON.parse(sessionStorage.getItem(GO_KEY) || 'null');
+    sessionStorage.removeItem(GO_KEY);
+    if (o && o.map === MAP.id && Date.now() - o.t < 60000 && ['public', 'solo', 'private'].includes(o.how)) return o;
+  } catch {
+    /* no storage */
+  }
+  return null;
+}
+// the leaderboards every server has had (the rest came with the map lobbies)
+const FIRST_BOARDS = ['tricks', 'race-bay', 'race-reef', 'race-lake', 'race-storm', 'race-gorge', 'race-beach', 'race-harbour', ...MX_BOARDS, ...SURF_BOARDS];
+// a map's name in title case (Turquoise Coast), and this map's
+const mapTitleOf = (id) => mapById(id).name.split(' ').map((w) => w[0] + w.slice(1).toLowerCase()).join(' ');
+const mapTitle = () => mapTitleOf(MAP.id);
 
 class Game {
   constructor() {
@@ -355,6 +377,8 @@ class Game {
       // a gentle beach: the wash is a thin line of foam, not a wide band
       this.ocean.uniforms.uShoreW.value = 0.35;
     }
+    // QUOKKA POINT: a thin line of wash on the rocks and the bay's beach
+    if (MAP.point) this.ocean.uniforms.uShoreW.value = 0.45;
     // HARBOUR CITY: quays, town, bridges, people; spray lands on what is solid
     if (MAP.harbour) {
       this.harbourScene = new HarbourScene({ harbour: MAP.harbour, scene: this.scene });
@@ -667,6 +691,8 @@ class Game {
     this.full = new FullScreen(this);
     // what you're saving for and every way to earn it; and a new player's first minute
     this.earn = new Earn(this);
+    this.preview = new TryOn(this);
+    this.pass = new Pass(this); // the free season pass and Pearls
     this.firstRide = new FirstRide(this);
     // a dirt bike's keys, and what each does right now
     this.keyGuide = new KeyGuide(this);
@@ -695,8 +721,11 @@ class Game {
     // ?try=<craft id> lends you that craft for the visit, so a new one can be
     // driven before the server knows its price. Never on the live game.
     if (params.get('try') && /^(localhost|127\.0\.0\.1)$|^[a-z0-9-]+\.jetskirider\.pages\.dev$/.test(location.hostname)) this.lend(params.get('try'));
+    const go = mapGo();
     if (params.get('autostart')) this.ride();
     else if (this.jumpHint !== undefined || this.surfSchool.want || tsGo) this.rideClick();
+    // (PLAY on the map screen, for a map that had to load first: straight in)
+    else if (go && this.career.owns(this.spec.id) && !this.carPreview) this.playMap(MAP.id, go.how);
   }
 
   // Where new players stop (steps.js): anonymous totals of the first steps.
@@ -754,10 +783,13 @@ class Game {
     const cwI = this.cwIndex[spec.id] ?? clamp(parseInt(store.get('cw-' + spec.id, '0'), 10) || 0, 0, spec.colorways.length - 1);
     this.cwIndex[spec.id] = cwI;
     // your style: a wrap over the colourway, an outfit, a jet colour
-    const eq = this.career.data.eq;
+    // (CUSTOMISE: one item tried on before it is yours. On this screen only:
+    // what everyone else sees, and what is saved, is still career.data.eq)
+    const tr = this.state === 'menu' ? this.tryOn : null;
+    const eq = tr ? { ...this.career.data.eq, [tr.kind]: tr.id } : this.career.data.eq;
     // (a mastery wrap can be previewed from the garage before it is yours)
     // (the admin can try any wrap without owning it: testWrap)
-    const wrapId = this.previewWrap || (this.trial && this.trial.id) || (this.career.isAdmin && this.testWrap) || (eq.wrap && this.career.hasCos('wrap', eq.wrap) ? eq.wrap : null);
+    const wrapId = this.previewWrap || (tr && tr.kind === 'wrap' && tr.id) || (this.trial && this.trial.id) || (this.career.isAdmin && this.testWrap) || (eq.wrap && this.career.hasCos('wrap', eq.wrap) ? eq.wrap : null);
     const wrapIt = wrapId && itemOf('wrap', wrapId);
     // (wraps are for the water: a 4WD wears its own colours)
     const noWrap = spec.car || (wrapIt && wrapIt.admin && !this.career.isAdmin);
@@ -806,7 +838,8 @@ class Game {
       this.model = new JetskiModel(spec, cw);
       applyFinish(this.model.group, look.finish, cw);
       applyPaint(this.model.group, look.paint, THREE);
-      const has = (k) => (eq[k] && this.career.hasCos(k, eq[k]) ? eq[k] : null);
+      // (tryEq: a decal, an underglow or a jet colour being shown off in a preview, tryon.js)
+      const has = (k) => (this.tryEq && this.tryEq.kind === k ? this.tryEq.id : eq[k] && ((tr && tr.kind === k) || this.career.hasCos(k, eq[k])) ? eq[k] : null);
       this.flair = addFlair(this.model, look, spec, this.scene, { dec: has('dec'), glow: has('glow') });
     }
     addLights(this.model, look.lights, spec);
@@ -821,7 +854,8 @@ class Game {
     this.setHudLabels(spec);
     this.skiGroup.add(this.model.group);
     // (your outfit and your character: skin, hair, hat, shades)
-    this.riderLk = { ...riderLook(cw, eq.fit), char: this.career.data.char };
+    // (previewFit: an outfit being tried on from the PASS tab)
+    this.riderLk = { ...riderLook(cw, this.previewFit || eq.fit), char: this.career.data.char };
     this.rider = new Rider(this.riderLk);
     this._fpArms = undefined;
     this.skiGroup.add(this.rider.group);
@@ -830,9 +864,12 @@ class Game {
     this.kit = bike ? this.motoKit(cw) : null;
     if (this.kit) this.rider.setMoto(this.kit);
     this.rider.group.visible = this.riderShown(spec);
-    const jet = eq.jet && itemOf('jet', eq.jet);
+    const jetId = this.tryEq && this.tryEq.kind === 'jet' ? this.tryEq.id : eq.jet;
+    const jet = jetId && itemOf('jet', jetId);
     // the Barsa Edition throws gold water unless you picked a jet colour
     this.effects.jet.setTint(jet ? jet.color : look.flair === 'barsa' ? 0xffc531 : null);
+    // (a colour-changing spray: moved on each frame)
+    this.jetCycle = jet && jet.cycle ? jet : null;
     if (!this.carPreview) this.phys.setSpec(spec);
     // (the gearbox the way you left it: automatic or manual)
     if (spec.car && this.phys instanceof CarPhysics) this.phys.manual = !!(spec.tune && spec.tune.manual);
@@ -2213,6 +2250,8 @@ class Game {
     const lg = this.legendCount();
     $('tagTitle').hidden = !lg;
     $('tagTitle').textContent = legendTitle(lg);
+    if (tag && tag.fx) $('mpName').dataset.fx = tag.fx;
+    else delete $('mpName').dataset.fx;
     const cr = $('tagCrown');
     cr.hidden = !this.crown;
     cr.style.fill = ['', '#ffd54a', '#d9e2e8', '#e0a36a'][this.crown || 0] || '';
@@ -2221,12 +2260,16 @@ class Game {
   // ------------------------------------------------------------- daily
   dailyEvent(ev, v) {
     const r = this.career.dailyEvent(dayNow(), ev, v, MAP.id);
+    // (the season pass: riding time, each daily, all three)
+    if (ev === 'ride') this.pass.event('ride', v);
     for (const c of r.done) {
       this.career.earn(c.pay, 'd');
       this.gainXp(500);
       this.toast('DAILY CHALLENGE', c.text, c.pay);
+      this.pass.event('daily');
     }
     if (r.sweep) {
+      this.pass.event('sweep');
       this.career.earn(SWEEP_PAY, 'd');
       this.gainXp(1500);
       this.toast('ALL 3 DAILIES DONE', 'Come back tomorrow for new ones · +1 mystery crate', SWEEP_PAY);
@@ -2349,18 +2392,51 @@ class Game {
     else if (n > 1) this.toast('DAY ' + n + ' STREAK', party || 'Ride every day for a bigger bonus (up to day 10)', pay);
     else this.toast('DAY 1', (r.lost > 1 ? 'Your ' + r.lost + '-day streak ended. ' : '') + (party || 'Ride tomorrow to start a streak'), pay);
     if (r.wrap) this.wonWrap(r.wrap, n + ' DAYS IN A ROW');
+    this.pass.event('streak');
   }
 
   // ------------------------------------------------------------- leaderboards
   // (the admin's own skis stay off the boards, so they stay fair)
+  // The biggest trick of the week: on the all-maps board, and on this map's
+  // own board (its best is kept in this browser, like the surfing bests, so
+  // only a better one is ever sent). The server puts a trick sent for a map's
+  // board on the all-maps board too; a server from before the map boards
+  // only has that one.
   weekTrick(pts) {
     if (this.spec.admin) return;
     const wk = this.career.week(thisWeek());
-    if (pts <= wk.tricks) return;
-    wk.tricks = pts;
-    this.career.save();
+    let here = false;
+    if (this.mp.mapsMode()) {
+      let mt = null;
+      try {
+        mt = JSON.parse(kv.getItem('trick-week') || 'null');
+      } catch {
+        /* start again */
+      }
+      if (!mt || mt.w !== wk.w || !mt.m || typeof mt.m !== 'object') mt = { w: wk.w, m: {} };
+      if (pts > (mt.m[MAP.id] || 0)) {
+        mt.m[MAP.id] = pts;
+        here = true;
+        try {
+          kv.setItem('trick-week', JSON.stringify(mt));
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+    const best = pts > wk.tricks;
+    if (best) {
+      wk.tricks = pts;
+      this.career.save();
+    }
+    if (!best && !here) return;
+    this.wkBest = Math.max(this.wkBest || 0, pts);
     clearTimeout(this.wkTimer);
-    this.wkTimer = setTimeout(() => this.boards.submit('tricks', wk.tricks, this.mp.nick), 4000);
+    this.wkTimer = setTimeout(() => {
+      const v = this.wkBest;
+      this.wkBest = 0;
+      this.boards.submit(this.mp.mapsMode() ? 'tricks-' + MAP.id : 'tricks', v, this.mp.nick);
+    }, 4000);
   }
 
   weekRace(time) {
@@ -3316,6 +3392,7 @@ class Game {
       }
       mountReset($('codeBox'), this);
       mountWatch($('codeBox'), this);
+      mountPlayers($('codeBox'), this);
       this.career.isAdmin = true;
       for (const i of this.order) if (SKIS[i].admin) this.addSkiButton(i);
       this.buildStyleShop();
@@ -3526,7 +3603,11 @@ class Game {
     this.setupTabs();
     this.riderUi = new RiderUI(this);
     this.news = new News(this);
-    $('pickClose').addEventListener('click', () => this.closePick(true));
+    this.mapScreen = new MapScreen(this);
+    // CUSTOMISE: everything you can wear, popped out beside your craft
+    this.locker = new Locker(this);
+    for (const id of ['btnLocker', 'btnLockerHero']) $(id).addEventListener('click', () => this.locker.open());
+    this.buildStyleShop();
     $('btnHelp').addEventListener('click', () => ($('help').hidden = false));
     $('btnHelpClose').addEventListener('click', () => ($('help').hidden = true));
     this.setupSettings();
@@ -3590,7 +3671,10 @@ class Game {
     $('btnSwap').addEventListener('click', () => (this.walker ? this.swapCraft() : this.trailerTab()));
     $('btnPhoto').addEventListener('click', () => this.photo.enter());
     $('btnAls').addEventListener('click', () => this.toggleAls());
-    LOBBIES.forEach((l, i) => $('mpL' + (i + 1)).addEventListener('click', () => this.toggleLobby(l.id)));
+    $('mpPublic').addEventListener('click', () => this.joinHere('public'));
+    $('mpPrivate').addEventListener('click', () => this.joinHere('private'));
+    $('mpLeave').addEventListener('click', () => this.toggleLobby(this.mp.lobbyId));
+    $('mpMaps').addEventListener('click', () => this.mapScreen.open());
     $('btnInvite').addEventListener('click', () => this.invite.share());
     $('mpTitle').addEventListener('click', (e) => {
       e.currentTarget.blur(); // so Space keeps steering the game
@@ -3659,58 +3743,53 @@ class Game {
 
   // ------------------------------------------------------------- style shop,
   // prestige and the weekly leaderboard (garage)
-  // the style shop: everything for sale, plus the crate and mastery items
-  // you have collected (rebuilt when your collection changes)
+  // the STYLE tab: what you are wearing of each kind, as picture tiles. Each
+  // one opens CUSTOMISE (locker.js) on that kind, where everything you own
+  // and everything you can get is laid out. (Rebuilt when your collection or
+  // what you wear changes.)
   buildStyleShop() {
+    if (!this.locker) return;
     const shop = $('styleShop');
-    const C = this.career;
+    const sum = this.locker.summary();
+    let have = 0, all = 0;
+    const key = sum.map((s) => s.kind + s.name + s.have + '/' + s.all + s.sw.style).join('|') + (this.mp ? this.mp.nick : '');
+    for (const s of sum) {
+      have += s.have;
+      all += s.all;
+    }
+    const note = 'You own ' + have + ' of ' + all + ' · see what you can still get';
+    if ($('styleNote').textContent !== note) $('styleNote').textContent = note;
+    const n = have + '/' + all;
+    if ($('lkOpenN').textContent !== n) $('lkOpenN').textContent = n;
+    if (shop._key === key) return;
+    shop._key = key;
     shop.textContent = '';
-    for (const cat of SHOP) {
-      const row = document.createElement('div');
-      row.className = 'style-row';
-      const l = document.createElement('span');
-      l.className = 'lbl';
-      l.textContent = cat.title;
-      const seg = document.createElement('div');
-      seg.className = 'seg wrap';
-      seg.dataset.kind = cat.kind;
-      // (a monthly wrap shows while its month is on, and for good once won)
-      const now = monthFor(dayNow());
-      const items = cat.items.filter((i) => {
-        // (a ski's tier editions: the best one you have, and the one you wear)
-        if (i.tier && i.tier < C.mastery(i.mastery).tier && C.data.eq[cat.kind] !== i.id) return false;
-        return i.crate || i.mastery || (i.earn && i.earn !== 'streak' && !(now && now.id === i.earn)) ? C.hasCos(cat.kind, i.id) : !i.admin;
-      });
-      // (the ones to win go first, where they are seen)
-      items.sort((a, b) => (b.earn ? 1 : 0) - (a.earn ? 1 : 0));
-      for (const it of [{ id: '', name: cat.kind === 'wrap' ? 'Stock paint' : 'Stock' }, ...items]) {
-        const b = document.createElement('button');
-        b.dataset.id = it.id;
-        if (it.crate) b.dataset.rarity = it.crate;
-        if (it.tier) b.dataset.tier = it.tier;
-        if (it.mastery || it.paint || it.lights) b.classList.add('animated');
-        b.addEventListener('click', () => this.styleClick(cat.kind, it.id, b));
-        seg.appendChild(b);
+    for (const s of sum) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'lk-slot';
+      const sw = document.createElement('span');
+      sw.className = 'lk-sw ' + s.sw.cls;
+      sw.style.background = s.sw.style;
+      if (s.sw.text) {
+        const t = document.createElement('i');
+        t.textContent = s.sw.text;
+        t.style.color = s.sw.color;
+        sw.append(t);
       }
-      row.append(l, seg);
-      shop.appendChild(row);
+      const txt = document.createElement('span');
+      txt.className = 'lk-slot-txt';
+      const k = document.createElement('small');
+      k.textContent = s.title;
+      const nm = document.createElement('b');
+      nm.textContent = s.name;
+      const c = document.createElement('i');
+      c.textContent = s.have + ' of ' + s.all + ' owned';
+      txt.append(k, nm, c);
+      b.append(sw, txt);
+      b.addEventListener('click', () => this.locker.open(s.kind));
+      shop.append(b);
     }
-    // what is left to collect
-    let crateHave = 0, crateAll = 0, mastHave = 0, mastAll = 0;
-    for (const cat of SHOP) for (const it of cat.items) {
-      if (it.crate) {
-        crateAll++;
-        if (C.hasCos(cat.kind, it.id)) crateHave++;
-      } else if (it.mastery && !it.tier && !it.admin) {
-        // (a retired craft's wrap counts only for whoever can still earn it)
-        const sk = SKIS.find((k) => k.id === it.mastery);
-        if (sk && sk.retired && !C.owns(sk.id) && !C.hasCos(cat.kind, it.id)) continue;
-        mastAll++;
-        if (C.hasCos(cat.kind, it.id)) mastHave++;
-      }
-    }
-    $('styleNote').textContent = 'Crate items ' + crateHave + '/' + crateAll + ' · Mastery wraps ' + mastHave + '/' + mastAll + ' · everyone online sees your style';
-    this.refreshStyleUi();
   }
 
   setupEndgameUi() {
@@ -3795,29 +3874,6 @@ class Game {
     this.refreshStyleUi();
     this.refreshLevelUi();
     this.refreshDailyUi();
-  }
-
-  // tap an item: wear it if you have it, otherwise tap again to buy it
-  styleClick(kind, id, btn) {
-    const C = this.career;
-    if (!id || C.hasCos(kind, id)) {
-      C.wear(kind, id || null);
-      this.styleArmed = null;
-      this.afterStyle(kind);
-      return;
-    }
-    const it = itemOf(kind, id);
-    if (it.earn) return this.previewEarned(id);
-    if (this.styleArmed !== kind + ':' + id) {
-      this.styleArmed = kind + ':' + id;
-      this.refreshStyleUi();
-      return;
-    }
-    const r = C.buyCos(kind, id);
-    this.styleArmed = null;
-    if (r === 'poor') this.toast('NOT YET', 'You need ' + money(it.price - C.cash) + ' more for ' + it.name, 0);
-    else if (r === 'ok') this.toast('NEW STYLE', it.name + ' is yours', 0);
-    this.afterStyle(kind);
   }
 
   afterStyle(kind) {
@@ -3954,6 +4010,7 @@ class Game {
   // next to RIDE: your crates and this ski's mastery, always in view
   refreshPlaySide() {
     const C = this.career;
+    if (this.pass) this.pass.refresh();
     const n = C.data.crates;
     const e = C.data.elite;
     $('pinCrateN').textContent = n + e;
@@ -4193,42 +4250,10 @@ class Game {
     $('chalCount').textContent = cd + ' / ' + CHALLENGES.length + ' done';
   }
 
+  // (what you wear or own changed: the STYLE tab's tiles, and CUSTOMISE if it is open)
   refreshStyleUi() {
-    const C = this.career;
-    for (const seg of $('styleShop').querySelectorAll('.seg')) {
-      const kind = seg.dataset.kind;
-      const worn = C.data.eq[kind] || '';
-      for (const b of seg.children) {
-        const id = b.dataset.id;
-        const it = id ? itemOf(kind, id) : null;
-        const has = !id || C.hasCos(kind, id);
-        const armed = this.styleArmed === kind + ':' + id;
-        const tagOf = it && it.crate ? RARITY[it.crate].name : it && it.tier ? MASTERY_TIERS[it.tier - 1].name : it && it.mastery ? 'MASTERY' : it && it.earn ? 'WON' : '';
-        const sub = !id ? '' : armed ? 'BUY ' + money(it.price) + '?' : has ? (worn === id ? 'WEARING' : tagOf || 'OWNED') : it.earn ? this.howEarned(it) : it.lv && C.data.pr === 0 ? money(it.price) + ' · free at LV ' + it.lv : money(it.price);
-        const chip = it && (it.color !== undefined || it.cw) ? (typeof it.color === 'string' ? it.color : '#' + new THREE.Color(it.color ?? it.cw.deck).getHexString()) : '';
-        const key = sub + '|' + (worn === id) + '|' + armed;
-        if (b._key === key) continue;
-        b._key = key;
-        b.textContent = '';
-        const name = document.createElement('span');
-        if (chip) {
-          const c = document.createElement('span');
-          c.className = 'chip';
-          c.style.background = chip;
-          name.appendChild(c);
-        }
-        name.append(it ? it.name : id === '' ? (kind === 'wrap' ? 'Stock paint' : 'Stock') : '');
-        b.appendChild(name);
-        if (sub) {
-          const sm = document.createElement('small');
-          sm.textContent = sub;
-          if (has && !armed) sm.className = 'own';
-          b.appendChild(sm);
-        }
-        b.setAttribute('aria-pressed', worn === id ? 'true' : 'false');
-        b.classList.toggle('arm', armed);
-      }
-    }
+    this.buildStyleShop();
+    if (this.locker) this.locker.refresh();
   }
 
   // ------------------------------------------------------------- account
@@ -4368,15 +4393,21 @@ class Game {
     } catch {
       /* ignore */
     }
-    for (const b of $('menuTabs').children) b.addEventListener('click', () => this.showTab(b.dataset.tab));
-    this.showTab(last);
+    // (PASS and SHOP are not tabs: each opens a screen of its own, passui.js)
+    for (const b of $('menuTabs').children) b.addEventListener('click', () => (b.dataset.pop ? this.pass.show(b.dataset.pop) : this.showTab(b.dataset.tab)));
+    this.showTab(last === 'pass' || last === 'shop' ? 'garage' : last);
   }
 
   showTab(name) {
+    // (the season pass and the Pearl shop have screens of their own: passui.js)
+    if ((name === 'pass' || name === 'shop') && this.pass) return void this.pass.show(name);
     if (!document.querySelector('.tab[data-tab="' + name + '"]')) name = 'garage';
     this.menuTab = name;
     $('menu').dataset.tab = name;
     for (const b of $('menuTabs').children) b.setAttribute('aria-selected', b.dataset.tab === name ? 'true' : 'false');
+    // (the strip of tabs scrolls sideways when it does not fit: keep the one you are on in sight)
+    const strip = $('menuTabs'), on = strip.querySelector('[aria-selected="true"]');
+    if (on && strip.scrollWidth > strip.clientWidth + 1) strip.scrollLeft += on.getBoundingClientRect().left - strip.getBoundingClientRect().left - (strip.clientWidth - on.offsetWidth) / 2;
     for (const t of document.querySelectorAll('.tab-body .tab')) t.hidden = t.dataset.tab !== name;
     document.querySelector('.tab-body').scrollTop = 0;
     try {
@@ -4390,7 +4421,8 @@ class Game {
     }
   }
 
-  // RIDE: back on the water if you were riding; the first time, pick where
+  // PLAY: back on the water if you were riding; the first time, the map
+  // screen (every map from above: pick one, read about it, go)
   rideClick() {
     step('press');
     // the 4WDs live on the coast: take this one there
@@ -4404,49 +4436,16 @@ class Game {
     if (this.invite.to && !this.hasRidden) return this.invite.go();
     // (?nopick=1: straight on the water, for the test tools)
     if (this.hasRidden || params.get('autostart') || params.get('nopick')) return this.ride();
-    this.openPick();
+    this.mapScreen.open();
   }
 
-  openPick() {
-    const mp = this.mp;
-    const list = $('pickList');
-    list.textContent = '';
-    const counts = mp.counts();
-    const ready = mp.status === 'ready' && !!mp.room;
-    const add = (title, sub, on, cls) => {
-      const b = document.createElement('button');
-      const t = document.createElement('span');
-      t.textContent = title;
-      const sm = document.createElement('small');
-      sm.textContent = sub;
-      b.append(t, sm);
-      if (cls) b.className = cls;
-      b.addEventListener('click', on);
-      list.appendChild(b);
-      return b;
-    };
-    // the busiest lobby with room is the suggestion
-    let best = null;
-    for (const l of LOBBIES) {
-      const n = counts[l.id] || 0;
-      if (n < l.max && (!best || n > (counts[best.id] || 0))) best = l;
-    }
-    for (const l of LOBBIES) {
-      const n = counts[l.id] || 0;
-      const inIt = mp.lobbyId === l.id;
-      const b = add(l.name.toUpperCase(), inIt ? "You're in it" : n + ' / ' + l.max + ' riding', () => this.pickLobby(l.id), ready && best === l ? 'best' : '');
-      b.disabled = !ready || (!inIt && n >= l.max);
-    }
-    add('RIDE SOLO', 'Just you, no lobby', () => this.pickLobby(null), ready ? '' : 'best');
-    $('pickNote').textContent = ready ? 'Riders in a lobby see each other, race and chat. You can change lobby in the ONLINE tab.' : mp.status === 'connecting' ? 'Connecting to the online lobbies…' : 'Online lobbies are not available right now.';
-    $('lobbyPick').hidden = false;
-    if (this.input.usingGamepad) this.setPadFocus(list.querySelector('.best') || list.firstChild);
+  // ------------------------------------------------------------ the map screen
+  mapTitleOf(id) {
+    return mapTitleOf(id);
   }
 
-  // (back: changed your mind, so RIDE is just RIDE again, no school)
-  closePick(back) {
-    $('lobbyPick').hidden = true;
-    if (!back) return;
+  // (BACK on the map screen: changed your mind, so PLAY is just PLAY again, no school)
+  mapBack() {
     this.afterRide = null;
     if (this.firstRide) this.firstRide.force = false;
     if (this.bikeSchool) this.bikeSchool.force = false;
@@ -4454,12 +4453,54 @@ class Game {
     this.schoolPending = false;
   }
 
-  async pickLobby(id) {
+  // riders on each map right now: { ready, connecting, total, at: { bay: 3, ... } }
+  mapRiders() {
     const mp = this.mp;
-    this.closePick();
-    if (id && mp.lobbyId !== id) await this.toggleLobby(id);
-    else if (!id && mp.lobbyId) await this.toggleLobby(mp.lobbyId);
+    return { ready: mp.status === 'ready' && !!mp.room, connecting: mp.status === 'connecting', ...mp.mapCounts() };
+  }
+
+  // Can this leaderboard be read yet? Each map's trick board, and the lap
+  // boards of the three newest maps, came with the map lobbies: a server
+  // from before them does not have those.
+  boardReady(board) {
+    return FIRST_BOARDS.includes(board) || this.mp.mapsMode();
+  }
+
+  // The map screen's PLAY (how: 'public', with everyone on that map),
+  // RIDE SOLO ('solo') or PRIVATE LOBBY ('private', for mates with the
+  // link). Another map than this one loads first, then carries on from here.
+  async playMap(id, how) {
+    const mp = this.mp;
+    if (id !== MAP.id) {
+      try {
+        sessionStorage.setItem(GO_KEY, JSON.stringify({ map: id, how, t: Date.now() }));
+      } catch {
+        /* no storage: they press PLAY again there */
+      }
+      return this.switchMap(id);
+    }
+    if (how === 'solo') {
+      if (mp.lobbyId) await mp.leaveLobby();
+    } else {
+      // (the page has only just loaded: give the connection a moment)
+      const t0 = performance.now();
+      while (mp.status === 'connecting' && performance.now() - t0 < 6000) await new Promise((r) => setTimeout(r, 150));
+      const was = mp.lobbyId;
+      const r = await mp.joinMap(MAP.id, how);
+      if (r === 'kicked') return this.mapScreen.note('The admin removed you from the lobbies. Try again in ' + Math.ceil(mp.kickedFor() / 60000) + ' min, or ride solo.');
+      if (r === 'full') return this.mapScreen.note(how === 'private' ? 'Every private lobby is taken right now. Try again in a moment.' : mapTitle() + ' is full right now. Ride solo, or pick another map.');
+      if (r === 'ok' && mp.lobbyId !== was) this.lobbySpot();
+      if (r === 'ok' && how === 'private' && mp.lobbyId !== was) this.afterJoin = 'private';
+      if (r !== 'ok') this.showHint('Could not reach the lobby right now, so you are riding solo.', 3);
+    }
+    if (this.state !== 'menu') return;
+    this.mapScreen.close();
     this.ride();
+    // a private lobby is only any use with mates in it: hand over the link
+    if (this.afterJoin === 'private') {
+      this.afterJoin = null;
+      this.invite.share();
+    }
   }
 
   switchMap(id) {
@@ -4668,7 +4709,7 @@ class Game {
       const el = $(id);
       [...el.children].forEach((b, i) => b.setAttribute('aria-pressed', i === el._get() ? 'true' : 'false'));
     }
-    const rl = this.carPreview ? (isBike(this.spec) ? 'RIDE ON THE COAST' : 'DRIVE ON THE COAST') : (this.invite && this.invite.label()) || (this.hasRidden ? 'RESUME' : this.isCar && !this.isBike ? 'DRIVE' : 'RIDE');
+    const rl = this.carPreview ? (isBike(this.spec) ? 'RIDE ON THE COAST' : 'DRIVE ON THE COAST') : (this.invite && this.invite.label()) || (this.hasRidden ? 'RESUME' : this.career.owns(this.spec.id) ? 'PLAY' : this.isCar && !this.isBike ? 'DRIVE' : 'RIDE');
     $('btnRide').textContent = rl;
     $('btnRide').classList.toggle('long', rl.length > 8);
     // the ride card: what you're on and where
@@ -4714,6 +4755,8 @@ class Game {
       this.toast('LOCKED', 'That ski is not yours yet. Buy it, or pick one you own.', 0);
       return;
     }
+    // (nothing tried on in CUSTOMISE, on the pass or in the Pearl shop comes along)
+    this.closePop();
     this.state = 'ride';
     scrollTo(0, 0); // (from the page under the garage)
     this.hasRidden = true;
@@ -6249,19 +6292,41 @@ class Game {
   // the menu: a slow orbit round your craft, or (on the RIDER tab) close on
   // you. The picture is shifted so you sit in the clear middle of the screen,
   // between the open tab and the right-hand column.
+  // a pop-out screen over the menu: CUSTOMISE, the season pass or the Pearl shop
+  get popOpen() {
+    return (!!this.locker && this.locker.isOpen) || (!!this.pass && this.pass.isOpen);
+  }
+
+  closePop() {
+    if (this.locker && this.locker.isOpen) this.locker.close();
+    if (this.pass && this.pass.isOpen) this.pass.close();
+  }
+
+  // (the one that is open: { stage: its clear space, kind: what is being looked at }, or null)
+  popOut() {
+    if (this.locker && this.locker.isOpen) return { stage: $('lkStage'), kind: this.locker.kind };
+    return this.pass ? this.pass.stage() : null;
+  }
+
   menuCamera(dt, snap) {
     const p = this.phys, c = this.cam, cam = this.camera;
     const W = innerWidth, H = innerHeight;
-    const riderTab = this.menuTab === 'rider';
+    // (a pop-out screen: the clear space beside its tiles, and close on you for the outfits)
+    const pop = this.popOut();
+    const lk = !!pop;
+    // (a style being shown off has the screen to itself: tryon.js)
+    const tr = this.preview ? this.preview.on : null;
+    const riderTab = tr ? tr.cam === 'you' : lk ? pop.kind === 'fit' && !this.spec.car : this.menuTab === 'rider';
     // where on the screen: the middle of the clear space (none on small
     // screens, where the panels cover the middle)
     this.stageT = (this.stageT || 0) - dt;
-    if (this.stageT <= 0 || snap) {
+    if (this.stageT <= 0 || snap || this.snapStage) {
+      this.snapStage = false;
       this.stageT = 0.4;
-      const st = $('stage');
+      const st = lk ? pop.stage : $('stage');
       this.stageRect = st && st.offsetParent !== null ? st.getBoundingClientRect() : null;
     }
-    const sr = this.stageRect && this.stageRect.width > 60 && this.stageRect.height > 60 ? this.stageRect : null;
+    const sr = !tr && this.stageRect && this.stageRect.width > 60 && this.stageRect.height > 60 ? this.stageRect : null;
     // boats are three or four times longer than a ski: stand back to match
     const big = this.spec.boat ? 1 + Math.max(0, (this.spec.L || 3.4) / 3.6 - 1) * 0.75 : isBike(this.spec) ? 1.1 : this.spec.car ? 1.5 : 1;
     const des = this._mcd || (this._mcd = new THREE.Vector3());
@@ -6278,20 +6343,26 @@ class Game {
       const base = mw ? mw.yaw : p.yaw;
       const a = base + 0.5 + Math.sin(c.rOrbit) * 0.5;
       fov = 34;
-      const span = mw ? 2.0 : 1.25; // metres to fit
-      const mid = mw ? 0.78 : 0.36; // how far below the head the middle is
+      // (a name tag being tried on sits over the head: room for it)
+      const span = mw ? 2.0 + (tr && tr.span ? 0.7 : 0) : (tr && tr.span) || 1.25; // metres to fit
+      const mid = mw ? 0.78 - (tr && tr.span ? 0.3 : 0) : tr && tr.mid !== undefined ? tr.mid : 0.36; // how far below the head the middle is
       const room = (sr ? Math.min(sr.height, sr.width * 1.4) : H * 0.55) * 0.82;
       const d = clamp((H * span) / (room * 2 * Math.tan((fov * Math.PI) / 360)), 1.6, 14);
       des.set(hp.x + Math.cos(a) * d, hp.y - mid + 0.12 + d * 0.06, hp.z - Math.sin(a) * d);
       lookAt.set(hp.x, hp.y - mid, hp.z);
+    } else if (tr && this.preview.camera(des, lookAt, big)) {
+      fov = 46;
     } else {
       c.orbit += dt * 0.22;
-      const r = (this.mobile || innerWidth < 760 ? 7.2 : 8.2) * big;
+      let r = (this.mobile || innerWidth < 760 ? 7.2 : 8.2) * big;
+      // (CUSTOMISE: closer, for a good look, but back far enough to fit the space there is)
+      if (lk && sr) r = Math.max(6 * big, H / (0.728 * Math.min(sr.width / ((this.spec.L || 3.4) + 1), sr.height / 2.4)));
       des.set(p.px + Math.cos(c.orbit) * r, p.py + 1.55 * Math.sqrt(big) + 0.5 * (big - 1), p.pz + Math.sin(c.orbit) * r);
       lookAt.set(p.px, p.py + 0.35 + 0.35 * (big - 1), p.pz);
       if (mw) lookAt.lerp(mw.pos, 0.25);
     }
-    const k = snap ? 1 : 1 - Math.exp(-dt * 3);
+    // (keeping up with a craft that is moving)
+    const k = snap ? 1 : 1 - Math.exp(-dt * (tr && tr.speed ? 7 : 3));
     c.pos.lerp(des, k);
     c.look.lerp(lookAt, k);
     c.fov = damp(c.fov, fov, 0.3, dt);
@@ -6315,6 +6386,11 @@ class Game {
     o.y += (ty - o.y) * ko;
     if (Math.abs(o.x) > 0.5 || Math.abs(o.y) > 0.5) cam.setViewOffset(W, H, -o.x, -o.y, W, H);
     else if (cam.view && cam.view.enabled) cam.clearViewOffset();
+    // (a name tag being tried on: over your head, where the camera now is)
+    if (tr && tr.kind === 'tag') {
+      cam.updateMatrixWorld();
+      this.preview.place(cam, (mw ? mw.rider : this.rider).head, this._mct || (this._mct = new THREE.Vector3()));
+    }
   }
 
   // a 4WD in the garage: you stand by the driver's door, arms crossed (on
@@ -6804,15 +6880,23 @@ class Game {
     const inp = this.input;
     // (Tab launches and loads boats at the ramp, not the browser's focus)
     inp.grabTab = this.state === 'ride' && !!MAP.coast;
+    // (a style being tried on: Esc, P or B goes back, A does what its button
+    // says, and nothing else gets the keys)
+    if (this.preview.on) {
+      if (inp.was('Escape') || inp.was('KeyP') || inp.padWas(PAD.B)) this.preview.stop();
+      else if (inp.padWas(PAD.A)) this.preview.act();
+      return;
+    }
     if ((inp.was('Escape') || inp.was('KeyP')) && this.showcaseOn) this.closeShowcase(false);
     else if ((inp.was('Escape') || inp.was('KeyP')) && this.watching) this.stopSpectate();
-    else if (inp.was('KeyP') && this.state === 'ride' && $('authBox').hidden && $('help').hidden && $('settings').hidden && $('lobbyPick').hidden && $('raceGo').hidden) this.photo.enter();
+    else if (inp.was('KeyP') && this.state === 'ride' && $('authBox').hidden && $('help').hidden && $('settings').hidden && !this.mapScreen.isOpen && $('raceGo').hidden) this.photo.enter();
     else if (inp.was('Escape') || inp.was('KeyP')) {
       if (!$('authBox').hidden) $('authBox').hidden = true;
       else if (!$('backupBox').hidden) this.backupBox.close();
       else if (!$('settings').hidden) $('settings').hidden = true;
       else if (!$('help').hidden) $('help').hidden = true;
-      else if (!$('lobbyPick').hidden) this.closePick(true);
+      else if (this.popOpen) this.closePop();
+      else if (this.mapScreen.isOpen) this.mapScreen.close(true);
       else if (!$('raceGo').hidden) this.closeRaces();
       else if (this.earn.isOpen) this.earn.close();
       else if (this.state === 'ride') this.openMenu();
@@ -6820,7 +6904,8 @@ class Game {
     }
     if (this.state === 'ride') this.padY();
     else this.padYAt = null;
-    if (inp.was('Enter') && this.state === 'menu' && $('lobbyPick').hidden) this.rideClick();
+    if (inp.was('Enter') && this.mapScreen.isOpen) this.mapScreen.go('public');
+    else if (inp.was('Enter') && this.state === 'menu' && !this.popOpen) this.rideClick();
     else if (inp.was('Enter') && this.state === 'ride' && this.mp.status === 'ready' && !this.chatOff) this.openChat();
     if (inp.was('KeyM')) this.toggleMute();
     if (inp.was('KeyY') && this.adOffer) this.doubleRace();
@@ -6892,8 +6977,13 @@ class Game {
       if (inp.was('KeyR') && !this.wipe.on) this.respawn(true);
       if (inp.was('KeyG') && !this.wipe.on) this.jumpSpot();
     } else if (this.state === 'menu') {
-      if (inp.was('ArrowRight') && !this.padFocusEl) this.stepSki(1);
-      if (inp.was('ArrowLeft') && !this.padFocusEl) this.stepSki(-1);
+      // (the map screen: the arrows step from pin to pin)
+      if (this.mapScreen.isOpen) {
+        for (const [k, dx, dy] of [['ArrowLeft', -1, 0], ['ArrowRight', 1, 0], ['ArrowUp', 0, -1], ['ArrowDown', 0, 1]]) if (inp.was(k) && !this.padFocusEl) this.mapScreen.step(dx, dy);
+      } else if (!this.popOpen) {
+        if (inp.was('ArrowRight') && !this.padFocusEl) this.stepSki(1);
+        if (inp.was('ArrowLeft') && !this.padFocusEl) this.stepSki(-1);
+      }
     }
     this.handlePad();
   }
@@ -6962,24 +7052,27 @@ class Game {
     if (inp.padWas(PAD.B)) {
       if (helpOpen) $('help').hidden = true;
       else if (this.earn.isOpen) this.earn.close();
-      else if (!$('lobbyPick').hidden) this.closePick(true);
+      else if (this.popOpen) this.closePop();
+      else if (this.mapScreen.isOpen) this.mapScreen.close(true);
       else if (this.hasRidden) this.ride();
     }
     if (inp.padWas(PAD.MENU)) {
       if (helpOpen) $('help').hidden = true;
-      else if ($('lobbyPick').hidden) this.rideClick();
+      else if (this.popOpen) this.closePop();
+      else if (this.mapScreen.isOpen) this.mapScreen.go('public');
+      else this.rideClick();
     }
-    if (!helpOpen && inp.padWas(PAD.RB)) this.stepSki(1);
-    if (!helpOpen && inp.padWas(PAD.LB)) this.stepSki(-1);
+    if (!helpOpen && !this.popOpen && inp.padWas(PAD.RB)) this.stepSki(1);
+    if (!helpOpen && !this.popOpen && inp.padWas(PAD.LB)) this.stepSki(-1);
     if (!helpOpen && inp.padWas(PAD.Y)) $('help').hidden = false;
   }
 
   padNav(dx, dy) {
-    const root = !$('settings').hidden ? $('settings') : !$('help').hidden ? $('help') : this.earn.isOpen ? $('earnBox') : !$('raceGo').hidden ? $('raceGo') : !$('lobbyPick').hidden ? $('lobbyPick') : $('menu');
+    const root = !$('settings').hidden ? $('settings') : !$('help').hidden ? $('help') : this.earn.isOpen ? $('earnBox') : !$('raceGo').hidden ? $('raceGo') : this.locker.isOpen ? $('locker') : this.pass.isOpen ? $(this.pass.screen === 'pass' ? 'passScreen' : 'shopScreen') : this.mapScreen.isOpen ? $('mapScreen') : $('menu');
     const items = [...root.querySelectorAll('button, input')].filter((el) => el.offsetParent !== null && !el.disabled);
     if (!items.length) return;
     let cur = this.padFocusEl;
-    if (!cur || !items.includes(cur)) return this.setPadFocus(root.querySelector('.go, .best') || items[0]);
+    if (!cur || !items.includes(cur)) return this.setPadFocus(root.querySelector('.go, .best, .ms-play, .lk-item.sel') || items[0]);
     const a = cur.getBoundingClientRect();
     const ax = a.left + a.width / 2;
     const ay = a.top + a.height / 2;
@@ -7068,15 +7161,17 @@ class Game {
     const mp = this.mp;
     const st = $('mpStatus');
     this.refreshRiderStats();
-    const counts = mp.counts();
-    LOBBIES.forEach((l, i) => {
-      const b = $('mpL' + (i + 1));
-      const n = counts[l.id] || 0;
-      const inIt = mp.lobbyId === l.id;
-      b.textContent = inIt ? l.name + ' · LEAVE' : l.name + ' · ' + n + '/' + l.max;
-      b.setAttribute('aria-pressed', inIt ? 'true' : 'false');
-      b.disabled = mp.status !== 'ready' || mp.joining || (!inIt && n >= l.max);
-    });
+    // this map's lobby (everyone riding here), a private one for mates, or solo
+    const here = mp.mapCounts().at[MAP.id] || 0;
+    const ready = mp.status === 'ready' && !mp.joining;
+    const priv = mp.isPrivate();
+    $('mpPublic').hidden = !!mp.lobbyId && !priv;
+    $('mpPublic').textContent = 'JOIN ' + MAP.name + (here ? ' · ' + here + ' RIDING' : '');
+    $('mpPublic').disabled = !ready;
+    $('mpPrivate').hidden = priv;
+    $('mpPrivate').disabled = !ready;
+    $('mpLeave').hidden = !mp.lobbyId;
+    $('mpLeave').disabled = !ready;
     if (mp.status === 'offline') {
       st.textContent =
         mp.offlineWhy === 'failed'
@@ -7087,8 +7182,9 @@ class Game {
     }
     else if (mp.status === 'connecting') st.textContent = 'Connecting…';
     else if (mp.joining) st.textContent = 'Joining…';
-    else if (mp.lobbyId) st.textContent = 'You are in ' + LOBBIES.find((l) => l.id === mp.lobbyId).name + '. Everyone here rides the same waves.';
-    else st.textContent = 'Pick a lobby to ride with friends: Lobbies 1 and 2 hold ' + lobbyMax('lobby-1') + ', Lobbies 3 to 5 hold ' + lobbyMax('lobby-3') + '.';
+    else if (priv) st.textContent = 'You are in a private lobby. Only mates you send the invite link to can join. It holds ' + lobbyMax(mp.lobbyId) + '.';
+    else if (mp.lobbyId) st.textContent = 'You are in ' + mp.lobbyTitle() + "'s lobby. Everyone riding this map is here with you: you see each other, race and chat.";
+    else st.textContent = 'You are riding solo. Every map has its own lobby' + (here ? ': ' + here + (here === 1 ? ' rider is' : ' riders are') + ' on ' + mapTitle() + ' right now.' : '. Join this one, or make a private lobby for your mates.');
     const nameEl = $('mpName');
     if (document.activeElement !== nameEl && nameEl.value !== mp.nick) nameEl.value = mp.nick;
     nameEl.disabled = mp.status !== 'ready';
@@ -7098,8 +7194,23 @@ class Game {
     this.boardT = 0;
   }
 
+  // the ONLINE tab: into this map's lobby, or a private one (and its invite link)
+  async joinHere(how) {
+    const mp = this.mp;
+    const was = mp.lobbyId;
+    const r = await mp.joinMap(MAP.id, how);
+    if (r === 'kicked') this.showHint('The admin removed you from the lobbies. Try again in ' + Math.ceil(mp.kickedFor() / 60000) + ' min.', 3);
+    else if (r === 'full') this.showHint(how === 'private' ? 'Every private lobby is taken right now. Try again in a moment.' : mapTitle() + ' is full right now.', 2.5);
+    else if (r !== 'ok') this.showHint('Could not join right now. Try again in a moment.', 2.5);
+    else if (mp.lobbyId !== was) {
+      this.lobbySpot();
+      if (how === 'private') this.invite.share();
+    }
+  }
+
   async toggleLobby(id) {
     const mp = this.mp;
+    if (!id) return;
     if (mp.lobbyId === id) {
       await mp.leaveLobby();
       this.showHint('Left the lobby. Riding solo.', 2);
@@ -7130,7 +7241,7 @@ class Game {
     if (this.boardT > 0 || !this.mp.lobbyId) return;
     this.boardT = 0.25;
     const all = this.mp.board().map((r, i) => ({ ...r, rank: i + 1 }));
-    const lobby = LOBBIES.find((l) => l.id === this.mp.lobbyId);
+    const lobby = { name: this.mp.isPrivate() ? 'Private lobby' : this.mp.lobbyTitle() };
     // (a phone: the open list shuts itself after a few seconds)
     if (this.mobile && this.boardMode() !== 'shut' && (this.boardPeek -= 0.25) <= 0) this._boardMode = 'shut';
     const mode = this.boardMode();
@@ -7342,6 +7453,8 @@ class Game {
       // (my boat with a mate at the wheel: their hands on it, crew.js. A
       // menu open over my game does not take the boat out of their hands)
       if (crewed) this.crew.steer(p.ctrl, dt);
+      // (a style being tried on: the craft pulls away so it can be seen moving)
+      if (this.preview.on) this.preview.drive(p.ctrl, dt);
     }
     // (my boat under way with me up from the wheel: it still hits things)
     const adrift = (walking || crewed) && !!this.spec.boat && T.speed > 1.5;
@@ -7351,6 +7464,8 @@ class Game {
     this.mooring.update(dt, riding || crewed);
 
     PAINT_T.value = now / 1000;
+    tickKits(PAINT_T.value);
+    if (this.jetCycle) this.effects.jet.setTint(jetAt(this.jetCycle, PAINT_T.value));
     if (this.ui) this.tickTrial();
     // --- simulate ----------------------------------------------------------
     // wave-riding help in the wave zone

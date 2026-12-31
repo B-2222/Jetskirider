@@ -732,6 +732,8 @@
       <h1 class="brand">JETSKI RIDER</h1>
       <nav class="tabs" id="menuTabs" role="tablist" aria-label="Garage sections">
         <button role="tab" data-tab="garage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 14h12l3-3h4l-3 4.5H3z"/><path d="M8 11l2-3h3"/><path d="M2 19c2.5 1.6 4.5 1.6 7 0s4.5-1.6 7 0 3.5 1.2 6 .5"/></svg><span>GARAGE</span></button>
+        <button data-pop="pass" class="tab-pass" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.6l-5.2 2.8 1-5.9L3.5 9.4l5.9-.8z"/></svg><span>PASS</span></button>
+        <button data-pop="shop" class="tab-shop" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8.5h14l-1.1 11.5H6.1z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/></svg><span>SHOP</span></button>
         <button role="tab" data-tab="rider"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3.6"/><path d="M5 21c.5-4.6 3.3-7.2 7-7.2s6.5 2.6 7 7.2"/></svg><span>RIDER</span></button>
         <button role="tab" data-tab="style"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 3.5 12 5.2l3.5-1.7 5 3.8-2.8 3.2-1.9-1.3V21H8.2V9.2l-1.9 1.3-2.8-3.2z"/></svg><span>STYLE</span></button>
         <button role="tab" data-tab="map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.2 9 4l6 2.2L21 4v13.8L15 20l-6-2.2L3 20z"/><path d="M9 4v13.8M15 6.2V20"/></svg><span>MAP</span></button>
@@ -795,7 +797,16 @@
         </section>
         </div>
         <div class="tab" data-tab="style" role="tabpanel" hidden>
-        <section class="style" aria-label="Style shop">
+        <!-- what you are wearing, and the way in to CUSTOMISE (locker.js) -->
+        <section class="lk-entry" aria-label="Customise">
+          <button class="lk-hero" id="btnLockerHero" type="button"><span class="lkh-txt"><b>CUSTOMISE</b><small id="styleNote">Everything you own and everything you can get</small></span><span class="lkh-go">OPEN</span></button>
+          <div class="lk-slots" id="styleShop"></div>
+          <div class="lk-ways">
+            <button type="button" class="lk-way" id="btnStylePass"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.6l-5.2 2.8 1-5.9L3.5 9.4l5.9-.8z"/></svg><span><b>SEASON PASS</b><small id="stylePassNote">Free for everyone</small></span></button>
+            <button type="button" class="lk-way" id="btnStyleShop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8.5h14l-1.1 11.5H6.1z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/></svg><span><b>PEARL SHOP</b><small id="styleShopNote">New things every day</small></span></button>
+          </div>
+        </section>
+        <section class="style" aria-label="Crates">
           <div class="crate-panel" id="cratePanel">
             <div class="crate-icon" aria-hidden="true"><i></i></div>
             <div class="crate-info"><b>MYSTERY CRATES <span id="crateCount">0</span></b><small id="crateNote">A free one every 15 minutes of riding</small></div>
@@ -806,8 +817,6 @@
             <div class="crate-info"><b>ELITE CRATES <span id="eliteCount">0</span></b><small id="eliteNote">No commons, far better odds, and the only real shot at MYTHIC wraps</small></div>
             <div class="crate-actions"><button class="go small" id="btnOpenElite">OPEN</button><button id="btnBuyElite">BUY</button></div>
           </div>
-          <div class="row"><span class="lbl">STYLE</span><span class="world-val dim" id="styleNote">Everyone online sees your style</span></div>
-          <div class="style-shop" id="styleShop"></div>
         </section>
         </div>
         <div class="tab" data-tab="map" role="tabpanel" hidden>
@@ -858,7 +867,7 @@
         </div>
         <div class="tab" data-tab="online" role="tabpanel" hidden>
         <section class="mp" aria-label="Ride online">
-          <div class="row"><span class="lbl">ONLINE</span><div class="seg" id="mpLobbies"><button id="mpL1" disabled>Lobby 1</button><button id="mpL2" disabled>Lobby 2</button><button id="mpL3" disabled>Lobby 3</button><button id="mpL4" disabled>Lobby 4</button><button id="mpL5" disabled>Lobby 5</button></div></div>
+          <div class="row"><span class="lbl">ONLINE</span><div class="seg" id="mpLobbies"><button id="mpPublic" type="button" disabled>JOIN THIS MAP'S LOBBY</button><button id="mpPrivate" type="button" disabled title="A lobby only mates with your invite link can join">PRIVATE LOBBY</button><button id="mpLeave" type="button" hidden>LEAVE · RIDE SOLO</button><button id="mpMaps" type="button">ALL MAPS</button></div></div>
           <p class="mp-status" id="mpStatus">Connecting…</p>
           <div class="row invite-row" id="inviteRow" hidden><span class="lbl">INVITE</span><button id="btnInvite" type="button" disabled>COPY INVITE LINK</button><span class="world-val dim" id="inviteNote">Join a lobby, then send your mate the link.</span><input class="invite-link" id="inviteLink" type="text" readonly hidden aria-label="Your invite link"></div>
           <p class="mp-status mp-stats" id="mpStats"></p>
@@ -889,6 +898,7 @@
     <div class="stage-name">
       <b id="stageNick">RIDER</b>
       <div class="level"><b id="mLevel">LV 1 · Grom</b><span class="xpbar"><i id="mXpFill"></i></span><small id="mXpText"></small><button id="btnPrestige" hidden>PRESTIGE</button></div>
+      <button class="lk-open" id="btnLocker" type="button" title="Wraps, jet colours, decals, underglow, outfits and name tags"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 3.5 12 5.2l3.5-1.7 5 3.8-2.8 3.2-1.9-1.3V21H8.2V9.2l-1.9 1.3-2.8-3.2z"/></svg><b>CUSTOMISE</b><small id="lkOpenN"></small></button>
     </div>
 
     <!-- always in reach: your ride and the RIDE button -->
@@ -911,6 +921,7 @@
         <div class="news-dots" id="newsDots"></div>
       </section>
         <div class="pin-prog">
+          <button class="pin-pass" id="pinPass" type="button" title="The free season pass"><span class="pp-art" id="pinPassArt" aria-hidden="true"></span><span class="pp-main"><span class="pp-top"><b id="pinPassTier">SEASON PASS</b><span class="pp-pearls"><i class="pearl" aria-hidden="true"></i><em id="pinPassPearls">0</em></span></span><span class="pass-bar"><i id="pinPassFill"></i></span><small id="pinPassNote"></small></span><span class="pp-go" aria-hidden="true">OPEN</span></button>
           <button class="pin-crates" id="pinCrates"><span class="crate-icon"><i></i></span><span class="pc-txt"><b>MYSTERY CRATES</b><small id="pinCrateNote">Ride 15 min for a free one</small></span><em id="pinCrateN">0</em><span class="pc-open" id="pinCrateOpen">OPEN</span></button>
           <button class="pin-mastery" id="pinMastery"><span class="pm-top"><b id="pinMstLv">MASTERY M0</b><small id="pinMstSki"></small></span><span class="mst-pips" id="pinMstPips"></span><small class="pm-reward" id="pinMstReward"></small></button>
         </div>
@@ -936,14 +947,106 @@
     <div class="keep-note app-note" id="appNote" role="region" aria-label="Add to your home screen" hidden><p id="appText"></p><span class="app-btns"><button id="appAdd" type="button">ADD</button><button id="appNo" class="no" type="button">Not now</button></span></div>
     <!-- /web only -->
 
-    <!-- pressing RIDE: where to ride -->
-    <div id="lobbyPick" hidden>
-      <div class="pick-panel" role="dialog" aria-label="Where to ride">
-        <h2>WHERE TO RIDE?</h2>
-        <div class="pick-list" id="pickList"></div>
-        <p class="mp-status" id="pickNote"></p>
-        <button class="link" id="pickClose">Back</button>
+    <!-- CUSTOMISE: everything you can wear as picture tiles, beside your craft (locker.js) -->
+    <div id="locker" role="dialog" aria-labelledby="lkTitle" hidden>
+      <div class="lk-panel">
+        <header class="lk-top">
+          <button class="ms-back" id="lkBack" type="button" aria-label="Back to the garage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>BACK</span></button>
+          <div class="lk-head"><h2 id="lkTitle">CUSTOMISE</h2><p id="lkSum"></p></div>
+          <span class="lk-prl" title="Your Pearls: won on the season pass, spent in the Pearl shop"><i class="pearl" aria-hidden="true"></i><b id="lkPearls">0</b></span>
+          <b class="lk-cash" id="lkCash" title="Your cash">$0</b>
+        </header>
+        <nav class="lk-cats" id="lkCats" role="tablist" aria-label="What to customise"></nav>
+        <div class="lk-filters" id="lkFilters" role="group" aria-label="Which ones to show"><button type="button" data-f="all">ALL</button><button type="button" data-f="own">OWNED</button><button type="button" data-f="get">TO GET</button><span class="hops"><button type="button" class="hop" id="lkToPass"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.6l-5.2 2.8 1-5.9L3.5 9.4l5.9-.8z"/></svg><span><i>SEASON </i>PASS</span></button><button type="button" class="hop" id="lkToShop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8.5h14l-1.1 11.5H6.1z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/></svg><span><i>PEARL </i>SHOP</span></button></span></div>
+        <div class="lk-grid" id="lkGrid"></div>
+        <footer class="lk-foot">
+          <div class="lk-sel"><span><b id="lkSelName"></b><i id="lkSelTag" hidden></i></span><small id="lkSelHow"></small></div>
+          <button class="lk-act" id="lkAct" type="button">WEAR IT</button>
+        </footer>
       </div>
+      <div class="lk-stage" id="lkStage"><span class="lk-try" id="lkTry" role="status" hidden></span><div class="lk-plate" id="lkPlate" hidden></div></div>
+    </div>
+
+    <!-- the season pass, a screen of its own (passui.js): you in the middle, the tiers along the bottom -->
+    <div id="passScreen" role="dialog" aria-labelledby="psName" hidden>
+      <header class="ps-top">
+        <button class="ms-back" id="psBack" type="button" aria-label="Back to the garage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>BACK</span></button>
+        <div class="ps-head"><small id="psKick">SEASON PASS · FREE FOR EVERYONE</small><h2 id="psName">SEASON PASS</h2></div>
+        <span class="ps-left" id="psLeft"></span>
+        <span class="hops"><button type="button" class="hop" id="psToShop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8.5h14l-1.1 11.5H6.1z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/></svg><span><i>PEARL </i>SHOP</span></button><button type="button" class="hop" id="psToLocker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 3.5 12 5.2l3.5-1.7 5 3.8-2.8 3.2-1.9-1.3V21H8.2V9.2l-1.9 1.3-2.8-3.2z"/></svg><span>CUSTOMISE</span></button></span>
+        <div class="pass-purse" title="Pearls: won on the pass, spent in the Pearl shop. Style only"><i class="pearl" aria-hidden="true"></i><b id="psPearls">0</b><small>PEARLS</small></div>
+      </header>
+      <aside class="ps-side" id="psSide">
+        <div class="ps-now"><div class="ps-tier"><small>TIER</small><b id="psTierN">0</b><em id="psTierOf">OF 50</em></div><span class="pass-bar"><i id="psFill"></i></span><small id="psNext"></small></div>
+        <div class="ps-today"><h4><span>POINTS TODAY</span><b id="psDay">0 / 130</b></h4><ul id="psToday"></ul><button class="link" id="psDailies" type="button">See today's dailies</button></div>
+        <button class="ps-finish" id="psFinish" type="button"></button>
+      </aside>
+      <div class="lk-stage ps-stage" id="psStage"><span class="lk-try" id="psTry" role="status" hidden></span><div class="lk-plate" id="psPlate" hidden></div></div>
+      <aside class="ps-card" id="psCard">
+        <small class="ps-card-k" id="psCardK"></small>
+        <div class="ps-card-art" id="psCardArt"></div>
+        <h3 id="psCardName"></h3>
+        <p id="psCardHow"></p>
+        <div class="ps-card-btns"><button class="lk-act" id="psAct" type="button">WEAR IT</button><button class="see" id="psMove" type="button">SEE IT MOVING</button></div>
+      </aside>
+      <footer class="ps-rail" id="psRail">
+        <button class="ps-arrow" id="psPrev" type="button" aria-label="Earlier tiers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <ol class="ps-track" id="psTrack"></ol>
+        <button class="ps-arrow" id="psFwd" type="button" aria-label="Later tiers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+      </footer>
+      <p class="ps-off" id="psOff" hidden>No season is running right now. The next one is on its way, and your Pearls keep.</p>
+    </div>
+
+    <!-- the Pearl shop, a screen of its own (passui.js): what is in today, seen on you before you buy -->
+    <div id="shopScreen" role="dialog" aria-labelledby="shTitle" hidden>
+      <div class="lk-panel sh-panel">
+        <header class="lk-top">
+          <button class="ms-back" id="shBack" type="button" aria-label="Back to the garage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>BACK</span></button>
+          <div class="lk-head"><h2 id="shTitle">PEARL SHOP</h2><p>Style only, never craft. New things every day</p></div>
+          <div class="pass-purse" title="Pearls: won on the free season pass, spent here. Style only"><i class="pearl" aria-hidden="true"></i><b id="shPearls">0</b><small>PEARLS</small></div>
+        </header>
+        <div class="lk-filters sh-bar"><span class="hops"><button type="button" class="hop" id="shToPass"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.6l-5.2 2.8 1-5.9L3.5 9.4l5.9-.8z"/></svg><span><i>SEASON </i>PASS</span></button><button type="button" class="hop" id="shToLocker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 3.5 12 5.2l3.5-1.7 5 3.8-2.8 3.2-1.9-1.3V21H8.2V9.2l-1.9 1.3-2.8-3.2z"/></svg><span>CUSTOMISE</span></button></span></div>
+        <div class="lk-grid" id="shGrid"></div>
+        <footer class="lk-foot">
+          <div class="lk-sel"><span><b id="shSelName"></b><i id="shSelTag" hidden></i></span><small id="shSelHow"></small></div>
+          <div class="sh-btns"><button class="see" id="shMove" type="button">SEE IT MOVING</button><button class="lk-act" id="shAct" type="button">BUY</button></div>
+        </footer>
+      </div>
+      <div class="lk-stage" id="shStage"><span class="lk-try" id="shTry" role="status" hidden></span><div class="lk-plate" id="shPlate" hidden></div></div>
+    </div>
+
+    <!-- pressing PLAY: a bird's eye of every map. Pick one, read about it, go -->
+    <div id="mapScreen" role="dialog" aria-label="Choose your map" hidden>
+      <div class="ms-world" id="msWorld">
+        <div class="ms-land" id="msLand"><div class="ms-pins" id="msPins"></div></div>
+      </div>
+      <header class="ms-top">
+        <button class="ms-back" id="msBack" type="button" aria-label="Back to the garage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>BACK</span></button>
+        <div class="ms-head"><h2>CHOOSE YOUR MAP</h2><p id="msOnline"></p></div>
+      </header>
+      <aside class="ms-card" id="msCard">
+        <div class="ms-shot" id="msShot"
+          data-bay="./shots/map-bay.jpg" data-reef="./shots/map-reef.jpg" data-bombie="./shots/tow-in.jpg" data-lake="./shots/map-lake.jpg" data-storm="./shots/map-storm.jpg"
+          data-gorge="./shots/map-gorge.jpg" data-beach="./shots/map-beach.jpg" data-point="./shots/map-point.jpg" data-harbour="./shots/map-harbour.jpg" data-coast="./shots/motocross.jpg" data-range="./shots/map-range.jpg">
+          <span class="ms-here" id="msHere" hidden>YOU ARE HERE</span>
+          <h3 id="msName"></h3>
+        </div>
+        <div class="ms-body" id="msBody">
+          <p class="ms-on" id="msOn"><i></i><span></span></p>
+          <p class="ms-blurb" id="msBlurb"></p>
+          <dl class="ms-facts" id="msFacts"></dl>
+          <section class="ms-board" aria-label="This map's leaderboards">
+            <div class="row"><span class="lbl">THIS WEEK</span><div class="seg" id="msBoardTabs"></div></div>
+            <ol class="board-list" id="msBoardList"></ol>
+            <p class="mp-status" id="msBoardNote"></p>
+          </section>
+        </div>
+        <div class="ms-go">
+          <button class="ms-play" id="msPlay" type="button"><b>PLAY</b><small id="msPlaySub"></small></button>
+          <div class="ms-alt"><button id="msSolo" type="button">RIDE SOLO</button><button id="msPrivate" type="button">PRIVATE LOBBY</button></div>
+          <p class="mp-status" id="msNote" hidden></p>
+        </div>
+      </aside>
     </div>
   </div>
 
@@ -951,6 +1054,13 @@
   <div id="showcase" hidden>
     <div class="sc-top"><small id="scKicker">NEW WRAP UNLOCKED</small><b id="scName">Wrap</b><span id="scSub"></span></div>
     <div class="sc-bottom"><button class="go small" id="scWear">WEAR IT</button><button id="scNext" hidden>OPEN ANOTHER</button><button id="scLater">LATER</button></div>
+  </div>
+
+  <!-- trying a style on before it is yours (the Pearl shop, the pass): tryon.js -->
+  <div id="tryOn" hidden>
+    <div class="sc-top"><small id="tryKicker">PREVIEW</small><b id="tryName">Item</b><span id="trySub"></span></div>
+    <div class="tag" id="tryTag" hidden><em id="tryTagLv"></em><b id="tryTagName"></b></div>
+    <div class="sc-bottom"><button class="go small" id="tryBuy" type="button">BUY</button><button id="tryBack" type="button">BACK</button></div>
   </div>
 
   <!-- opening a mystery crate -->
@@ -1066,10 +1176,10 @@
         <div><kbd>Space</kbd></div><div>Pop up once a wave has you · duck dive under whitewater (a longboard turtle rolls) · pump for speed · going up the face, tap it as you reach the top for an air off the lip (the later the tap, the higher: EARLY, GOOD or PERFECT POP), then in the air steer to spin, <kbd>S</kbd> backflips, <kbd>W</kbd> front flips and holding <kbd>Space</kbd> grabs the board · held under, swim for the surface</div>
         <div><kbd>Q</kbd> / <kbd>E</kbd></div><div>Change board, sitting or paddling: shortboard, fish, step-up, longboard</div>
         <div><kbd>C</kbd> · <kbd>F</kbd></div><div>Camera: follow (behind you, looking down the line, and out of the barrel when you're in one), the shore view (up on a wave you're filmed from in front of it, looking back at the face), first person · first person on and off. Phone: CAM</div>
-        <div>Waves</div><div>Five kinds, and the game names the next one and which way to go: <b>A-FRAME</b> (a peak, go left or right), <b>POINT BREAK</b> (a long fast wall one way), <b>SLAB</b> (short, fast, a heavy barrel), <b>WEDGE</b> (a steep peak for airs) and <b>ROLLER</b> (soft and easy, no barrel). Every map has its own mix</div>
+        <div>Waves</div><div>Six kinds, and the game names the next one and which way to go: <b>A-FRAME</b> (a peak, go left or right), <b>POINT BREAK</b> (a long fast wall one way), <b>LONG WALL</b> (the longest ride: a barrel, then open wall to turn on, then the next barrel; a minute long at Quokka Point), <b>SLAB</b> (short, fast, a heavy barrel), <b>WEDGE</b> (a steep peak for airs) and <b>ROLLER</b> (soft and easy, no barrel). Every map has its own mix</div>
         <div>Barrels</div><div>Let the curl catch you: slow up on the tail (<kbd>S</kbd>) just ahead of where it's pitching, stay tight to the face under the lip, then go. Come out the end and the tube spits after you</div>
         <div>Tow-ins</div><div>Can't paddle into one? <kbd>T</kbd> (phone: TOW-IN) calls the tow buddy on a ski. It hands you the rope, tows you out the back and runs you in ahead of a wave. <kbd>Space</kbd> lets go when it says LET GO (a moment late and it lets you off itself), and it comes back for you after the ride. <kbd>T</kbd> again sends it home. A mate can tow you too: paddle up behind their ski or boat (stopped or slow) and <kbd>Space</kbd> grabs their rope. Controller: D-pad right</div>
-        <div>Surf School</div><div>New to surfing? 6 short lessons at Breaker Beach: paddling out, catching a wave, turning, a tow-in, getting barrelled and getting air. It's in the garage too, under the RIDE button, with a ski or boat picked. <button class="link help-go" id="helpSurf" type="button">Start Surf School</button></div>
+        <div>Surf School</div><div>New to surfing? 6 short lessons at Breaker Beach: paddling out, catching a wave, turning, a tow-in, getting barrelled and getting air. It's in the garage too, under the PLAY button, with a ski or boat picked. <button class="link help-go" id="helpSurf" type="button">Start Surf School</button></div>
         <div>Scores</div><div>Each wave is judged out of 10 like a surf contest: bottom turns, cutbacks, snaps, re-entries, barrels, airs, floaters and nose rides, how big the wave is, speed and flow. Poor, fair, good, very good, excellent. The heat is your best two. Every move pays as you do it, and the wave pays by its score: $6,550 for a 5, $15,750 for a 7, $27,300 for an 8, $45,250 for a 9. Your best wave and longest barrel of the week go on the Surf leaderboards</div>
       </div>
       <h3>4WDS</h3>
@@ -1129,13 +1239,16 @@
         <li><b>Drag strip:</b> every map with open water has a quarter-mile strip. Ride slowly into a lane box, pointing up the strip, then go on green against a rival.</li>
         <li><b>Garage:</b> you start on the Shenanigan 90. Pick a locked ski to see it, then BUY it once you have the cash.</li>
         <li><b>TRIM-X:</b> a kit for each sit-down ski. Stage 1 adds trim range for a proper rooster tail; Stage 2 trims even further for a massive one. Trim up with <kbd>E</kbd>.</li>
-        <li><b>Maps:</b> Palm Bay, Thunder Reef (giant fast surf), Glass Lake (flat water and quick rollers), Storm Coast (rough, rain, heavy surf), The Gorge (river drops and chutes), Breaker Beach (clean waves on a sandbar), The Bombie (giant waves way out deep: made for tow-in surfing), Harbour City (canals, bridges and big ship wakes), the Turquoise Coast (4WD tracks, a motocross track, a jump park and a sheltered bay) and the Ironbark Range (three long 4WD tracks that pay at the finish). Each one has its own cash bonus.</li>
+        <li><b>Maps:</b> Palm Bay, Thunder Reef (giant fast surf), Glass Lake (flat water and quick rollers), Storm Coast (rough, rain, heavy surf), The Gorge (river drops and chutes), Breaker Beach (clean waves on a sandbar), Quokka Point (a point break that peels for a minute), The Bombie (giant waves way out deep: made for tow-in surfing), Harbour City (canals, bridges and big ship wakes), the Turquoise Coast (4WD tracks, a motocross track, a jump park and a sheltered bay) and the Ironbark Range (three long 4WD tracks that pay at the finish). Each one has its own cash bonus.</li>
         <li><b>Buoy race:</b> ride into the glowing race circle (follow the green RACE arrow at the top, or pick <i>Race circle</i> in the garage) and stay in it for 10 seconds. Anyone in the circle with you races you. Everyone goes to the start line, then 3, 2, 1, GO: cross the start line, take every gate in order and come back to the finish. Follow the green arrow over your ski. Faster times win better medals, and beating mates pays extra.</li>
         <li><b>Levels:</b> everything you do earns XP. Every level pays cash, every five give you a new title, and some style items unlock free. At level 50 you can PRESTIGE: back to level 1 with a star and +10% cash for good.</li>
         <li><b>Daily:</b> three new challenges every day (the same for everyone, new at midnight Perth time), a bonus for finishing all three, and a streak bonus for riding on days in a row. Time challenges only count while you are moving.</li>
         <li><b>Party Lights:</b> ride 5 days in a row to win the lights for your jet skis and boats, for good. Miss a day and the streak starts again, but everyone gets one pause, once ever, that covers a missed day.</li>
         <li><b>Monthly challenge:</b> finish every task before the month ends for a free wrap. A new one each month (garage, PROGRESS).</li>
-        <li><b>Style:</b> wraps, jet colours, outfits and name tags. Tap once to see the price, tap again to buy; tap something you own to wear it. Everyone online sees your style.</li>
+        <li><b>Style:</b> wraps, jet colours, decals, underglow, outfits and name tags are all on the CUSTOMISE screen (the button under your craft). Tap anything to try it on your craft. BUY it with two taps, or tap something you own to wear it. Everyone online sees your style.</li>
+        <li><b>Season pass:</b> SUMMER SWELL is free for everyone. Riding, daily challenges and your streak earn points, and each of its 50 tiers gives an outfit, a wrap, Pearls or a crate, up to the Galaxy wrap at tier 50. PASS in the garage shows every tier.</li>
+        <li><b>Pearl shop:</b> Pearls come from the season pass and buy style only, never craft. A few things are in the shop each day, and they change at midnight.</li>
+        <li><b>Maps and lobbies:</b> PLAY opens a bird's eye of every map and shows how many riders are on each. Every map has its own lobby. PRIVATE LOBBY makes one for you and your mates, and RIDE SOLO keeps the map to yourself.</li>
         <li><b>Weekly leaderboard:</b> the biggest trick of the week and the fastest lap on each map and the MX track (bikes and 4WDs have their own, with an all-time board too). You need an account to be on it. The top 3 wear a crown online. It resets every Monday.</li>
         <li class="web-only"><b>Account:</b> SIGN UP in the garage with your email and a password and your progress saves to your account. Log in on any device to carry on.</li>
       </ul>
@@ -1177,7 +1290,7 @@
     </section>
     <section>
       <div><h2>Go surfing</h2>
-      <p>Stop your ski in deep water, grab a board and paddle in. There are four boards, five kinds of wave and a short Surf School if you have never tried it. Find a barrel, fly off the top, and when you are ready, get towed into eight-metre waves at The Bombie.</p>
+      <p>Stop your ski in deep water, grab a board and paddle in. There are four boards, six kinds of wave and a short Surf School if you have never tried it. Find a barrel, fly off the top, and when you are ready, get towed into eight-metre waves at The Bombie.</p>
       <p>Start with the <a href="./surfing.html">surfing guide</a>.</p></div>
       <img src="./shots/tow-in-small.jpg" width="800" height="450" loading="lazy" decoding="async" alt="A surfer being towed onto a giant blue wave by a jet ski">
     </section>
@@ -1188,19 +1301,19 @@
       <img src="./shots/hill-climb-small.jpg" width="800" height="450" loading="lazy" decoding="async" alt="A white 4WD climbing a rocky track with one front wheel in the air">
     </section>
     <section>
-      <div><h2>Ten maps</h2>
-      <p>A calm lagoon, a flat lake, a canyon river with nine drops, a storm that never stops, and a harbour town with canals to race through. Each map pays extra for a different kind of trick.</p>
+      <div><h2>Eleven maps</h2>
+      <p>A calm lagoon, a flat lake, a canyon river with nine drops, a storm that never stops, a point break that peels for a minute, and a harbour town with canals to race through. Each map pays extra for a different kind of trick.</p>
       <p>See the <a href="./maps.html">maps page</a> for tips and medal times.</p></div>
       <img src="./shots/map-harbour-small.jpg" width="800" height="450" loading="lazy" decoding="async" alt="A jet ski in a stone canal beside colourful apartment buildings">
     </section>
 
     <h2>Your first five minutes</h2>
     <ol>
-      <li>Press RIDE. You start with a free ski, and you do not need an account.</li>
+      <li>Press PLAY and pick a map. You start with a free ski, and you do not need an account.</li>
       <li>Hold <b>W</b> for gas and steer with <b>A</b> and <b>D</b>. On a phone, your left thumb steers and the pedals are on the right.</li>
       <li>Keep some gas on in the corners. A jet ski only turns while the jet is pushing water.</li>
       <li>Hit a ramp and land level. Tricks, races and jobs earn cash, and cash buys faster craft.</li>
-      <li>Want company? Pick a lobby in the ONLINE tab. The two big ones hold 32 riders each.</li>
+      <li>Want company? Every map has its own lobby for up to 32 riders, and the map screen shows how many are on each.</li>
     </ol>
     <p>All the controls are on the <a href="./how-to-play.html">how to play</a> page.</p>
 

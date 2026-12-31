@@ -65,6 +65,11 @@ export const SET_SHAPE = [0.92, 1.0, 1.07, 0.97];
 //     in a few seconds: a ramp for airs.
 //   ROLLER: a long soft wave that crumbles from the top instead of throwing a
 //     lip. No tube; slow, gentle and easy to stay on.
+//   LONG WALL: a wave that starts breaking at one end and peels for as long
+//     as the reef or the point runs: half a minute, a minute. Far longer
+//     than a tube can stay open, so it comes in sections: a barrel, then an
+//     open wall with no lip (room to turn, and to fly off the top), then the
+//     next barrel.
 // For each: peak = where the peak is along the crest (0 the middle, 1 right at
 // one end, between: off to one side), half = half the crest's length (m,
 // from..to), shift = how far the middle of the crest moves from wave to wave
@@ -73,19 +78,28 @@ export const SET_SHAPE = [0.92, 1.0, 1.07, 0.97];
 // long the tube stays open behind it (s), hol = how hollow the face (1 = the
 // full bowl), lip = 1 if it throws a lip, amp and fw = its height and its
 // length from front to back (x), tr = how deep the trough in front of it (x
-// its height).
+// its height), fit = its crest is as long as the break has room to run on
+// this map, sec = the length of one of its sections, a barrel and the open
+// wall after it (m, from..to).
 export const KINDS = {
   aframe: { id: 'aframe', name: 'A-FRAME', peak: 0, half: [48, 66], shift: 70, pk: 0.42, vp: [6.6, 7.4], tube: 2.4, hol: 1, lip: 1, amp: 1, fw: 1, tr: 0.1 },
   point: { id: 'point', name: 'POINT BREAK', peak: 1, half: [56, 66], shift: 16, pk: 0.1, vp: [7.6, 8.3], tube: 2.8, hol: 1, lip: 1, amp: 0.96, fw: 1.05, tr: 0.1 },
   slab: { id: 'slab', name: 'SLAB', peak: 0.5, half: [36, 48], shift: 10, pk: 0.25, vp: [8.2, 8.9], tube: 3.1, hol: 1, lip: 1, amp: 1.12, fw: 0.72, tr: 0.24 },
   wedge: { id: 'wedge', name: 'WEDGE', peak: 0, half: [30, 40], shift: 60, pk: 0.6, vp: [6.0, 6.8], tube: 2.0, hol: 1, lip: 1, amp: 1.22, fw: 0.85, tr: 0.14 },
   roller: { id: 'roller', name: 'ROLLER', peak: 0, half: [85, 120], shift: 30, pk: 0.18, vp: [5.6, 6.4], tube: 4.0, hol: 0.42, lip: 0, amp: 0.86, fw: 1.25, tr: 0.06 },
+  long: { id: 'long', name: 'LONG WALL', peak: 1, fit: true, half: [56, 66], shift: 16, pk: 0.08, vp: [7.3, 7.9], tube: 2.8, hol: 1, lip: 1, amp: 0.96, fw: 1.05, tr: 0.1, sec: [124, 142] },
   // (Surf School's: the one plain wave its lessons were written on)
   plain: { id: 'plain', name: 'A-FRAME', plain: true, peak: 0, pk: 0, vp: [7.5, 7.5], tube: 2.4, hol: 1, lip: 1, amp: 1, fw: 1, tr: 0.1 },
 };
 // no barrel can last longer than this on any wave (the crest is cut to
 // length): the BARREL leaderboard takes up to 26 s and looks twice at 21
 const TUBE_MAX = 20;
+// a long wall's sections: this much of each is barrel and the rest open wall,
+// and the lip comes and goes over this many metres. (So its longest barrel is
+// one section's: about 94 m of lip and the tube's own length, under 17 s)
+const SEC_TUBE = 0.66, SEC_EDGE = 10;
+// the surf is worked out this far from the middle of the wave zone, no further
+const REACH = 560;
 
 // ---- the shape of a breaking wave -------------------------------------------
 // All of it in wave heights (across: the height of the wave; up: the height
@@ -159,7 +173,7 @@ export class Surf {
     this.cz = WAVE_ZONE.z;
     this.waves = [];
     for (let i = 0; i < SURF.max; i++) {
-      this.waves.push({ k: 0, sc: 0, amp: 0, faceW: 9, backW: 16, lp: 0, pd: -1, half: 90, lc: 0, sb: 0, big: 1, set: 0, kind: KINDS.aframe, way: 0, vp: 7.5, curl: 18, hol: 1, lip: 1, pk: 0, tr: 0.1 });
+      this.waves.push({ k: 0, sc: 0, amp: 0, faceW: 9, backW: 16, lp: 0, pd: -1, half: 90, lc: 0, sb: 0, big: 1, set: 0, kind: KINDS.aframe, way: 0, vp: 7.5, curl: 18, hol: 1, lip: 1, pk: 0, tr: 0.1, sec: 0, so: 0 });
     }
     // (Surf School: waves born before this time are the plain kind)
     this.plainUntil = -Infinity;
@@ -170,7 +184,7 @@ export class Surf {
     this.uB = new Float32Array(SURF.max * 4); // lp, pd, half, lc
     this.uC = new Float32Array([this.dx, this.dz, this.cx, this.cz]);
     this.uD = new Float32Array(SURF.max * 4); // vp, curl, hol, pk
-    this.uE = new Float32Array(SURF.max * 4); // lip, tr, 0, 0
+    this.uE = new Float32Array(SURF.max * 4); // lip, tr, sec, so
     for (let i = 0; i < SURF.max; i++) {
       this.uD[i * 4] = 7.5;
       this.uD[i * 4 + 1] = 18;
@@ -220,6 +234,15 @@ export class Surf {
     return e <= 0 ? 0 : e * (1 - w.pk * smooth(0, 0.9 * w.half, Math.abs(l - w.lp)));
   }
 
+  // how much of a lip wave w throws al metres along its crest from its peak
+  // (0..1): all of it, or on a long wall a barrel and then an open wall, over
+  // and over
+  lipAt(w, al) {
+    if (!w.sec) return w.lip;
+    const u = (al + w.so) / w.sec, f = u - Math.floor(u), e = SEC_EDGE / w.sec;
+    return w.lip * (1 - smooth(SEC_TUBE - e, SEC_TUBE, f) * (1 - smooth(1 - e, 1, f)));
+  }
+
   // work out which waves are alive at time t and where they are
   update(t) {
     if (t === this._t) return;
@@ -257,6 +280,7 @@ export class Surf {
       w.tr = K.tr;
       if (K.plain) {
         w.way = 0;
+        w.sec = w.so = 0;
         w.lp = (hash(k, 4) - 0.5) * 100; // where it peaks
         w.lc = w.lp * 0.4 + (hash(k, 5) - 0.5) * 30; // middle of the crest
         w.half = 65 + hash(k, 6) * 55; // half the crest length before it fades
@@ -267,9 +291,17 @@ export class Surf {
         // there could be: the crest is no longer than that allows
         const far = TUBE_MAX * w.vp - 25;
         let half = lerp(K.half[0], K.half[1], hash(k, 6)) * SURF.lenK;
+        // (a long wall: as long as the break has room to run before the wave
+        // dies at the end of the zone, and no longer than the zone is wide)
+        if (K.fit) {
+          const run = ((SURF.endS - 90 - sb) / SURF.c) * w.vp;
+          const room = Math.sqrt(Math.max(0, REACH * REACH - Math.max(SURF.spawnS * SURF.spawnS, SURF.endS * SURF.endS))) - 50 - K.shift / 2;
+          half = Math.max(half, Math.min((run * (0.88 + 0.1 * hash(k, 6)) - 12) / 2, room));
+        }
         let off; // the peak, from the middle of the crest
         if (K.peak >= 1) {
-          half = Math.min(half, (far - 12) / 2);
+          // (one in sections is as long as it likes: no one barrel of it is)
+          if (!K.sec) half = Math.min(half, (far - 12) / 2);
           off = -way * (half + 12);
         } else if (K.peak > 0) {
           const f = K.peak * (0.8 + 0.4 * hash(k, 4));
@@ -281,6 +313,9 @@ export class Surf {
         }
         w.way = way;
         w.half = half;
+        // (in sections only if it is longer than one tube may be)
+        w.sec = K.sec && 2 * half + 12 > far ? lerp(K.sec[0], K.sec[1], hash(k, 14)) : 0;
+        w.so = w.sec * hash(k, 15);
         w.lc = (hash(k, 5) - 0.5) * K.shift; // middle of the crest
         w.lp = w.lc + off; // where it peaks
       }
@@ -309,6 +344,8 @@ export class Surf {
       this.uD[i * 4 + 3] = w.pk;
       this.uE[i * 4] = w.lip;
       this.uE[i * 4 + 1] = w.tr;
+      this.uE[i * 4 + 2] = w.sec;
+      this.uE[i * 4 + 3] = w.so;
     }
   }
 
@@ -335,7 +372,7 @@ export class Surf {
     out.w = null;
     const rx = x - this.cx;
     const rz = z - this.cz;
-    if (rx * rx + rz * rz > 560 * 560) return out;
+    if (rx * rx + rz * rz > REACH * REACH) return out;
     this.update(t);
     const s = rx * this.dx + rz * this.dz;
     const l = rx * this.nx + rz * this.nz;
@@ -355,6 +392,7 @@ export class Surf {
       // goes part of the way there
       const kr = w.pd >= 0 ? (al > w.pd ? 1 - smooth(0, 40, al - w.pd) : 1) * smooth(0, 7, w.pd) : 0;
       const k = kr * w.hol;
+      const lv = w.sec ? this.lipAt(w, al) : w.lip;
       const fw = w.faceW;
       const Aw = Math.max(w.amp, 0.3);
       const ct = 2.2 * fw + (1.3 * Aw - 2.2 * fw) * k;
@@ -385,13 +423,13 @@ export class Surf {
         const ql = (SHAPE.land * Math.sqrt(Aw / G) * w.vp) / w.curl;
         const xh = sl / Aw;
         const back = 1.3 + (0.2 - 1.3) * smooth(ql, 1.25, q);
-        const fl = w.lip * smooth(ql * 0.9, ql * 1.15, q) * smooth(back - 0.25, back + 0.15, xh) * (1 - smooth(1.7, 2.3, xh)) * (1 - c);
+        const fl = lv * smooth(ql * 0.9, ql * 1.15, q) * smooth(back - 0.25, back + 0.15, xh) * (1 - smooth(1.7, 2.3, xh)) * (1 - c);
         if (fl > foam) foam = fl;
         // a wave with no lip spills: white water tumbling down its face from
         // the crest, further down the longer it has been breaking
-        if (!w.lip) {
+        if (lv < 1) {
           const reach = 0.25 + 1.1 * smooth(0, 1.4, q);
-          const sp = smooth(0, 0.25, q) * (1 - c) * smooth(-0.25, 0, xh) * (1 - smooth(reach - 0.2, reach + 0.1, xh));
+          const sp = (1 - lv) * smooth(0, 0.25, q) * (1 - c) * smooth(-0.25, 0, xh) * (1 - smooth(reach - 0.2, reach + 0.1, xh));
           if (sp > foam) foam = sp;
         }
       }
@@ -404,7 +442,7 @@ export class Surf {
         out.w = w;
         out.sl = sl;
         out.k = k;
-        out.kl = kr * w.lip;
+        out.kl = kr * lv;
         out.A = Aw;
         out.H = w.amp * env;
         out.d = d;
@@ -500,13 +538,23 @@ float surfBowl(float x) {
   float c = (${f(SHAPE.xE)} - x) / ${f(SHAPE.bA)};
   return ${f(SHAPE.bB)} * (1.0 - sqrt(1.0 - c * c));
 }
+// how much of a lip a wave throws al metres along its crest from its peak:
+// all of it, or on a long wall (E.z: the length of one of its sections, E.w:
+// where they start) a barrel and then an open wall, over and over: Surf.lipAt
+float surfLip(vec4 E, float al) {
+  float n = max(E.z, 1.0);
+  float u = fract((al + E.w) / n);
+  float e = ${f(SEC_EDGE)} / n;
+  return E.x * (1.0 - step(0.5, E.z) * smoothstep(${f(SEC_TUBE)} - e, ${f(SEC_TUBE)}, u) * (1.0 - smoothstep(1.0 - e, 1.0, u)));
+}
 // how tall a wave's crest is l metres along it (1 at its peak): Surf.env
 float surfEnv(vec4 B, vec4 D, float l) {
   return (1.0 - smoothstep(B.z, B.z + 50.0, abs(l - B.w))) * (1.0 - D.w * smoothstep(0.0, 0.9 * B.z, abs(l - B.x)));
 }
 // one wave: A = (crest position, height, face width, back width), B = (peak,
 // peel distance, half length, middle), D = (peel speed, tube length, how
-// hollow, how much lower at its shoulders), E = (throws a lip, trough depth);
+// hollow, how much lower at its shoulders), E = (throws a lip, trough depth,
+// the length of its sections, where they start);
 // sl = metres in front of its crest, l = metres along it
 float surfWave(vec4 A, vec4 B, vec4 D, vec4 E, float sl, float l, out float foam) {
   foam = 0.0;
@@ -540,10 +588,11 @@ float surfWave(vec4 A, vec4 B, vec4 D, vec4 E, float sl, float l, out float foam
     float ql = ${f(SHAPE.land)} * sqrt(Aw / ${f(G)}) * D.x / D.y;
     float xh = sl / Aw;
     float back = mix(1.3, 0.2, smoothstep(ql, 1.25, q));
-    foam = max(foam, E.x * smoothstep(ql * 0.9, ql * 1.15, q) * smoothstep(back - 0.25, back + 0.15, xh) * (1.0 - smoothstep(1.7, 2.3, xh)) * (1.0 - c));
-    if (E.x < 0.5) {
+    float lv = surfLip(E, al);
+    foam = max(foam, lv * smoothstep(ql * 0.9, ql * 1.15, q) * smoothstep(back - 0.25, back + 0.15, xh) * (1.0 - smoothstep(1.7, 2.3, xh)) * (1.0 - c));
+    if (lv < 1.0) {
       float reach = 0.25 + 1.1 * smoothstep(0.0, 1.4, q);
-      foam = max(foam, smoothstep(0.0, 0.25, q) * (1.0 - c) * smoothstep(-0.25, 0.0, xh) * (1.0 - smoothstep(reach - 0.2, reach + 0.1, xh)));
+      foam = max(foam, (1.0 - lv) * smoothstep(0.0, 0.25, q) * (1.0 - c) * smoothstep(-0.25, 0.0, xh) * (1.0 - smoothstep(reach - 0.2, reach + 0.1, xh)));
     }
   }
   foam *= env;
@@ -552,7 +601,7 @@ float surfWave(vec4 A, vec4 B, vec4 D, vec4 E, float sl, float l, out float foam
 float surfField(vec2 p, out float foam) {
   foam = 0.0;
   vec2 r = p - uSurfC.zw;
-  if (dot(r, r) > 560.0 * 560.0) return 0.0;
+  if (dot(r, r) > ${f(REACH)} * ${f(REACH)}) return 0.0;
   float s = dot(r, uSurfC.xy);
   float l = dot(r, vec2(-uSurfC.y, uSurfC.x));
   float hsum = 0.0;
@@ -575,7 +624,7 @@ float surfField(vec2 p, out float foam) {
 float surfCut(vec2 p) {
   vec2 r = p - uSurfC.zw;
   float cut = 0.0;
-  if (dot(r, r) <= 560.0 * 560.0) {
+  if (dot(r, r) <= ${f(REACH)} * ${f(REACH)}) {
     float s = dot(r, uSurfC.xy);
     float l = dot(r, vec2(-uSurfC.y, uSurfC.x));
     for (int i = 0; i < SURF_MAX; i++) {
@@ -594,7 +643,7 @@ float surfCut(vec2 p) {
 // (as it was worked out at first, for a test start: probe.js)
 bool surfCutOld(vec2 p) {
   vec2 r = p - uSurfC.zw;
-  if (dot(r, r) > 560.0 * 560.0) return false;
+  if (dot(r, r) > ${f(REACH)} * ${f(REACH)}) return false;
   float s = dot(r, uSurfC.xy);
   float l = dot(r, vec2(-uSurfC.y, uSurfC.x));
   for (int i = 0; i < SURF_MAX; i++) {

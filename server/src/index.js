@@ -3,7 +3,7 @@
 // The game posts JSON as plain text, with the login token inside it: that way
 // the browser never has to ask permission first (a "preflight"), which would
 // double the number of requests.
-import { Room, ROOM_MAX } from './room.js';
+import { Room, roomMax } from './room.js';
 import { testPage, resetPage, backupPage } from './pages.js';
 import { signUp, logIn, logOut, forgot, reset, swap, moveCode, arrive, backup, backupOk, find, resetFor, signed } from './auth.js';
 import { me, save } from './saves.js';
@@ -66,6 +66,7 @@ const POST = {
   '/admin/find': (env, b) => find(env, b),
   '/admin/reset': (env, b, ip, ctx, url) => resetFor(env, b, url.origin),
   '/admin/watch': atDesk('watch', desk.list),
+  '/admin/online': atDesk('online', desk.online),
   '/admin/fine': atDesk('fine', desk.fine),
   '/admin/power': atDesk('power', desk.power),
   '/admin/look': atDesk('look', desk.look),
@@ -105,7 +106,7 @@ export default {
           const name = path.slice(6);
           if (req.headers.get('upgrade') !== 'websocket') return new Response('websocket only', { status: 426 });
           if (!from) return new Response('not from here', { status: 403 });
-          if (!Object.hasOwn(ROOM_MAX, name)) return new Response('no such room', { status: 404 });
+          if (!roomMax(name)) return new Response('no such room', { status: 404 });
           return env.ROOM.get(env.ROOM.idFromName(name), { locationHint: 'oc' }).fetch(req);
         }
         if (Object.hasOwn(GET, path)) {

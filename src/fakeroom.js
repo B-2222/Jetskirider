@@ -78,6 +78,8 @@ export function makeFakeRoom() {
   const joined = new Map();
   return {
     ...lobby,
+    // (it makes any room it is asked for, like the server with a lobby for each map)
+    serverV: () => 2,
     join(name) {
       if (!joined.has(name)) {
         const r = room('jr-fake-' + name, me);
