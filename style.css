@@ -2428,6 +2428,9 @@ body:has(#site):has(#nogo:not([hidden]):not(.late)) #nogo { position: relative; 
 #menu.in-locker > :not(#locker):not(#passScreen):not(#shopScreen) { visibility: hidden; }
 #locker { position: fixed; inset: 0; z-index: 27; display: grid; grid-template-columns: minmax(420px, 640px) minmax(0, 1fr); animation: ms-in 0.18s ease-out; }
 .lk-panel { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; background: linear-gradient(180deg, rgba(5, 20, 29, 0.95), rgba(4, 18, 26, 0.985)); border-right: 1px solid var(--line); box-shadow: 18px 0 44px rgba(0, 0, 0, 0.38); padding-left: env(safe-area-inset-left, 0px); }
+/* (one column that never grows past the panel: a long line in the heading was
+   pushing CUSTOMISE off the edge of an upright phone) */
+.lk-panel { grid-template-columns: minmax(0, 1fr); }
 .lk-stage { position: relative; min-width: 0; min-height: 0; pointer-events: none; }
 .lk-try { position: absolute; left: 50%; top: max(16px, env(safe-area-inset-top, 0px)); transform: translateX(-50%); max-width: 92%; padding: 7px 14px 5px; border-radius: 999px; background: rgba(4, 18, 26, 0.86); border: 1px solid var(--cash); color: var(--cash); font-family: var(--display); font-weight: 800; font-size: 15px; letter-spacing: 0.1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* (what a still craft cannot show: your name tag, your jet colour) */
