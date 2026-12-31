@@ -4,7 +4,7 @@
 import { NEWS_ART } from './newsart.js';
 
 export const NEWS = [
-  { id: 'surfshop', title: 'SURF SHOP', body: 'Ten surfboards that really ride better, up to the $25,000,000 Black Opal. In the STYLE tab.', go: { surfShop: true } },
+  { id: 'surfshop', title: 'SURF SHOP', body: 'Ten surfboards that really ride better, up to the $25,000,000 Black Opal. SURF SHOP, in the bar at the top.', go: { surfShop: true } },
   { id: 'pass', title: 'FREE SEASON PASS', body: 'Summer Swell: 50 tiers of outfits that move, Pearls and the Galaxy wrap, won just by riding. Free for everyone.', go: { tab: 'pass' } },
   { id: 'point', title: 'QUOKKA POINT', body: 'A point break map: ride one wave for over a minute. Longer waves on three more maps too.', go: { tab: 'map' } },
   { id: 'surf', title: 'SURFING, REBUILT', body: 'New waves with real barrels, six kinds of wave, timed airs and two new leaderboards. Stop, tap SURF (or U) and jump in.', go: { help: true } },

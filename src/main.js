@@ -692,7 +692,7 @@ class Game {
     this.full = new FullScreen(this);
     // what you're saving for and every way to earn it; and a new player's first minute
     this.earn = new Earn(this);
-    // (the surf shop: its own screen, surfshop.js)
+    // (the surf shop: a pop-out screen of the garage, and over the water, surfshop.js)
     this.surfShop = new SurfShop(this);
     this.preview = new TryOn(this);
     this.pass = new Pass(this); // the free season pass and Pearls
@@ -2558,6 +2558,7 @@ class Game {
     $('wallet').textContent = c;
     if (this.ui) this.ui.cash.textContent = c;
     if (this.earn) this.earn.refresh();
+    if (this.surfShop) this.surfShop.refresh();
     if (this.state === 'menu') this.refreshMenu();
   }
 
@@ -4379,14 +4380,15 @@ class Game {
     } catch {
       /* ignore */
     }
-    // (PASS and SHOP are not tabs: each opens a screen of its own, passui.js)
-    for (const b of $('menuTabs').children) b.addEventListener('click', () => (b.dataset.pop ? this.pass.show(b.dataset.pop) : this.showTab(b.dataset.tab)));
+    // (PASS, SHOP and SURF SHOP are not tabs: each opens a screen of its own, passui.js and surfshop.js)
+    for (const b of $('menuTabs').children) b.addEventListener('click', () => this.showTab(b.dataset.pop || b.dataset.tab));
     this.showTab(last === 'pass' || last === 'shop' ? 'garage' : last);
   }
 
   showTab(name) {
     // (the season pass and the Pearl shop have screens of their own: passui.js)
     if ((name === 'pass' || name === 'shop') && this.pass) return void this.pass.show(name);
+    if (name === 'surf' && this.surfShop) return void this.surfShop.open();
     if (!document.querySelector('.tab[data-tab="' + name + '"]')) name = 'garage';
     this.menuTab = name;
     $('menu').dataset.tab = name;
@@ -5297,6 +5299,8 @@ class Game {
     if (this.bikeSchool) this.bikeSchool.pause();
     if (this.photo && this.photo.on) this.photo.exit();
     if (this.walker) this.endWalk();
+    // (the surf shop, open over the water: shut, it opens again as one of the garage's screens)
+    if (this.surfShop && this.surfShop.isOpen) this.surfShop.close();
     if (this.surf.on) this.surf.stop(true);
     // back in the garage after a proper ride: a natural break for an ad
     if (this.state === 'ride' && performance.now() - (this.rideAt || 0) > 60000) this.breakAd();
@@ -6276,19 +6280,22 @@ class Game {
   // the menu: a slow orbit round your craft, or (on the RIDER tab) close on
   // you. The picture is shifted so you sit in the clear middle of the screen,
   // between the open tab and the right-hand column.
-  // a pop-out screen over the menu: CUSTOMISE, the season pass or the Pearl shop
+  // a pop-out screen over the menu: CUSTOMISE, the season pass, the Pearl shop or the surf shop
   get popOpen() {
-    return (!!this.locker && this.locker.isOpen) || (!!this.pass && this.pass.isOpen);
+    return (!!this.locker && this.locker.isOpen) || (!!this.pass && this.pass.isOpen) || (!!this.surfShop && this.surfShop.inMenu);
   }
 
   closePop() {
     if (this.locker && this.locker.isOpen) this.locker.close();
     if (this.pass && this.pass.isOpen) this.pass.close();
+    if (this.surfShop && this.surfShop.inMenu) this.surfShop.close();
   }
 
   // (the one that is open: { stage: its clear space, kind: what is being looked at }, or null)
   popOut() {
     if (this.locker && this.locker.isOpen) return { stage: $('lkStage'), kind: this.locker.kind };
+    // (the surf shop: a surfboard held up where your craft is, surfshop.js)
+    if (this.surfShop && this.surfShop.inMenu) return this.surfShop.stage();
     return this.pass ? this.pass.stage() : null;
   }
 
@@ -6336,6 +6343,9 @@ class Game {
       lookAt.set(hp.x, hp.y - mid, hp.z);
     } else if (tr && this.preview.camera(des, lookAt, big)) {
       fov = 46;
+    } else if (lk && pop.board && pop.board.camera(des, lookAt, sr, dt)) {
+      // (the surf shop: the board you are looking at, turning in the clear space)
+      fov = 34;
     } else {
       c.orbit += dt * 0.22;
       let r = (this.mobile || innerWidth < 760 ? 7.2 : 8.2) * big;
@@ -6362,7 +6372,7 @@ class Game {
     let tx = 0, ty = 0;
     if (sr) {
       tx = sr.left + sr.width / 2 - W / 2;
-      ty = sr.top + sr.height * (riderTab ? 0.5 : 0.55) - H / 2;
+      ty = sr.top + sr.height * (riderTab || (lk && pop.board) ? 0.5 : 0.55) - H / 2;
     }
     const o = this._stageOff || (this._stageOff = { x: 0, y: 0 });
     const ko = snap ? 1 : 1 - Math.exp(-dt * 5);

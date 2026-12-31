@@ -1,12 +1,23 @@
 // The surf shop: every surfboard there is, what each one is good at, and the
-// ones you can buy. One screen of its own (it makes its own page elements,
-// and its styles are one block at the end of style.css), opened from the
-// SURF SHOP panel in the garage's STYLE tab and from the board's name on the
-// water. It changes nothing about how a board rides: it shows the numbers
-// surfboards.js has, and buys and picks boards through career.js and
-// surfmode.js.
+// ones you can buy. A pop-out screen in the look of CUSTOMISE and the Pearl
+// shop (the lk- styles in style.css; its own are one block at the end): the
+// boards as tiles on the left, and in the clear space the board you are
+// looking at, over its six bars.
+//
+// In the garage it is one of the menu's pop-out screens (main.js popOut): the
+// board is a model, turning where the craft usually sits. On the water (the
+// board's name in the surfing panel) the same screen lies over the game, with
+// a picture of the board in place of the model.
+//
+// It makes its own page elements. Its ways in from the garage are in
+// index.html: SURF SHOP in the bar at the top and in the STYLE tab, and the
+// buttons that hop here from CUSTOMISE and the Pearl shop. It changes nothing
+// about how a board rides: it shows the numbers surfboards.js has, and buys
+// and picks boards through career.js and surfmode.js.
 
+import * as THREE from 'three';
 import { BOARDS, TIERS, RATED, rate, halfWidth, boardPaint } from './surfboards.js';
+import { buildBoard } from './surfmodel.js';
 import { money } from './career.js';
 
 const $ = (id) => document.getElementById(id);
@@ -19,6 +30,9 @@ const el = (tag, cls, text) => {
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const FINS = { 1: 'single fin', 2: 'twin fin', 3: 'thruster' };
 const TAILS = { squash: 'squash tail', swallow: 'swallow tail', pin: 'pin tail', square: 'square tail' };
+// (what each shelf of the shop is, under its heading)
+const SHELF = ['Everyone has these four', 'A first step up: each a little better at one thing', 'Made for one job, and clearly better at it', 'The best there are: hours and hours of waves each'];
+const FOV = 34; // the camera's, when it looks at a board (main.js menuCamera)
 
 // --- a board's picture: seen from above, tail to the left ---------------------
 // Painted from the same paint the 3D board wears (surfboards.js boardPaint),
@@ -85,43 +99,73 @@ export function boardPicture(b, W, H) {
   return cv;
 }
 
+// (the little pictures on the buttons that hop between the pop-out screens)
+const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+const SHIRT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 3.5 12 5.2l3.5-1.7 5 3.8-2.8 3.2-1.9-1.3V21H8.2V9.2l-1.9 1.3-2.8-3.2z"/></svg>';
+const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.6l-5.2 2.8 1-5.9L3.5 9.4l5.9-.8z"/></svg>';
+const BAG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8.5h14l-1.1 11.5H6.1z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/></svg>';
+
 export class SurfShop {
   constructor(game) {
     this.g = game;
+    this.where = ''; // 'menu': a pop-out screen of the garage; 'ride': over the game; '': shut
     this.sel = null; // the board being looked at
-    this.armed = null; // BUY pressed once: press again to pay
+    this.armed = false; // BUY pressed once: press again to pay
+    this.model = null; // (in the garage) the board on show
+    this.spin = 0;
     const box = el('div');
     box.id = 'surfShop';
     box.hidden = true;
-    box.innerHTML = `<div class="pick-panel ss-panel" role="dialog" aria-label="Surf shop">
-      <div class="ss-head"><h2>SURF SHOP</h2><span class="ss-cash"><span class="lbl">CASH</span><b id="ssCash">$0</b></span><button class="earn-x" id="ssX" type="button" aria-label="Close">✕</button></div>
-      <div class="ss-body">
-        <div class="ss-list" id="ssList" role="listbox" aria-label="Surfboards"></div>
-        <div class="ss-card" id="ssCard">
-          <div class="ss-pic" id="ssPic"></div>
-          <div class="ss-name"><b id="ssName"></b><span class="ss-tier" id="ssTier"></span></div>
-          <div class="ss-facts" id="ssFacts"></div>
-          <p class="ss-about" id="ssAbout"></p>
-          <div class="ss-bars" id="ssBars"></div>
-          <div class="ss-buy"><button class="go small" id="ssAct" type="button"></button><small id="ssNote"></small></div>
-        </div>
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-labelledby', 'ssTitle');
+    box.innerHTML = `<div class="lk-panel ss-panel">
+      <header class="lk-top">
+        <button class="ms-back" id="ssBack" type="button" aria-label="Back">${BACK}<span>BACK</span></button>
+        <div class="lk-head"><h2 id="ssTitle">SURF SHOP</h2><p id="ssSum"></p></div>
+        <b class="lk-cash" id="ssCash" title="Your cash">$0</b>
+      </header>
+      <div class="lk-filters ss-bar">
+        <span class="hops"><button type="button" class="hop" id="ssToLocker">${SHIRT}<span>CUSTOMISE</span></button><button type="button" class="hop" id="ssToPass">${STAR}<span><i>SEASON </i>PASS</span></button><button type="button" class="hop" id="ssToShop">${BAG}<span><i>PEARL </i>SHOP</span></button></span>
+        <small class="ss-tip">Sitting or paddling, <kbd>Q</kbd> and <kbd>E</kbd> (BOARD on a phone) swap between your boards</small>
+      </div>
+      <div class="lk-grid" id="ssGrid"></div>
+      <footer class="lk-foot">
+        <div class="lk-sel"><span><b id="ssSelName"></b><i id="ssSelTag"></i></span><small id="ssSelHow"></small></div>
+        <button class="lk-act" id="ssAct" type="button">BUY</button>
+      </footer>
+    </div>
+    <div class="lk-stage ss-stage" id="ssStage">
+      <div class="ss-clear" id="ssClear"><div class="ss-pic" id="ssPic"></div></div>
+      <div class="ss-card" id="ssCard">
+        <div class="ss-name"><b id="ssName"></b><span class="ss-tier" id="ssTier"></span></div>
+        <div class="ss-facts" id="ssFacts"></div>
+        <p class="ss-about" id="ssAbout"></p>
+        <div class="ss-bars" id="ssBars"></div>
       </div>
     </div>`;
     $('app').appendChild(box);
     this.box = box;
     box.addEventListener('pointerdown', (e) => e.stopPropagation());
-    box.addEventListener('click', (e) => {
-      if (e.target === box) this.close();
-    });
-    $('ssX').addEventListener('click', () => this.close());
+    // (over the game: a tap beside the panel shuts it)
+    $('ssStage').addEventListener('click', () => this.close());
+    $('ssBack').addEventListener('click', () => this.close());
     $('ssAct').addEventListener('click', () => this.act());
-    $('ssList').addEventListener('click', (e) => {
-      const b = e.target.closest('.ss-row');
+    $('ssGrid').addEventListener('click', (e) => {
+      const b = e.target.closest('.lk-item');
       if (b) this.pick(b.dataset.id);
     });
+    // across to the other pop-out screens, and from them to here
+    const hop = (id, go) => {
+      const b = $(id);
+      if (b) b.addEventListener('click', go);
+    };
+    hop('ssToLocker', () => (this.close(), this.g.locker.open()));
+    hop('ssToPass', () => (this.close(), this.g.pass.show('pass')));
+    hop('ssToShop', () => (this.close(), this.g.pass.show('shop')));
+    for (const id of ['lkToSurf', 'shToSurf', 'btnStyleSurf']) hop(id, () => this.open());
     // the six bars: made once, filled in by pick()
     this.bars = RATED.map(([k, label]) => {
-      const row = el('div', 'ss-bar');
+      const row = el('div', 'ss-bar-row');
       row.appendChild(el('span', '', label));
       const track = el('div', 'ss-track');
       const fill = el('i'), mark = el('u');
@@ -132,22 +176,16 @@ export class SurfShop {
       $('ssBars').appendChild(row);
       return { k, fill, mark, num, row };
     });
-
-    // the way in from the garage: a panel at the top of the STYLE tab
-    const crate = $('cratePanel');
-    if (crate) {
-      const p = el('div', 'crate-panel ss-door');
-      p.innerHTML = '<div class="ss-door-pic" aria-hidden="true"></div><div class="crate-info"><b>SURF SHOP</b><small id="ssDoorNote"></small></div><div class="crate-actions"><button class="go small" id="btnSurfShop" type="button">OPEN</button></div>';
-      crate.parentNode.insertBefore(p, crate);
-      // (a copy: the list's own picture of this board is one canvas, and a
-      // canvas can only be in one place)
-      const pic = boardPicture(BOARDS.find((b) => b.id === 'willy') || BOARDS[0], 264, 68);
+    // (the STYLE tab's way in wears a board. A copy: the tile's own picture of
+    // it is one canvas, and a canvas can only be in one place)
+    const pic = $('styleSurfPic');
+    if (pic) {
+      const from = boardPicture(BOARDS.find((b) => b.id === 'willy') || BOARDS[0], 264, 68);
       const cv = document.createElement('canvas');
-      cv.width = pic.width;
-      cv.height = pic.height;
-      cv.getContext('2d').drawImage(pic, 0, 0);
-      p.querySelector('.ss-door-pic').appendChild(cv);
-      $('btnSurfShop').addEventListener('click', () => this.open());
+      cv.width = from.width;
+      cv.height = from.height;
+      cv.getContext('2d').drawImage(from, 0, 0);
+      pic.appendChild(cv);
     }
     // and from the water: the board's name in the surfing panel
     const name = $('surfBoard');
@@ -157,11 +195,16 @@ export class SurfShop {
       name.addEventListener('pointerdown', (e) => e.stopPropagation());
       name.addEventListener('click', () => this.open());
     }
-    this.doorNote();
+    this.note();
   }
 
   get isOpen() {
-    return !this.box.hidden;
+    return !!this.where;
+  }
+
+  // open as one of the garage's pop-out screens (main.js popOpen)
+  get inMenu() {
+    return this.where === 'menu';
   }
 
   owns(b) {
@@ -173,12 +216,13 @@ export class SurfShop {
     return this.g.surf.myBoard();
   }
 
-  doorNote() {
-    const n = $('ssDoorNote');
-    if (!n) return;
+  // how many of the shop's boards are yours, in a line (the STYLE tab's way in)
+  note() {
     const shop = BOARDS.filter((b) => b.price > 0);
     const have = shop.filter((b) => this.owns(b)).length;
-    n.textContent = have ? `You have ${have} of ${shop.length} shop boards. Faster, looser, higher, deeper: each one rides its own way` : `${shop.length} surfboards that really ride better: faster, tighter turns, higher airs, deeper barrels, bigger waves`;
+    const n = $('styleSurfNote');
+    if (n) n.textContent = have ? `You have ${have} of ${shop.length} shop boards · riding the ${this.riding().short}` : `${shop.length} surfboards that really ride better`;
+    return have;
   }
 
   // id: the board to show first (else the one you ride)
@@ -186,67 +230,104 @@ export class SurfShop {
     const g = this.g;
     if (g.surfSchool && g.surfSchool.on) return g.showHint('Finish or leave Surf School first (✕ on the card).', 2.4);
     if (g.photo && g.photo.on) return;
-    g.closeChat?.();
-    g.closeRaces?.();
-    this.armed = null;
+    const menu = g.state === 'menu';
+    if (this.where && this.where !== (menu ? 'menu' : 'ride')) this.close();
+    if (menu) {
+      if (g.locker && g.locker.isOpen) g.locker.close();
+      if (g.pass && g.pass.isOpen) g.pass.close();
+      $('menu').classList.add('in-locker');
+      g.snapStage = true;
+    } else {
+      g.closeChat?.();
+      g.closeRaces?.();
+    }
+    this.where = menu ? 'menu' : 'ride';
+    this.box.dataset.where = this.where;
     this.box.hidden = false;
-    this.renderList();
-    this.pick((id && BOARDS.find((b) => b.id === id) ? id : null) || (this.sel && this.sel.id) || this.riding().id);
-    const row = this.box.querySelector('.ss-row.sel');
-    if (row) row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    if (g.input.usingGamepad) g.setPadFocus($('ssAct'));
+    this.armed = false;
+    clearTimeout(this.armT);
+    this.sel = (id && BOARDS.find((b) => b.id === id)) || this.sel || this.riding();
+    this.draw();
+    const on = $('ssGrid').querySelector('.lk-item.sel');
+    if (on) {
+      on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      on.focus({ preventScroll: true });
+      if (g.input.usingGamepad) g.setPadFocus(on);
+    }
   }
 
   close() {
-    if (this.box.hidden) return;
+    if (!this.where) return;
+    const g = this.g, menu = this.where === 'menu';
+    this.where = '';
     this.box.hidden = true;
-    this.armed = null;
-    this.doorNote();
+    this.armed = false;
+    clearTimeout(this.armT);
+    this.drop();
+    this.note();
+    if (menu) {
+      $('menu').classList.remove('in-locker');
+      g.snapStage = true;
+      if (g.state === 'menu') g.refreshMenu();
+    }
   }
 
-  renderList() {
-    const list = $('ssList');
-    const C = this.g.career, mine = this.riding();
-    list.textContent = '';
-    let tier = -1;
-    for (const b of BOARDS) {
-      const t = b.tier || 0;
-      if (t !== tier) {
-        tier = t;
-        list.appendChild(el('div', 'ss-sep t' + t, t ? TIERS[t] + ' BOARDS' : 'FREE BOARDS'));
+  // (cash or what you own changed while it is open)
+  refresh() {
+    if (this.where) this.draw();
+  }
+
+  // ------------------------------------------------------------------ the tiles
+  draw() {
+    const g = this.g, C = g.career;
+    const grid = $('ssGrid'), mine = this.riding();
+    const keep = grid.scrollTop;
+    grid.textContent = '';
+    for (let t = 0; t < TIERS.length; t++) {
+      const list = BOARDS.filter((b) => (b.tier || 0) === t);
+      if (!list.length) continue;
+      const h = el('h4', 'lk-sec t' + t);
+      h.append(el('b', '', t ? TIERS[t] + ' BOARDS' : 'FREE BOARDS'), el('small', '', SHELF[t] || ''), el('i', '', t ? list.filter((b) => this.owns(b)).length + '/' + list.length : ''));
+      const tiles = el('div', 'lk-tiles');
+      for (const b of list) {
+        const own = this.owns(b);
+        const it = el('button', 'lk-item ss-item t' + t);
+        it.type = 'button';
+        it.dataset.id = b.id;
+        it.dataset.state = b === mine ? 'worn' : own ? 'owned' : C.cash >= b.price ? 'buy' : 'poor';
+        const sw = el('span', 'lk-sw ss-sw');
+        sw.appendChild(boardPicture(b, 264, 68));
+        if (b === mine) sw.appendChild(el('i', 'lk-on', 'ON'));
+        it.append(sw, el('b', '', b.short), el('small', '', b === mine ? 'RIDING' : own ? (b.price ? 'YOURS' : 'FREE') : money(b.price)));
+        it.classList.toggle('sel', b === this.sel);
+        tiles.appendChild(it);
       }
-      const row = el('button', 'ss-row t' + t);
-      row.type = 'button';
-      row.dataset.id = b.id;
-      row.setAttribute('role', 'option');
-      const pic = el('span', 'ss-thumb');
-      pic.appendChild(boardPicture(b, 168, 44));
-      const own = this.owns(b);
-      row.append(pic, el('span', 'ss-rn', b.short), el('span', 'ss-rp', b === mine ? 'RIDING' : own ? (b.price ? 'YOURS' : 'FREE') : money(b.price)));
-      row.classList.toggle('own', own);
-      row.classList.toggle('riding', b === mine);
-      row.classList.toggle('poor', !own && C.cash < b.price);
-      list.appendChild(row);
+      grid.append(h, tiles);
     }
+    grid.scrollTop = keep;
     $('ssCash').textContent = money(C.cash);
+    const shop = BOARDS.filter((b) => b.price > 0);
+    const have = shop.filter((b) => this.owns(b)).length;
+    $('ssSum').textContent = (have ? `You own ${have} of ${shop.length} shop boards` : `${shop.length} boards that really ride better`) + ' · riding the ' + mine.short;
+    this.show();
   }
 
   pick(id) {
     const b = BOARDS.find((x) => x.id === id) || BOARDS[0];
-    if (this.sel !== b) this.armed = null;
-    this.sel = b;
-    for (const r of $('ssList').children) {
-      const on = r.dataset && r.dataset.id === b.id;
-      if (r.classList.contains('ss-row')) {
-        r.classList.toggle('sel', on);
-        r.setAttribute('aria-selected', on ? 'true' : 'false');
-      }
+    if (this.sel !== b) {
+      this.armed = false;
+      clearTimeout(this.armT);
     }
-    const pic = $('ssPic');
-    pic.textContent = '';
-    pic.appendChild(boardPicture(b, 720, 150));
-    $('ssName').textContent = b.name;
+    this.sel = b;
+    for (const r of $('ssGrid').querySelectorAll('.lk-item')) r.classList.toggle('sel', r.dataset.id === b.id);
+    this.show();
+  }
+
+  // the board being looked at: its card, its bars, the footer, and the model
+  show() {
+    const b = this.sel || this.riding();
     const t = b.tier || 0;
+    $('ssName').textContent = b.name;
     const tier = $('ssTier');
     tier.textContent = t ? TIERS[t] : 'FREE';
     tier.className = 'ss-tier t' + t;
@@ -264,34 +345,46 @@ export class SurfShop {
       B.row.classList.toggle('up', !!M && v > M[B.k] + 0.05);
       B.row.classList.toggle('down', !!M && v < M[B.k] - 0.05);
     }
-    this.button();
+    // (in the garage the board itself is there, turning: over the game, its picture)
+    const pic = $('ssPic');
+    pic.textContent = '';
+    if (this.where === 'ride') pic.appendChild(boardPicture(b, 720, 150));
+    else if (this.where === 'menu') this.stand(b);
+    this.foot();
   }
 
-  // the big button, and the line under it
-  button() {
+  // the footer: the board's name, a line about it, and the big button
+  foot() {
     const b = this.sel, C = this.g.career;
-    const act = $('ssAct'), note = $('ssNote');
+    if (!b) return;
+    const t = b.tier || 0;
+    $('ssSelName').textContent = b.name;
+    const tag = $('ssSelTag');
+    tag.textContent = t ? TIERS[t] : 'FREE';
+    tag.className = 't' + t;
+    const act = $('ssAct'), how = $('ssSelHow');
     const mine = this.riding();
-    act.className = 'go small';
+    const short = b.price - C.cash;
     act.disabled = false;
+    act.classList.toggle('buy', !this.owns(b));
+    act.classList.toggle('arm', this.armed && !this.owns(b));
     if (b === mine) {
-      act.textContent = 'RIDING THIS';
+      act.textContent = 'RIDING';
       act.disabled = true;
-      note.textContent = 'In the water, Q and E (the BOARD buttons on a phone) swap between your boards while you sit or paddle.';
+      how.textContent = b.price ? 'Yours, and the one you paddle out on.' : 'Free, and the one you paddle out on.';
     } else if (this.owns(b)) {
       act.textContent = 'RIDE THIS BOARD';
-      note.textContent = b.price ? 'Yours to keep.' : 'Free: everyone has this one.';
-    } else if (C.cash < b.price) {
-      act.textContent = 'BUY ' + money(b.price);
-      act.classList.add('poor');
-      note.textContent = 'You need ' + money(b.price - C.cash) + ' more. Every wave you ride pays: the better the score, the more.';
-    } else if (this.armed === b.id) {
-      act.textContent = 'SURE? ' + money(b.price);
-      act.classList.add('armed');
-      note.textContent = 'Press again to buy it. It is yours to keep, on every map.';
+      how.textContent = (b.price ? 'Yours to keep. ' : 'Free: everyone has this one. ') + edgeLine(b, mine);
+    } else if (short > 0) {
+      act.textContent = 'NEED ' + money(short) + ' MORE';
+      act.disabled = true;
+      how.textContent = 'Every wave you ride pays: the better the score, the more. ' + edgeLine(b, mine);
+    } else if (this.armed) {
+      act.textContent = 'SURE? BUY FOR ' + money(b.price);
+      how.textContent = 'Press again to buy it. It is yours to keep, on every map.';
     } else {
       act.textContent = 'BUY ' + money(b.price);
-      note.textContent = edgeLine(b, mine);
+      how.textContent = edgeLine(b, mine);
     }
   }
 
@@ -301,37 +394,122 @@ export class SurfShop {
     if (this.owns(b)) {
       if (g.surf.useBoard(b.id, true)) {
         const up = g.surf.rider && !g.surf.canSwap();
-        g.showHint(`<b>${b.name}</b>. ${up ? 'It is under you the next time you sit on your board.' : b.about}`, 3.5);
+        if (this.where === 'ride') g.showHint(`<b>${b.name}</b>. ${up ? 'It is under you the next time you sit on your board.' : b.about}`, 3.5);
       }
-      this.renderList();
-      this.pick(b.id);
+      this.draw();
       return;
     }
-    if (C.cash < b.price) {
-      g.toast('NOT YET', 'You need ' + money(b.price - C.cash) + ' more for the ' + b.short, 0);
+    if (C.cash < b.price) return;
+    // (a second press, so a slip buys nothing)
+    if (!this.armed) {
+      this.armed = true;
+      this.foot();
+      clearTimeout(this.armT);
+      this.armT = setTimeout(() => {
+        this.armed = false;
+        if (this.where) this.foot();
+      }, 4000);
       return;
     }
-    if (this.armed !== b.id) {
-      this.armed = b.id;
-      this.button();
-      return;
-    }
-    this.armed = null;
+    this.armed = false;
+    clearTimeout(this.armT);
     const r = C.buyBoard(b.id);
     if (r === 'ok') {
       g.surf.useBoard(b.id, true);
       g.toast('NEW BOARD', 'The ' + b.short + ' is yours', 0);
       g.audio?.chime?.('lesson');
-      if (g.state !== 'ride') g.refreshMenu?.();
     } else if (r === 'poor') g.toast('NOT YET', 'You need ' + money(b.price - C.cash) + ' more for the ' + b.short, 0);
-    this.renderList();
-    this.pick(b.id);
-    this.doorNote();
+    this.draw();
+    this.note();
+  }
+
+  // ------------------------------------------- the board on show, in the garage
+  // A model of the board you are looking at, held up over your craft where
+  // the menu's camera can see nothing else, turning about its own length.
+  stand(b) {
+    const g = this.g;
+    if (this.model && this.model.userData.id === b.id) return;
+    this.drop(true);
+    if (!this.pivot) {
+      this.pivot = new THREE.Group();
+      // (its length is the model's x: tipped up or laid flat first, then turned to face you)
+      this.pivot.rotation.order = 'YZX';
+    }
+    const m = buildBoard(b);
+    m.userData.id = b.id;
+    this.model = m;
+    this.lit = -1;
+    this.pivot.add(m);
+    if (!this.pivot.parent) {
+      // (over the craft, high enough that the camera sees only sea and sky behind it)
+      const p = g.phys;
+      this.pivot.position.set(p.px, p.py + 5.4, p.pz);
+      this.bear = g.cam.orbit || 0;
+      this.spin = Math.PI / 2;
+      g.scene.add(this.pivot);
+    }
+  }
+
+  // (swap: another board is about to stand there, so the place is kept)
+  drop(swap) {
+    if (this.model) {
+      const mats = new Set();
+      this.model.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) mats.add(m);
+      });
+      // (their pictures are kept: surfmodel.js paints each board's once)
+      for (const m of mats) m.dispose();
+      this.pivot.remove(this.model);
+      this.model = null;
+    }
+    if (!swap && this.pivot && this.pivot.parent) this.pivot.parent.remove(this.pivot);
+  }
+
+  // For the menu's camera (main.js popOut and menuCamera): the clear space to
+  // aim at, and this screen, which says where to stand.
+  stage() {
+    return { stage: $('ssClear'), kind: 'board', board: this };
+  }
+
+  // Where the menu's camera stands (des) and looks (lookAt) to fill the clear
+  // space sr (a DOMRect, or null) with the board. Called every frame while
+  // the shop is open in the garage: it also turns the board. False: no board.
+  camera(des, lookAt, sr, dt) {
+    const m = this.model, b = this.sel;
+    if (!m || !b || !this.pivot.parent) return false;
+    const g = this.g;
+    const H = innerHeight;
+    const w = sr ? sr.width : innerWidth * 0.5, h = sr ? sr.height : H * 0.6;
+    // how far back, to fit its length one way and its width the other
+    const k = 2 * Math.tan((FOV * Math.PI) / 360);
+    const fit = (long, wide, room) => Math.max((b.L * room * H) / (long * k), (0.95 * H) / (wide * k));
+    // (standing on its tail; lying across where the space is short and wide, as on a phone)
+    const flat = h < 320 && w > h;
+    const d = clamp(flat ? fit(w, h, 1.12) : fit(h, w, 1.24), 2.6, 40);
+    const at = this.pivot.position, a = this.bear;
+    des.set(at.x + Math.cos(a) * d, at.y + d * 0.03, at.z + Math.sin(a) * d);
+    lookAt.copy(at);
+    // its nose up (leaning a little) or to your right, and its deck to you first
+    this.pivot.rotation.set(0, Math.PI / 2 - a, flat ? 0.05 : Math.PI / 2 - 0.1);
+    // (turning about its own length: slowly past its deck and its bottom, quickly past its rails)
+    this.spin += dt * 0.6;
+    m.rotation.x = this.spin + 0.36 * Math.sin(2 * this.spin);
+    // (lit by the sky like everything else, but never left in the dark)
+    const lit = Math.max(0.55, g.sky.time.ambient * 1.05);
+    if (lit !== this.lit) {
+      this.lit = lit;
+      m.traverse((o) => {
+        for (const mt of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) if ('envMapIntensity' in mt) mt.envMapIntensity = lit;
+      });
+    }
+    return true;
   }
 }
 
-// what a board has over the one you ride, in a line (under the BUY button)
+// what a board has over the one you ride, in a line (under its name)
 function edgeLine(b, mine) {
+  if (b === mine) return '';
   const R = rate(b), M = rate(mine);
   const up = RATED.filter(([k]) => R[k] > M[k] + 0.4).sort((x, y) => R[y[0]] - M[y[0]] - (R[x[0]] - M[x[0]])).map(([, label]) => label.toLowerCase());
   if (!up.length) return 'Rides differently from your ' + mine.short + ': compare the bars.';
