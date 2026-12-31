@@ -42,6 +42,7 @@ import { fingerprint, signAct, verifyAct, HELPER_COOLDOWN, HELPER_BANNER_MAX, AC
 import { cleanWords, setRenames, renamed, sameName, reservedName } from './filter.js';
 import { SEA_STATES } from './waves.js';
 import { kv } from './storage.js';
+import { step } from './steps.js';
 import { legendTitle } from './progress.js';
 import { MAP_IDS, mapRooms, roomMap, roomMax, isPrivate, newCode } from './rooms.js';
 
@@ -1495,6 +1496,7 @@ export class Multiplayer {
       const room = await this.room.join(id);
       this.lobby = room;
       this.lobbyId = id;
+      step('lobby');
       this.unsub = room.onPeers((ch) => this.onPeers(ch), () => this.leaveLobby());
       // (which map I am on rides along, so the map screen can count a private lobby's riders too)
       this.room.presence({ lobby: id, mp: this.game.mapId || null }).catch(() => {});
