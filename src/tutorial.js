@@ -500,7 +500,7 @@ export class CarSchool {
         },
         {
           title: 'Pick your 4WD',
-          text: () => 'Now tap <b>4WDS</b> and pick a 4WD you own. Whatever is picked when you press RIDE is what you ride.',
+          text: () => 'Now tap <b>4WDS</b> and pick a 4WD you own. Whatever is picked when you press PLAY is what you ride.',
           hl: '#skiCats, #skiList',
           coach: needMenu,
           check: (t) => {
