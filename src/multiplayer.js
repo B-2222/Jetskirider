@@ -1547,10 +1547,26 @@ export class Multiplayer {
     this.changed();
   }
 
-  // The rider with the lowest peer label keeps the wave clock; everyone else
-  // lines their surf up with it so the same waves break for everybody.
+  // ms added to Date.now() for the shared clock that the waves, the sky and
+  // the weather run on. On our own server it is the server's clock, the same
+  // for every rider whoever is in the lobby, so somebody joining or leaving
+  // never moves it (it used to follow whichever rider had the lowest label:
+  // a newcomer with a lower one handed everybody a new clock, and the sets
+  // and the sky jumped under riders already on a wave).
+  get clockOffset() {
+    const sk = this.room && this.room.clockSkew ? this.room.clockSkew() : null;
+    return sk === null ? this.hostOffset : sk;
+  }
+  set clockOffset(ms) {
+    this.hostOffset = ms;
+  }
+
+  // Without a server clock (the other ways online): the rider with the lowest
+  // peer label keeps the wave clock; everyone else lines their surf up with
+  // it so the same waves break for everybody.
   syncClock() {
     if (!this.lobby) return;
+    if (this.room && this.room.clockSkew && this.room.clockSkew() !== null) return;
     const peers = this.lobby.peers();
     if (!peers.length) return;
     let host = null;
