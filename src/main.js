@@ -27,6 +27,7 @@ import { makeNoiseTexture, makeWaterNormalTexture, makeHeightTexture } from './t
 import { Sky, TIMES } from './sky.js';
 import { Ocean, FoamField } from './water.js';
 import { Spray } from './particles.js';
+import { Telltales } from './telltale.js';
 import { Breakers } from './breakers.js';
 import { SkiEffects } from './effects.js';
 import { JetStream } from './jetstream.js';
@@ -359,6 +360,8 @@ class Game {
     this.breakers = new Breakers({ waves: this.waves, ocean: this.ocean, sky: this.sky, spray: this.spray, foam: this.foam });
     this.breakers.mesh.name = 'breaking waves';
     this.spray.mesh.name = 'spray';
+    this.telltales = new Telltales(this.spray.uniforms);
+    this.scene.add(this.telltales.mesh);
     this.scene.add(this.breakers.mesh);
     this.breakers.camPos = this.camera.position;
     this.box.stage = 'world: surfing, boats, wildlife';
@@ -5477,6 +5480,24 @@ class Game {
     return this.quality && this.quality.lite ? Math.min(1, d * 2) : d;
   }
 
+  // My craft's cooling water (telltale.js): whenever its motor runs, which is
+  // all the time it is out on the water, ticking over too, until a wipeout
+  // pulls the cord.
+  coolingWater(dt) {
+    if (this.isCar || this.carPreview || this.state !== 'ride' || !this.skiGroup.visible) return;
+    const p = this.phys, T = p.tele;
+    const fed = T.pumpLoad > 0.08 || T.nozzleDepth > -0.05;
+    const v = this._cwV || (this._cwV = { x: 0, z: 0 });
+    v.x = p.vx;
+    v.z = p.vz;
+    this.telltales.feed(this.model, this._cw || (this._cw = {}), dt, !this.wipe.on, (T.rpmN - 0.11) / 0.89, fed, v, this.camera.position, this._surfAt, this.splashes);
+  }
+
+  // where cooling water lands it dimples the sea, but not on the light graphics
+  get splashes() {
+    return this.quality.lite ? null : this._splash || (this._splash = { spray: this.spray, foam: this.foam });
+  }
+
   // is the drone the camera right now? (on foot and on a surfboard the
   // cameras are their own; at the wheel of a mate's boat it films that boat)
   droneOn() {
@@ -7825,8 +7846,12 @@ class Game {
       this.model.mScreen.color.setRGB(0.5 * v, 0.9 * v, 1.0 * v);
     }
 
+    // the cooling water squirting out of everybody's motors: mine, then theirs
+    this.telltales.begin(dt);
+    this.coolingWater(dt);
     // other riders, their name tags and the lobby board
     this.mp.update(dt, this.camera.position);
+    this.telltales.end();
     // (on a mate's boat: carried along with it, camera and all)
     this.aboard.sync();
     this.aboard.watch(dt);

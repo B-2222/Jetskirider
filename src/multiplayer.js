@@ -947,6 +947,8 @@ export class Remote {
     this.lastVy = this.vel.y;
     const power = clamp(s.pw || 0, 0, 1);
     const surf = g._surfAt;
+    // their motor's cooling water (telltale.js)
+    if (dist < 75 && this.model) g.telltales.feed(this.model, this._cw || (this._cw = {}), dt, !s.w, tele.rpmN ? (tele.rpmN - 0.11) / 0.89 : power, !air || speed > 3, this.vel, g.camera.position, surf, dist < 25 ? g.splashes : null);
     // a boat: its rooster tail, standing blast and mist come from the same
     // spray code as your own boat, run on what they send (a prop boat has no
     // jet stream of its own; a jet boat keeps one at the core of its tail)

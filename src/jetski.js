@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { MAKER } from './brand.js';
 import { clamp, lerp, smoothstep } from './util.js';
 import { canvasTexture } from './textures.js';
+import { telltaleAt } from './telltale.js';
 
 const STERN = 0.385;
 // Where a rider's hips go (x) so their arms are only a little bent with their
@@ -808,6 +809,18 @@ export class JetskiModel {
       frame.position.set(gx, gy + 0.008, 0);
     }
 
+    // the cooling water's outlet: a little spigot through its starboard flank,
+    // above the bond line (telltale.js squirts the water out of it)
+    {
+      const r = ringFn(0.2), x = P.xOf(0.2), y = lerp(r[5][1], r[6][1], 0.45), z = lerp(r[5][0], r[6][0], 0.45);
+      const spig = add(new THREE.CylinderGeometry(0.011, 0.014, 0.022, 12), mBlack);
+      spig.rotation.x = Math.PI / 2;
+      spig.position.set(x, y, z + 0.006);
+      const o = telltaleAt(x, y, z + 0.018, -0.5, 0.22, 1);
+      group.add(o);
+      this.telltales = [o];
+    }
+
     // --- bow eye, tow hook, drain plugs, fuel cap ----------------------------------
     {
       const eye = add(new THREE.TorusGeometry(0.03, 0.008, 6, 14), mMetal);
@@ -945,6 +958,18 @@ export class JetskiModel {
       const ex = add(new THREE.CylinderGeometry(0.026, 0.026, 0.05, 12, 1, true), mDarkMetal);
       ex.rotation.x = Math.PI / 2;
       ex.position.set(P.xOf(0.1), P.yb(0.1) - 0.06, -(P.bw(0.1) * hb));
+    }
+
+    // the cooling water's outlet: a little spigot through its starboard flank,
+    // above the bond line (telltale.js squirts the water out of it)
+    {
+      const r = ringFn(0.2), x = P.xOf(0.2), y = lerp(r[5][1], r[6][1], 0.45), z = lerp(r[5][0], r[6][0], 0.45);
+      const spig = add(new THREE.CylinderGeometry(0.011, 0.014, 0.022, 12), mBlack);
+      spig.rotation.x = Math.PI / 2;
+      spig.position.set(x, y, z + 0.006);
+      const o = telltaleAt(x, y, z + 0.018, -0.5, 0.22, 1);
+      group.add(o);
+      this.telltales = [o];
     }
 
     // --- handle pole, hinged at the nose, bars at the end ---------------------

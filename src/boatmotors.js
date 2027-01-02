@@ -17,6 +17,7 @@
 
 import * as THREE from 'three';
 import { DEG, tint, merge, box, cyl, tube, soft, profile, canvasTex } from './boatgeo.js';
+import { telltaleAt } from './telltale.js';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -589,9 +590,14 @@ export function outboard(o = {}) {
     section(N, -shaft + 0.01, null, { le: -0.08, ch: 0.45, th: 0.15 }, 1),
   ];
   body.push(tint(loft(legRings), cowlC));
-  // the idle exhaust relief, aft on the midsection, and the tell-tale
+  // the idle exhaust relief, aft on the midsection, and the tell-tale: the
+  // hole low on the cowl's side that its cooling water squirts out of (on the
+  // outboard side of a pair, so neither hoses the other: telltale.js)
   body.push(cyl(0.034, 0.034, 0.03, -0.655, 0.02, 0, 0x060607, 14, 0, Math.PI / 2));
-  body.push(cyl(0.008, 0.008, 0.02, -0.2, 0.08, 0.255, 0x060607, 6, Math.PI / 2));
+  const ts = o.hand === -1 ? -1 : 1;
+  body.push(cyl(0.016, 0.019, 0.03, -0.62, 0.17, ts * 0.285, 0x16181a, 10, Math.PI / 2), cyl(0.009, 0.009, 0.034, -0.62, 0.17, ts * 0.286, 0x030303, 8, Math.PI / 2));
+  const telltale = telltaleAt(-0.62, 0.17, ts * 0.3, -0.55, 0.1, ts);
+  steer.add(telltale);
   // the anti-splash plate and the cavitation (anti-ventilation) plate over the prop
   body.push(plate([[-0.06, 0], [-0.12, 0.13], [-0.46, 0.165], [-0.54, 0.12], [-0.56, 0]], -shaft + 0.14, 0.018, cowlC));
   body.push(plate([[-0.0, 0], [-0.1, 0.19], [-0.6, 0.245], [-0.76, 0.21], [-0.8, 0.12], [-0.81, 0]], -shaft - 0.012, 0.022, cowlC));
@@ -612,7 +618,7 @@ export function outboard(o = {}) {
   steer.add(pr.prop);
 
   return {
-    group, pivot, steer, prop: pr.prop, blades: pr.blades, blur: pr.blur, nb: pr.nb, dir: pr.dir, kind: 'outboard', cowl: steer,
+    group, pivot, steer, prop: pr.prop, blades: pr.blades, blur: pr.blur, nb: pr.nb, dir: pr.dir, kind: 'outboard', cowl: steer, telltale,
     // where the prop sits from the tilt tube (motor units), for the tilt range
     arm: { x: -0.12 - 0.71, y: ty }, size: s, shaft,
   };

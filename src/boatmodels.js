@@ -1762,6 +1762,8 @@ export class BoatModel {
     for (const d of b.drives) d.tiltMax = tiltRange(d, spec);
     const props = b.drives.filter((d) => d.kind !== 'jet').map((d) => d.prop);
     this.props = props.length ? props : null;
+    // the holes its motors' cooling water squirts out of (telltale.js)
+    this.telltales = b.drives.map((d) => d.telltale).filter(Boolean);
     // for other players' view of this boat (multiplayer.js aims its spray from here)
     const mid = b.drives[Math.floor(b.drives.length / 2)];
     this.nozzleExit = mid.prop;
