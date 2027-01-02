@@ -670,22 +670,24 @@ SKIS.push(
   },
   // ---- the Taipan: an 18 ft 6 pad-bottom speedboat with a 2.5 litre race
   // outboard set back on a jack plate. Light, low and very fast for its
-  // size; it rides on the last metre of its bottom, so trimmed right out at
-  // full speed it starts to rock from chine to chine (`chineWalk`,
-  // physics.js) until you bring the trim back in a touch.
+  // size; it rides on the last metre of its bottom, so once it is trimmed out
+  // and moving it rocks from chine to chine, harder the further out the trim
+  // and the faster it goes (`chineWalk`, physics.js), until you bring the trim
+  // back in. Trim does a lot on it: in, the bow is planted (`trimTuck`) and it
+  // turns tighter but drags (`trimDrag`); out, it flies.
   {
     id: 'taipan', boat: 'taipan', style: 'boat',
     price: 280000,
     name: 'TAIPAN 185',
     tagline: 'Bullet boat · 450 hp V8 race outboard, pad hull',
-    blurb: 'An 18 ft 6 bullet of a speedboat: hardly any freeboard, a long pointed foredeck, two bucket seats sunk into the deck and a 450 hp V8 race outboard hung out the back on a jack plate. The motor is so big for the boat that it sits back on it at rest with its bow in the air. It jumps out of the hole and runs 187 km/h. Trim it out and the bow climbs until only the last metre of the hull is in the water, with a tall rooster tail behind; trim it too far flat out and it starts to rock from side to side, so ease it back in.',
+    blurb: 'An 18 ft 6 bullet of a speedboat: hardly any freeboard, a long pointed foredeck, two bucket seats sunk into the deck and a 450 hp V8 race outboard hung out the back on a jack plate. The motor is so big for the boat that it sits back on it at rest with its bow in the air. It jumps out of the hole and runs 187 km/h. Trim it out and the bow climbs until only the last metre of the hull is in the water, with a tall rooster tail behind; and like any real bullet boat it rocks from side to side the whole way up there, so ease the trim back in when you want it steady. Trim it in and the bow digs in for the corners, but it costs you speed.',
     L: 5.64, B: 2.06, mass: 800,
     thrust: 11800, top: 52, jet: 48, // ~187 km/h trimmed out
     trimUp: 14 * DEG, trimDown: 5 * DEG, steerMax: 30 * DEG,
     turnR: 6.5, grip: 58, gMax: 1.75, slide: 0.55, sternBias: 1.08, carve: 0.95, unhook: 0.4,
     leanTorque: 330, yawK: 2.2, bankK: 0.55, bankMax: 0.4, leanRate: 0.4, wheelieMax: 0, hop: 0, popK: 1,
     hullK: 0.75, drive: 'outboard', propX: 0.86, propY: -0.57, propRise: 0.5, tiltRise: 0.2, rooster: 2, surface: true, tailTrim: 0.5, cgAft: 0.2, trimLift: 0.24, holeLift: 3.4, bowMax: 0.24, restPitch: 0.13, airHold: 3,
-    chineWalk: 1,
+    chineWalk: 0.16, trimTuck: 0.085, trimDrag: 3,
     drives: 1, idleRpm: 700, maxRpm: 6400, cyl: 8, supercharged: false,
     stats: { speed: 0.82, accel: 0.9, grip: 0.5, tricks: 0.1 },
     colorways: [

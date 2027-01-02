@@ -836,16 +836,34 @@ export class SkiPhysics {
         : clamp(Math.atan2(aLat, G) * 0.75 + sN * 0.1 * clamp(ucm / 8, 0, 1), -0.6, 0.6) + Math.sign(sN) * this.leanIn * 0.55;
     this.bankS = damp(this.bankS || 0, clamp(bankRaw, -0.85, 0.85), 0.22, dt);
     let bankT = this.bankS;
-    // A pad-bottom speedboat flat out and trimmed right out is balanced on a
-    // strip of its bottom no wider than a plank: it starts to rock from chine
-    // to chine, a little further each time (chine walk), and weaves a touch
-    // with it, until the trim comes back in or the speed comes off.
+    // A pad-bottom speedboat trimmed out at speed is balanced on a strip of
+    // its bottom no wider than a plank: it rocks from chine to chine, a little
+    // further each time (chine walk), and weaves a touch with it. It comes in
+    // about half way up the speed range once the bow is trimmed up, grows with
+    // both, swells and eases rather than ticking like a clock, and goes when
+    // the trim comes in, the speed comes off, or the wheel is over: in a turn
+    // the hull lies on its side, which steadies it, so it never costs grip.
+    let walkT = 0;
     if (sp.chineWalk) {
-      const want = smoothstep(0.45, 0.7, this.trim) * smoothstep(sp.top * 0.8, sp.top * 0.94, Math.abs(ucm)) * smoothstep(0.02, 0.1, wet) * upright;
-      this.walkA = damp(this.walkA || 0, want, want > (this.walkA || 0) ? 1.5 : 0.35, dt);
-      this.walkP = (this.walkP || 0) + dt * 9;
-      bankT += sp.chineWalk * 0.34 * this.walkA * Math.sin(this.walkP);
-      Ty += this.Iy * 5 * sp.chineWalk * this.walkA * Math.cos(this.walkP) * Math.max(uy, 0) * Math.min(1, wet * 4);
+      const onPad = smoothstep(0.08, 0.68, this.trim) * (0.85 + 0.15 * smoothstep(0.7, 1, this.trim));
+      const fast = smoothstep(sp.top * 0.45, sp.top * 0.9, Math.abs(ucm));
+      const want = onPad * fast * (1 - smoothstep(0.25, 0.7, Math.abs(sN))) * upright;
+      const a0 = this.walkA || 0;
+      // (skipping from chop to chop it goes on rocking: it only settles in the water)
+      this.walkA = damp(a0, want, want > a0 ? 1.1 : Math.abs(sN) > 0.3 ? 0.15 : 0.4, dt);
+      const ph = (this.walkP = (this.walkP || 0) + dt * (7.6 + 2.2 * fast));
+      const swell = 0.8 + 0.13 * Math.sin(ph * 0.17) + 0.07 * Math.sin(ph * 0.41 + 1);
+      walkT = sp.chineWalk * this.walkA * swell;
+      // (how hard it takes to rock it that far depends on how much hull is in
+      // the water: pushed harder while it falls short, and hardly at all when
+      // the chop is throwing it about already)
+      const off = Math.abs(Math.asin(clamp(ry, -1, 1)));
+      this.walkE = Math.max(off, damp(this.walkE || 0, 0, 0.6, dt));
+      this.walkG = walkT > 0.01 ? clamp((this.walkG || 1) + (5 * dt * (walkT - this.walkE)) / 0.16, 0.3, 7) : 1;
+      // (it drops on to one chine, sits there a moment, and is thrown to the other)
+      // (and it does not bank into its own weave)
+      bankT = bankT * (1 - Math.min(1, walkT * 9)) + walkT * this.walkG * (Math.sin(ph) + 0.14 * Math.sin(3 * ph));
+      Ty += this.Iy * 24 * walkT * Math.cos(ph) * Math.max(uy, 0) * Math.min(1, wet * 4);
     }
     const roll = -Math.asin(clamp(ry, -1, 1));
     const wRoll = this.wx * fx + this.wy * fy + this.wz * fz;
@@ -853,7 +871,10 @@ export class SkiPhysics {
     const li = this.leanIn;
     let tb = ((150 + 90 * li) * (bankT - roll) - (24 + 14 * li) * wRoll) * Math.max(bankK, 0.55 * li * upright * Math.min(1, wet * 4 + groundN * 4));
     // the rider can only shove so hard, and never past the point of no return
-    tb = this.Ix * clamp(tb, -42, 42) * smoothstep(1.35, 1.05, Math.abs(roll));
+    // (so little of a walking hull is in the water that the chines throw it
+    // about far harder than its rider could)
+    const tw = walkT > 0 ? clamp(420 * (bankT - roll) - 14 * wRoll, -130, 130) * Math.min(1, walkT * 25) * Math.min(1, wet * 6) : 0;
+    tb = this.Ix * (clamp(tb, -42, 42) + tw) * smoothstep(1.35, 1.05, Math.abs(roll));
     // Leaned past ~50 degrees the wide hull and the rider's weight want to
     // bring it back up; only a big, violent hit should put it on its side.
     tb -= Math.sign(roll) * this.Ix * 34 * smoothstep(0.85, 1.3, Math.abs(roll)) * Math.min(1, wet * 3 + groundN * 3) * smoothstep(-0.2, 0.15, uy);
@@ -998,7 +1019,7 @@ export class SkiPhysics {
       const pv = sp.planeV ?? (sp.bash ? 1e9 : Math.sqrt(G * sp.L));
       const plane = flat * smoothstep(Math.min(sp.top * 0.28, pv), Math.min(sp.top * 0.5, pv * 1.7), spdB) * wetK;
       const run = Math.max(0, Math.min(this.trim, 0.7)) / 0.7; // the running trim range
-      const target = 0.035 + (sp.trimLift ?? 0.09) * run + 0.03 * Math.max(0, this.trim - 0.7) / 0.3 - 0.05 * Math.max(-this.trim, 0);
+      const target = 0.035 + (sp.trimLift ?? 0.09) * run + 0.03 * Math.max(0, this.trim - 0.7) / 0.3 - (sp.trimTuck ?? 0.05) * Math.max(-this.trim, 0);
       tp += this.Iz * ((sp.pitchK ?? 60) * (target - pitchNow) - 11 * wPitch) * plane;
       // a very light hull that rides on its last metre skips from chop to
       // chop: the air packed under it and the weight of the motor hold it
@@ -1035,6 +1056,9 @@ export class SkiPhysics {
       }
       // trimmed out a little less hull drags, trimmed in more
       this.dragK = 1 - 0.1 * run + 0.14 * Math.max(-this.trim, 0);
+      // (a hull that only comes into its own on the last metre of its bottom
+      // drags a lot more of itself along until it is trimmed up on to it)
+      if (sp.trimDrag) this.dragK += sp.trimDrag * clamp((0.5 - this.trim) / 1.5, 0, 1);
       // getting up on the plane the hull is pushing uphill, over its own bow
       // wave: the higher the bow, the more of the boat's weight the motor is
       // lifting instead of driving (why you trim in for the hole shot)
