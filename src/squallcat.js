@@ -30,15 +30,19 @@ const L = 4.2, B = 2.0, R = 0.25;
 const X0 = -L / 2, X1 = L / 2;
 const TRANSOM = -1.68; // the tubes run on 0.42 m past it
 const DECK = 0.28; // the top of the floor (the sponsons' bottoms are at 0)
-// where its middle runs: level, then up and a little inward to the point
-const tubeY = (x) => 0.4 + 0.4 * clamp01((x - 0.55) / 1.55) ** 2;
-const tubeZ = (x) => 0.75 - 0.13 * clamp01((x - 0.9) / 1.2) ** 2;
-// how fat it is: a blunt cone at the stern, a long pointed one at the bow
+// where its middle runs: level, then one long bend up and in, tighter all the
+// way to the point, so that the two bows curl towards each other
+const tubeY = (x) => 0.4 + 0.56 * clamp01((x - 0.35) / 1.75) ** 2.35;
+const tubeZ = (x) => 0.75 - 0.35 * clamp01((x - 0.5) / 1.6) ** 2.3;
+// (how steeply it climbs there)
+const climb = (x) => (tubeY(x + 0.01) - tubeY(x - 0.01)) / 0.02;
+// how fat it is: a blunt cone at the stern, and at the bow one that holds its
+// fatness and then rounds in to the point (blown up, not a straight cone)
 function tubeR(x) {
   if (x < X0 + 0.03) return 0.105 * Math.sqrt(Math.max(0, 1 - ((X0 + 0.03 - x) / 0.03) ** 2));
   if (x < -1.66) return 0.105 + (R - 0.105) * sm(X0 + 0.03, -1.66, x);
-  if (x < 1.1) return R;
-  if (x < X1 - 0.04) return R - 0.19 * ((x - 1.1) / 0.96) ** 1.25;
+  if (x < 0.95) return R;
+  if (x < X1 - 0.04) return R - 0.19 * ((x - 0.95) / 1.11) ** 1.9;
   return 0.06 * Math.sqrt(Math.max(0, 1 - ((x - (X1 - 0.04)) / 0.04) ** 2));
 }
 // the sponson under it: what the boat actually runs on
@@ -102,9 +106,9 @@ function stations(x0, x1, f, step = 0.05) {
 }
 // a point on a tube's skin: `ph` round from straight outboard (up +), `out` proud of it
 function onTube(x, ph, s, out = 0) {
-  const r = tubeR(x) + out;
-  // (near enough: the rings lean a little where the tube sweeps up)
-  return [x, tubeY(x) + r * Math.sin(ph), s * (tubeZ(x) + r * Math.cos(ph))];
+  // (the rings lean back where the tube sweeps up)
+  const r = tubeR(x) + out, k = climb(x), c = 1 / Math.hypot(1, k);
+  return [x - r * Math.sin(ph) * k * c, tubeY(x) + r * Math.sin(ph) * c, s * (tubeZ(x) + r * Math.cos(ph))];
 }
 
 // ---- its skin: welded fabric, the name down each side -------------------------
@@ -282,7 +286,7 @@ export function buildSquall(o = {}) {
   parts.push(box(fl, 0.045, 1.16, TRANSOM + fl / 2, DECK - 0.0225, 0, deckC));
   // (and its lift: the mouth of the tunnel, and the floor of the bow locker)
   {
-    const floorY = (x) => DECK - 0.02 + 0.46 * clamp01((x - 1.0) / 0.97) ** 1.6;
+    const floorY = (x) => DECK - 0.02 + 0.55 * clamp01((x - 1.0) / 0.97) ** 1.7;
     const halfW = (x) => tubeZ(x) - 0.55 * tubeR(x);
     const pos = [], idx = [], N = 14, Mz = 6;
     for (let i = 0; i <= N; i++) {
@@ -326,7 +330,7 @@ export function buildSquall(o = {}) {
   {
     const x0 = 0.92, x1 = 1.97, N = 18, Mz = 10;
     const halfW = (x) => tubeZ(x) - 0.3 * tubeR(x);
-    const edgeY = (x) => tubeY(x) + 0.954 * tubeR(x) + 0.004;
+    const edgeY = (x) => tubeY(x) + 0.954 * tubeR(x) * Math.hypot(1, climb(x)) + 0.004;
     const pos = [], uv = [], idx = [];
     for (let i = 0; i <= N; i++) {
       const x = x0 + ((x1 - x0) * i) / N;
